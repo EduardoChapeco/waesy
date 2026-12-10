@@ -90,7 +90,10 @@ export const Route = createFileRoute("/_store/mobilidade")({
       const [session, surfaceFeed, debtStatus] = await Promise.all([
         getUserSession().catch(() => null),
         getModularSurfaceFeed({ data: { surfaceSlug: "mobilidade" } }).catch(() => ({ sections: [], allProducts: [] })),
-        checkCustomerDebtStatus().catch(() => ({ has_debts: false, total_debt_cents: 0, debts: [] })),
+        checkCustomerDebtStatus().catch((debtErr) => {
+          console.error("[loader:_store.mobilidade] Debt check failed:", debtErr);
+          return { has_debts: false, total_debt_cents: 0, debts: [], loadError: true };
+        }),
       ]);
       return { session, surfaceFeed, debtStatus };
     } catch (err) {

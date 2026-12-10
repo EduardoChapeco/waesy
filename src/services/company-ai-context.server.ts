@@ -256,7 +256,15 @@ export async function buildCompanyAiContext(
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      return (data as Record<string, any> | null) ?? null;
+      if (data) return data as Record<string, any>;
+      const { data: fallbackData } = await supabase
+        .from("store_viability_studies")
+        .select("verdict, simlab_synthesis, discovered_competitors")
+        .eq("store_id", storeId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return (fallbackData as Record<string, any> | null) ?? null;
     }, null),
 
     includeStrategicMemory
@@ -759,6 +767,9 @@ export async function buildCompanyAiContext(
           : null,
       ibgeSource: ibgeData?.source || null,
       ibgeInsight: ibgeData?.insight || null,
+      ibgeMicroregionName: ibgeData?.microregion?.immediateRegionName || null,
+      ibgeMicroregionPopulationFormatted: ibgeData?.microregion?.populationFormatted || null,
+      ibgeMacroregionName: ibgeData?.macroregion?.intermediateRegionName || null,
       viabilityDiagnosis:
         viabilityRow?.territorial_diagnosis ||
         viabilityRow?.simlab_synthesis?.territorial_diagnosis ||

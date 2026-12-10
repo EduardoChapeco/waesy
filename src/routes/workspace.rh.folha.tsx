@@ -776,11 +776,11 @@ function HrPayrollPage() {
         <div className="flex items-center gap-2 text-foreground">
           <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>
-            <strong>Separação Trabalhista:</strong> Comissões e premiações comerciais de turismo pagas &ldquo;por fora&rdquo; não entram neste holerite CLT e possuem recibos próprios.
+            <strong>Apuração Comercial:</strong> Comissões e premiações comerciais de turismo são apuradas no módulo comercial com recibos próprios e documentação fiscal.
           </span>
         </div>
         <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-          <Link to="/workspace/turismo/minhas-vendas">Abrir Painel & Recibos Por Fora</Link>
+          <Link to="/workspace/turismo/minhas-vendas">Abrir Painel & Recibos de Premiação</Link>
         </Button>
       </div>
 

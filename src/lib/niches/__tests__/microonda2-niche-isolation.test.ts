@@ -4,9 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   NICHE_DICTIONARY_REGISTRY,
   getNicheTranslation,
+  type NicheTermKey,
 } from "@/lib/niches/niche-dictionary";
-import { NICHE_SEMANTICS_REGISTRY } from "@/lib/niches/niche-semantics";
+import { NICHE_SEMANTICS_REGISTRY, getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { UNIFIED_NICHE_SPECS } from "@/lib/niches/niche-ssot";
+import { getNicheManifest } from "@/lib/niches/niche-manifest";
+import { KANBAN_NICHE_TAXONOMIES } from "@/lib/niches/kanban-niche-taxonomy";
+import { getSidebarConfig } from "@/lib/workspace-navigation";
+import { getNicheLabel } from "@/lib/ad-engine/niche-semantic-library";
 import { formatNicheNotification } from "@/services/notifications.functions";
 import {
   checkStoreVerticalAccess,
@@ -122,5 +127,145 @@ describe("Onda 2 — Isolamento Multi-Nicho, Biblioteca Completa de Termos & Ent
 
     expect(guardHtml).not.toContain("CONTEUDO_SECRETO_COZINHA");
     expect(guardHtml).not.toContain("Acessar esta ferramenta mesmo assim");
+  });
+
+  it("2.4a: Matriz completa 33x31 de termos: nenhum nicho em NICHE_DICTIONARY_REGISTRY possui chave vazia ou ausente", () => {
+    const ALL_KEYS: NicheTermKey[] = [
+      "client",
+      "clients",
+      "item",
+      "items",
+      "catalog",
+      "newItem",
+      "editItem",
+      "order",
+      "orders",
+      "stock",
+      "kds",
+      "price",
+      "sku",
+      "categories",
+      "newCategory",
+      "modifiers",
+      "newModifier",
+      "searchPlaceholder",
+      "emptyText",
+      "createSuccessToast",
+      "updateSuccessToast",
+      "deleteSuccessToast",
+      "deleteConfirmTitle",
+      "deleteConfirmDescription",
+      "emptyStateCatalogTitle",
+      "emptyStateCatalogDescription",
+      "emptyStateOrdersTitle",
+      "emptyStateOrdersDescription",
+      "notificationConfirmedTitle",
+      "notificationConfirmedBody",
+      "themeClass",
+    ];
+
+    const entries = Object.entries(NICHE_DICTIONARY_REGISTRY);
+    expect(entries.length).toBeGreaterThanOrEqual(33);
+
+    for (const [nicheKey, terms] of entries) {
+      for (const termKey of ALL_KEYS) {
+        const val = (terms as Record<string, unknown>)[termKey];
+        expect(typeof val, `${nicheKey}.${termKey} deve ser string`).toBe("string");
+        expect(String(val).trim().length, `${nicheKey}.${termKey} não pode estar vazio`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("2.4b: Objetos store com primary_niche_id/settings/segment resolvem dicionário, semântica, ad-engine e manifesto sem vazamento de varejo", () => {
+    const specializedNiches = [
+      { key: "jobs", expectedClient: "Candidato / Talento", forbidGenericRetailItem: true },
+      { key: "news", expectedClient: "Leitor / Assinante", forbidGenericRetailItem: true },
+      { key: "rental", expectedClient: "Locatário", forbidGenericRetailItem: true },
+      { key: "creator", expectedClient: "Aluno / Seguidor", forbidGenericRetailItem: true },
+      { key: "tourism", expectedClient: "Viajante", forbidGenericRetailItem: true },
+      { key: "gastronomy", expectedClient: "Cliente / Mesa", forbidGenericRetailItem: true },
+      { key: "legal", expectedClient: "Cliente / Assistido", forbidGenericRetailItem: true },
+      { key: "healthcare", expectedClient: "Paciente", forbidGenericRetailItem: true },
+      { key: "education", expectedClient: "Aluno / Responsável", forbidGenericRetailItem: true },
+      { key: "real_estate", expectedClient: "Inquilino / Comprador", forbidGenericRetailItem: true },
+      { key: "events", expectedClient: NICHE_DICTIONARY_REGISTRY.events.client, forbidGenericRetailItem: true },
+      { key: "organizations", expectedClient: "Associado / Membro", forbidGenericRetailItem: true },
+      { key: "dental", expectedClient: NICHE_DICTIONARY_REGISTRY.dental.client, forbidGenericRetailItem: true },
+      { key: "psychology", expectedClient: NICHE_DICTIONARY_REGISTRY.psychology.client, forbidGenericRetailItem: true },
+      { key: "vet_petshop", expectedClient: NICHE_DICTIONARY_REGISTRY.vet_petshop.client, forbidGenericRetailItem: true },
+      { key: "beauty_salon", expectedClient: NICHE_DICTIONARY_REGISTRY.beauty_salon.client, forbidGenericRetailItem: true },
+      { key: "barbershop", expectedClient: NICHE_DICTIONARY_REGISTRY.barbershop.client, forbidGenericRetailItem: true },
+      { key: "aesthetics_clinic", expectedClient: NICHE_DICTIONARY_REGISTRY.aesthetics_clinic.client, forbidGenericRetailItem: true },
+      { key: "wholesale", expectedClient: NICHE_DICTIONARY_REGISTRY.wholesale.client, forbidGenericRetailItem: false },
+      { key: "tech_repair", expectedClient: NICHE_DICTIONARY_REGISTRY.tech_repair.client, forbidGenericRetailItem: true },
+      { key: "pharmacy", expectedClient: NICHE_DICTIONARY_REGISTRY.pharmacy.client, forbidGenericRetailItem: true },
+      { key: "accounting", expectedClient: NICHE_DICTIONARY_REGISTRY.accounting.client, forbidGenericRetailItem: true },
+    ];
+
+    for (const spec of specializedNiches) {
+      const storeByPrimary = { primary_niche_id: spec.key, name: "Loja Teste" };
+      const storeBySettings = { settings: { niche: spec.key }, name: "Loja Teste" };
+
+      const trPrimary = getNicheTranslation(storeByPrimary);
+      const trSettings = getNicheTranslation(storeBySettings);
+      const semPrimary = getNicheSemantics(storeByPrimary);
+
+      expect(trPrimary.terms.client, `primary_niche_id=${spec.key}`).toBe(spec.expectedClient);
+      expect(trSettings.terms.client, `settings.niche=${spec.key}`).toBe(spec.expectedClient);
+      expect(semPrimary.nicheId, `semantics para ${spec.key}`).toBe(spec.key);
+      expect(getNicheManifest(spec.key).id).toBeTruthy();
+
+      if (spec.forbidGenericRetailItem) {
+        expect(trPrimary.terms.item).not.toBe("Produto");
+        expect(getNicheLabel(spec.key, "product_singular")).not.toBe("Produto");
+      }
+    }
+
+    // Kanban cubertura completa das 22 taxonomias
+    expect(Object.keys(KANBAN_NICHE_TAXONOMIES).length).toBeGreaterThanOrEqual(22);
+    for (const unifiedId of Object.keys(UNIFIED_NICHE_SPECS)) {
+      expect(KANBAN_NICHE_TAXONOMIES[unifiedId as keyof typeof KANBAN_NICHE_TAXONOMIES]).toBeDefined();
+    }
+  });
+
+  it("2.4c: Sidebar operacional (workspace-navigation) e especificações públicas (NicheSpecificationsDisplay) mantêm isolamento estrito", () => {
+    for (const isolatedNiche of ["tourism", "law_firm", "education", "jobs", "news", "events"]) {
+      const sidebar = getSidebarConfig({ primary_niche_id: isolatedNiche } as any);
+      const groupIds = sidebar.map((g) => g.id);
+      expect(groupIds, `${isolatedNiche} não deve exibir KDS/gastro-orders`).not.toContain("gastro-orders");
+      expect(groupIds, `${isolatedNiche} não deve exibir gastro-catalog`).not.toContain("gastro-catalog");
+      if (isolatedNiche !== "tourism") {
+        expect(groupIds, `${isolatedNiche} não deve exibir frota turística`).not.toContain("tourism-fleet");
+      }
+    }
+
+    const polluted = {
+      bedrooms: 4,
+      mileage: 55000,
+      plate_end: "9",
+      destination: "Gramado",
+      salary_range: "R$ 6.000",
+      ticket_tiers: [{ name: "VIP", price_cents: 12000 }],
+    };
+
+    const jobsHtml = renderToStaticMarkup(
+      React.createElement(NicheSpecificationsDisplay, {
+        nicheId: "jobs",
+        attributes: polluted,
+      }),
+    );
+    expect(jobsHtml).not.toContain("Quilometragem");
+    expect(jobsHtml).not.toContain("Final da Placa");
+    expect(jobsHtml).not.toContain("Quartos");
+
+    const realEstateHtml = renderToStaticMarkup(
+      React.createElement(NicheSpecificationsDisplay, {
+        nicheId: "real_estate",
+        attributes: polluted,
+      }),
+    );
+    expect(realEstateHtml).toContain("Quartos");
+    expect(realEstateHtml).not.toContain("Quilometragem");
+    expect(realEstateHtml).not.toContain("Final da Placa");
   });
 });

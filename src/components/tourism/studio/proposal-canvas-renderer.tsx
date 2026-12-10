@@ -2,6 +2,7 @@ import React from "react";
 import type { TravelProposalDTO } from "@/services/travel-proposal.functions";
 import { getProposalTemplate } from "@/components/tourism/proposals/templates";
 import { PoweredByWaesyBadge } from "@/components/common/powered-by-waesy-badge";
+import { ProposalRegulatoryNoticesSection } from "@/components/tourism/shared/ProposalRegulatoryNoticesSection";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
 import {
   extractGatewayLogisticsFromNotes,
@@ -492,6 +493,23 @@ export function ProposalCanvasRenderer({ proposal }: ProposalCanvasRendererProps
     >
       <div className="w-full flex-1">
         <TemplateComponent proposal={normalizedProposal as any} agency={agency} />
+        {!(proposal as any)?.custom_fields?.hide_regulatory_notices && (
+          <div className="px-6 pb-6">
+            <ProposalRegulatoryNoticesSection
+              destination={
+                [proposal.destination, proposal.destination_city, proposal.title]
+                  .filter(Boolean)
+                  .join(" ") || null
+              }
+              flights={Array.isArray((normalizedProposal as any).flights) ? (normalizedProposal as any).flights : []}
+              paxCount={Math.max(1, (proposal.adults_count || 1) + (proposal.children_count || 0))}
+              departureDate={proposal.travel_start_date || null}
+              overrides={(proposal as any)?.custom_fields?.regulatory_overrides || null}
+              customNote={(proposal as any)?.custom_fields?.regulatory_custom_note || null}
+              printMode
+            />
+          </div>
+        )}
       </div>
       {theme.isSectionVisible("footer") && (
         <div className="pt-3 pb-6 flex justify-center p-surface-subtle border-t p-border-subtle">

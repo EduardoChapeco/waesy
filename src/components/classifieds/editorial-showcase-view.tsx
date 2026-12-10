@@ -724,7 +724,7 @@ export function EditorialShowcaseView({
       className="min-h-dvh bg-background text-foreground pb-28 font-sans select-none"
     >
       {/* ── Top Bar Fixo de Navegação (Apenas Mobile) ── */}
-      <div className={cn(isForcedMobile ? "flex" : isForcedDesktop ? "hidden" : "md:hidden flex", "sticky top-0 z-40 bg-background border-b border-border px-3 py-2 items-center justify-between")}>
+      <div className={cn(isForcedMobile ? "flex" : isForcedDesktop ? "hidden" : "md:hidden flex", "sticky top-0 z-30 bg-background border-b border-border px-3 py-2 items-center justify-between")}>
         <button
           type="button"
           onClick={() => navigate({ to: "/classificados", search: {} as any })}

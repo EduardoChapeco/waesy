@@ -32,6 +32,7 @@ import type {
   VoucherStudioConfig,
 } from "@/types/travel-vouchers";
 import { cn } from "@/lib/utils";
+import { formatBrDate as formatDateBr } from "@/lib/datetime";
 
 export interface VoucherWebShowcaseProps {
   voucher: any;
@@ -44,13 +45,6 @@ export interface VoucherWebShowcaseProps {
   } | null;
   compactPreview?: boolean;
   publicUrl?: string;
-}
-
-function formatDateBr(raw?: string | null): string {
-  if (!raw) return "";
-  const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
-  return String(raw).trim();
 }
 
 const DEFAULT_TRAVELER_RULES: VoucherRuleItem[] = [

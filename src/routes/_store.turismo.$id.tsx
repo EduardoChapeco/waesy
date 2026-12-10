@@ -455,10 +455,12 @@ function TourismDetailPage() {
               </Button>
             )}
 
+            {isOwner && (
             <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/50 border border-border/60">
               <button
                 type="button"
                 onClick={() => setViewMode("unified_editorial")}
+                aria-pressed={viewMode === "unified_editorial"}
                 className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-bold rounded-lg transition-colors cursor-pointer bg-background text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Vitrine Editorial
@@ -466,11 +468,13 @@ function TourismDetailPage() {
               <button
                 type="button"
                 onClick={() => setViewMode("standard")}
+                aria-pressed={false}
                 className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-bold rounded-lg transition-colors cursor-pointer text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Página Padrão
+                Pré-visualização Padrão
               </button>
             </div>
+            )}
           </div>
         </div>
 

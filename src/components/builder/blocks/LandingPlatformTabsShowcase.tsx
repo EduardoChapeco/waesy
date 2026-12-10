@@ -28,6 +28,7 @@ export interface LandingPlatformTabsShowcaseProps {
   id?: string;
   data: LandingPlatformTabsShowcaseData;
   styling?: OmniBlockStyling;
+  isEditing?: boolean;
   className?: string;
 }
 
@@ -35,6 +36,7 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
   id,
   data,
   styling,
+  isEditing = false,
   className = "",
 }) => {
   const { isMobile } = useEffectiveViewport();
@@ -46,6 +48,8 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
   if (tabs.length === 0) return null;
   const activeTab = tabs[Math.min(activeIdx, tabs.length - 1)];
   const activeHref = activeTab.linkHref ? getSafeBuilderHref(activeTab.linkHref) || "#" : "#";
+  const hasTabMedia = Boolean(activeTab.videoUrl || activeTab.imageUrl);
+  const showMediaSlot = hasTabMedia || isEditing;
 
   return (
     <section
@@ -109,7 +113,7 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
           <div
             className={cn(
               "rounded-2xl bg-card text-card-foreground border border-border/50 p-6 sm:p-8 flex flex-col justify-between gap-6",
-              !isMobile && "lg:col-span-5",
+              !isMobile && (showMediaSlot ? "lg:col-span-5" : "lg:col-span-12"),
             )}
           >
             <div className="space-y-4">
@@ -146,38 +150,40 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
             )}
           </div>
 
-          <div
-            className={cn(
-              "rounded-2xl overflow-hidden border border-border/30 bg-muted/20 flex items-center justify-center min-h-72",
-              !isMobile && "lg:col-span-7",
-            )}
-          >
-            {activeTab.videoUrl ? (
-              <video
-                src={activeTab.videoUrl}
-                poster={activeTab.imageUrl || undefined}
-                controls
-                playsInline
-                preload="metadata"
-                className="size-full object-cover aspect-video"
-              />
-            ) : activeTab.imageUrl ? (
-              <img
-                src={activeTab.imageUrl}
-                alt={activeTab.title}
-                className="size-full object-cover aspect-video"
-              />
-            ) : (
-              <div className="p-8 text-center space-y-2">
-                <p className="text-sm font-semibold text-muted-foreground">
-                  {activeTab.label}
-                </p>
-                <p className="text-xs text-muted-foreground/80">
-                  Envie uma imagem ou vídeo desta aba no painel CMS.
-                </p>
-              </div>
-            )}
-          </div>
+          {showMediaSlot && (
+            <div
+              className={cn(
+                "rounded-2xl overflow-hidden border border-border/30 bg-muted/20 flex items-center justify-center min-h-72",
+                !isMobile && "lg:col-span-7",
+              )}
+            >
+              {activeTab.videoUrl ? (
+                <video
+                  src={activeTab.videoUrl}
+                  poster={activeTab.imageUrl || undefined}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="size-full object-cover aspect-video"
+                />
+              ) : activeTab.imageUrl ? (
+                <img
+                  src={activeTab.imageUrl}
+                  alt={activeTab.title}
+                  className="size-full object-cover aspect-video"
+                />
+              ) : (
+                <div className="p-8 text-center space-y-2">
+                  <p className="text-sm font-semibold text-muted-foreground">
+                    {activeTab.label}
+                  </p>
+                  <p className="text-xs text-muted-foreground/80">
+                    Envie uma imagem ou vídeo desta aba no painel CMS.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </section>

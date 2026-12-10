@@ -26,6 +26,10 @@ export type CommercialPaymentPreference =
 
 export interface ProposalCommercialPanelProps {
   offer: ResolvedCommercialOffer;
+  currency?: string;
+  taxesCents?: number;
+  feesCents?: number;
+  exchangeRate?: number | null;
   countdownConfig?: ProposalWebCountdownConfig | null;
   validUntil?: string | null;
   paxSummary: string;
@@ -51,6 +55,10 @@ export interface ProposalCommercialPanelProps {
 
 export function ProposalCommercialPanel({
   offer,
+  currency = "BRL",
+  taxesCents = 0,
+  feesCents = 0,
+  exchangeRate = null,
   countdownConfig,
   validUntil,
   paxSummary,
@@ -74,7 +82,7 @@ export function ProposalCommercialPanel({
   cardSurfaceStyle,
 }: ProposalCommercialPanelProps) {
   const [simInstallments, setSimInstallments] = useState<number>(
-    selectedInstallments || offer.maxInstallments || 10,
+    selectedInstallments || offer.maxInstallments || 1,
   );
   const [activePref, setActivePref] = useState<CommercialPaymentPreference | null>(
     selectedPreference ?? (offer.cardEnabled ? "cartao_operadora" : offer.pixEnabled ? "pix" : null),
@@ -169,16 +177,25 @@ export function ProposalCommercialPanel({
       {/* 3. Preco principal & PIX destacado */}
       <div className="space-y-1">
         <p className="text-3xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-          {offer.totalCents > 0 ? formatMoney(offer.totalCents, "BRL") : "Sob consulta"}
+          {offer.totalCents > 0 ? formatMoney(offer.totalCents, currency) : "Sob consulta"}
         </p>
         {offer.pixEnabled && offer.pixDiscountPercent > 0 && offer.pixFinalCents > 0 && (
           <p className="text-xs font-bold text-success font-mono tabular-nums">
-            {formatMoney(offer.pixFinalCents, "BRL")} no PIX ({offer.pixDiscountPercent}% de desconto)
+            {formatMoney(offer.pixFinalCents, currency)} no PIX ({offer.pixDiscountPercent}% de desconto)
           </p>
         )}
         {perPersonCents > 0 && (
           <p className="text-xs text-muted-foreground">
-            Equivalente a {formatMoney(perPersonCents, "BRL")} por viajante
+            Equivalente a {formatMoney(perPersonCents, currency)} por viajante
+          </p>
+        )}
+        {(taxesCents > 0 || feesCents > 0 || exchangeRate) && (
+          <p className="text-xs text-muted-foreground pt-1">
+            {[
+              taxesCents > 0 ? `Taxas: ${formatMoney(taxesCents, currency)}` : null,
+              feesCents > 0 ? `Impostos: ${formatMoney(feesCents, currency)}` : null,
+              exchangeRate ? `Câmbio: R$ ${Number(exchangeRate).toFixed(2).replace(".", ",")}` : null,
+            ].filter(Boolean).join(" · ")}
           </p>
         )}
       </div>
@@ -309,7 +326,7 @@ export function ProposalCommercialPanel({
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-foreground">Simular Parcelas</span>
             <span className="font-bold font-mono tabular-nums text-primary">
-              {boundedInst}x de {formatMoney(simulatedInstallmentCents, "BRL")}{" "}
+              {boundedInst}x de {formatMoney(simulatedInstallmentCents, currency)}{" "}
               {offer.interestFree && !activeInstallmentRow?.hasInterest ? "sem juros" : ""}
             </span>
           </div>

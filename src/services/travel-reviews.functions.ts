@@ -45,7 +45,10 @@ export interface HotelScoresAggregateDTO {
 export const submitAndClassifyHotelReview = createServerFn({ method: "POST" })
   .validator(SubmitHotelReviewSchema)
   .handler(async ({ data }): Promise<{ success: boolean; reviewId: string; aggregate: HotelScoresAggregateDTO }> => {
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para enviar avaliação de hospedagem.");
+    }
     const supabase = getServerClient();
 
     // 1. Verificar se o hotel existe

@@ -1303,9 +1303,50 @@ export function getNicheTranslation(nicheIdOrStoreData: string | any): {
       : NICHE_DICTIONARY_REGISTRY[aliased]
         ? aliased
         : semantics.nicheId || "generic";
-  } else if (nicheIdOrStoreData) {
+  } else if (nicheIdOrStoreData && typeof nicheIdOrStoreData === "object") {
     semantics = getNicheSemantics(nicheIdOrStoreData);
-    nicheId = semantics.nicheId || "generic";
+    const storeObj = nicheIdOrStoreData.stores && typeof nicheIdOrStoreData.stores === "object" ? nicheIdOrStoreData.stores : {};
+    const settings = nicheIdOrStoreData.settings && typeof nicheIdOrStoreData.settings === "object" ? nicheIdOrStoreData.settings : {};
+    const storeSettings = storeObj.settings && typeof storeObj.settings === "object" ? storeObj.settings : {};
+    const rawCandidates = [
+      nicheIdOrStoreData.primary_niche_id,
+      storeObj.primary_niche_id,
+      settings.primary_niche_id,
+      storeSettings.primary_niche_id,
+      nicheIdOrStoreData.niche_id,
+      nicheIdOrStoreData.nicheId,
+      nicheIdOrStoreData.niche,
+      nicheIdOrStoreData.segment,
+      nicheIdOrStoreData.type,
+      nicheIdOrStoreData.category,
+      storeObj.niche_id,
+      storeObj.niche,
+      storeObj.segment,
+      storeObj.type,
+      storeObj.category,
+      settings.niche,
+      settings.segment,
+      settings.type,
+      storeSettings.niche,
+      storeSettings.segment,
+      storeSettings.type,
+    ];
+    let matchedKey: string | null = null;
+    for (const candidate of rawCandidates) {
+      if (typeof candidate !== "string") continue;
+      const rawKey = candidate.toLowerCase().trim();
+      if (!rawKey) continue;
+      const aliased = DICTIONARY_KEY_ALIASES[rawKey] || rawKey;
+      if (NICHE_DICTIONARY_REGISTRY[rawKey]) {
+        matchedKey = rawKey;
+        break;
+      }
+      if (NICHE_DICTIONARY_REGISTRY[aliased]) {
+        matchedKey = aliased;
+        break;
+      }
+    }
+    nicheId = matchedKey || semantics.nicheId || semantics.unifiedNicheId || "generic";
   } else {
     semantics = getNicheSemantics({});
     nicheId = "generic";

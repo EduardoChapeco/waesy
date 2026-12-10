@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   Building2,
   Clock,
   Compass,
   Crosshair,
   ExternalLink,
+  Flame,
   Loader2,
   Minus,
   Navigation,
@@ -105,16 +107,20 @@ export function GeomarketingInteractiveMap({
   onSelectPoiRef.current = onSelectPoi;
 
   const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [mapRetryCount, setMapRetryCount] = useState(0);
   const [selectedPoi, setSelectedPoi] = useState<GeoPointOfInterest | null>(null);
   const [themeRevision, setThemeRevision] = useState(0);
   const [visibleLayers, setVisibleLayers] = useState<{
     isochrones: boolean;
     competitors: boolean;
     anchors: boolean;
+    heatmap: boolean;
   }>({
     isochrones: true,
     competitors: true,
     anchors: true,
+    heatmap: false,
   });
 
   useEffect(() => {
@@ -167,7 +173,13 @@ export function GeomarketingInteractiveMap({
         map.on("load", () => {
           if (!isMounted) return;
           mapInstanceRef.current = map;
+          setMapError(null);
           setIsMapLoaded(true);
+        });
+
+        map.on("error", () => {
+          if (!isMounted || mapInstanceRef.current) return;
+          setMapError("Não foi possível carregar o mapa interativo neste navegador.");
         });
 
         map.on("click", (evt: any) => {
@@ -180,6 +192,9 @@ export function GeomarketingInteractiveMap({
         });
       } catch (err) {
         console.warn("[GeomarketingInteractiveMap] Erro ao inicializar MapLibre:", err);
+        if (isMounted) {
+          setMapError("Falha ao inicializar o motor de mapa WebGL.");
+        }
       }
     }
 
@@ -199,7 +214,7 @@ export function GeomarketingInteractiveMap({
         mapInstanceRef.current = null;
       }
     };
-  }, []);
+  }, [mapRetryCount]);
 
   // Foca automaticamente em um POI selecionado externamente (ex: lista do card flutuante)
   const allPois = useMemo(() => [...competitors, ...anchors], [competitors, anchors]);
@@ -447,6 +462,73 @@ export function GeomarketingInteractiveMap({
     selectedPoi?.id,
   ]);
 
+  // Camada nativa Heatmap de densidade de concorrentes e âncoras (cores via tokens)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isMapLoaded) return;
+
+    const heatSourceId = "cortex-poi-heatmap-source";
+    const heatLayerId = "cortex-poi-heatmap-layer";
+    const features = allPois
+      .filter((p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude))
+      .map((p) => ({
+        type: "Feature" as const,
+        properties: { weight: p.kind === "anchor" ? 1.4 : 1.0 },
+        geometry: {
+          type: "Point" as const,
+          coordinates: [p.longitude, p.latitude],
+        },
+      }));
+
+    try {
+      const existing = map.getSource(heatSourceId);
+      const collection = { type: "FeatureCollection" as const, features };
+      const lowCol = resolveTokenColorForMap("--info");
+      const midCol = resolveTokenColorForMap("--primary");
+      const highCol = resolveTokenColorForMap("--destructive");
+
+      if (existing) {
+        existing.setData(collection);
+      } else {
+        map.addSource(heatSourceId, { type: "geojson", data: collection });
+        map.addLayer({
+          id: heatLayerId,
+          type: "heatmap",
+          source: heatSourceId,
+          paint: {
+            "heatmap-weight": ["get", "weight"],
+            "heatmap-intensity": 1.15,
+            "heatmap-radius": 32,
+            "heatmap-opacity": 0.72,
+            "heatmap-color": [
+              "interpolate",
+              ["linear"],
+              ["heatmap-density"],
+              0,
+              "transparent",
+              0.25,
+              lowCol,
+              0.6,
+              midCol,
+              1,
+              highCol,
+            ],
+          },
+        });
+      }
+
+      if (map.getLayer(heatLayerId)) {
+        map.setLayoutProperty(
+          heatLayerId,
+          "visibility",
+          visibleLayers.heatmap ? "visible" : "none",
+        );
+      }
+    } catch {
+      // ignora se layer ainda estiver montando
+    }
+  }, [allPois, isMapLoaded, visibleLayers.heatmap, themeRevision]);
+
   const selectedDistanceKm = selectedPoi
     ? calculateHaversineDistanceKm(
         centerLat,
@@ -470,13 +552,34 @@ export function GeomarketingInteractiveMap({
         className="w-full h-full waesy-map-canvas-filter"
       />
 
-      {!isMapLoaded && (
-        <div className="absolute inset-0 bg-background/80 flex flex-col items-center justify-center gap-3 z-20">
-          <Loader2 className="size-6 animate-spin motion-reduce:animate-none text-primary" />
-          <span className="text-xs font-medium text-muted-foreground">
-            Carregando mapa...
+      {mapError ? (
+        <div className="absolute inset-0 bg-background/90 flex flex-col items-center justify-center gap-3 p-4 text-center z-20">
+          <AlertCircle className="size-6 text-destructive" />
+          <span className="text-xs font-medium text-foreground max-w-xs">
+            {mapError}
           </span>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setMapError(null);
+              setIsMapLoaded(false);
+              setMapRetryCount((c) => c + 1);
+            }}
+            className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Tentar novamente
+          </Button>
         </div>
+      ) : (
+        !isMapLoaded && (
+          <div className="absolute inset-0 bg-background/80 flex flex-col items-center justify-center gap-3 z-20">
+            <Loader2 className="size-6 animate-spin motion-reduce:animate-none text-primary" />
+            <span className="text-xs font-medium text-muted-foreground">
+              Carregando mapa...
+            </span>
+          </div>
+        )
       )}
 
       {/* Barra Flutuante de Camadas e Zoom no Topo Direito (afastada da barra esquerda no mobile e do Dock inferior) */}
@@ -521,6 +624,19 @@ export function GeomarketingInteractiveMap({
             <Building2 className="size-4 text-primary" />
             <span className="hidden sm:inline">Âncoras ({anchors.length})</span>
             <span className="sm:hidden">{anchors.length}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant={visibleLayers.heatmap ? "secondary" : "ghost"}
+            onClick={() =>
+              setVisibleLayers((prev) => ({ ...prev, heatmap: !prev.heatmap }))
+            }
+            aria-label="Mapa de Calor"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Flame className="size-4 text-primary" />
+            <span className="hidden sm:inline">Calor</span>
           </Button>
 
           <div className="h-6 w-px bg-border mx-1 hidden sm:block" />

@@ -829,7 +829,7 @@ export const createSupportTicket = createServerFn({ method: "POST" })
    .insert({
      ticket_id: ticket.id,
      sender_profile_id: identity.id,
-     author_name: identity.fullName || identity.name || "Atendimento",
+     author_name: identity.name || identity.fullName || "Atendimento",
      is_staff_reply: false,
      is_internal: false,
      message: data.initial_message.trim(),
@@ -865,7 +865,7 @@ export const addSupportTicketMessage = createServerFn({ method: "POST" })
  const db = getServerClient();
  const isInternal = Boolean(data.is_internal);
  const nowIso = new Date().toISOString();
- const authorName = identity.fullName || identity.name || "Equipe";
+ const authorName = identity.name || identity.fullName || "Equipe";
  const attachments = data.attachments || [];
  const firstAttachmentUrl = data.attachment_url || attachments[0]?.url || null;
 

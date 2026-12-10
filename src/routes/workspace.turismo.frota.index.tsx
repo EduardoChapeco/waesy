@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { EmptyState } from "@/components/state/states";
 
@@ -56,6 +57,9 @@ function VehicleLayoutsListPage() {
  const [submitting, setSubmitting] = useState(false);
  const [layoutToDelete, setLayoutToDelete] = useState<any | null>(null);
  const [isDeleting, setIsDeleting] = useState(false);
+ const [layoutToDuplicate, setLayoutToDuplicate] = useState<any | null>(null);
+ const [duplicateName, setDuplicateName] = useState("");
+ const [duplicating, setDuplicating] = useState(false);
 
  const reload = async () => {
  if (!storeId) return;
@@ -99,22 +103,33 @@ function VehicleLayoutsListPage() {
  }
  };
 
- const handleDuplicate = async (layout: any) => {
- const newName = window.prompt("Nome do novo modelo duplicado:", `${layout.name} (Cópia)`);
- if (!newName) return;
+ const handleDuplicate = (layout: any) => {
+ setLayoutToDuplicate(layout);
+ setDuplicateName(`${layout.name} (Cópia)`);
+ };
 
+ const confirmDuplicate = async (e: React.FormEvent) => {
+ e.preventDefault();
+ const trimmed = duplicateName.trim();
+ if (!layoutToDuplicate || !trimmed) return;
+
+ setDuplicating(true);
  try {
  await duplicateVehicleLayout({
  data: {
  store_id: storeId,
- layout_id: layout.id,
- new_name: newName,
+ layout_id: layoutToDuplicate.id,
+ new_name: trimmed,
  },
  });
  toast.success("Modelo duplicado com sucesso!");
+ setLayoutToDuplicate(null);
+ setDuplicateName("");
  reload();
  } catch (err: any) {
  toast.error(err?.message || "Erro ao duplicar layout");
+ } finally {
+ setDuplicating(false);
  }
  };
 
@@ -446,6 +461,50 @@ function VehicleLayoutsListPage() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+
+    <Dialog open={Boolean(layoutToDuplicate)} onOpenChange={(open) => { if (!open && !duplicating) setLayoutToDuplicate(null); }}>
+      <DialogContent className="sm:max-w-md rounded-lg p-6 border-border">
+        <DialogHeader>
+          <DialogTitle className="text-base font-bold">Duplicar modelo de veículo</DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Informe o nome da nova configuração copiada de {layoutToDuplicate?.name}.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={confirmDuplicate} className="space-y-4">
+          <div className="space-y-2">
+            <label htmlFor="duplicate-layout-name" className="text-xs font-semibold text-foreground">
+              Nome do modelo *
+            </label>
+            <Input
+              id="duplicate-layout-name"
+              value={duplicateName}
+              onChange={(e) => setDuplicateName(e.target.value)}
+              placeholder="Ex: Executivo 44 Lugares (Cópia)"
+              className="h-11 rounded-lg text-sm"
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLayoutToDuplicate(null)}
+              disabled={duplicating}
+              className="h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              disabled={duplicating || !duplicateName.trim()}
+              className="h-11 px-5 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {duplicating ? "Duplicando..." : "Duplicar Modelo"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>
 </div>
 </NicheOperationalGuard>

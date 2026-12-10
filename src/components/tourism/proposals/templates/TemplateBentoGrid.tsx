@@ -23,6 +23,9 @@ import {
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
   ProposalPricingBreakdownBlock,
+  ProposalFlightLegsList,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
 import {
@@ -194,7 +197,7 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
                       {f.flight_number ? `· ${f.flight_number}` : ""}
                     </span>
                     <span className="text-xs font-bold px-3 py-1 rounded-full p-surface-brand-soft border p-border-brand p-text-brand">
-                      {(f as any).type === "return" ? "Volta" : "Confirmado"}
+                      {(f as any).type === "return" ? "Volta" : "Ida"}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
@@ -221,6 +224,7 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
                       </p>
                     </div>
                   </div>
+                  <ProposalFlightLegsList legs={(f as any).legs} formatDateFn={formatDate} />
                 </div>
               ))}
             </div>
@@ -558,6 +562,11 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
               theme={theme}
               formatCurrency={formatCurrency}
               currency={p.currency}
+              raw={raw}
+            />
+            <ProposalExtraServicesCanvasBlock raw={raw} />
+            <ProposalPoliciesCanvasBlock
+              policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
             />
           </section>
         )}

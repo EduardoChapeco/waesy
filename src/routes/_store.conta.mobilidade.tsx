@@ -70,7 +70,10 @@ export const Route = createFileRoute("/_store/conta/mobilidade")({
           listCustomerMobilityRequests().catch(() => []),
           getMyCourierApplicationStatus().catch(() => null),
           getMyCourierProfile().catch(() => null),
-          checkCustomerDebtStatus().catch(() => ({ has_debts: false, total_debt_cents: 0, debts: [] })),
+          checkCustomerDebtStatus().catch((debtErr) => {
+            console.error("[loader:_store.conta.mobilidade] Debt check failed:", debtErr);
+            return { has_debts: false, total_debt_cents: 0, debts: [], loadError: true };
+          }),
           listCustomerCaronasAndBusTickets().catch(() => ({ caronaBookings: [], publishedCaronas: [], busTickets: [] })),
         ]);
       return { requests, courierApp, courierProfile, debtStatus, caronasData };

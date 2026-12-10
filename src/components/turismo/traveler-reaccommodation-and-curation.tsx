@@ -26,6 +26,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import { calculateTripCancellationPenalties } from "@/lib/travel/cancellation-penalty-calculator";
+import {
+  buildRegulatoryPropagationPayload,
+  detectTripRegulatoryRequirements,
+} from "@/lib/travel/destination-regulatory-intelligence";
 import { updateChangeCaseWorkflow } from "@/services/travel-reaccommodation.functions";
 import {
   updateTravelerPortalOperationalItemFn,
@@ -463,13 +467,53 @@ export function DepartureDayVisualChecklistBanner({
 export function TravelerOperationalPreBoardingSection({
   tripId,
   portalContent,
+  destination,
+  flights,
+  departureDate,
+  paxCount = 2,
+  stayDays = 7,
 }: {
   tripId: string;
   portalContent?: Record<string, any> | null;
+  destination?: string | null;
+  flights?: any[] | null;
+  departureDate?: string | null;
+  paxCount?: number;
+  stayDays?: number;
 }) {
   const [localPortal, setLocalPortal] = useState<Record<string, any>>(portalContent || {});
-  const extraFees = Array.isArray(localPortal.extra_fees) ? localPortal.extra_fees : [];
-  const procedures = Array.isArray(localPortal.required_procedures) ? localPortal.required_procedures : [];
+  const autoPayload = useMemo(() => {
+    if (!destination && (!Array.isArray(flights) || flights.length === 0)) {
+      return { extraFees: [], requiredProcedures: [] };
+    }
+    const report = detectTripRegulatoryRequirements({
+      destination,
+      flights,
+      stayDays,
+      paxCount,
+      departureDate,
+    });
+    return buildRegulatoryPropagationPayload(report, {
+      paxCount,
+      stayDays,
+      departureDate,
+    });
+  }, [destination, flights, stayDays, paxCount, departureDate]);
+
+  const savedExtraFees = Array.isArray(localPortal.extra_fees) ? localPortal.extra_fees : [];
+  const savedExtraIds = new Set(savedExtraFees.map((f: any) => f?.id).filter(Boolean));
+  const extraFees = [
+    ...savedExtraFees,
+    ...autoPayload.extraFees.filter((f) => !savedExtraIds.has(f.id)),
+  ];
+
+  const savedProcedures = Array.isArray(localPortal.required_procedures) ? localPortal.required_procedures : [];
+  const savedProcIds = new Set(savedProcedures.map((p: any) => p?.id).filter(Boolean));
+  const procedures = [
+    ...savedProcedures,
+    ...autoPayload.requiredProcedures.filter((p) => !savedProcIds.has(p.id)),
+  ];
+
   const meetings = Array.isArray(localPortal.trip_meetings) ? localPortal.trip_meetings : [];
 
   if (extraFees.length === 0 && procedures.length === 0 && meetings.length === 0) {
@@ -507,6 +551,23 @@ export function TravelerOperationalPreBoardingSection({
       toast.success("Procedimento enviado para validação da agência!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar procedimento.");
+    }
+  };
+
+  const handleMarkExtraFeePaid = async (itemId: string) => {
+    try {
+      await updateTravelerPortalOperationalItemFn({
+        data: { tripId, action: "submit_extra_fee_proof", itemId },
+      });
+      setLocalPortal((prev) => ({
+        ...prev,
+        extra_fees: (prev.extra_fees || []).map((f: any) =>
+          f.id === itemId ? { ...f, status: "paid" } : f,
+        ),
+      }));
+      toast.success("Pagamento da taxa registrado!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar pagamento da taxa.");
     }
   };
 
@@ -632,22 +693,53 @@ export function TravelerOperationalPreBoardingSection({
             {extraFees.map((fee: any, idx: number) => (
               <div
                 key={fee.id || idx}
-                className="p-3 rounded-lg border border-border/70 bg-muted/20 flex items-center justify-between gap-2"
+                className="p-3 rounded-lg border border-border/70 bg-muted/20 flex items-start justify-between gap-2"
               >
-                <div className="space-y-1">
-                  <span className="font-bold text-foreground block">{fee.title}</span>
-                  <span className="text-muted-foreground">
-                    {fee.payer === "agency" ? "Incluso / Agência" : "Responsabilidade Viajante"}
-                    {fee.due_date ? ` · Venc: ${fee.due_date}` : ""}
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-foreground">{fee.title}</span>
+                    {fee.airport_iata && (
+                      <Badge variant="outline" className="text-2xs">
+                        Escala {fee.airport_iata}
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="text-muted-foreground block">
+                    {fee.payer === "agency" ? "Incluso / Agência" : "Pago diretamente no local / online"}
+                    {fee.due_date ? ` · Prazo: ${fee.due_date}` : ""}
                   </span>
+                  {fee.official_url && (
+                    <a
+                      href={fee.official_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-primary hover:underline font-medium min-h-11 py-1"
+                    >
+                      <span>Portal Oficial</span>
+                      <ExternalLink className="size-3" />
+                    </a>
+                  )}
                 </div>
-                <div className="text-right space-y-1">
+                <div className="text-right space-y-1 shrink-0">
                   <span className="font-mono font-bold text-foreground block">
-                    {formatMoney(fee.amount_cents || 0)}
+                    {Number(fee.amount_cents || 0) > 0
+                      ? formatMoney(fee.amount_cents)
+                      : fee.approximate_text || "Variável"}
                   </span>
                   <Badge variant={fee.status === "paid" ? "default" : "secondary"} className="text-2xs">
                     {fee.status === "paid" ? "Pago" : "Pendente"}
                   </Badge>
+                  {fee.status !== "paid" && fee.id && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleMarkExtraFeePaid(fee.id)}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Já Paguei
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
@@ -1227,7 +1319,13 @@ export function AppTravelerFullTripDialog({
                 voucherUrl={trip.voucher_url}
                 officialDocuments={docs}
               />
-              <TravelerOperationalPreBoardingSection tripId={trip.id} portalContent={portalContent} />
+              <TravelerOperationalPreBoardingSection
+                tripId={trip.id}
+                portalContent={portalContent}
+                destination={trip.destination || trip.title || null}
+                flights={flights}
+                departureDate={trip.departure_date || null}
+              />
             </div>
           )}
 

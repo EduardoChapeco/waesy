@@ -64,6 +64,7 @@ import {
 } from "@/components/turismo/trip-policies-and-penalty-modal";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
 import { AppTravelerFullTripDialog } from "@/components/turismo/traveler-reaccommodation-and-curation";
+import { ProposalRegulatoryNoticesSection } from "@/components/tourism/shared/ProposalRegulatoryNoticesSection";
 
 export interface AppClientPortalTabProps {
   storeId: string;
@@ -764,6 +765,13 @@ export function AppClientPortalTab({
               </article>
             ))}
           </div>
+          )}
+          {data.appointments.length > 0 && primaryNicheId && primaryNicheId !== "tourism" && (
+            <ProposalRegulatoryNoticesSection
+              nicheId={primaryNicheId}
+              destination={null}
+              departureDate={data.appointments[0]?.scheduled_at || null}
+            />
           )}
         </section>
       )}

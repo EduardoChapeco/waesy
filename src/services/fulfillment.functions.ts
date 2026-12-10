@@ -14,7 +14,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, getSSRClient } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 
 // ---------------------------------------------------------------------------
 // Shipment status enum
@@ -47,14 +47,10 @@ function resolveTrackingUrl(code: string, providedUrl?: string): string {
  */
 async function requireStaffAccess(): Promise<string> {
  const identity = await getServerIdentity();
-
- if (
- !identity.store_id ||
- !["owner", "admin", "manager", "logistics", "operator"].includes(identity.role)
- ) {
- throw new Error("Acesso negado. Permissão insuficiente.");
+ assertStoreAccess(identity, [...STAFF_ROLES, "logistics", "operator"]);
+ if (!identity.store_id) {
+ throw new Error("Acesso negado. Nenhuma loja ativa selecionada.");
  }
-
  return identity.store_id;
 }
 
@@ -66,6 +62,7 @@ export async function _listShipments(filters?: {
  status?: (typeof SHIPMENT_STATUS_VALUES)[number];
  orderId?: string;
 }) {
+ const store_id = await requireStaffAccess();
  const db = getServerClient();
 
  let query = db
@@ -77,6 +74,7 @@ export async function _listShipments(filters?: {
  orders ( id, public_token, customer_snapshot, total_cents )
  `,
  )
+ .eq("store_id", store_id)
  .order("created_at", { ascending: false });
 
  if (filters?.status) {
@@ -92,6 +90,7 @@ export async function _listShipments(filters?: {
 }
 
 export async function _getShipmentById(id: string) {
+ const store_id = await requireStaffAccess();
  const db = getServerClient();
  const { data, error } = await db
  .from("shipments")
@@ -101,6 +100,7 @@ export async function _getShipmentById(id: string) {
  `,
  )
  .eq("id", id)
+ .eq("store_id", store_id)
  .single();
  if (error) throw new Error("Envio não encontrado.");
  return data;
@@ -234,6 +234,7 @@ export async function _updateShipmentTracking(input: {
 }
 
 export async function _listPendingFulfillment() {
+ const store_id = await requireStaffAccess();
  const db = getServerClient();
 
  // Orders that are paid or in processing state but have no shipment yet
@@ -246,6 +247,7 @@ export async function _listPendingFulfillment() {
  order_items ( id, product_title, variant_sku, qty, unit_price_cents )
  `,
  )
+ .eq("store_id", store_id)
  .in("status", ["paid", "processing", "ready_for_pickup"])
  .order("created_at", { ascending: true });
 
@@ -258,6 +260,7 @@ export async function _listPendingFulfillment() {
  const { data: shipped } = await db
  .from("shipments")
  .select("order_id")
+ .eq("store_id", store_id)
  .in("order_id", orderIds)
  .in("status", ["in_transit", "out_for_delivery", "delivered"]);
 

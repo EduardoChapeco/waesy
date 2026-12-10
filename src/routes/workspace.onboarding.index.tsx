@@ -312,13 +312,18 @@ export default function WorkspaceOnboardingPage() {
       </header>
 
       {/* ── 2. IMPORTAÇÃO DE DADOS VIA SITE OU PERFIL PÚBLICO ── */}
-      <MagicOnboardingCard />
+      <MagicOnboardingCard
+        storeId={onboarding.storeId}
+        onSuccess={() => {
+          void router.invalidate();
+        }}
+      />
 
-      {/* ── 3. LISTA DE ETAPAS DE CONFIGURAÇÃO MANUAL ── */}
-      <div className="space-y-4">
+      {/* ── 3. LISTA DE ETAPAS DE CONFIGURAÇÃO MANUAL AGRUPADA POR FASE ── */}
+      <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h2 className="text-base font-semibold text-foreground">{niche.stepsSectionTitle}</h2>
-          <span className="text-xs text-muted-foreground">Ordem recomendada</span>
+          <span className="text-xs text-muted-foreground">Ordem recomendada por fase</span>
         </div>
 
         {(onboarding.steps || []).length === 0 ? (
@@ -326,85 +331,144 @@ export default function WorkspaceOnboardingPage() {
             Nenhuma etapa pendente encontrada para este perfil.
           </div>
         ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {(onboarding.steps || []).map((step: any) => {
-            const Icon =
-              (step.iconKey && stepIconByKey[step.iconKey]) ||
-              categoryIcons[step.category] ||
-              Sliders;
-            const isDone = step.status === "completed";
-            const isError = step.status === "technical_error";
-            const parsedTarget = parseOnboardingTargetRoute(step.targetRoute);
+          (() => {
+            const PHASE_ORDER: Array<{ key: string; title: string }> = [
+              { key: "fundamentos", title: "Fundamentos da Empresa" },
+              { key: "operacao", title: "Operação & Regras" },
+              { key: "catalogo", title: "Catálogo & Ofertas" },
+              { key: "vendas", title: "Regras Comerciais B2B" },
+              { key: "conversao", title: "Primeiras Vendas" },
+              { key: "divulgacao", title: "Divulgação & App" },
+            ];
+            const stepsList = (onboarding.steps || []) as any[];
+            const grouped = PHASE_ORDER.map((phase) => ({
+              ...phase,
+              items: stepsList.filter((s) => s.category === phase.key),
+            })).filter((g) => g.items.length > 0);
+            const otherItems = stepsList.filter(
+              (s) => !PHASE_ORDER.some((p) => p.key === s.category),
+            );
+            if (otherItems.length > 0) {
+              grouped.push({ key: "outros", title: "Etapas Adicionais", items: otherItems });
+            }
 
             return (
-              <div
-                key={step.id}
-                className={`p-5 rounded-2xl border transition-colors flex flex-col justify-between gap-4 ${
-                  isError
-                    ? "bg-card border-destructive/40"
-                    : isDone
-                      ? "bg-card border-border/50"
-                      : "bg-card border-border/80 hover:border-primary/40"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        isError
-                          ? "bg-destructive/10 text-destructive"
-                          : isDone
-                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                            : "bg-muted text-foreground"
-                      }`}
-                    >
-                      {isError ? (
-                        <AlertCircle className="size-5" />
-                      ) : isDone ? (
-                        <CheckCircle2 className="size-5" />
-                      ) : (
-                        <Icon className="size-5" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="font-semibold text-sm text-foreground">{step.label}</h4>
-                      <p className="text-xs text-muted-foreground leading-relaxed mt-1">
-                        {step.description}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge
-                    variant={isError ? "destructive" : isDone ? "secondary" : "outline"}
-                    className={`text-xs shrink-0 rounded-xl ${
-                      isDone ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-transparent font-medium" : ""
-                    }`}
-                  >
-                    {isError ? "Erro" : isDone ? "Concluído" : "Pendente"}
-                  </Badge>
-                </div>
+              <div className="space-y-6">
+                {grouped.map((group) => {
+                  const groupDone = group.items.filter((s) => s.status === "completed").length;
+                  return (
+                    <section key={group.key} className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-border/40 pb-2">
+                        <h3 className="text-sm font-semibold text-foreground">{group.title}</h3>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {groupDone} de {group.items.length}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {group.items.map((step: any) => {
+                          const Icon =
+                            (step.iconKey && stepIconByKey[step.iconKey]) ||
+                            categoryIcons[step.category] ||
+                            Sliders;
+                          const isDone = step.status === "completed";
+                          const isPartial = step.status === "partially_configured";
+                          const isLocked = step.status === "locked";
+                          const isError = step.status === "technical_error";
+                          const parsedTarget = parseOnboardingTargetRoute(step.targetRoute);
 
-                <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/40">
-                  <span className="text-xs text-muted-foreground truncate">
-                    {isError
-                      ? step.details || "Falha ao verificar no banco"
-                      : step.details || (isDone ? "Configurado" : "Requer preenchimento")}
-                  </span>
-                  <Button
-                    asChild
-                    variant={isDone ? "ghost" : "outline"}
-                    size="sm"
-                    className="h-11 min-h-11 px-4 text-xs font-semibold gap-1 rounded-lg shrink-0"
-                  >
-                    <Link to={parsedTarget.to as any} search={parsedTarget.search as any}>
-                      <span>{isDone ? "Revisar" : "Configurar"}</span>
-                      <ChevronRight className="size-4" />
-                    </Link>
-                  </Button>
-                </div>
+                          return (
+                            <div
+                              key={step.id}
+                              className={`p-5 rounded-2xl border transition-colors flex flex-col justify-between gap-4 ${
+                                isError
+                                  ? "bg-card border-destructive/40"
+                                  : isDone
+                                    ? "bg-card border-border/50"
+                                    : isPartial
+                                      ? "bg-card border-warning/40"
+                                      : "bg-card border-border/80 hover:border-primary/40"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div
+                                    className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                      isError
+                                        ? "bg-destructive/10 text-destructive"
+                                        : isDone
+                                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                          : isPartial
+                                            ? "bg-warning/10 text-warning"
+                                            : "bg-muted text-foreground"
+                                    }`}
+                                  >
+                                    {isError ? (
+                                      <AlertCircle className="size-5" />
+                                    ) : isDone ? (
+                                      <CheckCircle2 className="size-5" />
+                                    ) : isPartial ? (
+                                      <Clock className="size-5" />
+                                    ) : (
+                                      <Icon className="size-5" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <h4 className="font-semibold text-sm text-foreground">{step.label}</h4>
+                                    <p className="text-xs text-muted-foreground leading-relaxed mt-1">
+                                      {step.description}
+                                    </p>
+                                  </div>
+                                </div>
+                                <Badge
+                                  variant={isError ? "destructive" : isDone ? "secondary" : "outline"}
+                                  className={`text-xs shrink-0 rounded-xl ${
+                                    isDone
+                                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-transparent font-medium"
+                                      : isPartial
+                                        ? "bg-warning/10 text-warning border-warning/30 font-medium"
+                                        : ""
+                                  }`}
+                                >
+                                  {isError
+                                    ? "Erro"
+                                    : isDone
+                                      ? "Concluído"
+                                      : isPartial
+                                        ? "Parcial"
+                                        : isLocked
+                                          ? "Bloqueado"
+                                          : "Pendente"}
+                                </Badge>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/40">
+                                <span className="text-xs text-muted-foreground truncate">
+                                  {isError
+                                    ? step.details || "Falha ao verificar no banco"
+                                    : step.details || (isDone ? "Configurado" : "Requer preenchimento")}
+                                </span>
+                                <Button
+                                  asChild
+                                  variant={isDone ? "ghost" : "outline"}
+                                  size="sm"
+                                  className="h-11 min-h-11 px-4 text-xs font-semibold gap-1 rounded-lg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Link to={parsedTarget.to as any} search={parsedTarget.search as any}>
+                                    <span>{isDone ? "Revisar" : isPartial ? "Completar" : "Configurar"}</span>
+                                    <ChevronRight className="size-4" />
+                                  </Link>
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             );
-          })}
-        </div>
+          })()
         )}
       </div>
     </div>

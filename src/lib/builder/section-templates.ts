@@ -1921,6 +1921,58 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  ],
  },
 
+ landing_inline_statement_tpl: {
+ id: "landing_inline_statement_tpl",
+ name: "Declaração com Pílulas de Mídia",
+ description: "Frase editorial com imagens em pílula inline e CTA centralizado.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("inline_stmt"),
+ node_type: "composition",
+ block_type: "landing_inline_statement",
+ parent_id: genId("container"),
+ content: {
+ segments: [
+ { text: "Para", imageUrl: "" },
+ { text: "vender mais ou ser encontrado.", imageUrl: "" },
+ ],
+ ctaLabel: "Conhecer agora",
+ ctaHref: "#contato",
+ },
+ },
+ ],
+ },
+
+ landing_alert_modal_tpl: {
+ id: "landing_alert_modal_tpl",
+ name: "Modal de Aviso / Segurança",
+ description: "Pop-up configurável de segurança e recomendações oficiais.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("alert_mod"),
+ node_type: "composition",
+ block_type: "landing_alert_modal",
+ parent_id: genId("container"),
+ content: {
+ enabled: true,
+ title: "Cuidado com possíveis golpes!",
+ subtitle: "Considere estas recomendações:",
+ items: [
+ { title: "Cadastre-se apenas pelos canais oficiais.", imageUrl: "" },
+ ],
+ },
+ },
+ ],
+ },
+
 };
 
 export function getAllTemplates(): SectionTemplate[] {

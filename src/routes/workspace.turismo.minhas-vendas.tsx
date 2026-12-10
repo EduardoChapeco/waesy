@@ -1,4 +1,4 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, isRedirect, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -11,6 +11,7 @@ import { formatMoney } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ErrorState } from "@/components/state/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getAgencySalesAnalyticsDashboardFn,
@@ -24,14 +25,27 @@ import {
 
 export const Route = createFileRoute("/workspace/turismo/minhas-vendas")({
   loader: async () => {
-    const personal = await getMySalesAndCommissionsSummaryFn({ data: {} });
-    let agency = null;
-    if (personal.canInspectAnyAgent) {
-      agency = await getAgencySalesAnalyticsDashboardFn({
-        data: { competenceMonth: personal.competenceMonth },
-      }).catch(() => null);
+    try {
+      const personal = await getMySalesAndCommissionsSummaryFn({ data: {} });
+      let agency = null;
+      if (personal?.canInspectAnyAgent) {
+        agency = await getAgencySalesAnalyticsDashboardFn({
+          data: { competenceMonth: personal.competenceMonth },
+        }).catch(() => null);
+      }
+      return { initialPersonal: personal, initialAgency: agency, loadError: null as string | null };
+    } catch (error: unknown) {
+      if (isRedirect(error)) throw error;
+      console.error("[loader:/workspace/turismo/minhas-vendas]", error);
+      return {
+        initialPersonal: null,
+        initialAgency: null,
+        loadError:
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar suas vendas e premiações comerciais.",
+      };
     }
-    return { initialPersonal: personal, initialAgency: agency };
   },
   component: MySalesAndAgencyDashboardPage,
   errorComponent: MySalesErrorState,
@@ -59,7 +73,7 @@ function MySalesErrorState({ reset }: { reset: () => void }) {
 }
 
 function MySalesAndAgencyDashboardPage() {
-  const { initialPersonal, initialAgency } = Route.useLoaderData();
+  const { initialPersonal, initialAgency, loadError: initialLoadError } = Route.useLoaderData();
 
   const [competenceMonth, setCompetenceMonth] = useState(
     initialPersonal?.competenceMonth ||
@@ -68,6 +82,7 @@ function MySalesAndAgencyDashboardPage() {
   const [selectedAgentId, setSelectedAgentId] = useState<string>("");
   const [personal, setPersonal] = useState(initialPersonal);
   const [agency, setAgency] = useState(initialAgency);
+  const [loadError, setLoadError] = useState<string | null>(initialLoadError || null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState(
     initialPersonal?.canInspectAnyAgent ? "agencia" : "consultor",
@@ -78,6 +93,7 @@ function MySalesAndAgencyDashboardPage() {
   const reloadData = useCallback(
     async (month = competenceMonth, agentId = selectedAgentId) => {
       setLoading(true);
+      setLoadError(null);
       try {
         const nextPersonal = await getMySalesAndCommissionsSummaryFn({
           data: {
@@ -86,14 +102,16 @@ function MySalesAndAgencyDashboardPage() {
           },
         });
         setPersonal(nextPersonal);
-        if (nextPersonal.canInspectAnyAgent) {
+        if (nextPersonal?.canInspectAnyAgent) {
           const nextAgency = await getAgencySalesAnalyticsDashboardFn({
             data: { competenceMonth: month },
           }).catch(() => null);
           setAgency(nextAgency);
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Erro ao atualizar vendas.");
+        const msg = err instanceof Error ? err.message : "Erro ao atualizar vendas.";
+        setLoadError(msg);
+        toast.error(msg);
       } finally {
         setLoading(false);
       }
@@ -104,7 +122,8 @@ function MySalesAndAgencyDashboardPage() {
   useEffect(() => {
     setPersonal(initialPersonal);
     setAgency(initialAgency);
-  }, [initialPersonal, initialAgency]);
+    setLoadError(initialLoadError || null);
+  }, [initialPersonal, initialAgency, initialLoadError]);
 
   const handlePayAgentOffPayroll = async (agentRow: any) => {
     if (!agentRow?.unpaidEligibleSheetIds?.length) return;
@@ -127,7 +146,7 @@ function MySalesAndAgencyDashboardPage() {
       await reloadData(competenceMonth, selectedAgentId);
       setActiveReceipt(res.receipt);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao emitir recibo por fora.");
+      toast.error(err instanceof Error ? err.message : "Erro ao emitir recibo de premiação.");
     } finally {
       setIssuingForAgent(null);
     }
@@ -142,6 +161,18 @@ function MySalesAndAgencyDashboardPage() {
   const receipts = personal?.receipts || [];
   const personalEligibleCents =
     (summary?.eligibleAwardCents || 0) + (summary?.approvedAwardCents || 0);
+
+  if (!personal) {
+    return (
+      <div className="px-0 sm:px-6 py-4 sm:py-6 space-y-6 w-full">
+        <ErrorState
+          title="Não foi possível carregar suas vendas"
+          description={loadError || "Verifique sua sessão ou tente atualizar os dados."}
+          onRetry={() => void reloadData(competenceMonth, selectedAgentId)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="px-0 sm:px-6 py-4 sm:py-6 space-y-6 w-full motion-reduce:transition-none">
@@ -187,7 +218,7 @@ function MySalesAndAgencyDashboardPage() {
             </TabsTrigger>
           )}
           <TabsTrigger value="consultor" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            {selectedAgentId ? personal.agent.name : "Minhas Vendas"}
+            {selectedAgentId ? personal?.agent?.name || "Consultor" : "Minhas Vendas"}
           </TabsTrigger>
           <TabsTrigger value="recibos" className="h-11 min-h-11 px-4 text-xs font-semibold">
             <span>Recibos</span>

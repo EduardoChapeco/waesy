@@ -182,7 +182,7 @@ export const CATEGORY_TREE: CategoryDefinition[] = [
  icon: Star,
  subcategories: [
  { id: "social_reviews", label: "Depoimentos", templateIds: ["testimonial_carousel"] },
- { id: "social_conversion", label: "Conversão & Landings", templateIds: ["landing_split_highlight_tpl", "landing_wave_dual_tpl", "landing_platform_tabs_tpl", "landing_process_timeline_tpl"] },
+ { id: "social_conversion", label: "Conversão & Landings", templateIds: ["landing_split_highlight_tpl", "landing_wave_dual_tpl", "landing_platform_tabs_tpl", "landing_process_timeline_tpl", "landing_inline_statement_tpl", "landing_alert_modal_tpl"] },
  { id: "social_news", label: "Captura de Leads", templateIds: ["newsletter_capture"] },
  ],
  },

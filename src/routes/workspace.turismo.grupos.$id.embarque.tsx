@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
@@ -61,6 +62,8 @@ function GroupTourBoardingPage() {
  const [scheduledTime, setScheduledTime] = useState("05:30");
  const [address, setAddress] = useState("");
  const [submittingPoint, setSubmittingPoint] = useState(false);
+ const [pointToDeleteId, setPointToDeleteId] = useState<string | null>(null);
+ const [deletingPoint, setDeletingPoint] = useState(false);
 
  const reload = async () => {
  if (!storeId || !tour.id) return;
@@ -123,14 +126,22 @@ function GroupTourBoardingPage() {
  }
  };
 
- const handleDeletePoint = async (pointId: string) => {
- if (!window.confirm("Deseja excluir este ponto de embarque?")) return;
+ const handleDeletePoint = (pointId: string) => {
+ setPointToDeleteId(pointId);
+ };
+
+ const confirmDeletePoint = async () => {
+ if (!pointToDeleteId) return;
+ setDeletingPoint(true);
  try {
- await deleteTourBoardingPoint({ data: { store_id: storeId, point_id: pointId } });
+ await deleteTourBoardingPoint({ data: { store_id: storeId, point_id: pointToDeleteId } });
  toast.success("Ponto de embarque removido");
+ setPointToDeleteId(null);
  reload();
  } catch (err: any) {
  toast.error(err?.message || "Erro ao remover ponto");
+ } finally {
+ setDeletingPoint(false);
  }
  };
 
@@ -596,6 +607,34 @@ function GroupTourBoardingPage() {
      </SheetFooter>
    </SheetContent>
  </Sheet>
+
+ <AlertDialog open={Boolean(pointToDeleteId)} onOpenChange={(open) => { if (!open && !deletingPoint) setPointToDeleteId(null); }}>
+   <AlertDialogContent className="max-w-md rounded-lg p-6 border-border">
+     <AlertDialogHeader>
+       <AlertDialogTitle className="text-base font-bold">
+         Excluir ponto de embarque?
+       </AlertDialogTitle>
+       <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+         O ponto será removido da programação logística deste grupo.
+       </AlertDialogDescription>
+     </AlertDialogHeader>
+     <AlertDialogFooter className="mt-4 gap-2">
+       <AlertDialogCancel disabled={deletingPoint} className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold">
+         Cancelar
+       </AlertDialogCancel>
+       <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco teclado nativo" expiry:"2027-12-31" */
+         onClick={(e) => {
+           e.preventDefault();
+           void confirmDeletePoint();
+         }}
+         disabled={deletingPoint}
+         className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+       >
+         {deletingPoint ? "Excluindo..." : "Excluir Ponto"}
+       </AlertDialogAction>
+     </AlertDialogFooter>
+   </AlertDialogContent>
+ </AlertDialog>
     </div>
   );
 }

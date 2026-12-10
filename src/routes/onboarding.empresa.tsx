@@ -15,7 +15,6 @@ import {
   Car,
   Home,
   Wrench,
-  Truck,
   Ticket,
   Scale,
   Calendar,
@@ -35,6 +34,11 @@ import {
   registerEnterpriseOnboardingFn,
   ensureEnterpriseTitularSessionFn,
 } from "@/services/enterprise-onboarding.functions";
+import {
+  listSellableNicheSystems,
+  tryResolveUnifiedNicheId,
+  type UnifiedNicheId,
+} from "@/lib/niches/niche-ssot";
 import { FastCompanyOnboarding } from "@/components/onboarding/fast-company-onboarding";
 import { useCompanyAutofill } from "@/hooks/use-company-autofill";
 import { OnboardingMapPicker } from "@/components/onboarding/onboarding-map-picker";
@@ -88,93 +92,43 @@ export const Route = createFileRoute("/onboarding/empresa")({
   component: EnterpriseOnboardingPage,
 });
 
-const NICHE_OPTIONS = [
-  {
-    id: "turismo",
-    label: "Turismo & Viagens",
-    description: "Pacotes, passagens, hotelaria, cotação e propostas digitais.",
-    icon: Compass,
-  },
-  {
-    id: "gastronomia",
-    label: "Gastronomia & Restaurantes",
-    description: "Cardápio digital, mesas, comandas, cozinha e entrega local.",
-    icon: UtensilsCrossed,
-  },
-  {
-    id: "varejo",
-    label: "Comércio & Varejo",
-    description: "Catálogo com grades, PDV ágil, controle de estoque e vitrine.",
-    icon: ShoppingBag,
-  },
-  {
-    id: "eventos",
-    label: "Eventos & Ingressos",
-    description: "Lotes de ingressos, check-in QR na portaria e promoters.",
-    icon: Ticket,
-  },
-  {
-    id: "servicos",
-    label: "Prestação de Serviços",
-    description: "Ordens de serviço, contratos digitais, equipe e orçamentos.",
-    icon: Wrench,
-  },
-  {
-    id: "beleza_clinica",
-    label: "Saúde, Beleza & Estética",
-    description: "Agendamentos, prontuário, salas e gestão de profissionais.",
-    icon: Calendar,
-  },
-  {
-    id: "juridico",
-    label: "Advocacia & Jurídico",
-    description: "Gestão de casos, prazos, documentos e honorários.",
-    icon: Scale,
-  },
-  {
-    id: "mercado",
-    label: "Supermercados & Mercearias",
-    description: "PDV de caixa rápido, produtos pesáveis por balança e lotes.",
-    icon: Store,
-  },
-  {
-    id: "b2b_distribuidora",
-    label: "Atacado & Distribuidora",
-    description: "Tabelas de preço por CNPJ, lotes mínimos e rotas de campo.",
-    icon: Truck,
-  },
-  {
-    id: "veiculos",
-    label: "Oficinas & Veículos",
-    description: "Ordens de serviço por placa, pátio, peças e concessionária.",
-    icon: Car,
-  },
-  {
-    id: "imoveis",
-    label: "Imobiliária & Locação",
-    description: "Portfólio de imóveis, vistorias fotográficas e contratos.",
-    icon: Home,
-  },
-];
+const NICHE_ICON_MAP: Partial<Record<UnifiedNicheId, typeof Store>> = {
+  tourism: Compass,
+  gastronomy: UtensilsCrossed,
+  retail: ShoppingBag,
+  events: Ticket,
+  services: Wrench,
+  beauty_salon: Calendar,
+  barbershop: Calendar,
+  aesthetics_clinic: Calendar,
+  healthcare: Calendar,
+  dental: Calendar,
+  psychology: Calendar,
+  vet_petshop: Calendar,
+  law_firm: Scale,
+  accounting: Scale,
+  market_perishables: Store,
+  pharmacy: Store,
+  automotive: Car,
+  real_estate: Home,
+  education: Building2,
+  organizations: Building2,
+};
+
+const NICHE_OPTIONS = listSellableNicheSystems().map((spec) => ({
+  id: spec.id,
+  label: spec.label,
+  description: spec.description,
+  icon: NICHE_ICON_MAP[spec.id] || Store,
+}));
 
 function mapInitialVerticalToNicheOption(rawVerticalOrSegment?: string | null): string {
   const clean = String(rawVerticalOrSegment || "").trim().toLowerCase();
-  if (!clean) return "turismo";
-  if (clean === "pro" || clean === "waesy_bundle_pro" || clean === "waesy_studio") return "servicos";
-  if (clean === "talk" || clean === "atendimento" || clean === "chat") return "servicos";
-  if (clean === "copilot" || clean === "waesy_copilot" || clean === "ia") return "servicos";
-  if (clean === "turis" || clean === "tourism" || clean === "turismo") return "turismo";
-  if (clean === "wider" || clean === "tableway" || clean === "gastronomy" || clean === "gastronomia") return "gastronomia";
-  if (clean === "eventio" || clean === "passhub" || clean === "events" || clean === "eventos") return "eventos";
-  if (clean === "juris" || clean === "lexcloud" || clean === "law_firm" || clean === "juridico") return "juridico";
-  if (clean === "wowbook" || clean === "beauty_salon" || clean === "healthcare" || clean === "beleza_clinica") return "beleza_clinica";
-  if (clean === "mercado" || clean === "supermercado") return "mercado";
-  if (clean === "store" || clean === "varejo" || clean === "retail" || clean === "lojas") return "varejo";
-  if (clean === "autocenter" || clean === "oficinas" || clean === "automotive" || clean === "veiculos") return "veiculos";
-  if (clean === "imobiliaria" || clean === "imoveis" || clean === "real_estate") return "imoveis";
-  if (clean === "b2b_distribuidora") return "b2b_distribuidora";
-  if (clean === "signflow" || clean === "talentlink" || clean === "omnipage" || clean === "services" || clean === "servicos") return "servicos";
-  return "turismo";
+  if (!clean) return "tourism";
+  if (clean === "pro" || clean === "waesy_bundle_pro" || clean === "waesy_studio") return "services";
+  if (clean === "talk" || clean === "atendimento" || clean === "chat") return "services";
+  if (clean === "copilot" || clean === "waesy_copilot" || clean === "ia") return "services";
+  return tryResolveUnifiedNicheId(clean) || "tourism";
 }
 
 function EnterpriseOnboardingPage() {

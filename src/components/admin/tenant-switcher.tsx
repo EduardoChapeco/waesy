@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { setTenantContext } from "@/services/identity.functions";
+import { purgeAllClientCaches } from "@/lib/cache";
 import type { ServerIdentity } from "@/lib/identity-core";
 
 interface TenantSwitcherProps {
@@ -26,8 +27,8 @@ export function TenantSwitcher({ identity }: TenantSwitcherProps) {
  mutationFn: async (store_id: string | null) => {
  return setTenantContext({ data: { store_id } });
  },
- onSuccess: () => {
- queryClient.clear();
+ onSuccess: async () => {
+ await purgeAllClientCaches({ router, queryClient, fullSignOut: false });
  router.invalidate();
  setOpen(false);
  },

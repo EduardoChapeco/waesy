@@ -118,7 +118,7 @@ export function EmployeeCommercialProfilePanel({
       await loadData();
       setActiveReceipt(res.receipt);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao gerar recibo por fora.");
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar recibo de premiação.");
     } finally {
       setSubmitting(false);
     }
@@ -311,7 +311,7 @@ export function EmployeeCommercialProfilePanel({
                     <td className="px-3 py-2">
                       <Badge variant={sale.agent_commission_status === "paid" ? "secondary" : "outline"}>
                         {sale.agent_commission_status === "paid"
-                          ? "Pago Por Fora"
+                          ? "Premiação Paga"
                           : sale.agent_commission_status === "eligible"
                             ? "Liberado"
                             : "Aguardando"}
@@ -371,7 +371,7 @@ export function EmployeeCommercialProfilePanel({
       <Dialog open={payoutOpen} onOpenChange={setPayoutOpen}>
         <DialogContent className="pt-safe-modal">
           <DialogHeader>
-            <DialogTitle>Emitir Recibo de Premiação Por Fora</DialogTitle>
+            <DialogTitle>Emitir Recibo de Premiação</DialogTitle>
             <DialogDescription>
               Liquida {eligibleSheets.length} venda(s) elegível(is) totalizando{" "}
               {formatMoney(data.eligibleAwardCents)} sem inclusão na folha CLT.
@@ -387,7 +387,7 @@ export function EmployeeCommercialProfilePanel({
                 onChange={(e) => setPayoutNature(e.target.value as any)}
               >
                 <option value="premiacao_variavel_por_fora">
-                  Premiação Variável Por Fora (Comercial)
+                  Premiação Variável por Desempenho (Comercial)
                 </option>
                 <option value="bonus_meta">Bonificação por Alcance de Meta</option>
                 <option value="comissao_sobre_recebimento">Comissão sobre Recebimento</option>
@@ -446,7 +446,7 @@ export function EmployeeCommercialProfilePanel({
               onClick={handleEmitOffPayrollReceipt}
             >
               {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin motion-reduce:animate-none" />}
-              Emitir e Pagar Por Fora
+              Emitir e Liquidar Premiação
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, Phone, Mail, Percent, MapPin, Layers, Globe, SlidersHorizontal, Loader2 } from 'lucide-react';
+import { Building2, Plus, Phone, Mail, Percent, MapPin, Layers, Globe, SlidersHorizontal, Loader2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,14 +12,20 @@ import { WorkspaceDashboardSheet, type MetricCardItem } from '@/components/works
 import { toast } from 'sonner';
 import { CrudActionsMenu } from '@/components/ui/crud-actions-menu';
 import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
+import { notifyOnboardingProgressUpdated } from '@/lib/onboarding-sync';
 import {
   listTravelSuppliers,
   createTravelSupplier,
   deleteTravelSupplier,
   getAgencyDefaultChannelMarkupsFn,
   saveAgencyDefaultChannelMarkupsFn,
+  getTravelCommercialPolicyFn,
+  saveTravelCommercialPolicyFn,
+  getTravelDiscountAuditFn,
   type AgencyDefaultChannelMarkupsDTO,
+  type TravelCommercialPolicyDTO,
 } from '@/services/travel-suppliers.functions';
+import { formatMoney } from '@/lib/money';
 import { SUPPLIER_KIND_LABELS, type TravelSupplierDTO } from '@/types/travel-suppliers';
 import { NewSupplierWizard } from '@/components/tourism/suppliers/new-supplier-wizard';
 import { InfotravelIntegrationPanel } from '@/components/admin/infotravel-integration-panel';
@@ -53,6 +59,17 @@ function WorkspaceSuppliersPage() {
    agency_markup_percent: 14,
    corporate_markup_percent: 8,
    fare_pricing_mode: 'net',
+   over_markup_percent: 0,
+ });
+ const [commercialPolicyOpen, setCommercialPolicyOpen] = useState(false);
+ const [isMetricsOpen, setIsMetricsOpen] = useState(false);
+ const [commercialPolicyForm, setCommercialPolicyForm] = useState<TravelCommercialPolicyDTO>({
+   consultant_max_discount_pct: 3,
+   manager_max_discount_pct: 8,
+   min_agency_margin_pct: 5,
+   min_agency_margin_cents: 10000,
+   require_discount_reason: true,
+   allow_pix_supplier_subsidy_without_approval: true,
  });
 
  const { data: suppliers = [], refetch, isLoading } = useQuery({
@@ -64,6 +81,36 @@ function WorkspaceSuppliersPage() {
    queryKey: ['travel-agency-default-channel-markups', storeId],
    queryFn: () => getAgencyDefaultChannelMarkupsFn({ data: storeId ? { store_id: storeId } : undefined }),
    enabled: Boolean(storeId),
+ });
+
+ const { data: commercialPolicy } = useQuery({
+   queryKey: ['travel-commercial-policy', storeId],
+   queryFn: () => getTravelCommercialPolicyFn({ data: storeId ? { store_id: storeId } : undefined }),
+   enabled: Boolean(storeId),
+ });
+
+ const { data: discountAudit } = useQuery({
+   queryKey: ['travel-discount-audit', storeId],
+   queryFn: () => getTravelDiscountAuditFn({ data: storeId ? { store_id: storeId } : undefined }),
+   enabled: Boolean(storeId) && isMetricsOpen,
+ });
+
+ const saveCommercialPolicyMutation = useMutation({
+   mutationFn: (payload: TravelCommercialPolicyDTO) =>
+     saveTravelCommercialPolicyFn({
+       data: {
+         store_id: storeId || undefined,
+         ...payload,
+       },
+     }),
+   onSuccess: () => {
+     toast.success('Política comercial e alçadas de desconto atualizadas.');
+     queryClient.invalidateQueries({ queryKey: ['travel-commercial-policy', storeId] });
+     setCommercialPolicyOpen(false);
+   },
+   onError: (err: any) => {
+     toast.error(err?.message || 'Erro ao salvar política comercial.');
+   },
  });
 
  const savePolicyMutation = useMutation({
@@ -135,6 +182,7 @@ function WorkspaceSuppliersPage() {
  });
  toast.success(`Fornecedor "${s.name}" duplicado!`);
  refetch();
+ void notifyOnboardingProgressUpdated(storeId);
  } catch (err: any) {
  toast.error('Erro ao duplicar fornecedor: ' + err?.message);
  }
@@ -145,12 +193,11 @@ function WorkspaceSuppliersPage() {
  await deleteTravelSupplier({ data: { id } });
  toast.success(`Fornecedor ${name ? name + " " : ""}removido!`);
  refetch();
+ void notifyOnboardingProgressUpdated(storeId);
  } catch (err: any) {
  toast.error('Erro ao remover: ' + err?.message);
  }
  };
-
-  const [isMetricsOpen, setIsMetricsOpen] = useState(false);
 
   const dashboardMetrics: MetricCardItem[] = useMemo(() => [
     {
@@ -181,7 +228,25 @@ function WorkspaceSuppliersPage() {
       icon: Layers,
       color: "purple",
     },
-  ], [suppliers]);
+    ...(discountAudit
+      ? [
+          {
+            title: "Descontos Aplicados",
+            value: formatMoney(discountAudit.total_discount_cents),
+            description: `${discountAudit.proposals_with_discount} propostas · Média ${discountAudit.avg_discount_pct}%`,
+            icon: Percent,
+            color: "amber" as const,
+          },
+          {
+            title: "Absorvido pela Agência",
+            value: formatMoney(discountAudit.agency_funded_discount_cents),
+            description: `Consultor: ${formatMoney(discountAudit.agent_funded_discount_cents)} · Operadora: ${formatMoney(discountAudit.supplier_funded_discount_cents)}`,
+            icon: ShieldCheck,
+            color: "blue" as const,
+          },
+        ]
+      : []),
+  ], [suppliers, discountAudit]);
 
   const supplierTabs = useMemo(() => [
     { id: 'all', label: 'Todos', icon: Building2, count: suppliers.length },
@@ -248,18 +313,39 @@ function WorkspaceSuppliersPage() {
               <Badge variant="outline" className="text-2xs">
                 {agencyDefaultPolicy?.fare_pricing_mode === 'gross'
                   ? 'Comissão Inclusa (Gross)'
-                  : 'Sobre Tarifa Net'}
+                  : agencyDefaultPolicy?.fare_pricing_mode === 'gross_plus_over'
+                    ? `Gross + Over ${agencyDefaultPolicy?.over_markup_percent ?? 0}%`
+                    : 'Sobre Tarifa Net'}
               </Badge>
+              {commercialPolicy && (
+                <span className="text-muted-foreground tabular-nums">
+                  Alçada Desconto: <strong className="text-foreground">até {commercialPolicy.consultant_max_discount_pct}%</strong> (Gerente {commercialPolicy.manager_max_discount_pct}%)
+                </span>
+              )}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={openDefaultPolicyModal}
-              className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 self-start sm:self-auto"
-            >
-              <SlidersHorizontal className="size-4" />
-              <span>Editar Markups Padrão</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (commercialPolicy) setCommercialPolicyForm(commercialPolicy);
+                  setCommercialPolicyOpen(true);
+                }}
+                className="h-11 min-h-11 px-3 text-xs font-semibold gap-2"
+              >
+                <ShieldCheck className="size-4" />
+                <span>Políticas Comerciais</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={openDefaultPolicyModal}
+                className="h-11 min-h-11 px-3 text-xs font-semibold gap-2"
+              >
+                <SlidersHorizontal className="size-4" />
+                <span>Editar Markups Padrão</span>
+              </Button>
+            </div>
           </div>
 
           {isLoading ? (
@@ -403,15 +489,36 @@ function WorkspaceSuppliersPage() {
                 onChange={(e) =>
                   setPolicyForm((prev) => ({
                     ...prev,
-                    fare_pricing_mode: e.target.value as 'net' | 'gross',
+                    fare_pricing_mode: e.target.value as 'net' | 'gross' | 'gross_plus_over',
                   }))
                 }
                 className="w-full h-11 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="net">Sobre Tarifa Net (aplica markup por canal)</option>
                 <option value="gross">Comissão Inclusa / Gross (não soma markup)</option>
+                <option value="gross_plus_over">Gross + Over (preserva comissão e soma Over)</option>
               </select>
             </div>
+
+            {policyForm.fare_pricing_mode === 'gross_plus_over' && (
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Over Padrão sobre Gross (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={policyForm.over_markup_percent ?? 0}
+                  onChange={(e) =>
+                    setPolicyForm((prev) => ({
+                      ...prev,
+                      over_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
@@ -492,6 +599,141 @@ function WorkspaceSuppliersPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Modal: Políticas Comerciais & Alçadas de Desconto */}
+      <Dialog open={commercialPolicyOpen} onOpenChange={setCommercialPolicyOpen}>
+        <DialogContent className="sm:max-w-md p-6 space-y-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-foreground">
+              Políticas Comerciais & Alçadas
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Teto Desconto Consultor (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={commercialPolicyForm.consultant_max_discount_pct}
+                  onChange={(e) =>
+                    setCommercialPolicyForm((prev) => ({
+                      ...prev,
+                      consultant_max_discount_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Teto Desconto Gerente (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={commercialPolicyForm.manager_max_discount_pct}
+                  onChange={(e) =>
+                    setCommercialPolicyForm((prev) => ({
+                      ...prev,
+                      manager_max_discount_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Piso Margem Líquida (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={commercialPolicyForm.min_agency_margin_pct}
+                  onChange={(e) =>
+                    setCommercialPolicyForm((prev) => ({
+                      ...prev,
+                      min_agency_margin_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Piso Margem Mínima (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={Math.round((commercialPolicyForm.min_agency_margin_cents || 0) / 100)}
+                  onChange={(e) =>
+                    setCommercialPolicyForm((prev) => ({
+                      ...prev,
+                      min_agency_margin_cents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-3 text-xs text-foreground cursor-pointer min-h-11">
+              <input
+                type="checkbox"
+                checked={commercialPolicyForm.require_discount_reason}
+                onChange={(e) =>
+                  setCommercialPolicyForm((prev) => ({
+                    ...prev,
+                    require_discount_reason: e.target.checked,
+                  }))
+                }
+                className="size-4 rounded border-input"
+              />
+              <span>Exigir motivo comercial obrigatório ao aplicar desconto</span>
+            </label>
+
+            <label className="flex items-center gap-3 text-xs text-foreground cursor-pointer min-h-11">
+              <input
+                type="checkbox"
+                checked={commercialPolicyForm.allow_pix_supplier_subsidy_without_approval}
+                onChange={(e) =>
+                  setCommercialPolicyForm((prev) => ({
+                    ...prev,
+                    allow_pix_supplier_subsidy_without_approval: e.target.checked,
+                  }))
+                }
+                className="size-4 rounded border-input"
+              />
+              <span>Isentar desconto/PIX subsidiado pela operadora de aprovação gerencial</span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCommercialPolicyOpen(false)}
+                className="h-11 min-h-11"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                onClick={() => saveCommercialPolicyMutation.mutate(commercialPolicyForm)}
+                disabled={saveCommercialPolicyMutation.isPending}
+                className="h-11 min-h-11 font-semibold gap-2"
+              >
+                {saveCommercialPolicyMutation.isPending && (
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                )}
+                <span>Salvar Política</span>
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
  {wizardOpen && (
  <NewSupplierWizard
  isOpen={wizardOpen}
@@ -499,7 +741,10 @@ function WorkspaceSuppliersPage() {
  setWizardOpen(false);
  setEditingSupplier(null);
  }}
- onCreated={refetch}
+ onCreated={() => {
+   refetch();
+   void notifyOnboardingProgressUpdated(storeId);
+ }}
  storeId={storeId}
  initialSupplier={editingSupplier}
  />

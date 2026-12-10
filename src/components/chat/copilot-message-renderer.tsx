@@ -15,6 +15,41 @@ import {
   INTERNAL_ROUTE_MARKDOWN_REGEX,
   validateInternalRoute,
 } from "@/lib/ai/route-validator";
+import { ArtifactChart } from "@/components/chat/artifacts/ArtifactChart";
+import {
+  InlineInteractiveMapBlock,
+  VisualBentoGridBlock,
+  PlaceSpotlightBlock,
+  InlineKpiDashboardBlock,
+  ComparisonMatrixBlock,
+  MediaGalleryBlock,
+} from "@/components/chat/visual-blocks";
+
+const ALLOWED_VISUAL_FENCE_TYPES = new Set([
+  "interactive_map",
+  "visual_bento_grid",
+  "place_spotlight",
+  "kpi_dashboard",
+  "inline_chart",
+  "comparison_matrix",
+  "media_gallery",
+]);
+
+export function parseSafeVisualFenceBlock(
+  rawJson: string,
+): { type: string; data: Record<string, any> } | null {
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const type = String((parsed as any).type || "").trim();
+    if (!ALLOWED_VISUAL_FENCE_TYPES.has(type)) return null;
+    const data = (parsed as any).data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    return { type, data };
+  } catch {
+    return null;
+  }
+}
 
 export function isValidWaesyInternalRoute(rawPath: string | null | undefined): string | null {
   if (!rawPath) return null;
@@ -307,10 +342,42 @@ export function CopilotMessageRenderer({
       );
     },
     code: ({ className: codeClassName, children }: { className?: string; children?: React.ReactNode }) => {
-      const match = /language-(\w+)/.exec(codeClassName || "");
+      const match = /language-([\w-]+)/.exec(codeClassName || "");
       const language = match ? match[1].toLowerCase() : "";
       const rawText = String(children).replace(/\n$/, "");
 
+      if (language === "waesy-visual" || language === "visual") {
+        const visualBlock = parseSafeVisualFenceBlock(rawText);
+        if (visualBlock) {
+          switch (visualBlock.type) {
+            case "interactive_map":
+              return <InlineInteractiveMapBlock data={visualBlock.data as any} />;
+            case "visual_bento_grid":
+              return <VisualBentoGridBlock data={visualBlock.data as any} />;
+            case "place_spotlight":
+              return <PlaceSpotlightBlock data={visualBlock.data as any} />;
+            case "kpi_dashboard":
+              return <InlineKpiDashboardBlock data={visualBlock.data as any} />;
+            case "inline_chart":
+              return (
+                <ArtifactChart
+                  title={String(visualBlock.data.title || "Grafico")}
+                  subtitle={visualBlock.data.subtitle ? String(visualBlock.data.subtitle) : undefined}
+                  chartType={visualBlock.data.chartType || "bar"}
+                  data={Array.isArray(visualBlock.data.data) ? visualBlock.data.data : []}
+                  xKey={visualBlock.data.xKey}
+                  yKey={visualBlock.data.yKey}
+                />
+              );
+            case "comparison_matrix":
+              return <ComparisonMatrixBlock data={visualBlock.data as any} />;
+            case "media_gallery":
+              return <MediaGalleryBlock data={visualBlock.data as any} />;
+            default:
+              break;
+          }
+        }
+      }
       if (language === "lousa" || language === "quadro" || language === "chalkboard" || language === "board") {
         return <BlackboardBlock code={rawText} title="Quadro de Raciocínio & Ideias" />;
       }

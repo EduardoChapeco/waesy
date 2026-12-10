@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Download, Loader2, Save, Share2, Users } from "lucide-react";
 import {
@@ -35,7 +36,7 @@ const BMC_BLOCKS: Array<{
   { key: "revenue_streams", label: "9. Fontes de Receita", subtitle: "Ticket base, combos e recorrência" },
 ];
 
-export type DossierTab = "overview" | "clients" | "canvas";
+export type DossierTab = "overview" | "clients" | "canvas" | "compare";
 
 export interface ViabilityDossierSheetProps {
   open: boolean;
@@ -43,6 +44,7 @@ export interface ViabilityDossierSheetProps {
   activeTab: DossierTab;
   onActiveTabChange: (tab: DossierTab) => void;
   study: ViabilityStudyDTO | null;
+  allStudies?: ViabilityStudyDTO[];
   editableSummary: string;
   onEditableSummaryChange: (value: string) => void;
   editableBmc: ViabilityBusinessModelCanvas | null;
@@ -63,6 +65,7 @@ export function ViabilityDossierSheet({
   activeTab,
   onActiveTabChange,
   study,
+  allStudies = [],
   editableSummary,
   onEditableSummaryChange,
   editableBmc,
@@ -76,7 +79,12 @@ export function ViabilityDossierSheet({
   isExportingPdf,
   onShareWhatsApp,
 }: ViabilityDossierSheetProps) {
+  const [compareStudyId, setCompareStudyId] = useState<string>("");
   if (!study) return null;
+
+  const comparableStudies = allStudies.filter((s) => s.id !== study.id);
+  const compareTarget =
+    comparableStudies.find((s) => s.id === compareStudyId) || comparableStudies[0] || null;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -186,6 +194,11 @@ export function ViabilityDossierSheet({
                 <TabsTrigger value="canvas" className="text-xs font-semibold">
                   Canvas & SWOT
                 </TabsTrigger>
+                {comparableStudies.length > 0 && (
+                  <TabsTrigger value="compare" className="text-xs font-semibold">
+                    Comparar A/B
+                  </TabsTrigger>
+                )}
               </TabsList>
 
               {/* ── ABA 1: VISÃO GERAL ── */}
@@ -258,6 +271,25 @@ export function ViabilityDossierSheet({
                       <span>
                         Preço ótimo: {formatBrlFromCents(study.cortex_dynamic_price_cents)}
                       </span>
+                      {study.ibge_cempre?.activeCompanies && (
+                        <span>
+                          CEMPRE: {study.ibge_cempre.activeCompanies.toLocaleString("pt-BR")} empresas
+                          {study.ibge_cempre.salariedStaff
+                            ? ` (${study.ibge_cempre.salariedStaff.toLocaleString("pt-BR")} assalariados)`
+                            : ""}
+                        </span>
+                      )}
+                      {study.platform_demand_telemetry && (
+                        <span>
+                          Loja (30d): {study.platform_demand_telemetry.storeOrdersLast30d} ped. ·{" "}
+                          {study.platform_demand_telemetry.storeLeadsLast30d} leads
+                        </span>
+                      )}
+                      {study.data_completeness && (
+                        <span>
+                          Completude: {study.data_completeness.scorePct}% ({study.data_completeness.level})
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -302,6 +334,90 @@ export function ViabilityDossierSheet({
                               Geocodificação: {study.geocode_source}
                             </p>
                           )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {study.financial_viability && (
+                    <div className="pt-3 border-t border-border/50 space-y-2">
+                      <span className="text-xs font-semibold text-foreground block">
+                        Unit Economics & Retorno Financeiro ({study.operating_model || "hibrido"})
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="p-3 rounded-xl bg-muted/40 space-y-1">
+                          <span className="text-xs text-muted-foreground block">
+                            Margem Contribuição
+                          </span>
+                          <span className="text-sm font-semibold font-mono tabular-nums text-foreground">
+                            {formatBrlFromCents(
+                              study.financial_viability.contributionMarginCents,
+                            )}{" "}
+                            ({study.financial_viability.contributionMarginPct}%)
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-muted/40 space-y-1">
+                          <span className="text-xs text-muted-foreground block">
+                            Equilíbrio Contábil
+                          </span>
+                          <span className="text-sm font-semibold font-mono tabular-nums text-foreground">
+                            {study.financial_viability.realBreakevenOrdersPerMonth} ped./mês
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-muted/40 space-y-1">
+                          <span className="text-xs text-muted-foreground block">
+                            VPL 24m (SELIC {study.financial_viability.selicMonthlyDiscountRatePct}% a.m.)
+                          </span>
+                          <span className="text-sm font-semibold font-mono tabular-nums text-primary">
+                            {formatBrlFromCents(study.financial_viability.npv24MonthsCents)}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-muted/40 space-y-1">
+                          <span className="text-xs text-muted-foreground block">
+                            Payback & LTV/CAC
+                          </span>
+                          <span className="text-sm font-semibold font-mono tabular-nums text-foreground">
+                            {study.financial_viability.paybackMonths !== null
+                              ? `${study.financial_viability.paybackMonths} meses`
+                              : "N/A"}{" "}
+                            · {study.financial_viability.ltvToCacRatio}x
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {(study.neighborhood_flow || study.innovation_experience) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      {study.neighborhood_flow && (
+                        <div className="p-3 rounded-xl bg-muted/30 space-y-1">
+                          <span className="text-xs font-semibold text-foreground block">
+                            Fluxo Urbano do Bairro (OSM)
+                          </span>
+                          <p className="text-xs text-foreground font-medium">
+                            {study.neighborhood_flow.zoneVocationLabel}
+                          </p>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            {study.neighborhood_flow.diagnosis}
+                          </p>
+                        </div>
+                      )}
+                      {study.innovation_experience && (
+                        <div className="p-3 rounded-xl bg-muted/30 space-y-1">
+                          <span className="text-xs font-semibold text-foreground block">
+                            Inovação & Oceano Azul (ERRC)
+                          </span>
+                          <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                            Inovação {study.innovation_experience.innovationPotentialScore}/100 ·
+                            Atrito digital concorrentes{" "}
+                            {study.innovation_experience.competitorDigitalFrictionPct}%
+                          </p>
+                          <p className="text-xs text-foreground">
+                            Elevar: {study.innovation_experience.errcMatrix.raise[0]}
+                          </p>
+                          <p className="text-xs text-foreground">
+                            Criar: {study.innovation_experience.errcMatrix.create[0]}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -723,6 +839,131 @@ export function ViabilityDossierSheet({
                   </section>
                 )}
               </TabsContent>
+
+              {/* ── ABA 4: COMPARADOR DE PONTOS A vs B ── */}
+              {comparableStudies.length > 0 && compareTarget && (
+                <TabsContent value="compare" className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      Comparando: {study.target_address} vs {compareTarget.target_address}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {comparableStudies.slice(0, 4).map((cand) => (
+                        <Button
+                          key={cand.id}
+                          type="button"
+                          variant={compareTarget.id === cand.id ? "secondary" : "ghost"}
+                          onClick={() => setCompareStudyId(cand.id)}
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {cand.city} ({cand.viability_score})
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="w-full overflow-x-auto" data-scroll-context="table">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-border text-left text-muted-foreground">
+                          <th className="py-2 pr-3 font-medium">Indicador</th>
+                          <th className="py-2 px-3 font-medium text-foreground">
+                            Ponto A ({study.city})
+                          </th>
+                          <th className="py-2 pl-3 font-medium text-foreground">
+                            Ponto B ({compareTarget.city})
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/50 font-mono tabular-nums">
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Score / Veredito</td>
+                          <td className="py-2 px-3 text-foreground font-semibold">
+                            {study.viability_score}/100 ({study.verdict})
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {compareTarget.viability_score}/100 ({compareTarget.verdict})
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">SOM Mensal</td>
+                          <td className="py-2 px-3 text-primary font-semibold">
+                            {formatBrlFromCents(study.som_monthly_cents)}
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {formatBrlFromCents(compareTarget.som_monthly_cents)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">VPL 24m (SELIC)</td>
+                          <td className="py-2 px-3 text-foreground">
+                            {study.financial_viability
+                              ? formatBrlFromCents(study.financial_viability.npv24MonthsCents)
+                              : "—"}
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {compareTarget.financial_viability
+                              ? formatBrlFromCents(
+                                  compareTarget.financial_viability.npv24MonthsCents,
+                                )
+                              : "—"}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Payback</td>
+                          <td className="py-2 px-3 text-foreground">
+                            {study.financial_viability?.paybackMonths !== null &&
+                            study.financial_viability?.paybackMonths !== undefined
+                              ? `${study.financial_viability.paybackMonths}m`
+                              : "—"}
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {compareTarget.financial_viability?.paybackMonths !== null &&
+                            compareTarget.financial_viability?.paybackMonths !== undefined
+                              ? `${compareTarget.financial_viability.paybackMonths}m`
+                              : "—"}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Fluxo Pedestre (OSM)</td>
+                          <td className="py-2 px-3 text-foreground">
+                            {study.neighborhood_flow?.isMapped
+                              ? `${study.neighborhood_flow.pedestrianFlowScore}/100`
+                              : "—"}
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {compareTarget.neighborhood_flow?.isMapped
+                              ? `${compareTarget.neighborhood_flow.pedestrianFlowScore}/100`
+                              : "—"}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Concorrentes</td>
+                          <td className="py-2 px-3 text-foreground">
+                            {study.discovered_competitors.length}
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {compareTarget.discovered_competitors.length}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Captura Huff</td>
+                          <td className="py-2 px-3 text-foreground">
+                            {study.huff_capture
+                              ? `${study.huff_capture.huffCaptureProbabilityPct}%`
+                              : "—"}
+                          </td>
+                          <td className="py-2 pl-3 text-foreground">
+                            {compareTarget.huff_capture
+                              ? `${compareTarget.huff_capture.huffCaptureProbabilityPct}%`
+                              : "—"}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </TabsContent>
+              )}
             </Tabs>
           </div>
         </div>

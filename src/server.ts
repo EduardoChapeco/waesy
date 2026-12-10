@@ -266,6 +266,17 @@ export default {
         finalHeaders.set("Vary", `${existingVary}, Accept`);
       }
 
+      const isPrivateMutableRoute =
+        pathname.startsWith("/admin") ||
+        pathname.startsWith("/workspace") ||
+        pathname.startsWith("/conta") ||
+        pathname.startsWith("/painel") ||
+        pathname.startsWith("/afiliados") ||
+        pathname.startsWith("/_server");
+      if (isPrivateMutableRoute && !finalHeaders.has("cache-control")) {
+        finalHeaders.set("Cache-Control", "private, no-cache, no-store, must-revalidate");
+      }
+
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

@@ -5,7 +5,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateRealEmbedding } from "@/services/ai-embedding-client";
-import { sanitizeForAI } from "@/lib/ai/openrouter";
+import { sanitizeForAI } from "@/lib/ai/prompt-sanitizer";
 
 export interface StoreKnowledgeHit {
   chunk_id: string;
@@ -335,7 +335,7 @@ export async function buildOperationalStoreAiBrief(params: {
     safeDbPromise<Record<string, any> | null>(async () => {
       const { data } = await db
         .from("briefings")
-        .select("company, audience, content")
+        .select("title, business_model, ideal_customer_profile, competitors")
         .eq("store_id", storeId)
         .maybeSingle();
       return (data as Record<string, any> | null) ?? null;
@@ -393,10 +393,31 @@ export async function buildOperationalStoreAiBrief(params: {
     ]),
   ).filter(Boolean);
 
-  const briefingContent = (briefingRow?.content || {}) as Record<string, any>;
-  const briefingCompany = (briefingRow?.company || {}) as Record<string, any>;
-  const toneOfVoice =
-    String(brandDnaRow?.tone_of_voice || briefingContent.tone_of_voice || "").trim();
+  let icpObj: Record<string, any> = {};
+  if (briefingRow?.ideal_customer_profile && typeof briefingRow.ideal_customer_profile === "object") {
+    icpObj = briefingRow.ideal_customer_profile as Record<string, any>;
+  } else if (typeof briefingRow?.ideal_customer_profile === "string") {
+    try {
+      const parsedIcp = JSON.parse(briefingRow.ideal_customer_profile);
+      if (parsedIcp && typeof parsedIcp === "object") icpObj = parsedIcp as Record<string, any>;
+    } catch {
+      /* texto livre em ideal_customer_profile */
+    }
+  }
+  const briefingContent = ((icpObj.content as Record<string, any> | undefined) || icpObj || {}) as Record<string, any>;
+  const briefingCompany = ((icpObj.company as Record<string, any> | undefined) || {}) as Record<string, any>;
+  const toneOfVoice = String(
+    brandDnaRow?.tone_of_voice ||
+      briefingContent.tone_of_voice ||
+      icpObj.tone_of_voice ||
+      "",
+  ).trim();
+  const briefingValueProp = String(
+    briefingCompany.value_proposition ||
+      briefingRow?.business_model ||
+      icpObj.value_proposition ||
+      "",
+  ).trim();
 
   const voiceParts = [
     voiceSettingsRow?.persona_name ? `Persona: ${voiceSettingsRow.persona_name}` : null,
@@ -404,8 +425,8 @@ export async function buildOperationalStoreAiBrief(params: {
     toneOfVoice ? `Tom de Voz: ${toneOfVoice}` : null,
     voiceSettingsRow?.formality ? `Formalidade: ${voiceSettingsRow.formality}` : null,
     voiceSettingsRow?.verbosity ? `Densidade: ${voiceSettingsRow.verbosity}` : null,
-    briefingCompany.value_proposition
-      ? `Proposta de Valor: ${String(briefingCompany.value_proposition).slice(0, 260)}`
+    briefingValueProp
+      ? `Proposta de Valor: ${briefingValueProp.slice(0, 260)}`
       : null,
     Array.isArray(brandDnaRow?.tone_rules) && brandDnaRow.tone_rules.length > 0
       ? `Regras de Comunicação: ${brandDnaRow.tone_rules.slice(0, 5).join("; ")}`

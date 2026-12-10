@@ -20,6 +20,9 @@ import {
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
   ProposalPricingBreakdownBlock,
+  ProposalFlightLegsList,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
 import {
@@ -170,7 +173,7 @@ export default function TemplateExecutivo({ proposal: p, agency }: TemplateProps
                       {f.airline_name || f.airline || "Cia Aérea"}
                     </span>
                     <span className="text-xs font-mono font-bold p-text-ink p-surface-subtle px-3 py-1 rounded border p-border-subtle">
-                      {f.flight_number || "Voo Confirmado"}
+                      {f.flight_number || "Trecho aéreo"}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-4">
@@ -197,6 +200,7 @@ export default function TemplateExecutivo({ proposal: p, agency }: TemplateProps
                       </div>
                     </div>
                   </div>
+                  <ProposalFlightLegsList legs={(f as any).legs} formatDateFn={formatDate} />
                 </div>
               ))}
             </div>
@@ -519,6 +523,11 @@ export default function TemplateExecutivo({ proposal: p, agency }: TemplateProps
                 theme={theme}
                 formatCurrency={formatCurrency}
                 currency={p.currency}
+                raw={raw}
+              />
+              <ProposalExtraServicesCanvasBlock raw={raw} />
+              <ProposalPoliciesCanvasBlock
+                policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
               />
             </div>
 

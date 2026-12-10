@@ -298,7 +298,12 @@ export function resolveBrandedAppOrigin(input: StoreBrandedAppHostInput): string
   return isSafeHttpUrl(fallback) ? fallback : "https://waesy.com.br";
 }
 
-function hasControlChar(value: string): boolean {
+export function isVideoMediaUrl(url?: string | null): boolean {
+  if (!url) return false;
+  return /\.(mp4|webm|mov)(\?|$)/i.test(url.trim());
+}
+
+export function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (code <= 0x1f || code === 0x7f) return true;

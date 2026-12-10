@@ -90,7 +90,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
 
-    // Busca vendas de turismo (GMV vs Receita Real da Agência e Premiações Por Fora)
+    // Busca vendas de turismo (GMV vs Receita Real da Agência e Premiações Comerciais)
     let travelQuery = supabase
       .from("travel_sale_financial_sheets")
       .select("primary_operator, gross_sale_cents, net_sale_cents, agency_revenue_cents, internal_costs_cents, over_deductions_cents, net_result_cents, sale_date, booking_status")

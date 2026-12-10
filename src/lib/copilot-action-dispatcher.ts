@@ -70,6 +70,19 @@ export async function dispatchCopilotClientAction(
   }
 
   if (actionType === "open_place") {
+    const safeHref = typeof payload.href === "string" && payload.href.startsWith("/") && !payload.href.startsWith("//")
+      ? payload.href
+      : null;
+    if (safeHref) {
+      options.onBeforeNavigate?.();
+      options.navigate({ to: safeHref });
+      return;
+    }
+    if (typeof payload.slug === "string" && payload.slug.length > 0 && payload.storeId) {
+      options.onBeforeNavigate?.();
+      options.navigate({ to: `/loja/${payload.slug}` });
+      return;
+    }
     const target = payload.slug || payload.placeId;
     if (typeof target === "string" && target.length > 0) {
       options.onBeforeNavigate?.();

@@ -60,6 +60,9 @@ export const UpsertTravelSaleFinancialSheetSchema = z.object({
   operator_table_price_cents: z.number().int().nonnegative().optional(),
   non_commissionable_cents_direct: z.number().int().nonnegative().default(0),
   non_commissionable_fees: z.array(NonCommissionableFeeItemSchema).default([]),
+  supplier_funded_discount_cents: z.number().int().nonnegative().optional(),
+  agency_funded_discount_cents: z.number().int().nonnegative().optional(),
+  agent_funded_discount_cents: z.number().int().nonnegative().optional(),
 
   // Bloco 2
   commission_mode: z.enum(["amount", "percentage"]).default("percentage"),
@@ -287,6 +290,9 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       operator_table_price_cents,
       non_commissionable_cents_direct,
       non_commissionable_fees,
+      supplier_funded_discount_cents,
+      agency_funded_discount_cents,
+      agent_funded_discount_cents,
       commission_mode,
       commission_base_type,
       commission_custom_base_cents,
@@ -397,6 +403,9 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       gross_sale_cents,
       non_commissionable_cents_direct,
       non_commissionable_fees,
+      supplier_funded_discount_cents,
+      agency_funded_discount_cents,
+      agent_funded_discount_cents,
       commission_mode,
       commission_base_type,
       commission_custom_base_cents,
@@ -413,7 +422,7 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       retained_cash_amount_cents,
     });
 
-    // 2. Cálculo server-side da premiação variável do consultor (Por Fora)
+    // 2. Cálculo server-side da premiação variável do consultor (Desempenho Comercial)
     const otherCostsExcludingAutoSeller = calc.internal_costs_resolved
       .filter((c) => c.cost_type !== "comissao_vendedor")
       .reduce((sum, c) => sum + c.resolved_cents, 0);
@@ -434,6 +443,9 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       bookingStatus: booking_status,
       deductCommissionOnCancel: canApplyOverrides ? deduct_commission_on_cancel : false,
       managerCommissionClawbackCents: canApplyOverrides ? manager_commission_clawback_cents : null,
+      supplierFundedDiscountCents: supplier_funded_discount_cents || undefined,
+      agencyFundedDiscountCents: agency_funded_discount_cents || undefined,
+      agentFundedDiscountCents: agent_funded_discount_cents || undefined,
       canApplyOverrides,
       agentCommissionPctOverride: agent_commission_pct_override,
       agentOverCommissionPctOverride: agent_over_commission_pct_override,
@@ -535,16 +547,37 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       agent_commission_status: releaseStatus,
       deduct_commission_on_cancel: canApplyOverrides ? Boolean(deduct_commission_on_cancel) : false,
       manager_commission_clawback_cents: agentCalc.appliedClawbackCents,
+      discount_from_table_cents: agentCalc.discountFromTableCents,
+      supplier_funded_discount_cents: agentCalc.supplierFundedDiscountCents,
+      agency_funded_discount_cents: agentCalc.agencyFundedDiscountCents,
+      agent_funded_discount_cents: agentCalc.agentFundedDiscountCents,
       general_notes: general_notes || null,
       updated_by: identity.id,
       updated_at: new Date().toISOString(),
     };
 
-    const { data: savedSheet, error: sheetErr } = await supabase
+    let { data: savedSheet, error: sheetErr } = await supabase
       .from("travel_sale_financial_sheets")
       .upsert(sheetPayload)
       .select("*")
       .single();
+
+    if (sheetErr && /discount_from_table_cents|supplier_funded_discount_cents|agency_funded_discount_cents|agent_funded_discount_cents/i.test(sheetErr.message)) {
+      const {
+        discount_from_table_cents: _dt,
+        supplier_funded_discount_cents: _sd,
+        agency_funded_discount_cents: _ad,
+        agent_funded_discount_cents: _agd,
+        ...legacySheetPayload
+      } = sheetPayload;
+      const retry = await supabase
+        .from("travel_sale_financial_sheets")
+        .upsert(legacySheetPayload)
+        .select("*")
+        .single();
+      savedSheet = retry.data;
+      sheetErr = retry.error;
+    }
 
     if (sheetErr || !savedSheet) {
       throw new Error(sheetErr?.message || "Falha ao salvar a Ficha Financeira da Venda.");

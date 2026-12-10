@@ -8,6 +8,8 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
+import { buildUnifiedDomainIntelligence } from "@/lib/compliance/domain-intelligence-engine";
+import { publishDomainEvent } from "./domain-events.functions";
 
 // ============================================================
 // Schemas
@@ -125,6 +127,19 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  assertStoreEntitlement(storeRow, { capability: "service_orders" });
  }
 
+ const resolvedNicheId = data.niche_id || storeRow?.primary_niche_id || "services";
+ const autoChecklist =
+ Array.isArray(data.inspection_checklist) && data.inspection_checklist.length > 0
+ ? data.inspection_checklist
+ : buildUnifiedDomainIntelligence({
+ nicheId: resolvedNicheId,
+ serviceName: data.equipment_name,
+ referenceDate: data.estimated_delivery_at || null,
+ }).checklistItems.map((c) => ({
+ item: c.label,
+ ok: c.done,
+ }));
+
  const { data: os, error } = await supabase
  .from("service_orders")
  .insert({
@@ -141,7 +156,7 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  vehicle_year: data.vehicle_year ?? null,
  odometer_km: data.odometer_km ?? null,
  chassis_vin: data.chassis_vin || null,
- inspection_checklist: data.inspection_checklist || [],
+ inspection_checklist: autoChecklist,
  assigned_technician_id: data.assigned_technician_id || null,
  estimated_delivery_at: data.estimated_delivery_at || null,
  parts_used: data.parts_used,
@@ -154,6 +169,16 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw new Error(`Falha ao abrir OS: ${error.message}`);
+
+ await publishDomainEvent({
+ eventName: "service_order.opened",
+ entityType: "service_order",
+ entityId: (os as any).id,
+ storeId: identity.store_id,
+ title: `OS aberta: ${data.equipment_name}`,
+ description: `Cliente ${data.client_name} · ${autoChecklist.length} item(ns) de checklist`,
+ }).catch(() => null);
+
  return os;
  });
 
@@ -306,7 +331,7 @@ export const updateServiceOrderStatus = createServerFn({ method: "POST" })
  channel_origin: "workspace_services",
  channel_source: "service_order",
  note: `Consumo de peça na OS #${data.order_id.slice(0, 8)} (${part.name || "Peça/Insumo"})`,
- actor_id: identity.user_id,
+ actor_id: identity.id,
  created_at: new Date().toISOString(),
  });
 

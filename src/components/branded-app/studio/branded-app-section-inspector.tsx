@@ -1,10 +1,8 @@
-import React from "react";
-import { Link } from "@tanstack/react-router";
+import React, { useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   Copy,
-  ExternalLink,
   Eye,
   EyeOff,
   Plus,
@@ -17,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { ImageUpload } from "@/components/ui/image-upload";
 import {
   Select,
@@ -26,22 +25,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  getSiteBlockByIdStrict,
-  getVisibleBuilderBlocks,
-} from "@/components/builder/registry";
-import { isVitrineAppBlock } from "@/components/builder/vitrine-block-inspector";
-import {
-  isBrandedAppSafeOmniBlock,
-  sanitizeOmniBlockPropsForBrandedApp,
-} from "@/lib/branded-app-links";
-import type { SiteBuilderBlockDefinition } from "@/components/builder/types";
-import type { OmniBlockInstance } from "@/types/omni-builder";
+  getAllBrandedAppSections,
+  getBrandedAppSectionMeta,
+} from "@/lib/branded-app-sections-registry";
+import { cn } from "@/lib/utils";
 import type {
   AppNavTabConfig,
   AppSectionLayoutMode,
   AppSectionSourceType,
   BrandedAppCustomCard,
   BrandedAppSectionDTO,
+  BrandedAppSectionScheduleConfig,
+  BrandedAppSectionStyleConfig,
   BrandedAppSectionType,
 } from "@/types/branded-app";
 
@@ -52,39 +47,30 @@ export interface BrandedAppSectionInspectorProps {
   storeSlug: string;
   cityTargetingEnabled: boolean;
   navigationTabs: AppNavTabConfig[];
-  sectionTypeOptions: Array<{ value: BrandedAppSectionType; label: string }>;
+  sectionTypeOptions?: Array<{ value: BrandedAppSectionType; label: string }>;
   layoutModeOptions: Array<{ value: AppSectionLayoutMode; label: string }>;
   categories: any[];
   collections: any[];
   forms: any[];
-  omniDocuments: Array<{ id: string; title: string; slug?: string | null }>;
   resolveDefaultSourceForSectionType: (
     sectionType: BrandedAppSectionType,
     fallback: AppSectionSourceType,
   ) => AppSectionSourceType;
   onUpdateSection: (updater: (prev: BrandedAppSectionDTO) => BrandedAppSectionDTO) => void;
   onSelectPreviewTab: (tabId: string) => void;
+  onOpenMediaLibrary?: () => void;
   onMove: (delta: -1 | 1) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   onClose: () => void;
-  renderOmniInspector: (params: {
-    blockDef: SiteBuilderBlockDefinition;
-    omniBlockInstance: OmniBlockInstance;
-    isVitrine: boolean;
-    onUpdateProps: (keyOrPatch: string | Record<string, any>, value?: any) => void;
-    onUpdateStyling: (partialStyling: Record<string, any>) => void;
-    onUpdateBinding: (nextBinding: any) => void;
-    onUpdateAnchorId: (anchorId: string) => void;
-    onUpdateSubstate: (substate: string) => void;
-  }) => React.ReactNode;
 }
+
+type InspectorTabId = "content" | "style" | "rules";
 
 export function BrandedAppSectionInspector({
   section,
   sectionIndex,
   totalSections,
-  storeSlug,
   cityTargetingEnabled,
   navigationTabs,
   sectionTypeOptions,
@@ -92,16 +78,23 @@ export function BrandedAppSectionInspector({
   categories,
   collections,
   forms,
-  omniDocuments,
   resolveDefaultSourceForSectionType,
   onUpdateSection,
   onSelectPreviewTab,
+  onOpenMediaLibrary,
   onMove,
   onDuplicate,
   onRemove,
   onClose,
-  renderOmniInspector,
 }: BrandedAppSectionInspectorProps) {
+  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>("content");
+
+  const meta = getBrandedAppSectionMeta(section.section_type);
+  const resolvedTypeOptions =
+    sectionTypeOptions && sectionTypeOptions.length > 0
+      ? sectionTypeOptions
+      : getAllBrandedAppSections().map((s) => ({ value: s.id, label: s.label }));
+
   const updateConfig = (patch: Record<string, unknown>) => {
     onUpdateSection((prev) => ({
       ...prev,
@@ -109,48 +102,23 @@ export function BrandedAppSectionInspector({
     }));
   };
 
-  const currentBlockId =
-    section.section_type === "omni_block"
-      ? String(section.config?.omni_block_id || section.source_id || "").trim()
-      : "";
-  const blockDef = currentBlockId ? getSiteBlockByIdStrict(currentBlockId) : undefined;
-  const omniBlockInstance: OmniBlockInstance | null = blockDef
-    ? {
-        id: `blk-${section.id}`,
-        type: blockDef.id,
-        config: {
-          ...((blockDef.defaultProps || {}) as Record<string, any>),
-          ...((section.config?.omni_props || {}) as Record<string, any>),
-        },
-        styling: {
-          ...((blockDef.defaultStyling || {}) as Record<string, any>),
-          ...((section.config?.omni_styling || {}) as Record<string, any>),
-        },
-        dataBinding: (section.config?.omni_data_binding || blockDef.dataRequirements) as any,
-        sectionAnchorId:
-          typeof section.config?.omni_anchor_id === "string"
-            ? section.config.omni_anchor_id
-            : undefined,
-        activeSubstate:
-          typeof section.config?.omni_substate === "string"
-            ? section.config.omni_substate
-            : undefined,
-        capabilities: blockDef.capabilities as any,
-      }
-    : null;
+  const styleCfg: BrandedAppSectionStyleConfig = {
+    ...(meta.defaultStyle || {}),
+    ...((section.config?.style as BrandedAppSectionStyleConfig | undefined) || {}),
+  };
 
-  const updateOmniProps = (keyOrPatch: string | Record<string, any>, value?: any) => {
-    const patch = typeof keyOrPatch === "string" ? { [keyOrPatch]: value } : keyOrPatch;
-    onUpdateSection((prev) => ({
-      ...prev,
-      config: {
-        ...(prev.config || {}),
-        omni_props: {
-          ...((prev.config?.omni_props || {}) as Record<string, any>),
-          ...patch,
-        },
-      },
-    }));
+  const visibilityCfg: BrandedAppSectionScheduleConfig = {
+    show_on_mobile: true,
+    show_on_desktop: true,
+    ...((section.config?.visibility as BrandedAppSectionScheduleConfig | undefined) || {}),
+  };
+
+  const updateStyle = (patch: Partial<BrandedAppSectionStyleConfig>) => {
+    updateConfig({ style: { ...styleCfg, ...patch } });
+  };
+
+  const updateVisibility = (patch: Partial<BrandedAppSectionScheduleConfig>) => {
+    updateConfig({ visibility: { ...visibilityCfg, ...patch } });
   };
 
   const cards: BrandedAppCustomCard[] = Array.isArray(section.config?.cards)
@@ -242,51 +210,44 @@ export function BrandedAppSectionInspector({
             </Button>
           </div>
         </div>
+        {/* Abas do Inspetor Unificado: Conteúdo | Estilo & Layout | Regras & Visibilidade */}
+        <div
+          role="tablist"
+          aria-label="Abas de configuração da seção"
+          className="flex items-center gap-1 rounded-xl bg-muted/60 p-1"
+        >
+          {(
+            [
+              { id: "content", label: "Conteúdo" },
+              { id: "style", label: "Estilo" },
+              { id: "rules", label: "Regras" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === tab.id}
+              onClick={() => setInspectorTab(tab.id)}
+              className={cn(
+                "flex-1 h-11 min-h-11 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                inspectorTab === tab.id
+                  ? "bg-background text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Corpo Rolável do Inspetor */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-12">
-        <div className="space-y-3 pb-4 border-b border-border/60">
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">Título da Seção</Label>
-            <Input
-              value={section.title || ""}
-              onChange={(e) => onUpdateSection((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder="Nome exibido no app"
-              className="h-11 min-h-11 rounded-xl text-xs bg-background"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
+        {inspectorTab === "style" && (
+          <div className="space-y-4">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Tipo</Label>
-              <Select
-                value={section.section_type}
-                onValueChange={(val) => {
-                  const nextType = val as BrandedAppSectionType;
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    section_type: nextType,
-                    source_type: resolveDefaultSourceForSectionType(nextType, prev.source_type),
-                    source_id: null,
-                  }));
-                }}
-              >
-                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sectionTypeOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Formato</Label>
+              <Label className="text-xs font-semibold">Formato de Layout</Label>
               <Select
                 value={section.layout_mode}
                 onValueChange={(val) =>
@@ -308,11 +269,284 @@ export function BrandedAppSectionInspector({
                 </SelectContent>
               </Select>
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Proporção Mídia</Label>
+                <Select
+                  value={styleCfg.aspectRatio || "4:3"}
+                  onValueChange={(val) =>
+                    updateStyle({
+                      aspectRatio: val as BrandedAppSectionStyleConfig["aspectRatio"],
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="16:9">16:9 (Banner)</SelectItem>
+                    <SelectItem value="4:3">4:3 (Padrão)</SelectItem>
+                    <SelectItem value="1:1">1:1 (Quadrado)</SelectItem>
+                    <SelectItem value="4:5">4:5 (Vertical)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Espaçamento</Label>
+                <Select
+                  value={styleCfg.spacing || "default"}
+                  onValueChange={(val) =>
+                    updateStyle({
+                      spacing: val as BrandedAppSectionStyleConfig["spacing"],
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="compact">Compacto</SelectItem>
+                    <SelectItem value="default">Padrão</SelectItem>
+                    <SelectItem value="spacious">Amplo</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Superfície</Label>
+                <Select
+                  value={styleCfg.surface || "clean"}
+                  onValueChange={(val) =>
+                    updateStyle({
+                      surface: val as BrandedAppSectionStyleConfig["surface"],
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="clean">Clean (Borda sutil)</SelectItem>
+                    <SelectItem value="flat">Plana (Sem borda)</SelectItem>
+                    <SelectItem value="elevated">Destacada</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Cantos</Label>
+                <Select
+                  value={styleCfg.radius || "xl"}
+                  onValueChange={(val) =>
+                    updateStyle({
+                      radius: val as BrandedAppSectionStyleConfig["radius"],
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Reto</SelectItem>
+                    <SelectItem value="md">Suave (8px)</SelectItem>
+                    <SelectItem value="xl">Elegante (12px)</SelectItem>
+                    <SelectItem value="2xl">Arredondado (16px)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Colunas (Mobile)</Label>
+                <Select
+                  value={String(styleCfg.columnsMobile || 2)}
+                  onValueChange={(val) =>
+                    updateStyle({
+                      columnsMobile: (Number(val) === 1 ? 1 : 2) as 1 | 2,
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">1 coluna</SelectItem>
+                    <SelectItem value="2">2 colunas</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Colunas (Desktop)</Label>
+                <Select
+                  value={String(styleCfg.columnsDesktop || 2)}
+                  onValueChange={(val) =>
+                    updateStyle({
+                      columnsDesktop: (Number(val) === 1 ? 1 : 2) as 1 | 2,
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">1 coluna</SelectItem>
+                    <SelectItem value="2">2 colunas</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-3">
+              <span className="text-xs font-semibold text-foreground">
+                Exibir cabeçalho da seção
+              </span>
+              <Switch
+                checked={styleCfg.showHeader !== false}
+                onCheckedChange={(v) => updateStyle({ showHeader: v })}
+              />
+            </div>
+          </div>
+        )}
+
+        {inspectorTab === "rules" && (
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Aba / Página de Destino</Label>
+              <Select
+                value={section.tab_id || "home"}
+                onValueChange={(val) => {
+                  onUpdateSection((prev) => ({ ...prev, tab_id: val }));
+                  onSelectPreviewTab(val);
+                }}
+              >
+                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {navigationTabs.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-border bg-background p-3">
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="text-xs font-semibold text-foreground">Exibir no Celular</span>
+                <Switch
+                  checked={visibilityCfg.show_on_mobile !== false}
+                  onCheckedChange={(v) => updateVisibility({ show_on_mobile: v })}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1 border-t border-border/60">
+                <span className="text-xs font-semibold text-foreground">Exibir no Desktop</span>
+                <Switch
+                  checked={visibilityCfg.show_on_desktop !== false}
+                  onCheckedChange={(v) => updateVisibility({ show_on_desktop: v })}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-border bg-background p-3">
+              <p className="text-xs font-bold text-foreground">Agendamento Temporal (Opcional)</p>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Início da Exibição</Label>
+                <Input
+                  type="datetime-local"
+                  value={visibilityCfg.starts_at ? String(visibilityCfg.starts_at).slice(0, 16) : ""}
+                  onChange={(e) =>
+                    updateVisibility({
+                      starts_at: e.target.value ? new Date(e.target.value).toISOString() : null,
+                    })
+                  }
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Fim da Exibição</Label>
+                <Input
+                  type="datetime-local"
+                  value={visibilityCfg.ends_at ? String(visibilityCfg.ends_at).slice(0, 16) : ""}
+                  onChange={(e) =>
+                    updateVisibility({
+                      ends_at: e.target.value ? new Date(e.target.value).toISOString() : null,
+                    })
+                  }
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+            </div>
+
+            {cityTargetingEnabled && (
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Filtro de Cidade Alvo</Label>
+                <Input
+                  value={section.city_filter || ""}
+                  onChange={(e) =>
+                    onUpdateSection((prev) => ({
+                      ...prev,
+                      city_filter: e.target.value || null,
+                    }))
+                  }
+                  placeholder="Ex: Chapecó, Floripa"
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {inspectorTab === "content" && (
+        <>
+        <div className="space-y-3 pb-4 border-b border-border/60">
+          <div className="space-y-1">
+            <Label className="text-xs font-semibold">Título da Seção</Label>
+            <Input
+              value={section.title || ""}
+              onChange={(e) => onUpdateSection((prev) => ({ ...prev, title: e.target.value }))}
+              placeholder="Nome exibido no app"
+              className="h-11 min-h-11 rounded-xl text-xs bg-background"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Origem</Label>
+              <Label className="text-xs font-semibold">Tipo Nativo</Label>
+              <Select
+                value={section.section_type}
+                onValueChange={(val) => {
+                  const nextType = val as BrandedAppSectionType;
+                  onUpdateSection((prev) => ({
+                    ...prev,
+                    section_type: nextType,
+                    source_type: resolveDefaultSourceForSectionType(nextType, prev.source_type),
+                    source_id: null,
+                  }));
+                }}
+              >
+                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {resolvedTypeOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Origem dos Dados</Label>
               <Select
                 value={section.source_type}
                 onValueChange={(val) =>
@@ -339,33 +573,11 @@ export function BrandedAppSectionInspector({
                   <SelectItem value="form">Formulário</SelectItem>
                   <SelectItem value="api_quoter">Buscador OTA</SelectItem>
                   <SelectItem value="corporate_cta">Corporativo</SelectItem>
-                  <SelectItem value="omni">Omni Builder</SelectItem>
                   <SelectItem value="jobs">Vagas</SelectItem>
                   <SelectItem value="news">Notícias / Blog</SelectItem>
+                  <SelectItem value="magazine">Revista</SelectItem>
                   <SelectItem value="reviews">Avaliações</SelectItem>
                   <SelectItem value="custom">Conteúdo Editorial</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Aba / Página</Label>
-              <Select
-                value={section.tab_id || "home"}
-                onValueChange={(val) => {
-                  onUpdateSection((prev) => ({ ...prev, tab_id: val }));
-                  onSelectPreviewTab(val);
-                }}
-              >
-                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {navigationTabs.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -457,169 +669,59 @@ export function BrandedAppSectionInspector({
             </div>
           )}
 
-          {section.section_type === "omni_document" && (
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold">Página Omni Builder</Label>
-              <Select
-                value={section.source_id || String(section.config?.omni_document_id || "")}
-                onValueChange={(val) =>
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    source_type: "omni",
-                    source_id: val,
-                    config: { ...(prev.config || {}), omni_document_id: val },
-                  }))
-                }
-              >
-                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
-                  <SelectValue placeholder="Escolha uma página" />
-                </SelectTrigger>
-                <SelectContent>
-                  {omniDocuments.map((doc) => (
-                    <SelectItem key={doc.id} value={doc.id}>
-                      {doc.title} ({doc.slug || "página"})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {(section.source_id || section.config?.omni_document_id) && (
-                <Button
-                  asChild
-                  variant="outline"
-                  className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Link
-                    to="/workspace/builder/$documentId/editor"
-                    params={{
-                      documentId: String(section.source_id || section.config?.omni_document_id || ""),
-                    }}
-                    search={{ from: "pwa" }}
-                  >
-                    <ExternalLink className="size-4" />
-                    <span>Abrir no Omni</span>
-                  </Link>
-                </Button>
-              )}
-            </div>
-          )}
-
-          {cityTargetingEnabled && (
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Cidade Alvo</Label>
-              <Input
-                value={section.city_filter || ""}
-                onChange={(e) =>
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    city_filter: e.target.value || null,
-                  }))
-                }
-                placeholder="Ex: Chapecó, Floripa"
-                className="h-11 min-h-11 rounded-xl text-xs bg-background"
-              />
-            </div>
-          )}
         </div>
 
-        {/* Inspetor Completo do Bloco Omni (UniversalBlockInspector + VitrineBlockInspector / BlockContentFields) */}
-        {section.section_type === "omni_block" && (
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Bloco Omni Builder</Label>
-              <Select
-                value={currentBlockId}
-                onValueChange={(val) => {
-                  const nextDef = getSiteBlockByIdStrict(val);
-                  const nextDefaultProps = nextDef
-                    ? sanitizeOmniBlockPropsForBrandedApp(
-                        structuredClone((nextDef.defaultProps || {}) as Record<string, any>),
-                        storeSlug,
-                      )
-                    : {};
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    source_type: "omni",
-                    source_id: val,
-                    title:
-                      !prev.title || prev.title === "Nova Seção no App"
-                        ? nextDef?.name || prev.title
-                        : prev.title,
-                    config: {
-                      ...(prev.config || {}),
-                      omni_block_id: val,
-                      omni_props: nextDefaultProps,
-                      omni_styling: structuredClone(
-                        (nextDef?.defaultStyling || {}) as Record<string, any>,
-                      ),
-                    },
-                  }));
-                }}
+        {/* Mídia / Capa da Seção via Bucket store-assets */}
+        {meta.supportsMedia && (
+          <div className="space-y-2 pb-4 border-b border-border/60">
+            <ImageUpload
+              value={String(section.config?.coverUrl || section.config?.imageUrl || "")}
+              onChange={(url) =>
+                updateConfig({ coverUrl: url || undefined, imageUrl: url || undefined })
+              }
+              bucket="store-assets"
+              aspectPreset="banner"
+              label="Imagem ou Capa da Seção"
+            />
+            {onOpenMediaLibrary && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onOpenMediaLibrary}
+                className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
-                  <SelectValue placeholder="Selecione um bloco" />
-                </SelectTrigger>
-                <SelectContent>
-                  {getVisibleBuilderBlocks()
-                    .filter((blk) => isBrandedAppSafeOmniBlock(blk.id))
-                    .map((blk) => (
-                      <SelectItem key={blk.id} value={blk.id}>
-                        {blk.name} ({blk.category})
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {blockDef &&
-              omniBlockInstance &&
-              renderOmniInspector({
-                blockDef,
-                omniBlockInstance,
-                isVitrine: isVitrineAppBlock(blockDef.id),
-                onUpdateProps: updateOmniProps,
-                onUpdateStyling: (partialStyling) =>
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    config: {
-                      ...(prev.config || {}),
-                      omni_styling: {
-                        ...((prev.config?.omni_styling || {}) as Record<string, any>),
-                        ...partialStyling,
-                      },
-                    },
-                  })),
-                onUpdateBinding: (nextBinding) =>
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    config: {
-                      ...(prev.config || {}),
-                      omni_data_binding: nextBinding,
-                    },
-                  })),
-                onUpdateAnchorId: (anchorId) =>
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    config: {
-                      ...(prev.config || {}),
-                      omni_anchor_id: anchorId || undefined,
-                    },
-                  })),
-                onUpdateSubstate: (substate) =>
-                  onUpdateSection((prev) => ({
-                    ...prev,
-                    config: {
-                      ...(prev.config || {}),
-                      omni_substate: substate || undefined,
-                    },
-                  })),
-              })}
+                Escolher da Biblioteca de Mídias
+              </Button>
+            )}
           </div>
         )}
 
-        {/* Editor Editorial: Highlight Cards / Custom Text Block */}
-        {(section.section_type === "highlight_cards" ||
-          section.section_type === "custom_text_block") && (
+        {/* Editor Editorial / Cards / CTA para qualquer seção suportada */}
+        {(meta.supportsCards || meta.supportsCta || meta.isEditorial) && (
           <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Selo / Badge (Opcional)</Label>
+                <Input
+                  value={String(section.config?.badge || "")}
+                  onChange={(e) => updateConfig({ badge: e.target.value || undefined })}
+                  placeholder="Ex: Destaque, Novo"
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+              {meta.supportsCta && (
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Texto do Botão (CTA)</Label>
+                  <Input
+                    value={String(section.config?.ctaLabel || "")}
+                    onChange={(e) => updateConfig({ ctaLabel: e.target.value || undefined })}
+                    placeholder="Ex: Saiba Mais"
+                    className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                  />
+                </div>
+              )}
+            </div>
+
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Subtítulo / Texto</Label>
               <Textarea
@@ -631,29 +733,20 @@ export function BrandedAppSectionInspector({
               />
             </div>
 
-            {cards.length === 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Texto do Botão</Label>
-                  <Input
-                    value={String(section.config?.ctaLabel || "")}
-                    onChange={(e) => updateConfig({ ctaLabel: e.target.value || undefined })}
-                    placeholder="Ex: Saiba Mais"
-                    className="h-11 min-h-11 rounded-xl text-xs bg-background"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Link do Botão</Label>
-                  <Input
-                    value={String(section.config?.ctaUrl || "")}
-                    onChange={(e) => updateConfig({ ctaUrl: e.target.value || undefined })}
-                    placeholder="https://... ou /app/..."
-                    className="h-11 min-h-11 rounded-xl text-xs bg-background"
-                  />
-                </div>
+            {meta.supportsCta && (
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Link do Botão (Opcional)</Label>
+                <Input
+                  value={String(section.config?.ctaUrl || "")}
+                  onChange={(e) => updateConfig({ ctaUrl: e.target.value || undefined })}
+                  placeholder="https://... ou /app/..."
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
               </div>
             )}
 
+            {meta.supportsCards && (
+              <>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-foreground">
                 Cards ({cards.length})
@@ -771,6 +864,8 @@ export function BrandedAppSectionInspector({
                 />
               </div>
             ))}
+              </>
+            )}
           </div>
         )}
 
@@ -900,6 +995,8 @@ export function BrandedAppSectionInspector({
               </div>
             )}
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

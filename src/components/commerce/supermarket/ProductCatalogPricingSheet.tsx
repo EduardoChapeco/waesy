@@ -159,7 +159,7 @@ export function ProductCatalogPricingSheet({
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-xl p-0 flex flex-col bg-background gap-0 max-h-screen"
+        className="w-full sm:max-w-xl p-0 flex flex-col bg-background gap-0 max-h-dvh"
       >
         <SheetHeader className="p-4 border-b border-border/40 flex flex-row items-center justify-between gap-3 shrink-0">
           <div>

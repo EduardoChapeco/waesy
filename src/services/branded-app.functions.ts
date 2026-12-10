@@ -12,6 +12,7 @@ import { TOKEN_HEX } from "@/lib/design-tokens";
 import {
   buildBrandedAppBaseUrl,
   buildBrandedClientPortalUrl,
+  hasControlChar,
   isSafeHttpUrl,
   normalizeClientAccessCode,
   sanitizeBrandedAppHref,
@@ -22,6 +23,21 @@ import {
   buildDefaultTabsForTemplate,
 } from "@/lib/branded-app-defaults";
 export { buildDefaultSectionsForTemplate, buildDefaultTabsForTemplate };
+import {
+  BRANDED_APP_LAYOUT_MODE_LIST,
+  BRANDED_APP_SECTION_TYPE_LIST,
+  BRANDED_APP_SOURCE_TYPE_LIST,
+  isBrandedAppSectionVisibleNow,
+  resolveNativeSectionType,
+} from "@/lib/branded-app-sections-registry";
+import {
+  BRANDED_APP_NATIVE_TEMPLATES,
+  convertMarketplaceSurfaceToVitrineTemplate,
+} from "@/lib/branded-app-templates-library";
+import {
+  escapePostgrestLikePattern,
+  sanitizePublicStoreSettings,
+} from "@/services/branded-app/branded-app-queries.server";
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import type {
@@ -31,12 +47,12 @@ import type {
   BrandedAppCollectionDTO,
   BrandedAppConfigDTO,
   BrandedAppNicheFeatures,
+  BrandedAppReusableVitrineTemplateDTO,
   BrandedAppRuntimeBundleDTO,
   BrandedAppSectionDTO,
   BrandedAppTemplateId,
   ClientStorePortalSummaryDTO,
   CustomerAppMagicAccessDTO,
-  PublishedOmniDocumentDTO,
 } from "@/types/branded-app";
 
 const STAFF_PORTAL_ROLES = [
@@ -72,104 +88,12 @@ function sanitizeRealCustomerEmail(raw?: string | null): string | null {
   return clean;
 }
 
-function hasControlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
-}
-
 function safePostgrestScalar(raw?: string | null): string | null {
   const clean = String(raw || "").trim();
   if (!clean || /[,()*\\\s]/.test(clean) || hasControlChar(clean)) {
     return null;
   }
   return clean;
-}
-
-async function loadStoreOmniDocuments(
-  db: ReturnType<typeof getServerClient>,
-  storeId: string,
-  onlyPublished: boolean,
-): Promise<PublishedOmniDocumentDTO[]> {
-  try {
-    let query = db
-      .from("experience_documents")
-      .select("id, slug, title, document_type, is_active, settings")
-      .eq("store_id", storeId)
-      .order("updated_at", { ascending: false })
-      .limit(20);
-    if (onlyPublished) {
-      query = query.eq("is_active", true);
-    }
-    const { data: docs } = await query;
-    const rows = Array.isArray(docs) ? docs : [];
-    if (rows.length === 0) return [];
-
-    const docIds = rows.map((d: any) => d.id).filter(Boolean);
-    let versionQuery = db
-      .from("experience_versions")
-      .select("document_id, version_number, status, document_snapshot")
-      .in("document_id", docIds)
-      .order("version_number", { ascending: false })
-      .limit(40);
-    if (onlyPublished) {
-      versionQuery = versionQuery.eq("status", "published");
-    }
-    const { data: versions } = await versionQuery;
-    const verRows = Array.isArray(versions) ? versions : [];
-    const latestPublishedByDoc = new Map<string, any>();
-    const latestAnyByDoc = new Map<string, any>();
-    for (const v of verRows) {
-      if (!v?.document_id || !v?.document_snapshot) continue;
-      if (v.status === "published" && !latestPublishedByDoc.has(v.document_id)) {
-        latestPublishedByDoc.set(v.document_id, v.document_snapshot);
-      }
-      if (!latestAnyByDoc.has(v.document_id)) {
-        latestAnyByDoc.set(v.document_id, v.document_snapshot);
-      }
-    }
-
-    const result: PublishedOmniDocumentDTO[] = [];
-    for (const d of rows) {
-      const settings =
-        typeof d.settings === "string"
-          ? (() => {
-              try {
-                return JSON.parse(d.settings);
-              } catch {
-                return {};
-              }
-            })()
-          : (d.settings || {});
-      const fallbackSnapshot = onlyPublished
-        ? settings.omni_page_published ?? settings.omni_page ?? null
-        : settings.omni_page_draft ?? settings.omni_page_published ?? settings.omni_page ?? null;
-      const snapshot = onlyPublished
-        ? latestPublishedByDoc.get(d.id) ?? fallbackSnapshot
-        : latestPublishedByDoc.get(d.id) ?? latestAnyByDoc.get(d.id) ?? fallbackSnapshot;
-      if (onlyPublished && !snapshot) continue;
-      result.push({
-        id: String(d.id),
-        slug: String(d.slug || ""),
-        title: String(d.title || "Página Omni"),
-        document_type: String(d.document_type || "general"),
-        is_active: d.is_active !== false,
-        snapshot: snapshot && typeof snapshot === "object" ? snapshot : null,
-      });
-    }
-    return result;
-  } catch (err) {
-    logSystemError({
-      route: "branded-app/loadStoreOmniDocuments",
-      operation: "loadStoreOmniDocuments",
-      error: err,
-      payload: { storeId, onlyPublished },
-      severity: "warn",
-    });
-    return [];
-  }
 }
 
 function sanitizeRealPhoneDigits(raw?: string | null): string | null {
@@ -452,15 +376,22 @@ export async function provisionDefaultBrandedAppForStore(params: {
 }
 
 function normalizeSectionRow(row: any): BrandedAppSectionDTO {
+  const rawSource = String(row.source_type || "all").trim();
+  const safeSource = (
+    (BRANDED_APP_SOURCE_TYPE_LIST as readonly string[]).includes(rawSource)
+      ? rawSource
+      : "custom"
+  ) as BrandedAppSectionDTO["source_type"];
+
   return {
     id: String(row.id),
     store_id: String(row.store_id),
-    section_type: (row.section_type || "product_rail") as BrandedAppSectionDTO["section_type"],
+    section_type: resolveNativeSectionType(row.section_type),
     section_order: Number(row.section_order ?? 0),
     title: row.title ?? null,
     is_active: row.is_active !== false,
     layout_mode: (row.layout_mode || "carousel") as BrandedAppSectionDTO["layout_mode"],
-    source_type: (row.source_type || "all") as BrandedAppSectionDTO["source_type"],
+    source_type: safeSource,
     source_id: row.source_id ?? null,
     tab_id: row.tab_id || "home",
     city_filter: row.city_filter ?? null,
@@ -804,10 +735,14 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         ? pwaRow.navigation_tabs
         : buildDefaultTabsForTemplate(resolvedTemplateId, nicheFeatures);
 
-    const resolvedSections: BrandedAppSectionDTO[] =
+    const rawSections: BrandedAppSectionDTO[] =
       Array.isArray(sectionsRes.data) && sectionsRes.data.length > 0
         ? sectionsRes.data.map(normalizeSectionRow)
         : buildDefaultSectionsForTemplate(storeId, resolvedTemplateId, nicheFeatures);
+    const now = new Date();
+    const resolvedSections: BrandedAppSectionDTO[] = rawSections.filter((sec) =>
+      isBrandedAppSectionVisibleNow(sec, now),
+    );
 
     const resolvedLogo =
       pwaRow?.logo_square_url ||
@@ -906,8 +841,6 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       };
     });
 
-    const omniDocuments = await loadStoreOmniDocuments(db, storeId, true);
-
     return {
       store: {
         id: storeRow.id,
@@ -942,6 +875,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         seo_description: storeRow.seo_description || null,
         seo_keywords: storeRow.seo_keywords || null,
         settings: {
+          ...sanitizePublicStoreSettings(settings),
           ...(settings.require_login_for_prices ? { require_login_for_prices: true } : {}),
           ...(settings.b2b_wholesale_only ? { b2b_wholesale_only: true } : {}),
           ...(settings.b2b_partner_syndication_enabled ? { b2b_partner_syndication_enabled: true } : {}),
@@ -996,7 +930,6 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         storeRow.slug,
       ),
       hotOffers: hotOffersRes.data || [],
-      omniDocuments,
       coupons: (couponsRes?.data || []).map((c: any) => ({
         id: String(c.id),
         code: String(c.code || "").toUpperCase(),
@@ -1096,7 +1029,7 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = getAnonServerClient();
     const { storeId, offset, limit, categoryId, collectionId, search, itemKind } = data;
-    const cleanSearch = sanitizePostgrestSearchTerm(search);
+    const cleanSearch = escapePostgrestLikePattern(sanitizePostgrestSearchTerm(search));
 
     if (itemKind === "services") {
       let query = db
@@ -2806,8 +2739,6 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       };
     });
 
-    const omniDocuments = await loadStoreOmniDocuments(db, storeId, false);
-
     const mappedCollections: BrandedAppCollectionDTO[] = (collectionsRes.data || []).map((c: any) => ({
       id: String(c.id),
       name: String(c.name || ""),
@@ -2901,77 +2832,23 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
           allow_custom_amount: Boolean(g.allow_custom_amount),
         })),
       },
-      omniDocuments,
     };
   });
 
 const SaveAppSectionSchema = z.object({
   id: z.string().optional(),
   section_order: z.number().int().min(0).optional(),
-  section_type: z.enum([
-    "banner_carousel",
-    "highlight_cards",
-    "featured_services",
-    "custom_text_block",
-    "infinite_feed",
-    "contact_hours",
-    "coupons_grid",
-    "product_rail",
-    "category_items",
-    "collection_items",
-    "promotional_flyers",
-    "lead_form",
-    "survey_form",
-    "travel_api_quoter",
-    "corporate_travel_cta",
-    "tourism_cvc_dock",
-    "events_rail",
-    "delivery_menu",
-    "brand_story",
-    "hotpages",
-    "omni_block",
-    "omni_document",
-    "custom_domain_cta",
-    "jobs_board",
-    "reviews_showcase",
-    "news_feed",
-    "gift_cards",
-    "magazine_issues_rail",
-    "magazine_subscription_cta",
-    "magazine_next_issue_promo",
-    "editorial_ad_banner",
-  ]),
+  section_type: z.enum(BRANDED_APP_SECTION_TYPE_LIST),
   title: z.string().nullable().optional(),
   is_active: z.boolean().default(true),
-  layout_mode: z.enum(["carousel", "grid", "list", "bento", "infinite"]).default("carousel"),
-  source_type: z
-    .enum([
-      "all",
-      "category",
-      "collection",
-      "featured",
-      "offers",
-      "tourism",
-      "events",
-      "services",
-      "classifieds",
-      "form",
-      "custom",
-      "api_quoter",
-      "corporate_cta",
-      "omni",
-      "jobs",
-      "reviews",
-      "news",
-      "magazine",
-    ])
-    .default("all"),
+  layout_mode: z.enum(BRANDED_APP_LAYOUT_MODE_LIST).default("carousel"),
+  source_type: z.enum(BRANDED_APP_SOURCE_TYPE_LIST).default("all"),
   source_id: z.string().nullable().optional(),
   tab_id: z.string().default("home"),
   city_filter: z.string().nullable().optional(),
   items_limit: z.number().int().min(1).max(60).default(12),
   config: z.record(z.any()).default({}),
-});
+}).strict();
 
 const BRANDED_APP_CONFIG_MEDIA_KEYS = new Set([
   "imageUrl",
@@ -3335,5 +3212,102 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       appConfig: savedPwa,
       sections: savedSections,
       cacheVersion: nextCacheVersion,
+    };
+  });
+
+/**
+ * Lista templates reutilizáveis do App Próprio combinando:
+ * 1. Templates nativos por vertical (BRANDED_APP_NATIVE_TEMPLATES)
+ * 2. Vitrines CMS publicadas (`marketplace_surfaces` + `marketplace_sections`)
+ */
+export const listReusableVitrineTemplatesFn = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        storeId: z.string().uuid().optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }): Promise<{
+    nativeTemplates: BrandedAppReusableVitrineTemplateDTO[];
+    vitrineTemplates: BrandedAppReusableVitrineTemplateDTO[];
+  }> => {
+    const storeId = data?.storeId;
+    const identity = await getServerIdentity();
+    if (!identity) {
+      return {
+        nativeTemplates: BRANDED_APP_NATIVE_TEMPLATES,
+        vitrineTemplates: [],
+      };
+    }
+
+    if (storeId) {
+      await assertStoreAccess(identity, undefined, storeId);
+    }
+
+    const db = getServerClient();
+    const vitrineTemplates: BrandedAppReusableVitrineTemplateDTO[] = [];
+
+    try {
+      let surfacesQuery = db
+        .from("marketplace_surfaces")
+        .select("id, slug, title, description, is_global, store_id")
+        .order("updated_at", { ascending: false })
+        .limit(24);
+
+      if (storeId) {
+        surfacesQuery = surfacesQuery.or(`is_global.eq.true,store_id.eq.${storeId}`);
+      } else {
+        surfacesQuery = surfacesQuery.eq("is_global", true);
+      }
+
+      const { data: surfaces } = await surfacesQuery;
+      const surfaceRows = Array.isArray(surfaces) ? surfaces : [];
+
+      if (surfaceRows.length > 0) {
+        const surfaceIds = surfaceRows.map((s: any) => s.id).filter(Boolean);
+        const { data: sectionsData } = await db
+          .from("marketplace_sections")
+          .select(
+            "id, surface_id, type, title, subtitle, data_source, layout_variant, item_limit, sort_order, is_active",
+          )
+          .in("surface_id", surfaceIds)
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true });
+
+        const sectionsBySurface = new Map<string, any[]>();
+        for (const sec of Array.isArray(sectionsData) ? sectionsData : []) {
+          const sid = String(sec.surface_id || "");
+          if (!sid) continue;
+          const arr = sectionsBySurface.get(sid) || [];
+          arr.push(sec);
+          sectionsBySurface.set(sid, arr);
+        }
+
+        for (const surf of surfaceRows) {
+          vitrineTemplates.push(
+            convertMarketplaceSurfaceToVitrineTemplate({
+              id: String(surf.id),
+              slug: String(surf.slug || surf.id),
+              title: String(surf.title || "Vitrine"),
+              description: surf.description || null,
+              sections: sectionsBySurface.get(String(surf.id)) || [],
+            }),
+          );
+        }
+      }
+    } catch (err) {
+      logSystemError({
+        route: "branded-app/listReusableVitrineTemplatesFn",
+        operation: "listReusableVitrineTemplatesFn",
+        error: err,
+        payload: { storeId: storeId || null },
+        severity: "warn",
+      });
+    }
+
+    return {
+      nativeTemplates: BRANDED_APP_NATIVE_TEMPLATES,
+      vitrineTemplates,
     };
   });

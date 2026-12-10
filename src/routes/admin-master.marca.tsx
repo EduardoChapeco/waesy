@@ -971,7 +971,7 @@ function AdminMasterMarcaPage() {
  onValueChange={(v) => setPreviewTab(v as any)}
  className="w-full"
  >
- <TabsList className="w-full grid grid-cols-1 sm:grid-cols-3 min-h-11 sm:h-9 p-1 bg-muted border border-border rounded-lg">
+ <TabsList className="w-full flex flex-nowrap overflow-x-auto no-scrollbar justify-start min-h-11 h-auto p-1 bg-muted border border-border rounded-lg gap-1">
  <TabsTrigger value="topbar" className="text-2xs rounded-md">
  Barra de Topo
  </TabsTrigger>

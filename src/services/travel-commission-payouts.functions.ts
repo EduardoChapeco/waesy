@@ -12,7 +12,7 @@ export const ListOffPayrollReceiptsSchema = z.object({
 });
 
 /**
- * Lista recibos de premiação variável / comissão "por fora" da folha CLT.
+ * Lista recibos de premiação variável / desempenho comercial.
  * Agentes (seller) só enxergam os próprios recibos; Gestores/Financeiro enxergam toda a agência.
  */
 export const listOffPayrollReceiptsFn = createServerFn({ method: "GET" })
@@ -43,7 +43,7 @@ export const listOffPayrollReceiptsFn = createServerFn({ method: "GET" })
 
     const { data: receipts, error } = await query;
     if (error) {
-      throw new Error(`Erro ao listar recibos por fora: ${error.message}`);
+      throw new Error(`Erro ao listar recibos de premiação: ${error.message}`);
     }
     return receipts || [];
   });
@@ -73,7 +73,7 @@ export const CreateOffPayrollAwardReceiptSchema = z.object({
 });
 
 /**
- * Emite recibo automático de pagamento "POR FORA" (Premiação Variável / Bônus / PJ),
+ * Emite recibo automático de premiação comercial (Premiação Variável / Bônus / PJ),
  * sem nunca tocar ou poluir a folha de pagamento CLT (`employee_payslips`),
  * gravando obrigação/transação financeira própria (`premiacao_variavel_comercial`).
  */
@@ -160,7 +160,7 @@ export const createOffPayrollAwardReceiptFn = createServerFn({ method: "POST" })
     const deductionsCents = Math.min(grossAwardCents, Math.max(0, data.deductionsCents));
     const netPaidCents = Math.max(0, grossAwardCents - deductionsCents);
     if (netPaidCents <= 0) {
-      throw new Error("Valor líquido da premiação por fora deve ser maior que zero.");
+      throw new Error("Valor líquido da premiação deve ser maior que zero.");
     }
 
     const firstTierSheet = sheets[0];
@@ -230,7 +230,7 @@ export const createOffPayrollAwardReceiptFn = createServerFn({ method: "POST" })
       .single();
 
     if (recErr || !receipt) {
-      throw new Error(`Erro ao emitir recibo automático por fora: ${recErr?.message}`);
+      throw new Error(`Erro ao emitir recibo automático de premiação: ${recErr?.message}`);
     }
 
     // 5. Vincular fichas financeiras ao recibo (travando contra novo pagamento)
@@ -254,7 +254,7 @@ export const createOffPayrollAwardReceiptFn = createServerFn({ method: "POST" })
       .from("financial_obligations")
       .insert({
         store_id: storeId,
-        title: `Premiação Por Fora ${receiptCode} - ${data.beneficiaryName}`,
+        title: `Premiação Comercial ${receiptCode} - ${data.beneficiaryName}`,
         category: "off_payroll_award",
         supplier_name: data.beneficiaryName.trim(),
         amount_cents: netPaidCents,
@@ -282,7 +282,7 @@ export const createOffPayrollAwardReceiptFn = createServerFn({ method: "POST" })
           type: "expense_other",
           amount_cents: -netPaidCents,
           category: "premiacao_variavel_comercial",
-          description: `Premiação Comercial Por Fora (${receiptCode}) — ${data.beneficiaryName}`,
+          description: `Premiação Comercial (${receiptCode}) — ${data.beneficiaryName}`,
           reference_date: nowIso.slice(0, 10),
           created_by: identity.id,
         })
@@ -397,7 +397,7 @@ export const markOffPayrollReceiptPaidFn = createServerFn({ method: "POST" })
       type: "expense_other",
       amount_cents: -Number(receipt.net_paid_cents || 0),
       category: "premiacao_variavel_comercial",
-      description: `Premiação Comercial Por Fora (${receipt.receipt_code}) — ${receipt.beneficiary_name}`,
+      description: `Premiação Comercial (${receipt.receipt_code}) — ${receipt.beneficiary_name}`,
       reference_date: nowIso.slice(0, 10),
       created_by: identity.id,
     });

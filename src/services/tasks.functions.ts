@@ -693,7 +693,7 @@ export const createWorkspaceTask = createServerFn({ method: "POST" })
      title: `Nova tarefa atribuída (${taskCode})`,
      message: created.title,
      linkUrl: `/workspace/tarefas`,
-     authorName: identity.fullName || identity.name || null,
+     authorName: identity.name || identity.fullName || null,
    });
  }
 
@@ -1260,7 +1260,7 @@ export const moveTaskToPhase = createServerFn({ method: "POST" })
    taskId: data.task_id,
    targetStageKey: data.target_stage_key,
    actorId: identity.id,
-   actorName: identity.fullName || identity.name || null,
+   actorName: identity.name || identity.fullName || null,
  });
  });
 
@@ -1277,7 +1277,7 @@ export const updateTaskStatus = createServerFn({ method: "POST" })
    explicitStatus: data.status,
    skipPhaseRules: data.skip_phase_rules,
    actorId: identity.id,
-   actorName: identity.fullName || identity.name || null,
+   actorName: identity.name || identity.fullName || null,
  });
  });
 
@@ -1443,7 +1443,7 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
        title: "Você foi atribuído a uma tarefa",
        message: updated.title,
        linkUrl: `/workspace/tarefas`,
-       authorName: identity.fullName || identity.name || null,
+       authorName: identity.name || identity.fullName || null,
      });
      await insertTaskTimelineEvent(db, {
        taskId: data.task_id,
@@ -2012,7 +2012,7 @@ export const addTaskComment = createServerFn({ method: "POST" })
    ? await db.from("profiles").select("full_name, avatar_url").eq("id", identity.id).maybeSingle()
    : { data: null };
 
- const authorName = authorProf?.full_name || identity.fullName || identity.name || "Operador";
+ const authorName = authorProf?.full_name || identity.name || identity.fullName || "Operador";
 
  if (data.mentions && data.mentions.length > 0) {
    await notifyProfileRecipients(db, {

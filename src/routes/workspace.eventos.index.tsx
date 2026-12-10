@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { listAdminEvents, upsertEvent, softDeleteEvent, archiveEvent, duplicateEvent } from "@/services/events.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
@@ -181,6 +182,7 @@ export default function WorkspaceEventosPage() {
       });
 
       toast.success("Evento criado com sucesso! Lote inicial provisionado.");
+      void notifyOnboardingProgressUpdated();
       setIsOpen(false);
       setForm({
         title: "",

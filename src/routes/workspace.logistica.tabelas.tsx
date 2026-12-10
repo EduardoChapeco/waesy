@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import { listLogisticsPriceTables, saveLogisticsPriceTable } from "@/services/mobility.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
 
 export const Route = createFileRoute("/workspace/logistica/tabelas")({
@@ -124,6 +125,7 @@ function WorkspaceLogisticsPriceTablesPage() {
       }
       playCashRegisterSound();
       toast.success("Tabelas de frete e tarifas por KM salvas com sucesso no banco!");
+      void notifyOnboardingProgressUpdated();
       await router.invalidate();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar tabelas de preço.");

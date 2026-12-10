@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
@@ -37,18 +37,14 @@ export const LandingIntroCarouselSplit: React.FC<LandingIntroCarouselSplitProps>
 }) => {
   const { isMobile } = useEffectiveViewport();
   const sectionStyle = getSectionStyle(styling, isMobile);
-  const trackRef = useRef<HTMLDivElement | null>(null);
   const [activeDot, setActiveDot] = useState(0);
   const slides = Array.isArray(data?.slides) ? data.slides : [];
   const isStickyLeft = (data?.layout || "sticky_left") === "sticky_left" && !isMobile;
   const ctaHref = getSafeBuilderHref(data?.ctaHref || "#") || "#";
+  const maxOffset = Math.max(0, slides.length - (isMobile ? 1 : 3));
 
   const scrollByCard = (dir: -1 | 1) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const step = Math.max(280, Math.round(el.clientWidth * 0.75));
-    el.scrollBy({ left: dir * step, behavior: "smooth" });
-    setActiveDot((prev) => Math.max(0, Math.min(slides.length - 1, prev + dir)));
+    setActiveDot((prev) => Math.max(0, Math.min(maxOffset, prev + dir)));
   };
 
   if (slides.length === 0) return null;
@@ -118,7 +114,6 @@ export const LandingIntroCarouselSplit: React.FC<LandingIntroCarouselSplitProps>
 
           <div className={cn("space-y-4 min-w-0", isStickyLeft && "lg:col-span-8")}>
             <div
-              ref={trackRef}
               className={cn(
                 "grid gap-4",
                 isMobile ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",

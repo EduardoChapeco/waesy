@@ -424,3 +424,14 @@ export function formatCompactDateTime(iso?: string | null): string {
   });
 }
 
+/**
+ * Formata prefixo YYYY-MM-DD para dd/mm/yyyy preservando strings civis arbitrárias.
+ */
+export function formatBrDate(raw?: string | null): string {
+  if (!raw) return "";
+  const trimmed = String(raw).trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  return trimmed;
+}
+

@@ -37,6 +37,7 @@ import {
   toolHandleAnacFlightDisruption,
 } from "@/services/whatsapp-corporate-travel-tools.server";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { buildUnifiedDomainIntelligence } from "@/lib/compliance/domain-intelligence-engine";
 import {
   buildExecutiveHandoffSummary,
   loadAndCompactThreeLayerMemory,
@@ -452,12 +453,35 @@ export async function orchestrateWhatsAppAiReply(params: {
       sondagem.pillars?.find((p: any) => p.key === "ambiente" || p.key === "aonde" || p.key === "destination")?.extractedSnippet ||
       "";
 
+    if (!isTourism) {
+      try {
+        const domainIntel = buildUnifiedDomainIntelligence({
+          nicheId,
+          serviceName: (primaryLead as any)?.destination || null,
+          referenceDate: (primaryLead as any)?.travel_start || null,
+          hasMinor: Number((primaryLead as any)?.pax_children || 0) > 0,
+        });
+        if (domainIntel.whatsappSummary) {
+          toolsExecuted.push("resolve_domain_compliance_intelligence");
+          toolSnippets.push(`Inteligência Regulatória & Preparo do Nicho (${nicheId}):\n${domainIntel.whatsappSummary}`);
+        }
+      } catch {
+        // não-bloqueante
+      }
+    }
+
     if (resolvedDestination) {
       try {
         const advisorReq = await resolveDestinationTravelRequirements({
           destination: resolvedDestination,
           departureDate: dossier.demanda.data_ida || (primaryLead as any)?.travel_start || null,
           returnDate: dossier.demanda.data_volta || (primaryLead as any)?.travel_end || null,
+          paxCount:
+            (dossier.demanda.adultos || (primaryLead as any)?.pax_adults || 1) +
+            (dossier.demanda.criancas_idades?.length || (primaryLead as any)?.pax_children || 0),
+          hasMinor:
+            (dossier.demanda.criancas_idades?.length || 0) > 0 ||
+            Number((primaryLead as any)?.pax_children || 0) > 0,
         });
         toolsExecuted.push("resolve_destination_travel_requirements");
         toolSnippets.push(`Inteligência de Destino (Clima, Visto & Vacina):\n${advisorReq.formattedBrief}`);
@@ -475,6 +499,23 @@ export async function orchestrateWhatsAppAiReply(params: {
     }
 
     // Cotação GDS em Tempo Real (InfoTravel & Wooba) usando parâmetros reais da Ficha Estruturada e App Oficial (zero hardcodes)
+    if (!isTourism) {
+      try {
+        const domainIntel = buildUnifiedDomainIntelligence({
+          nicheId,
+          serviceName: (primaryLead as any)?.destination || null,
+          referenceDate: (primaryLead as any)?.travel_start || null,
+          hasMinor: Number((primaryLead as any)?.pax_children || 0) > 0,
+        });
+        if (domainIntel.whatsappSummary) {
+          toolsExecuted.push("resolve_domain_compliance_intelligence");
+          toolSnippets.push(`Inteligência Regulatória & Preparo do Nicho (${nicheId}):\n${domainIntel.whatsappSummary}`);
+        }
+      } catch {
+        // não-bloqueante
+      }
+    }
+
     if (resolvedDestination) {
       try {
         const hasSomenteAereo = dossier.comandos_detectados.includes("somente_aereo");

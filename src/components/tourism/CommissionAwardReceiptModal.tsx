@@ -65,7 +65,7 @@ function resolveNatureLabel(nature: string): string {
   if (nature === "bonus_meta") return "Bonificação por Alcance de Meta";
   if (nature === "repasse_pj_autonomo") return "Repasse Comercial Autônomo / PJ";
   if (nature === "comissao_sobre_recebimento") return "Premiação sobre Liquidação";
-  return "Premiação Variável Por Fora (Não Integrante da Folha CLT)";
+  return "Premiação Variável por Desempenho Comercial";
 }
 
 function resolveStatusLabel(status: string): { label: string; tone: string } {
@@ -147,7 +147,7 @@ function printReceiptWindow(receipt: OffPayrollReceiptRecord, agencyName?: strin
   <div class="header">
     <div>
       <h1 class="title">Recibo de Premiação Variável Comercial</h1>
-      <p class="subtitle">${escapeHtml(agencyName || "Agência de Viagens")} • Pagamento Externo à Folha CLT</p>
+      <p class="subtitle">${escapeHtml(agencyName || "Agência de Viagens")} • Premiação por Desempenho Comercial</p>
     </div>
     <div style="text-align:right">
       <div class="badge">${escapeHtml(receipt.receipt_code)}</div>
@@ -200,7 +200,7 @@ function printReceiptWindow(receipt: OffPayrollReceiptRecord, agencyName?: strin
   <div class="declaration">
     Declaro para os devidos fins ter recebido a importância líquida acima discriminada a título de
     <strong>${escapeHtml(resolveNatureLabel(receipt.payout_nature))}</strong>, referente às reservas listadas na competência
-    ${escapeHtml(receipt.competence_month)}, liquidada externamente à folha de pagamento CLT conforme regras comerciais da agência.
+    ${escapeHtml(receipt.competence_month)}, apurada por desempenho comercial conforme política de metas e premiações da agência.
     ${receipt.notes ? `<br/>Observações: ${escapeHtml(receipt.notes)}` : ""}
   </div>
 
@@ -313,10 +313,10 @@ export function CommissionAwardReceiptModal({
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Isolamento Trabalhista</p>
+              <p className="text-xs text-muted-foreground">Natureza da Premiação</p>
               <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1 mt-1">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
-                Fora do Holerite CLT (Premiação Comercial)
+                Premiação por Desempenho Comercial
               </p>
             </div>
             <div>

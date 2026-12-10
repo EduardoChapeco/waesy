@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getAgencyTourismClauses as getAgencyContractTemplate, saveAgencyTourismClauses as saveAgencyContractTemplate, resetAgencyTourismClauses as resetAgencyContractTemplate, CANONICAL_TOURISM_CLAUSES, type ContractClauseDTO } from "@/services/travel-contract.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 
 interface AgencyClausesEditorModalProps {
  open: boolean;
@@ -185,6 +186,7 @@ export function AgencyClausesEditorModal({
  if (res?.success) {
  toast.success(`Minuta padrão salva com sucesso! (${clauses.length} cláusulas ativas)`);
  setIsCustom(true);
+ void notifyOnboardingProgressUpdated();
  onSaved?.();
  onOpenChange(false);
  }

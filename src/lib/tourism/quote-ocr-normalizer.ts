@@ -32,6 +32,7 @@ export interface NormalizedExtractedFlight {
   arrival_time?: string;
   date?: string;
   departure_date?: string;
+  arrival_date?: string;
   baggage?: string;
   baggage_included?: string;
   connections_count?: number;
@@ -46,13 +47,16 @@ export interface NormalizedExtractedFlight {
   legs?: Array<{
     from_iata?: string;
     from_city?: string;
+    departure_date?: string;
     departure_time?: string;
     to_iata?: string;
     to_city?: string;
+    arrival_date?: string;
     arrival_time?: string;
     duration_text?: string;
     airline?: string;
     flight_number?: string;
+    cabin_class?: string;
     layover_duration_after?: string;
     layover_notes?: string;
   }>;
@@ -118,6 +122,8 @@ export interface NormalizedQuoteExtractionEnvelope {
   client_document?: string | null;
   operator_name?: string | null;
   quote_reference_number?: string | null;
+  agency_name?: string | null;
+  consultant_name?: string | null;
   origin?: string | null;
   destination: string;
   travel_start?: string | null;
@@ -129,14 +135,29 @@ export interface NormalizedQuoteExtractionEnvelope {
   flights: NormalizedExtractedFlight[];
   hotels: NormalizedExtractedHotel[];
   transfers: NormalizedExtractedTransfer[];
+  bus_segments?: any[];
+  cruises?: any[];
   tours: NormalizedExtractedTour[];
+  tickets?: any[];
+  insurances?: any[];
+  car_rentals?: any[];
   inclusions: string[];
   exclusions: string[];
   taxes_cents?: number | null;
+  fees_cents?: number | null;
   products_subtotal_cents?: number | null;
   gross_price_cents?: number | null;
   operator_net_cents?: number | null;
   suggested_commission_cents?: number | null;
+  exchange_rate?: number | null;
+  exchange_rate_date?: string | null;
+  payment_options?: Array<{
+    method: string;
+    max_installments?: number | null;
+    min_installment_cents?: number | null;
+    has_interest?: boolean | null;
+    notes?: string | null;
+  }> | null;
   max_installments?: number | null;
   installment_cents?: number | null;
   has_downpayment?: boolean | null;
@@ -187,6 +208,70 @@ export interface NormalizedExtractedItineraryDay {
   included_meals?: string[];
   transfers?: string[];
   activities?: string[];
+}
+
+const KNOWN_AIRPORT_CITIES: Record<string, string> = {
+  XAP: "Chapecó",
+  IOS: "Ilhéus",
+  GRU: "São Paulo",
+  CGH: "São Paulo",
+  VCP: "Campinas",
+  CWB: "Curitiba",
+  FLN: "Florianópolis",
+  NVT: "Navegantes",
+  JOI: "Joinville",
+  POA: "Porto Alegre",
+  CXJ: "Caxias do Sul",
+  PFB: "Passo Fundo",
+  IGU: "Foz do Iguaçu",
+  LDB: "Londrina",
+  MGF: "Maringá",
+  BSB: "Brasília",
+  GIG: "Rio de Janeiro",
+  SDU: "Rio de Janeiro",
+  CNF: "Belo Horizonte",
+  SSA: "Salvador",
+  BPS: "Porto Seguro",
+  REC: "Recife",
+  MCZ: "Maceió",
+  NAT: "Natal",
+  FOR: "Fortaleza",
+  JPA: "João Pessoa",
+  AJU: "Aracaju",
+  SLZ: "São Luís",
+  THE: "Teresina",
+  VIX: "Vitória",
+  GYN: "Goiânia",
+  CGR: "Campo Grande",
+  CGB: "Cuiabá",
+  MAO: "Manaus",
+  BEL: "Belém",
+  SCL: "Santiago",
+  EZE: "Buenos Aires",
+  AEP: "Buenos Aires",
+  MVD: "Montevidéu",
+  PUJ: "Punta Cana",
+  CUN: "Cancún",
+  MCO: "Orlando",
+  MIA: "Miami",
+  JFK: "Nova York",
+  LIS: "Lisboa",
+  MAD: "Madri",
+  CDG: "Paris",
+  FCO: "Roma",
+  DXB: "Dubai",
+};
+
+export function resolveAirportCityLabel(iata?: string | null, city?: string | null): string | null {
+  const cleanCity = city ? String(city).trim() : "";
+  const cleanIata = iata ? String(iata).trim().toUpperCase().replace(/[^A-Z]/g, "") : "";
+  const resolvedCity = cleanCity || (cleanIata.length === 3 ? KNOWN_AIRPORT_CITIES[cleanIata] || "" : "");
+  if (resolvedCity && cleanIata.length === 3) {
+    return `${resolvedCity} (${cleanIata})`;
+  }
+  if (resolvedCity) return resolvedCity;
+  if (cleanIata.length === 3) return cleanIata;
+  return null;
 }
 
 export function parseMoneyToCents(
@@ -473,6 +558,17 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
         legs: normalizedLegs,
       });
 
+      const normalizedArrivalDate =
+        normalizeDateToken(f.arrival_date) ||
+        (normalizedLegs && normalizedLegs.length > 0
+          ? normalizeDateToken((normalizedLegs[normalizedLegs.length - 1] as any)?.arrival_date)
+          : undefined);
+      const normalizedDepartureDate =
+        normalizeDateToken(f.departure_date || f.date) ||
+        (normalizedLegs && normalizedLegs.length > 0
+          ? normalizeDateToken((normalizedLegs[0] as any)?.departure_date)
+          : undefined);
+
       const resolvedType =
         f.type === "return" || f.leg === "volta"
           ? "return"
@@ -480,7 +576,16 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
             ? "outbound"
             : idx === 0
               ? "outbound"
-              : "return";
+              : rawFlights.length === 2
+                ? "return"
+                : "outbound";
+
+      const resolvedOriginCity =
+        (f.origin_city ? String(f.origin_city).trim() : undefined) ||
+        (originIata ? KNOWN_AIRPORT_CITIES[originIata] : undefined);
+      const resolvedDestCity =
+        (f.destination_city ? String(f.destination_city).trim() : undefined) ||
+        (destIata ? KNOWN_AIRPORT_CITIES[destIata] : undefined);
 
       return {
         leg: f.leg || (resolvedType === "return" ? "volta" : "ida"),
@@ -489,13 +594,14 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
         airline_name: f.airline_name || f.airline || undefined,
         flight_number: f.flight_number ? String(f.flight_number).trim() : undefined,
         origin_iata: originIata,
-        origin_city: f.origin_city ? String(f.origin_city).trim() : undefined,
+        origin_city: resolvedOriginCity,
         destination_iata: destIata,
-        destination_city: f.destination_city ? String(f.destination_city).trim() : undefined,
+        destination_city: resolvedDestCity,
         departure_time: f.departure_time ? String(f.departure_time).trim() : undefined,
         arrival_time: f.arrival_time ? String(f.arrival_time).trim() : undefined,
-        date: normalizeDateToken(f.date || f.departure_date),
-        departure_date: normalizeDateToken(f.departure_date || f.date),
+        date: normalizedDepartureDate,
+        departure_date: normalizedDepartureDate,
+        ...(normalizedArrivalDate ? { arrival_date: normalizedArrivalDate } : {}),
         baggage: f.baggage || f.baggage_included || undefined,
         baggage_included: f.baggage_included || f.baggage || undefined,
         connections_count: resolvedStops,
@@ -611,6 +717,7 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
   }
 
   // Datas globais inferidas de voos/hotéis quando ausentes
+  const returnFlight = flights.find((f) => f.type === "return" || f.leg === "volta");
   const travelStart =
     normalizeDateToken(safe.travel_start) ||
     flights[0]?.departure_date ||
@@ -618,8 +725,10 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     null;
   const travelEnd =
     normalizeDateToken(safe.travel_end) ||
-    flights[flights.length - 1]?.departure_date ||
+    returnFlight?.departure_date ||
+    returnFlight?.arrival_date ||
     hotels[hotels.length - 1]?.checkout_date ||
+    (flights.length > 1 ? flights[flights.length - 1]?.arrival_date || flights[flights.length - 1]?.departure_date : null) ||
     null;
 
   // Financeiro seguro (nunca multiplica _cents por 100 indevidamente)
@@ -630,12 +739,27 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     return p2 ?? null;
   };
 
-  const grossPriceCents = extractFieldCents(safe.gross_price_cents, safe.total ?? safe.valor_total);
+  let grossPriceCents = extractFieldCents(safe.gross_price_cents, safe.total ?? safe.valor_total);
   const operatorNetCents = extractFieldCents(safe.operator_net_cents, safe.net_price);
   const taxesCents = extractFieldCents(safe.taxes_cents, safe.impostos_taxas ?? safe.taxas);
+  const feesCents = extractFieldCents(safe.fees_cents, safe.impostos);
   const productsSubtotalCents = extractFieldCents(safe.products_subtotal_cents, safe.tarifa ?? safe.produtos);
   const downpaymentCents = extractFieldCents(safe.downpayment_cents, safe.entrada);
   const installmentCents = extractFieldCents(safe.installment_cents, safe.valor_parcela);
+
+  if (!grossPriceCents || grossPriceCents <= 0) {
+    if (productsSubtotalCents && productsSubtotalCents > 0) {
+      grossPriceCents = productsSubtotalCents + (taxesCents && taxesCents > 0 ? taxesCents : 0) + (feesCents && feesCents > 0 ? feesCents : 0);
+    } else if (typeof safe.max_installments === "number" && safe.max_installments > 0 && installmentCents && installmentCents > 0) {
+      grossPriceCents = safe.max_installments * installmentCents;
+    } else {
+      const itemsSum =
+        hotels.reduce((acc, h) => acc + (h.price_cents && h.price_cents > 0 ? h.price_cents : 0), 0) +
+        transfers.reduce((acc, t) => acc + (t.price_cents > 0 ? t.price_cents : 0), 0) +
+        tours.reduce((acc, t) => acc + (t.price_cents > 0 ? t.price_cents : 0), 0);
+      if (itemsSum > 0) grossPriceCents = itemsSum;
+    }
+  }
 
   // Confiança por campo & alertas de revisão
   const confidence: QuoteFieldConfidenceMap = {
@@ -665,6 +789,15 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     reviewFlags.push("Traslado sem rota nominal definida (Revisar)");
   }
 
+  const rawOriginText = safe.origin ? String(safe.origin).trim() : "";
+  const isMissingOrigin = !rawOriginText || /^n[ãa]o\s+informad[ao]$/i.test(rawOriginText);
+  const resolvedOrigin = !isMissingOrigin
+    ? rawOriginText
+    : resolveAirportCityLabel(flights[0]?.origin_iata, flights[0]?.origin_city) ||
+      (Array.isArray(safe.bus_segments) && safe.bus_segments[0]?.origin ? String(safe.bus_segments[0].origin).trim() : null) ||
+      (Array.isArray(safe.cruises) && safe.cruises[0]?.departure_port ? String(safe.cruises[0].departure_port).trim() : null) ||
+      null;
+
   return {
     client_name: safe.client_name ? String(safe.client_name).trim() : null,
     client_phone: safe.client_phone ? String(safe.client_phone).trim() : null,
@@ -672,7 +805,7 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     client_document: safe.client_document ? String(safe.client_document).trim() : null,
     operator_name: safe.operator_name ? String(safe.operator_name).trim() : null,
     quote_reference_number: safe.quote_reference_number ? String(safe.quote_reference_number).trim() : null,
-    origin: safe.origin ? String(safe.origin).trim() : null,
+    origin: resolvedOrigin,
     destination,
     travel_start: travelStart,
     travel_end: travelEnd,
@@ -683,16 +816,27 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     flights,
     hotels,
     transfers,
+    bus_segments: Array.isArray(safe.bus_segments) ? safe.bus_segments : [],
+    cruises: Array.isArray(safe.cruises) ? safe.cruises : [],
     tours,
+    tickets: Array.isArray(safe.tickets) ? safe.tickets : [],
+    insurances: Array.isArray(safe.insurances) ? safe.insurances : [],
+    car_rentals: Array.isArray(safe.car_rentals) ? safe.car_rentals : [],
     inclusions: Array.from(inclusionsSet),
     exclusions: Array.isArray(safe.exclusions)
       ? safe.exclusions.map((s: any) => String(s || "").trim()).filter(Boolean)
       : [],
     taxes_cents: taxesCents,
+    fees_cents: feesCents,
     products_subtotal_cents: productsSubtotalCents,
     gross_price_cents: grossPriceCents,
     operator_net_cents: operatorNetCents,
     suggested_commission_cents: extractFieldCents(safe.suggested_commission_cents, undefined),
+    exchange_rate: typeof safe.exchange_rate === "number" && Number.isFinite(safe.exchange_rate) ? safe.exchange_rate : null,
+    exchange_rate_date: safe.exchange_rate_date ? String(safe.exchange_rate_date).trim() : null,
+    agency_name: safe.agency_name ? String(safe.agency_name).trim() : null,
+    consultant_name: safe.consultant_name ? String(safe.consultant_name).trim() : null,
+    payment_options: Array.isArray(safe.payment_options) ? safe.payment_options : null,
     max_installments: typeof safe.max_installments === "number" ? safe.max_installments : null,
     installment_cents: installmentCents,
     has_downpayment: typeof safe.has_downpayment === "boolean" ? safe.has_downpayment : null,
@@ -1081,7 +1225,7 @@ export function extractOperatorQuoteDeterministically(
   // 6. Destino & Origem
   let destination: string | undefined;
   const destMatch = clean.match(
-    /(?:destino|para|chegada|cidade\s+de\s+destino)\s*[:\-]?\s*([A-Za-zÀ-ÿ\s]{3,30})(?:\s*-\s*[A-Z]{2})?/i,
+    /(?:destino|para|chegada|cidade\s+de\s+destino)\s*[:\-]?[ \t]*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ \t]{2,30})(?:[ \t]*-[ \t]*[A-Z]{2})?/i,
   );
   if (destMatch && destMatch[1].trim().length >= 3) {
     destination = destMatch[1].trim();
@@ -1098,7 +1242,7 @@ export function extractOperatorQuoteDeterministically(
 
   let origin: string | undefined;
   const originMatch = clean.match(
-    /(?:origem|sa[íi]da(?:\s+de)?|partida|embarque)\s*[:\-]?\s*([A-Za-zÀ-ÿ\s]{3,30}(?:\s*\([A-Z]{3}\))?)/i,
+    /(?:origem|sa[íi]da(?:\s+de)?|partida|embarque)\s*[:\-]?[ \t]*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ \t]{2,30}(?:[ \t]*\([A-Z]{3}\))?)/i,
   );
   if (originMatch && originMatch[1].trim().length >= 3) {
     origin = originMatch[1].trim();
@@ -1109,7 +1253,7 @@ export function extractOperatorQuoteDeterministically(
   let travelEnd: string | undefined;
 
   const datePairMatch = clean.match(
-    /(?:per[íi]odo|datas?|de\s+\d{2}\/\d{2}\/\d{4})\s*[:\-]?\s*(\d{2}\/\d{2}\/\d{4})\s*(?:a|at[ée]|\-|e)\s*(\d{2}\/\d{2}\/\d{4})/i,
+    /(?:per[íi]odo|datas?|de\s+\d{2}\/\d{2}\/\d{4})?\s*[:\-]?\s*(\d{2}\/\d{2}\/\d{4})\s*(?:a|à|at[ée]|\-|e)\s*(\d{2}\/\d{2}\/\d{4})/i,
   );
   if (datePairMatch) {
     travelStart = normalizeDateToken(datePairMatch[1]);
@@ -1134,20 +1278,33 @@ export function extractOperatorQuoteDeterministically(
     childrenCount = parseInt(chdMatch[1] || chdMatch[2], 10);
   }
 
+  let infantsCount: number | undefined;
+  const infMatch = clean.match(/(?:(\d+)\s*(?:inf|infantil|beb[êe]s?)|(?:infantil|beb[êe]s?)\s*[:\-]?\s*(\d+))/i);
+  if (infMatch) {
+    infantsCount = parseInt(infMatch[1] || infMatch[2], 10);
+  }
+
   // 9. Hotéis (extrai todos os hotéis distintos do documento)
   const hotels: NormalizedExtractedHotel[] = [];
   const seenHotelNames = new Set<string>();
   for (const line of lines) {
+    if (
+      /^(?:hotel|hot[ée]is|hospedagem|acomoda[çc][ãa]o|todas\s+as\s+hospedagens)\s*:?$/i.test(line) ||
+      /sujeitas\s+a\s+cobran[çc]as|check-?in\s*\(entrada\)/i.test(line)
+    ) {
+      continue;
+    }
     if (/(?:hotel|resort|pousada|flat|su[íi]tes?|inn)\b/i.test(line) && !/transfer|traslado|voo|a[ée]reo/i.test(line)) {
       const hotelClean = cleanOperatorPromoPrefix(line).slice(0, 80);
       const hotelKey = hotelClean.toLowerCase().trim();
       if (!hotelKey || seenHotelNames.has(hotelKey)) continue;
       seenHotelNames.add(hotelKey);
       let mealPlan: string | undefined;
-      if (/all\s*inclusive/i.test(line)) mealPlan = "All Inclusive";
+      if (/all\s*inclusive|tudo\s*incluso/i.test(line)) mealPlan = "All Inclusive";
       else if (/meia\s*pens[ãa]o/i.test(line)) mealPlan = "Meia Pensão";
       else if (/pens[ãa]o\s*completa/i.test(line)) mealPlan = "Pensão Completa";
       else if (/caf[ée]/i.test(line)) mealPlan = "Café da Manhã";
+      else if (/somente\s*hospedagem|sem\s*(?:refei[çc][ãa]o|caf[ée])/i.test(line)) mealPlan = "Somente Hospedagem";
 
       let nights: number | undefined;
       const nMatch = line.match(/(\d+)\s*noites?/i);
@@ -1155,10 +1312,11 @@ export function extractOperatorQuoteDeterministically(
 
       // Se mealPlan ou nights não estavam na mesma linha do nome do hotel, busca no contexto geral
       if (!mealPlan) {
-        if (/all\s*inclusive/i.test(clean)) mealPlan = "All Inclusive";
+        if (/all\s*inclusive|tudo\s*incluso/i.test(clean)) mealPlan = "All Inclusive";
         else if (/meia\s*pens[ãa]o/i.test(clean)) mealPlan = "Meia Pensão";
         else if (/pens[ãa]o\s*completa/i.test(clean)) mealPlan = "Pensão Completa";
         else if (/caf[ée]/i.test(clean)) mealPlan = "Café da Manhã";
+        else if (/somente\s*hospedagem|sem\s*(?:refei[çc][ãa]o|caf[ée])/i.test(clean)) mealPlan = "Somente Hospedagem";
       }
       if (!nights) {
         const cleanNMatch = clean.match(/(\d+)\s*noites?/i);
@@ -1176,14 +1334,172 @@ export function extractOperatorQuoteDeterministically(
     }
   }
 
-  // 10. Voos (código, rotas IATA, horários, paradas, aeroportos de conexão e tempo de conexão)
+  // 10. Voos (suporte a formato multi-perna Orinter + código de voo genérico)
   const flights: NormalizedExtractedFlight[] = [];
-  const flightCodeRegex = /\b(LA|G3|AD|TP|AA|AF|JJ)\s*(\d{3,4})\b/gi;
+  const parseShortBrDateToIso = (raw: string): string | undefined => {
+    const m = raw.match(/(\d{2})\/(\d{2})\/(\d{2,4})/);
+    if (!m) return undefined;
+    const year = m[3].length === 2 ? `20${m[3]}` : m[3];
+    return `${year}-${m[2]}-${m[1]}`;
+  };
+
+  // Parser estruturado Orinter: "Cidade (IATA) ... Cidade (IATA) ... dd/mm/yy hh:mm ... Voo: 3823"
+  const orinterLegRegex =
+    /([A-Za-zÀ-ÿ\s.-]{2,40})\s*\(([A-Z]{3})\)\s*(?:AT[ÉE]\s*|->|→|\n)*\s*(\d{2}\/\d{2}\/\d{2,4})\s+(\d{2}:\d{2})[\s\S]{0,120}?([A-Za-zÀ-ÿ\s.-]{2,40})\s*\(([A-Z]{3})\)[\s\S]{0,80}?(\d{2}\/\d{2}\/\d{2,4})\s+(\d{2}:\d{2})[\s\S]{0,160}?(?:Cia\s*A[ée]rea\s*:\s*[-]?\s*([A-Za-zÀ-ÿ\s]+?))?(?:\s+Voo\s*:\s*(?:[A-Z]{2}\s*)?(\d{2,5}))/gi;
+  const orinterLegs: Array<{
+    from_city: string;
+    from_iata: string;
+    departure_date?: string;
+    departure_time: string;
+    to_city: string;
+    to_iata: string;
+    arrival_date?: string;
+    arrival_time: string;
+    airline?: string;
+    flight_number?: string;
+    index: number;
+  }> = [];
+  let om: RegExpExecArray | null;
+  while ((om = orinterLegRegex.exec(clean)) !== null && orinterLegs.length < 12) {
+    orinterLegs.push({
+      from_city: om[1].replace(/\n/g, " ").trim(),
+      from_iata: om[2].toUpperCase(),
+      departure_date: parseShortBrDateToIso(om[3]),
+      departure_time: om[4],
+      to_city: om[5].replace(/\n/g, " ").trim(),
+      to_iata: om[6].toUpperCase(),
+      arrival_date: parseShortBrDateToIso(om[7]),
+      arrival_time: om[8],
+      airline: om[9]?.replace(/\n/g, " ").trim() || undefined,
+      flight_number: om[10]?.trim() || undefined,
+      index: om.index,
+    });
+  }
+
+  if (orinterLegs.length >= 2) {
+    const voltaMarkerIdx = clean.search(/\bVOLTA\b[\s\S]{0,80}?(?:\d\s*Adultos|sem\s+bagagem|\d{2}\/\d{2}\/\d{4})/i);
+    const baggageMatch = clean.match(/\b(sem\s+bagagem|1x?\s*mala\s+despachada[^\n]*|bagagem\s+inclusa[^\n]*)/i);
+    const baggageText = baggageMatch ? baggageMatch[1].trim() : undefined;
+    const cabinMatch = clean.match(/\b(ECON[ÔO]MICA|EXECUTIVA|PREMIUM\s*ECONOMY|PRIMEIRA\s*CLASSE)\b/i);
+    const cabinText = cabinMatch ? cabinMatch[1].trim() : undefined;
+
+    const firstOriginIata = orinterLegs[0].from_iata;
+    let splitIdx = -1;
+    if (voltaMarkerIdx !== -1) {
+      splitIdx = orinterLegs.findIndex((l) => l.index > voltaMarkerIdx);
+    }
+    if (splitIdx <= 0) {
+      // Detecta onde começa a volta pela mudança de data (>= 2 dias) ou retorno para origem
+      for (let i = 1; i < orinterLegs.length; i++) {
+        const prevDate = orinterLegs[i - 1].arrival_date || orinterLegs[i - 1].departure_date;
+        const currDate = orinterLegs[i].departure_date;
+        if (prevDate && currDate) {
+          const diffDays = (Date.parse(`${currDate}T00:00:00Z`) - Date.parse(`${prevDate}T00:00:00Z`)) / 86_400_000;
+          if (diffDays >= 2) {
+            splitIdx = i;
+            break;
+          }
+        }
+        if (orinterLegs[i].to_iata === firstOriginIata && i < orinterLegs.length) {
+          splitIdx = Math.ceil(orinterLegs.length / 2);
+          break;
+        }
+      }
+    }
+
+    const groups: Array<{ dir: "ida" | "volta"; legs: typeof orinterLegs }> =
+      splitIdx > 0 && splitIdx < orinterLegs.length
+        ? [
+            { dir: "ida", legs: orinterLegs.slice(0, splitIdx) },
+            { dir: "volta", legs: orinterLegs.slice(splitIdx) },
+          ]
+        : [{ dir: "ida", legs: orinterLegs }];
+
+    for (const grp of groups) {
+      const first = grp.legs[0];
+      const last = grp.legs[grp.legs.length - 1];
+      const connAirports = grp.legs
+        .slice(0, -1)
+        .map((l) => l.to_iata)
+        .filter((c) => c && c !== first.from_iata && c !== last.to_iata);
+      flights.push({
+        leg: grp.dir,
+        type: grp.dir === "volta" ? "return" : "outbound",
+        airline: first.airline || "LATAM",
+        airline_name: first.airline || "LATAM",
+        flight_number: grp.legs.map((l) => l.flight_number).filter(Boolean).join(" / ") || undefined,
+        origin_iata: first.from_iata,
+        origin_city: first.from_city,
+        destination_iata: last.to_iata,
+        destination_city: last.to_city,
+        departure_time: first.departure_time,
+        arrival_time: last.arrival_time,
+        date: first.departure_date || (grp.dir === "volta" ? travelEnd : travelStart),
+        departure_date: first.departure_date || (grp.dir === "volta" ? travelEnd : travelStart),
+        arrival_date: last.arrival_date || first.departure_date,
+        baggage: baggageText,
+        baggage_included: baggageText,
+        cabin_class: cabinText,
+        stops_count: Math.max(0, grp.legs.length - 1),
+        connections_count: Math.max(0, grp.legs.length - 1),
+        ...(connAirports.length > 0
+          ? {
+              connection_airports: connAirports,
+              connection_details: grp.legs.slice(0, -1).map((l) => ({
+                iata: l.to_iata,
+                city: l.to_city,
+              })),
+            }
+          : {}),
+        legs: grp.legs.map((l) => ({
+          from_iata: l.from_iata,
+          from_city: l.from_city,
+          departure_date: l.departure_date,
+          departure_time: l.departure_time,
+          to_iata: l.to_iata,
+          to_city: l.to_city,
+          arrival_date: l.arrival_date,
+          arrival_time: l.arrival_time,
+          airline: l.airline,
+          flight_number: l.flight_number,
+          cabin_class: cabinText,
+        })),
+      });
+    }
+  }
+
+  const AIRLINE_MAP: Record<string, string> = {
+    LA: "LATAM",
+    JJ: "LATAM",
+    G3: "GOL",
+    AD: "Azul",
+    TP: "TAP",
+    CM: "Copa Airlines",
+    AV: "Avianca",
+    AR: "Aerolíneas Argentinas",
+    AF: "Air France",
+    KL: "KLM",
+    IB: "Iberia",
+    AA: "American Airlines",
+    UA: "United Airlines",
+    DL: "Delta",
+    H2: "SKY Airline",
+    JA: "JetSMART",
+    UX: "Air Europa",
+    LH: "Lufthansa",
+    BA: "British Airways",
+    AC: "Air Canada",
+    TK: "Turkish Airlines",
+    EK: "Emirates",
+    QR: "Qatar Airways",
+  };
+  const flightCodeRegex = /\b(LA|G3|AD|TP|AA|AF|JJ|CM|AV|AR|KL|IB|UA|DL|H2|JA|UX|LH|BA|AC|TK|EK|QR)\s*(\d{3,4})\b/gi;
+  const hasOrinterFlights = flights.length > 0;
   let fMatch: RegExpExecArray | null;
   let fIdx = 0;
-  while ((fMatch = flightCodeRegex.exec(clean)) !== null && fIdx < 6) {
+  while (!hasOrinterFlights && (fMatch = flightCodeRegex.exec(clean)) !== null && fIdx < 6) {
     const code = fMatch[1].toUpperCase();
-    const airline = code === "LA" ? "LATAM" : code === "G3" ? "GOL" : code === "AD" ? "Azul" : code === "TP" ? "TAP" : code;
+    const airline = AIRLINE_MAP[code] || code;
     const matchIndex = fMatch.index;
     const lineStart = clean.lastIndexOf("\n", matchIndex);
     const nextLineBreak = clean.indexOf("\n", matchIndex);
@@ -1252,21 +1568,46 @@ export function extractOperatorQuoteDeterministically(
     fIdx++;
   }
 
-  // 10b. Traslados determinísticos (padrão Regular, só marca Privativo quando explícito)
+  // 10b. Traslados determinísticos + captura multi-linha de observações completas (ex: Otium pág. 3)
   const deterministicTransfers: NormalizedExtractedTransfer[] = [];
+  const transferNotesChunks: string[] = [];
+  const transferNotesBlockMatch = clean.match(
+    /(?:Permitido\s+\d+\s+mala[\s\S]{0,2500}?)(?=Lista\s+de\s+Hot[ée]is|INFORMA[ÇC][ÕO]ES\s+GERAIS|Forma\s+de\s+Pagamento|$)/i,
+  );
+  if (transferNotesBlockMatch?.[0]) {
+    transferNotesChunks.push(transferNotesBlockMatch[0].trim());
+  }
+  const transferSupplierMatch = clean.match(
+    /(?:fornecedor|staff\s+da|logomarca\s+da|informar\s+[àa])\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ\s]{2,40}?(?:International|Receptivo|Turismo|Transfers?|Tour)?)(?=\s+(?:est[áa]|atrav[ée]s|n[ãa]o|\.|,))/i,
+  );
+  const transferEmergencyMatch = clean.match(/(?:emergencial|WhatsApp)\s*[:\-]?\s*(\+?\d[\d\s()-]{8,20})/i);
+  const transferDurationMatch = clean.match(/Dura[çc][ãa]o\s*[:\-]?\s*([^\n]{4,100})/i);
+  const transferExclusionsMatch = clean.match(/N[ãa]o\s+inclui\s*[:\-]?\s*([^\n]{4,220})/i);
+  const transferLangMatch = clean.match(/Idioma\s+do\s+Motorista\s*[:\-]?\s*([^\n]{3,60})/i);
+  const transferLuggageMatch = clean.match(/(Permitido\s+\d+\s+mala[^\n]{3,120})/i);
+  const transferMeetingMatch = clean.match(/(?:AO\s+CHEGAR\s+NO\s+AEROPORTO\s*\n?)([\s\S]{20,700}?)(?=\n(?:N[ãa]o\s+inclui|Importante|Dura[çc][ãa]o|Lista\s+de\s+Hot|$))/i);
+
   for (const line of lines) {
     if (
       /\b(?:transfer|traslado|transporte\s+aeroporto|receptivo)\b/i.test(line) &&
-      !/^(?:incluso|inclui|observa[çc][õo]es)/i.test(line)
+      !/^(?:incluso|inclui|observa[çc][õo]es|para\s+o\s+traslado|voc[êe]\s+dever[áa])/i.test(line)
     ) {
       const { transfer } = splitTransferAndCombinedTours(
         {
           name: line,
           date: travelStart,
+          ...(transferNotesChunks.length > 0 ? { notes: transferNotesChunks.join("\n\n") } : {}),
+          ...(transferSupplierMatch?.[1] ? { supplier: transferSupplierMatch[1].trim() } : {}),
+          ...(transferEmergencyMatch?.[1] ? { emergency_phone: transferEmergencyMatch[1].trim() } : {}),
+          ...(transferDurationMatch?.[1] ? { duration: transferDurationMatch[1].trim() } : {}),
+          ...(transferExclusionsMatch?.[1] ? { exclusions: transferExclusionsMatch[1].trim() } : {}),
+          ...(transferLangMatch?.[1] ? { driver_language: transferLangMatch[1].trim() } : {}),
+          ...(transferLuggageMatch?.[1] ? { luggage_notes: transferLuggageMatch[1].trim() } : {}),
+          ...(transferMeetingMatch?.[1] ? { meeting_point: transferMeetingMatch[1].trim() } : {}),
         },
         deterministicTransfers.length,
       );
-      if (transfer) {
+      if (transfer && !deterministicTransfers.some((t) => t.name.toLowerCase() === transfer.name.toLowerCase())) {
         deterministicTransfers.push(transfer);
       }
     }
@@ -1293,19 +1634,76 @@ export function extractOperatorQuoteDeterministically(
     }
   }
 
-  // 11. Valores e Preços
-  let grossPriceCents: number | undefined;
-  const totalMatch = clean.match(
-    /(?:total(?:\s+geral|\s+com\s+taxas?|\s+da\s+viagem|\s+do\s+pacote)*|valor\s+total|gross\s+price|pre[çc]o\s+total)\s*[:\-]?\s*(?:R\$\s*)?([\d.,]+)/i,
+  // 11. Valores e Preços (Tarifa, Taxas, Impostos, Total, Câmbio e Parcelamento separado Cartão vs Boleto)
+  // 11a. Bloco tabular colunar Orinter: "Tarifa \n Taxas \n Impostos \n Total com taxas e imp. \n R$ X \n R$ Y \n R$ Z \n R$ TOTAL"
+  let tabularTarifaCents: number | undefined;
+  let tabularTaxesCents: number | undefined;
+  let tabularFeesCents: number | undefined;
+  let tabularTotalCents: number | undefined;
+  const orinterSummaryBlock = clean.match(
+    /Tarifa[\s\S]{0,60}?Taxas[\s\S]{0,60}?Impostos[\s\S]{0,60}?Total\s+com\s+taxas\s+e\s+imp\.?([\s\S]{0,180})/i,
   );
-  if (totalMatch) {
-    grossPriceCents = parseMoneyToCents(totalMatch[1], { keyIsCents: false });
+  if (orinterSummaryBlock) {
+    const blockAmounts = Array.from(
+      orinterSummaryBlock[1].matchAll(/(?:R\$|BRL)\s*([\d.]+,\d{2})/gi),
+    ).map((m) => parseMoneyToCents(m[1], { keyIsCents: false }));
+    if (blockAmounts.length >= 4) {
+      tabularTarifaCents = blockAmounts[0];
+      tabularTaxesCents = blockAmounts[1];
+      tabularFeesCents = blockAmounts[2];
+      tabularTotalCents = blockAmounts[3];
+    }
   }
 
-  let taxesCents: number | undefined;
-  const taxMatch = clean.match(/(?:taxas?(?:\s*de\s*embarque)?|impostos?)\s*[:\-]?\s*(?:R\$\s*)?([\d.,]+)/i);
-  if (taxMatch) {
-    taxesCents = parseMoneyToCents(taxMatch[1], { keyIsCents: false });
+  const extractStrictMoneyAfterLabel = (labelPattern: string): number | undefined => {
+    const re = new RegExp(
+      `(?:${labelPattern})\\s*[:\\-]?\\s*(?:\\([A-Z$]{2,4}\\)\\s*)?(?:(R\\$|BRL|US\\$|USD)\\s*)?([\\d.]+,\\d{2}|\\d{1,3}(?:\\.\\d{3})+(?:,\\d{2})?|\\d+\\.\\d{2})`,
+      "gi",
+    );
+    const reMultiline = new RegExp(
+      `(?:${labelPattern})[\\s\\S]{0,80}?(R\\$|BRL|US\\$|USD)\\s*([\\d.]+,\\d{2}|\\d+\\.\\d{2})`,
+      "gi",
+    );
+    const candidates: number[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(clean)) !== null) {
+      const hasCurrency = Boolean(m[1]);
+      const rawAmt = m[2];
+      if (!hasCurrency && !/[.,]\d{2}$/.test(rawAmt)) continue;
+      const cents = parseMoneyToCents(rawAmt, { keyIsCents: false });
+      if (cents !== undefined && cents > 0) candidates.push(cents);
+    }
+    if (candidates.length === 0) {
+      while ((m = reMultiline.exec(clean)) !== null) {
+        const cents = parseMoneyToCents(m[2], { keyIsCents: false });
+        if (cents !== undefined && cents > 0) candidates.push(cents);
+      }
+    }
+    return candidates.length > 0 ? candidates[0] : undefined;
+  };
+
+  const productsSubtotalCents =
+    tabularTarifaCents ??
+    extractStrictMoneyAfterLabel("(?:^|\\n)\\s*(?:Tarifa(?:\\s+dos\\s+Produtos)?|Subtotal|Produtos)");
+
+  let grossPriceCents =
+    tabularTotalCents ??
+    extractStrictMoneyAfterLabel(
+      "total\\s+geral(?:\\s+com\\s+taxas?(?:\\s+e\\s+imp\\.?)?)?|total\\s+com\\s+taxas?(?:\\s+e\\s+imp\\.?)?|total\\s+da\\s+viagem|total\\s+do\\s+pacote|valor\\s+total|valor\\s+do\\s+pacote|valor\\s+final|pre[çc]o\\s+total|pre[çc]o\\s+final|total\\s+a\\s+pagar|gross\\s+price|[àa]\\s+vista|total\\s*\\(\\s*(?:R\\$|BRL)\\s*\\)",
+    );
+
+  const taxesCents = tabularTaxesCents ?? extractStrictMoneyAfterLabel("(?:^|\\n)\\s*Taxas?(?:\\s*de\\s*embarque)?");
+  const feesCents = tabularFeesCents ?? extractStrictMoneyAfterLabel("(?:^|\\n)\\s*Impostos?");
+
+  let exchangeRate: number | undefined;
+  let exchangeRateDate: string | undefined;
+  const cambioMatch = clean.match(/c[âa]mbio\s*R\$\s*(\d+[.,]\d{2,4})(?:[^\n]{0,40}?(\d{2}\/\d{2}\/\d{4}))?/i);
+  if (cambioMatch) {
+    exchangeRate = Number(cambioMatch[1].replace(",", "."));
+    if (cambioMatch[2]) {
+      const dm = cambioMatch[2].match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      if (dm) exchangeRateDate = `${dm[3]}-${dm[2]}-${dm[1]}`;
+    }
   }
 
   let operatorNetCents: number | undefined;
@@ -1325,14 +1723,30 @@ export function extractOperatorQuoteDeterministically(
   }
 
   let maxInstallments: number | undefined;
+  let cardInstallments: number | undefined;
+  let boletoInstallments: number | undefined;
   let installmentCents: number | undefined;
 
-  // Busca preferencialmente dentro do bloco financeiro / formas de pagamento
   const financeSlice = clean.slice(clean.search(/(?:financeiro|forma\s+de\s+pagamento|condi[çc][õo]es|pagamento)/i) || 0);
+  const cardInstMatch = financeSlice.match(
+    /Cart[ãa]o\s+de\s+Cr[ée]dito\s*[:\-]?\s*(?:Em\s+at[ée]|At[ée])?\s*(\d{1,2})\s*(?:x|parcelas?)/i,
+  );
+  if (cardInstMatch) {
+    const n = parseInt(cardInstMatch[1], 10);
+    if (n >= 1 && n <= 24) cardInstallments = n;
+  }
+  const boletoInstMatch = financeSlice.match(
+    /Boleto\s+Banc[áa]rio\s*[:\-]?\s*(?:Em\s+at[ée]|At[ée])?\s*(\d{1,2})\s*(?:x|parcelas?)/i,
+  );
+  if (boletoInstMatch) {
+    const n = parseInt(boletoInstMatch[1], 10);
+    if (n >= 1 && n <= 24) boletoInstallments = n;
+  }
+
   const instMatch = financeSlice.match(
-    /(?:(?:em\s+at[ée]|at[ée]|ou|em)\s+)?(\d{1,2})\s*x\s*(?:(?:sem\s+juros|iguais|fixas)\s*)?(?:de\s*)?(?:R\$\s*)?([\d.,]+)?/i,
+    /(?:(?:em\s+at[ée]|at[ée]|ou|em)\s+)?(\d{1,2})\s*(?:x|parcelas?)\s*(?:(?:sem\s+juros|iguais|fixas)\s*)?(?:de\s*)?(?:R\$\s*)?([\d.,]+)?/i,
   ) || clean.match(
-    /(?:(?:em\s+at[ée]|at[ée])\s+)(\d{1,2})\s*x\s*(?:(?:sem\s+juros|iguais|fixas)\s*)?(?:de\s*)?(?:R\$\s*)?([\d.,]+)?/i,
+    /(?:(?:em\s+at[ée]|at[ée])\s+)(\d{1,2})\s*(?:x|parcelas?)\s*(?:(?:sem\s+juros|iguais|fixas)\s*)?(?:de\s*)?(?:R\$\s*)?([\d.,]+)?/i,
   );
 
   if (instMatch) {
@@ -1345,14 +1759,41 @@ export function extractOperatorQuoteDeterministically(
     }
   }
 
-  const effectiveMaxInstallments = maxInstallments || (grossPriceCents ? 10 : undefined);
+  const effectiveMaxInstallments = cardInstallments || maxInstallments || boletoInstallments || (grossPriceCents ? 10 : undefined);
+  if ((!grossPriceCents || grossPriceCents <= 0) && productsSubtotalCents && productsSubtotalCents > 0) {
+    grossPriceCents = productsSubtotalCents + (taxesCents || 0) + (feesCents || 0);
+  }
+  if ((!grossPriceCents || grossPriceCents <= 0) && effectiveMaxInstallments && installmentCents && installmentCents > 0) {
+    grossPriceCents = effectiveMaxInstallments * installmentCents;
+  }
+  if (!grossPriceCents || grossPriceCents <= 0) {
+    const currencyMatches = Array.from(clean.matchAll(/(?:R\$|BRL)\s*([\d.]+,\d{2})/gi))
+      .map((m) => parseMoneyToCents(m[1], { keyIsCents: false }) || 0)
+      .filter((c) => c >= 5000);
+    if (currencyMatches.length > 0) {
+      grossPriceCents = Math.max(...currencyMatches);
+    }
+  }
   const effectiveInstallmentCents =
     installmentCents ||
     (grossPriceCents && effectiveMaxInstallments
       ? Math.round(grossPriceCents / effectiveMaxInstallments)
       : undefined);
 
-  const policies = extractStructuredPoliciesFromText(clean, travelStart);
+  const resolvedDetOrigin =
+    origin ||
+    resolveAirportCityLabel(flights[0]?.origin_iata, flights[0]?.origin_city) ||
+    null;
+  const resolvedDetReturnFlight = flights.find((f) => f.type === "return" || f.leg === "volta");
+  const resolvedDetStart = travelStart || flights[0]?.departure_date || null;
+  const resolvedDetEnd =
+    travelEnd ||
+    resolvedDetReturnFlight?.departure_date ||
+    resolvedDetReturnFlight?.arrival_date ||
+    (flights.length > 1 ? flights[flights.length - 1]?.arrival_date || flights[flights.length - 1]?.departure_date : null) ||
+    null;
+
+  const policies = extractStructuredPoliciesFromText(clean, resolvedDetStart || undefined);
 
   return {
     operator_name: operatorName || null,
@@ -1361,21 +1802,28 @@ export function extractOperatorQuoteDeterministically(
     client_phone: clientPhone || null,
     client_document: clientDocument || null,
     destination: destination || "Destino a definir",
-    origin: origin || null,
-    travel_start: travelStart || null,
-    travel_end: travelEnd || null,
+    origin: resolvedDetOrigin,
+    travel_start: resolvedDetStart,
+    travel_end: resolvedDetEnd,
     adults_count: adultsCount || (clean.length > 50 ? 2 : undefined),
     children_count: childrenCount || 0,
+    infants_count: infantsCount || 0,
     hotels,
     flights,
     ...(deterministicTransfers.length > 0 ? { transfers: deterministicTransfers } : {}),
     ...(rawItineraryLines.length > 0 ? { raw_itinerary_lines: rawItineraryLines } : {}),
     ...(itineraryDays.length > 0 ? { itinerary_days: itineraryDays } : {}),
+    products_subtotal_cents: productsSubtotalCents || null,
     gross_price_cents: grossPriceCents || null,
     taxes_cents: taxesCents || null,
+    fees_cents: feesCents || null,
+    exchange_rate: exchangeRate || null,
+    exchange_rate_date: exchangeRateDate || null,
     operator_net_cents: operatorNetCents || null,
     suggested_commission_cents: suggestedCommissionCents || null,
     max_installments: effectiveMaxInstallments || null,
+    card_installments: cardInstallments || null,
+    boleto_installments: boletoInstallments || null,
     installment_cents: effectiveInstallmentCents || null,
     ...policies,
   };

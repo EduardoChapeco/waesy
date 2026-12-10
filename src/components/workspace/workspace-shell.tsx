@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateWorkspaceRouteCache } from "@/lib/workspace-route-cache";
+import { purgeAllClientCaches } from "@/lib/cache";
 import { SidebarSimple, SquaresFour } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import { WorkspaceQuickChatDock } from "./workspace-quick-chat-dock";
@@ -55,6 +56,16 @@ function getStoreContextualAction(storeData: any) {
         aba: "turismo",
       };
     case "services":
+    case "beauty_salon":
+    case "barbershop":
+    case "aesthetics_clinic":
+    case "healthcare":
+    case "dental":
+    case "psychology":
+    case "vet_petshop":
+    case "law_firm":
+    case "accounting":
+    case "education":
       return {
         label: "Serviços",
         icon: Layers,
@@ -98,16 +109,32 @@ function getStoreHeaderOperationalAction(storeData: any) {
         icon: Users,
       };
     case "services":
+    case "beauty_salon":
+    case "barbershop":
+    case "aesthetics_clinic":
+    case "healthcare":
+    case "dental":
+    case "psychology":
+    case "vet_petshop":
+    case "education":
       return {
         label: "Agenda",
         path: "/workspace/agenda",
         icon: Calendar,
       };
     case "legal":
+    case "law_firm":
       return {
         label: "Processos",
         path: "/workspace/advocacia",
         icon: Scale,
+      };
+    case "automotive":
+    case "accounting":
+      return {
+        label: "Ordens",
+        path: "/workspace/ordens-servico",
+        icon: Layers,
       };
     case "real_estate":
       return {
@@ -570,7 +597,7 @@ export function WorkspaceShell({
 
   const handleLogout = async () => {
     try {
-      invalidateWorkspaceRouteCache(queryClient);
+      await purgeAllClientCaches({ queryClient, fullSignOut: true });
       if (typeof window !== "undefined") {
         await getBrowserClient().auth.signOut().catch(() => {});
         setClientContextCookies({ context: "store", storeId: null });
@@ -586,7 +613,7 @@ export function WorkspaceShell({
     if (storeId === activeStoreId || isSwitching) return;
     setIsSwitching(true);
     try {
-      invalidateWorkspaceRouteCache(queryClient);
+      await purgeAllClientCaches({ queryClient, fullSignOut: false });
       setClientContextCookies({ context: "store", storeId });
       const res = await setTenantContext({ data: { store_id: storeId } }).catch(() => null);
       const storeName = res?.storeName || "Espaço";

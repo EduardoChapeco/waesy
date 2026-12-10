@@ -89,8 +89,8 @@ function OptionGroupsPage() {
  const semantics = getNicheSemantics(store);
  const unifiedNiche = resolveUnifiedNicheId(store);
  const isTourism = unifiedNiche === "tourism";
- const isServices = semantics.nicheId === "services";
- const isRetail = ["retail", "supermarket", "wholesale", "market_perishables", "pharmacy"].includes(unifiedNiche);
+ const isServices = ["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "law_firm", "accounting", "education"].includes(unifiedNiche);
+ const isRetail = ["retail", "market_perishables", "pharmacy", "automotive", "events"].includes(unifiedNiche);
  const isGastro = unifiedNiche === "gastronomy";
 
  const activePresets = useMemo(() => getNicheOptionGroupPresets(semantics.nicheId), [semantics.nicheId]);

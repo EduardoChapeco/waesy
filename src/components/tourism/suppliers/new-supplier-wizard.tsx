@@ -35,7 +35,8 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  const [appMarkupPercent, setAppMarkupPercent] = useState('12');
  const [agencyMarkupPercent, setAgencyMarkupPercent] = useState('10');
  const [corporateMarkupPercent, setCorporateMarkupPercent] = useState('8');
- const [farePricingMode, setFarePricingMode] = useState<'net' | 'gross'>('net');
+ const [farePricingMode, setFarePricingMode] = useState<'net' | 'gross' | 'gross_plus_over'>('net');
+ const [overMarkupPercent, setOverMarkupPercent] = useState('0');
  const [maxCardInstallments, setMaxCardInstallments] = useState('12');
  const [maxBoletoInstallments, setMaxBoletoInstallments] = useState('12');
  const [cardInterestFree, setCardInterestFree] = useState(true);
@@ -75,7 +76,12 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
          ? String(initialSupplier.corporate_markup_percent)
          : '8',
      );
-     setFarePricingMode(initialSupplier.fare_pricing_mode === 'gross' ? 'gross' : 'net');
+     setFarePricingMode(
+       initialSupplier.fare_pricing_mode === 'gross' || initialSupplier.fare_pricing_mode === 'gross_plus_over'
+         ? initialSupplier.fare_pricing_mode
+         : 'net',
+     );
+     setOverMarkupPercent(String(initialSupplier.over_markup_percent ?? 0));
      setMaxCardInstallments(String(initialSupplier.max_card_installments ?? 12));
      setMaxBoletoInstallments(String(initialSupplier.max_boleto_installments ?? 12));
      setCardInterestFree(initialSupplier.card_interest_free ?? true);
@@ -147,6 +153,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
    agency_markup_percent: agencyMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(agencyMarkupPercent) || 0)),
    corporate_markup_percent: corporateMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(corporateMarkupPercent) || 0)),
    fare_pricing_mode: farePricingMode,
+   over_markup_percent: farePricingMode === 'gross_plus_over' ? Math.min(100, Math.max(0, parseFloat(overMarkupPercent) || 0)) : 0,
    max_card_installments: clampInst(maxCardInstallments),
    max_boleto_installments: clampInst(maxBoletoInstallments),
    card_interest_free: cardInterestFree,
@@ -334,14 +341,29 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  <label className="text-xs font-semibold text-muted-foreground">Regime Tarifário do Fornecedor</label>
  <select
  value={farePricingMode}
- onChange={(e) => setFarePricingMode(e.target.value as 'net' | 'gross')}
+ onChange={(e) => setFarePricingMode(e.target.value as 'net' | 'gross' | 'gross_plus_over')}
  aria-label="Regime tarifário do fornecedor"
  className="w-full h-11 min-h-11 rounded-lg border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <option value="net">Tarifa Net (soma markup da agência sobre o custo)</option>
  <option value="gross">Tarifa Gross / Comissionada (margem já inclusa na tarifa)</option>
+ <option value="gross_plus_over">Tarifa Gross + Over (preserva comissão e soma Over)</option>
  </select>
  </div>
+ {farePricingMode === 'gross_plus_over' && (
+ <div className="space-y-1">
+ <label className="text-xs font-semibold text-muted-foreground">Over sobre Tarifa Gross (%)</label>
+ <Input
+ type="number"
+ value={overMarkupPercent}
+ onChange={(e) => setOverMarkupPercent(e.target.value)}
+ placeholder="3"
+ className="h-11 text-xs rounded-lg font-mono"
+ min="0"
+ max="100"
+ />
+ </div>
+ )}
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
  <div className="space-y-1">
  <label className="text-xs font-semibold text-muted-foreground">App Oficial (%)</label>
@@ -349,7 +371,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  type="number"
  value={appMarkupPercent}
  onChange={(e) => setAppMarkupPercent(e.target.value)}
- disabled={farePricingMode === 'gross'}
+ disabled={farePricingMode !== 'net'}
  placeholder="12"
  className="h-11 text-xs rounded-lg font-mono"
  min="0"
@@ -362,7 +384,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  type="number"
  value={agencyMarkupPercent}
  onChange={(e) => setAgencyMarkupPercent(e.target.value)}
- disabled={farePricingMode === 'gross'}
+ disabled={farePricingMode !== 'net'}
  placeholder="10"
  className="h-11 text-xs rounded-lg font-mono"
  min="0"
@@ -375,7 +397,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  type="number"
  value={corporateMarkupPercent}
  onChange={(e) => setCorporateMarkupPercent(e.target.value)}
- disabled={farePricingMode === 'gross'}
+ disabled={farePricingMode !== 'net'}
  placeholder="8"
  className="h-11 text-xs rounded-lg font-mono"
  min="0"

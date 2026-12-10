@@ -241,7 +241,7 @@ export const getStoreBillingStatement = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<BillingStatementDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const targetStoreId = data?.storeId || identity.storeId;
+    const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("Loja não identificada para consultar extrato do razão.");
     }

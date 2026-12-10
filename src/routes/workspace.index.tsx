@@ -265,6 +265,7 @@ export default function WorkspaceDashboardPage() {
           { label: "Promoções", path: "/workspace/marketing/promocoes", icon: Flame },
         ];
       case "legal":
+      case "law_firm":
         return [
           { label: "Processos", path: "/workspace/advocacia", icon: Scale },
           { label: "Audiências", path: "/workspace/agenda", icon: Calendar },
@@ -277,6 +278,7 @@ export default function WorkspaceDashboardPage() {
           { label: "Propostas", path: "/workspace/orcamentos", icon: FileText },
         ];
       case "jobs":
+      case "organizations":
         return [
           { label: "Candidaturas", path: "/workspace/empregos/candidatos", icon: Briefcase },
           { label: "Talentos", path: "/workspace/clientes", icon: Users },
@@ -295,6 +297,7 @@ export default function WorkspaceDashboardPage() {
           { label: "Ingressos", path: "/workspace/financeiro/pagamentos", icon: DollarSign },
         ];
       case "vehicles":
+      case "automotive":
         return [
           { label: "Veículos", path: "/workspace/catalogo/produtos", icon: CarFront },
           { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
@@ -302,10 +305,18 @@ export default function WorkspaceDashboardPage() {
           { label: "Leads", path: "/workspace/clientes", icon: Users },
         ];
       case "pet":
+      case "vet_petshop":
         return [
           { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
           { label: "Procedimentos", path: "/workspace/agenda/servicos", icon: Layers },
           { label: "Produtos", path: "/workspace/catalogo/produtos", icon: Package },
+        ];
+      case "pharmacy":
+      case "market_perishables":
+        return [
+          { label: "Caixa", path: "/workspace/pdv", icon: CreditCard },
+          { label: "Promoções", path: "/workspace/marketing/promocoes", icon: Flame },
+          { label: "Catálogo", path: "/workspace/catalogo/produtos", icon: Package },
         ];
       case "retail":
       default:

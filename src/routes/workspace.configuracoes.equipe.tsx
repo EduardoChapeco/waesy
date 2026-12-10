@@ -2120,7 +2120,7 @@ export default function WorkspaceTeamPage() {
         </SheetContent>
       </Sheet>
 
-      {/* Sheet de Produção Comercial & Premiações Por Fora do Membro */}
+      {/* Sheet de Produção Comercial & Premiações do Membro */}
       <Sheet
         open={Boolean(selectedMemberCommercial)}
         onOpenChange={(open) => !open && setSelectedMemberCommercial(null)}
@@ -2132,7 +2132,7 @@ export default function WorkspaceTeamPage() {
               {selectedMemberCommercial?.full_name || "Perfil Comercial"}
             </SheetTitle>
             <SheetDescription>
-              Vendas mensais, crescimento comparativo, faixa ativa e recibos por fora da folha CLT.
+              Vendas mensais, crescimento comparativo, faixa ativa e recibos de premiação comercial.
             </SheetDescription>
           </SheetHeader>
           {selectedMemberCommercial && (

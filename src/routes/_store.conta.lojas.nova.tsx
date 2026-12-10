@@ -29,6 +29,7 @@ import { NativeMobileHeader } from "@/components/navigation/native-mobile-header
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { generateSlug } from "@/lib/slug-utils";
 import { createStore } from "@/services/identity.functions";
+import { listSellableNicheSystems } from "@/lib/niches/niche-ssot";
 import { setClientContextCookies } from "@/lib/context-auth";
 import { getUserSession } from "@/services/auth.functions";
 
@@ -75,15 +76,10 @@ export const Route = createFileRoute("/_store/conta/lojas/nova")({
   component: NovaLojaPage,
 });
 
-const BUSINESS_SEGMENTS = [
-  { id: "gastronomy", label: "Gastronomia & Alimentação" },
-  { id: "retail", label: "Varejo & Comércio Local" },
-  { id: "services", label: "Prestação de Serviços" },
-  { id: "tourism", label: "Turismo & Viagens" },
-  { id: "events", label: "Eventos & Entretenimento" },
-  { id: "health_beauty", label: "Saúde & Estética" },
-  { id: "other", label: "Outros Segmentos" },
-] as const;
+const BUSINESS_SEGMENTS = listSellableNicheSystems().map((spec) => ({
+  id: spec.id,
+  label: spec.label,
+}));
 
 export default function NovaLojaPage() {
   const navigate = useNavigate();

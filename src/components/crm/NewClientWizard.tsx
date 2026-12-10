@@ -601,44 +601,75 @@ export function NewClientWizard({
  {/* PASSO 3: ANAMNESE, FICHA DO NICHO & SEGMENTO */}
  {step === 3 && (
  <div className="space-y-5 animate-in fade-in duration-200">
- <div className="p-4 rounded-lg border border-primary/20 bg-primary/5 space-y-1">
- <div className="flex items-center gap-2 text-xs font-bold text-primary">
- <HeartPulse className="size-4" />
- <span>
-   {nicheSpec.id === "automotive"
+ {(() => {
+   const isClinicalNiche = Boolean(nicheSpec.capabilities?.hasClinicalAnamnesis);
+   const isAutomotiveNiche = nicheSpec.id === "automotive";
+   const sectionTitle = isAutomotiveNiche
      ? "Perfil Técnico, Frota & Observações"
-     : `Ficha & Alertas de Atendimento — ${nicheSpec.shortLabel}`}
- </span>
- </div>
- <p className="text-xs text-muted-foreground">
-   {nicheSpec.id === "automotive"
+     : isClinicalNiche
+     ? `Ficha & Alertas de Atendimento — ${nicheSpec.shortLabel}`
+     : `Preferências & Observações — ${nicheSpec.shortLabel}`;
+   const sectionDesc = isAutomotiveNiche
      ? "Registre observações de veículo, histórico de manutenção e preferências do condutor."
-     : "Cadastre restrições clínicas, alergias e observações para alertar a equipe nos atendimentos."}
- </p>
- </div>
+     : isClinicalNiche
+     ? "Cadastre restrições clínicas, alergias e observações para alertar a equipe nos atendimentos."
+     : "Registre preferências de atendimento, restrições operacionais e observações importantes do cliente.";
+   const primaryLabel = isAutomotiveNiche
+     ? "Veículo / Especificações & Alertas"
+     : isClinicalNiche
+     ? "Alergias & Restrições Clínicas / Químicas"
+     : "Preferências & Restrições de Atendimento";
+   const primaryPlaceholder = isAutomotiveNiche
+     ? "Ex: Placa, modelo, ano, óleo recomendado ou observações..."
+     : isClinicalNiche
+     ? "Ex: Alergia a amônia, esmaltes, látex, frutos do mar, iodo..."
+     : "Ex: Preferência de horário, canal de contato, requisitos específicos...";
+   const notesLabel = isAutomotiveNiche
+     ? "Histórico Técnico & Manutenção"
+     : isClinicalNiche
+     ? "Histórico Clínico & Cuidados Especiais"
+     : "Notas Operacionais & Contexto";
+   const notesPlaceholder = isAutomotiveNiche
+     ? "Ex: Última revisão, quilometragem, peças de preferência..."
+     : isClinicalNiche
+     ? "Ex: Gestante (2º trimestre), hipertensa, pele com sensibilidade, histórico de queloide..."
+     : "Ex: Histórico de atendimento, observações contratuais ou logísticas...";
 
- <div className="space-y-2">
- <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
- <AlertTriangle className="size-3.5 text-warning" />
- Alergias & Restrições Clínicas / Químicas
- </Label>
- <Input
- value={allergies}
- onChange={(e) => setAllergies(e.target.value)}
- placeholder="Ex: Alergia a amônia, esmaltes, látex, frutos do mar, iodo..."
- className="h-10 rounded-lg text-xs bg-background"
- />
- </div>
+   return (
+     <>
+       <div className="p-4 rounded-lg border border-primary/20 bg-primary/5 space-y-1">
+         <div className="flex items-center gap-2 text-xs font-bold text-primary">
+           <HeartPulse className="size-4" />
+           <span>{sectionTitle}</span>
+         </div>
+         <p className="text-xs text-muted-foreground">{sectionDesc}</p>
+       </div>
 
- <div className="space-y-2">
- <Label className="text-xs font-semibold text-foreground">Histórico Clínico & Cuidados Especiais</Label>
- <Textarea
- value={healthNotes}
- onChange={(e) => setHealthNotes(e.target.value)}
- placeholder="Ex: Gestante (2º trimestre), hipertensa, pele com sensibilidade, histórico de queloide..."
- className="h-20 rounded-lg text-xs bg-background resize-none"
- />
- </div>
+       <div className="space-y-2">
+         <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
+           <AlertTriangle className="size-3.5 text-warning" />
+           {primaryLabel}
+         </Label>
+         <Input
+           value={allergies}
+           onChange={(e) => setAllergies(e.target.value)}
+           placeholder={primaryPlaceholder}
+           className="h-10 rounded-lg text-xs bg-background"
+         />
+       </div>
+
+       <div className="space-y-2">
+         <Label className="text-xs font-semibold text-foreground">{notesLabel}</Label>
+         <Textarea
+           value={healthNotes}
+           onChange={(e) => setHealthNotes(e.target.value)}
+           placeholder={notesPlaceholder}
+           className="h-20 rounded-lg text-xs bg-background resize-none"
+         />
+       </div>
+     </>
+   );
+ })()}
 
  <div className="space-y-2 pt-2 border-t border-border">
  <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
@@ -795,15 +826,29 @@ export function NewClientWizard({
 
  {(allergies || healthNotes) && (
  <div className="p-3 rounded-lg border border-warning/30 bg-warning/10 text-xs space-y-1">
- <div className="flex items-center gap-2 font-bold text-warning-strong">
- <AlertTriangle className="size-3.5" />
- <span>
-   {nicheSpec.id === "automotive"
-     ? "Observações Técnicas & Veículo"
-     : "Alertas Clínicos & Anamnese"}
- </span>
- </div>
- {allergies && <p className="text-foreground font-medium">{nicheSpec.id === "automotive" ? "Observação:" : "Alergias:"} {allergies}</p>}
+ {(() => {
+   const isClinicalNiche = Boolean(nicheSpec.capabilities?.hasClinicalAnamnesis);
+   const isAutomotiveNiche = nicheSpec.id === "automotive";
+   return (
+     <>
+       <div className="flex items-center gap-2 font-bold text-warning-strong">
+         <AlertTriangle className="size-3.5" />
+         <span>
+           {isAutomotiveNiche
+             ? "Observações Técnicas & Veículo"
+             : isClinicalNiche
+             ? "Alertas Clínicos & Anamnese"
+             : "Preferências & Observações"}
+         </span>
+       </div>
+       {allergies && (
+         <p className="text-foreground font-medium">
+           {isClinicalNiche ? "Alergias:" : "Observação:"} {allergies}
+         </p>
+       )}
+     </>
+   );
+ })()}
  {healthNotes && <p className="text-muted-foreground">{healthNotes}</p>}
  </div>
  )}

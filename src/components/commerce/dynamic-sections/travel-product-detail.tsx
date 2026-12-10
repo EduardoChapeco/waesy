@@ -359,7 +359,7 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
           onClick={() => setSelectedImage(null)}
         >
           <div /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
-            className="relative max-w-4xl max-h-screen overflow-hidden rounded-lg bg-card border border-border"
+            className="relative max-w-4xl max-h-dvh overflow-hidden rounded-lg bg-card border border-border"
             onClick={(e) => e.stopPropagation()}
           >
             {/* design-lint-ignore DL-02 reason:"Teto de visualização de 80vh para modal de foto de hotel" expiry:"2027-12-31" */}

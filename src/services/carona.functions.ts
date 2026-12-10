@@ -181,7 +181,7 @@ export const listMatchingCaronas = createServerFn({ method: "GET" })
           .order("stop_order", { ascending: true }),
         db
           .from("carona_segment_bookings")
-          .select("*")
+          .select("id, ride_id, from_stop_order, to_stop_order, seats_booked, status, from_city, to_city")
           .in("ride_id", rideIds)
           .neq("status", "cancelled"),
       ]);
@@ -211,7 +211,6 @@ export const listMatchingCaronas = createServerFn({ method: "GET" })
           toStopOrder: Number(bk.to_stop_order),
           seatsBooked: Number(bk.seats_booked || 1),
           status: bk.status,
-          passengerName: bk.passenger_name,
           fromCity: bk.from_city,
           toCity: bk.to_city,
         });
@@ -343,7 +342,7 @@ export const publishCaronaRide = createServerFn({ method: "POST" })
         driver_id: identity.id,
         driver_name: userProfile?.full_name || identity.email?.split("@")[0] || "Condutor Waesy",
         driver_avatar_url: userProfile?.avatar_url || null,
-        driver_rating: 5.0,
+        driver_rating: null,
         origin_city: originCity,
         origin_state: originState,
         destination_city: destinationCity,

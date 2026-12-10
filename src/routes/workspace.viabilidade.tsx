@@ -30,6 +30,7 @@ import {
   type VerticalAccessCheckResult,
 } from "@/lib/architecture/vertical-entitlement";
 import {
+  askViabilityAdvisor,
   deleteViabilityStudy,
   exportViabilityStudyDossier,
   getStoreViabilityAvgTicketCents,
@@ -99,12 +100,14 @@ export const Route = createFileRoute("/workspace/viabilidade")({
         getStoreViabilityAvgTicketCents({ data: { storeId: activeStoreId } }).catch(() => ({
           avgTicketCents: null,
           offeringsCount: 0,
+          suggestedOperatingModel: "hibrido" as const,
         })),
       ]);
       return {
         store,
         initialStudies: studies || [],
         storeAvgTicketCents: ticketInfo?.avgTicketCents ?? null,
+        suggestedOperatingModel: ticketInfo?.suggestedOperatingModel || "hibrido",
         verticalAccessDenied: null,
       };
     } catch (err) {
@@ -113,6 +116,7 @@ export const Route = createFileRoute("/workspace/viabilidade")({
         store: null,
         initialStudies: [],
         storeAvgTicketCents: null,
+        suggestedOperatingModel: "hibrido" as const,
         verticalAccessDenied: null,
       };
     }
@@ -125,8 +129,15 @@ export function WorkspaceViabilityPage() {
     store: any;
     initialStudies: ViabilityStudyDTO[];
     storeAvgTicketCents?: number | null;
+    suggestedOperatingModel?: ViabilityPromptState["operatingModel"];
     verticalAccessDenied?: VerticalAccessCheckResult | null;
-  }) || { store: null, initialStudies: [], storeAvgTicketCents: null, verticalAccessDenied: null };
+  }) || {
+    store: null,
+    initialStudies: [],
+    storeAvgTicketCents: null,
+    suggestedOperatingModel: "hibrido",
+    verticalAccessDenied: null,
+  };
 
   if (loaderData.verticalAccessDenied) {
     return (
@@ -161,6 +172,7 @@ function WorkspaceViabilityAuthorizedView({
     store: any;
     initialStudies: ViabilityStudyDTO[];
     storeAvgTicketCents?: number | null;
+    suggestedOperatingModel?: ViabilityPromptState["operatingModel"];
   };
 }) {
   const store = loaderData.store;
@@ -198,6 +210,12 @@ function WorkspaceViabilityAuthorizedView({
     estimatedRentBrlInput: activeStudy
       ? (activeStudy.estimated_rent_cents / 100).toFixed(0)
       : initialNicheDefaults.estimatedRentBrl,
+    operatingModel:
+      activeStudy?.operating_model || loaderData.suggestedOperatingModel || "hibrido",
+    serviceFacilities: activeStudy?.service_facilities || [],
+    payrollBrlInput: "",
+    cmvPctInput: "",
+    capexBrlInput: "",
   }));
 
   const [promptText, setPromptText] = useState<string>("");
@@ -325,6 +343,40 @@ function WorkspaceViabilityAuthorizedView({
       radiusKm: st.radius_km || 2.0,
       baseTicketBrlInput: (st.base_ticket_cents / 100).toFixed(0),
       estimatedRentBrlInput: (st.estimated_rent_cents / 100).toFixed(0),
+      operatingModel: st.operating_model || "hibrido",
+      serviceFacilities: Array.isArray(st.service_facilities) ? st.service_facilities : [],
+      payrollBrlInput: st.financial_viability?.payrollCents
+        ? String(Math.round(st.financial_viability.payrollCents / 100))
+        : "",
+      cmvPctInput:
+        st.financial_viability?.cmvCents && st.financial_viability?.projectedRevenueCents > 0
+          ? String(
+              Math.round(
+                (st.financial_viability.cmvCents / st.financial_viability.projectedRevenueCents) *
+                  100,
+              ),
+            )
+          : "",
+      capexBrlInput: st.financial_viability?.capexCents
+        ? String(Math.round(st.financial_viability.capexCents / 100))
+        : "",
+      otherFixedBrlInput: st.financial_viability?.otherFixedCents
+        ? String(Math.round(st.financial_viability.otherFixedCents / 100))
+        : "",
+      taxAndFeesPctInput:
+        st.financial_viability?.taxAndFeesCents &&
+        st.financial_viability?.projectedRevenueCents > 0
+          ? String(
+              Math.round(
+                (st.financial_viability.taxAndFeesCents /
+                  st.financial_viability.projectedRevenueCents) *
+                  100,
+              ),
+            )
+          : "",
+      cacBrlInput: st.financial_viability?.cacCents
+        ? String(Math.round(st.financial_viability.cacCents / 100))
+        : "",
     });
     setPromptText("");
     setDetectedTags([]);
@@ -363,6 +415,11 @@ function WorkspaceViabilityAuthorizedView({
       radiusKm: 2.0,
       baseTicketBrlInput: storeAvgTicketBrl || defaults.baseTicketBrl,
       estimatedRentBrlInput: defaults.estimatedRentBrl,
+      operatingModel: loaderData.suggestedOperatingModel || "hibrido",
+      serviceFacilities: [],
+      payrollBrlInput: "",
+      cmvPctInput: "",
+      capexBrlInput: "",
     });
     setPromptText("");
     setDetectedTags([]);
@@ -413,7 +470,16 @@ function WorkspaceViabilityAuthorizedView({
     setCardStage("input");
   }
 
-  async function executeStudy(overrideLat?: number, overrideLon?: number) {
+  async function executeStudy(
+    overrideLat?: number,
+    overrideLon?: number,
+    overrideEconomics?: {
+      ticketBrl?: string;
+      rentBrl?: string;
+      operatingModel?: ViabilityPromptState["operatingModel"];
+      cmvPct?: string;
+    },
+  ) {
     const requestId = ++activeRequestIdRef.current;
     setErrorMessage(null);
     setCardStage("analyzing");
@@ -432,18 +498,22 @@ function WorkspaceViabilityAuthorizedView({
       const defaults =
         NICHE_VIABILITY_DEFAULTS[formState.nicheSlug] || NICHE_VIABILITY_DEFAULTS.gastronomia;
 
+      const ticketStr = overrideEconomics?.ticketBrl ?? formState.baseTicketBrlInput;
+      const rentStr = overrideEconomics?.rentBrl ?? formState.estimatedRentBrlInput;
+      const effectiveOperatingModel =
+        overrideEconomics?.operatingModel ?? formState.operatingModel ?? "hibrido";
+      const effectiveCmvStr = overrideEconomics?.cmvPct ?? formState.cmvPctInput ?? "";
+
       const baseTicketCents = Math.max(
         500,
         Math.round(
-          (parseFloat(formState.baseTicketBrlInput.replace(",", ".")) ||
-            Number(defaults.baseTicketBrl)) * 100,
+          (parseFloat(ticketStr.replace(",", ".")) || Number(defaults.baseTicketBrl)) * 100,
         ),
       );
       const estimatedRentCents = Math.max(
         0,
         Math.round(
-          (parseFloat(formState.estimatedRentBrlInput.replace(",", ".")) ||
-            Number(defaults.estimatedRentBrl)) * 100,
+          (parseFloat(rentStr.replace(",", ".")) || Number(defaults.estimatedRentBrl)) * 100,
         ),
       );
 
@@ -452,6 +522,13 @@ function WorkspaceViabilityAuthorizedView({
         formState.city,
         formState.state,
       );
+
+      const payrollParsed = parseFloat((formState.payrollBrlInput || "").replace(",", "."));
+      const cmvParsed = parseFloat(effectiveCmvStr.replace(",", "."));
+      const capexParsed = parseFloat((formState.capexBrlInput || "").replace(",", "."));
+      const otherFixedParsed = parseFloat((formState.otherFixedBrlInput || "").replace(",", "."));
+      const taxPctParsed = parseFloat((formState.taxAndFeesPctInput || "").replace(",", "."));
+      const cacParsed = parseFloat((formState.cacBrlInput || "").replace(",", "."));
 
       const result = await runCortexViabilityAndGeomarketingStudy({
         data: {
@@ -467,6 +544,32 @@ function WorkspaceViabilityAuthorizedView({
           radiusKm: formState.radiusKm || 2.0,
           baseTicketCents,
           estimatedRentCents,
+          operatingModel: effectiveOperatingModel,
+          serviceFacilities: formState.serviceFacilities || [],
+          payrollCents:
+            Number.isFinite(payrollParsed) && payrollParsed >= 0
+              ? Math.round(payrollParsed * 100)
+              : undefined,
+          cmvPct:
+            Number.isFinite(cmvParsed) && cmvParsed > 0
+              ? Math.min(0.85, Math.max(0.05, cmvParsed / 100))
+              : undefined,
+          capexCents:
+            Number.isFinite(capexParsed) && capexParsed > 0
+              ? Math.round(capexParsed * 100)
+              : undefined,
+          otherFixedCents:
+            Number.isFinite(otherFixedParsed) && otherFixedParsed >= 0
+              ? Math.round(otherFixedParsed * 100)
+              : undefined,
+          taxAndFeesPct:
+            Number.isFinite(taxPctParsed) && taxPctParsed > 0
+              ? Math.min(0.4, Math.max(0.01, taxPctParsed / 100))
+              : undefined,
+          cacCents:
+            Number.isFinite(cacParsed) && cacParsed >= 0
+              ? Math.round(cacParsed * 100)
+              : undefined,
         },
       });
 
@@ -496,6 +599,85 @@ function WorkspaceViabilityAuthorizedView({
         analyzingTimerRef.current = null;
       }
     }
+  }
+
+  async function handleAskAdvisor(question: string): Promise<string> {
+    if (!activeStudy) return "";
+    try {
+      const res = await askViabilityAdvisor({
+        data: {
+          studyId: activeStudy.id,
+          storeId: store?.id || activeStudy.store_id || null,
+          question,
+          contextSnapshot: {
+            businessName: activeStudy.business_name,
+            nicheSlug: activeStudy.niche_slug,
+            city: activeStudy.city,
+            state: activeStudy.state,
+            viabilityScore: activeStudy.viability_score,
+            verdict: activeStudy.verdict,
+            baseTicketCents: activeStudy.base_ticket_cents,
+            dynamicPriceCents: activeStudy.cortex_dynamic_price_cents,
+            estimatedRentCents: activeStudy.estimated_rent_cents,
+            somMonthlyCents: activeStudy.som_monthly_cents,
+            breakevenOrdersPerMonth: activeStudy.simlab_synthesis.breakevenOrdersPerMonth,
+            ibgePopulation: activeStudy.ibge_population,
+            competitors: activeStudy.comperator_matrix.map((c) => c.name).slice(0, 10),
+            anchorsCount: activeStudy.urban_anchors.length,
+            macroSummary: (activeStudy.macro_indicators || [])
+              .slice(0, 4)
+              .map((m) => `${m.name}: ${m.value}${m.unit}`),
+          },
+        },
+      });
+      const answerText = res.answer;
+      setActiveStudy((prev) =>
+        prev && prev.id === activeStudy.id
+          ? {
+              ...prev,
+              advisor_history: [
+                ...(prev.advisor_history || []),
+                { question, answer: answerText, askedAt: new Date().toISOString() },
+              ],
+            }
+          : prev,
+      );
+      return answerText;
+    } catch (err: any) {
+      toast.error(err?.message || "Falha ao consultar estrategista.");
+      return "Não foi possível obter resposta agora. Tente novamente.";
+    }
+  }
+
+  function handleApplyScenario(
+    ticketBrl: string,
+    rentBrl: string,
+    options?: {
+      operatingModel?: ViabilityPromptState["operatingModel"];
+      cmvPct?: string;
+    },
+  ) {
+    if (!activeStudy) return;
+    setFormState((prev) => ({
+      ...prev,
+      businessName: activeStudy.business_name,
+      nicheSlug: activeStudy.niche_slug,
+      ideaDescription: activeStudy.idea_description,
+      targetAddress: activeStudy.target_address,
+      city: activeStudy.city,
+      state: activeStudy.state,
+      radiusKm: activeStudy.radius_km || 2.0,
+      baseTicketBrlInput: ticketBrl,
+      estimatedRentBrlInput: rentBrl,
+      operatingModel: options?.operatingModel ?? prev.operatingModel,
+      cmvPctInput: options?.cmvPct ?? prev.cmvPctInput,
+    }));
+    void executeStudy(activeStudy.latitude, activeStudy.longitude, {
+      ticketBrl,
+      rentBrl,
+      operatingModel: options?.operatingModel,
+      cmvPct: options?.cmvPct,
+    });
   }
 
   async function handleInspectCompetitor(poi: GeoPointOfInterest) {
@@ -564,6 +746,8 @@ function WorkspaceViabilityAuthorizedView({
 
   async function handleDeleteStudy(studyId: string) {
     const previous = studies;
+    const prevActive = activeStudy;
+    const prevStage = cardStage;
     const nextList = studies.filter((s) => s.id !== studyId);
     setStudies(nextList);
     if (activeStudy?.id === studyId) {
@@ -580,12 +764,17 @@ function WorkspaceViabilityAuthorizedView({
       await deleteViabilityStudy({
         data: {
           studyId,
-          storeId: store?.id || activeStudy?.store_id || null,
+          storeId: store?.id || prevActive?.store_id || null,
         },
       });
       toast.success("Estudo excluído");
     } catch (err: any) {
       setStudies(previous);
+      setActiveStudy(prevActive);
+      setCardStage(prevStage);
+      if (prevActive) {
+        syncFormFromStudy(prevActive);
+      }
       toast.error(err?.message || "Falha ao excluir estudo.");
     }
   }
@@ -907,6 +1096,8 @@ function WorkspaceViabilityAuthorizedView({
         }
         promotingCompetitorId={promotingCompetitorId}
         promotedCompetitorIds={promotedCompetitorIds}
+        onApplyScenario={handleApplyScenario}
+        onAskAdvisor={handleAskAdvisor}
       />
 
       {/* ── CAMADA 3: DOSSIÊ EXECUTIVO & EDITOR CANVAS/SWOT EM SHEET ── */}
@@ -916,6 +1107,7 @@ function WorkspaceViabilityAuthorizedView({
         activeTab={dossierTab}
         onActiveTabChange={setDossierTab}
         study={activeStudy}
+        allStudies={studies}
         editableSummary={editableSummary}
         onEditableSummaryChange={setEditableSummary}
         editableBmc={editableBmc}

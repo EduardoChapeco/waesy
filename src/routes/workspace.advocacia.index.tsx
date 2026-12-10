@@ -489,7 +489,7 @@ function WorkspaceAdvocaciaPage() {
  onValueChange={(v) => setActiveMainTab(v as any)}
  className="space-y-6"
  >
- <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-11 bg-muted p-1 rounded-lg">
+ <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 bg-muted p-1 rounded-lg gap-1">
  <TabsTrigger value="prazos" className="text-xs font-bold rounded-lg gap-2">
  <Calendar className="size-3.5" />
  <span>

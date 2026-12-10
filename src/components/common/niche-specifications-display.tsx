@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TeteterisGridView } from "@/components/common/teteterisgrid-view";
+import { tryResolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 export interface SpecDisplayItem {
   key?: string;
@@ -114,23 +115,28 @@ export function NicheSpecificationsDisplay({
       });
     }
   } else if (attributes && typeof attributes === "object") {
-    // Fallback de extração direta de attributes com isolamento estrito por nicho
+    // Fallback de extração direta de attributes com isolamento estrito por nicho via SSOT
     const cleanNiche = String(nicheId || "").toLowerCase().trim();
+    const unified = tryResolveUnifiedNicheId(cleanNiche);
     const allowVehicleSpecs =
       !cleanNiche ||
       cleanNiche === "generic" ||
-      ["vehicle", "automotive", "autocenter", "oficina", "car_rental", "moto"].some((k) => cleanNiche.includes(k));
+      unified === "automotive" ||
+      ["vehicles", "vehicle", "car_rental", "moto"].includes(cleanNiche);
     const allowRealEstateSpecs =
       !cleanNiche ||
       cleanNiche === "generic" ||
-      ["real_estate", "imove", "hospitality", "hospedag", "rental", "locacao", "hotel"].some((k) => cleanNiche.includes(k));
+      unified === "real_estate" ||
+      ["imoveis", "hospitality", "hospitality_stay", "rental", "locacao", "hotel"].includes(cleanNiche);
     const allowTechSpecs =
       !cleanNiche ||
       cleanNiche === "generic" ||
-      ["retail", "varejo", "tech_repair", "assistencia", "electronic", "wholesale", "atacado"].some((k) => cleanNiche.includes(k));
-    const allowPhysicalCondition = !["tourism", "turismo", "travel", "gastronomy", "gastronomia", "food", "legal", "law_firm", "accounting", "psychology", "healthcare", "dental", "jobs", "vagas", "news", "noticias", "education", "educacao", "organizations"].some((k) =>
-      cleanNiche.includes(k),
-    );
+      unified === "retail" ||
+      ["tech_repair", "assistencia", "electronic", "electronics", "wholesale", "atacado"].includes(cleanNiche);
+    const allowPhysicalCondition =
+      !unified ||
+      !["tourism", "gastronomy", "market_perishables", "law_firm", "accounting", "psychology", "healthcare", "dental", "education", "organizations"].includes(unified) &&
+      !["jobs", "vagas", "news", "noticias", "legal", "food"].includes(cleanNiche);
 
     if (attributes.brand || attributes.marca) {
       resolvedList.push({ label: "Marca", value: String(attributes.brand || attributes.marca) });

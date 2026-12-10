@@ -1947,6 +1947,28 @@ export async function internalRefineSlideTextWithAI(input: {
     "direct_punchy" | "journalistic_editorial" | "persuasive_cta" | "educational_authority";
 }): Promise<RefinedSlideOption[]> {
   const targetTone = input.targetTone || "journalistic_editorial";
+  const identity = await getServerIdentity().catch(() => null);
+  const companyCtx =
+    identity?.store_id
+      ? await buildCompanyAiContext({
+          storeId: identity.store_id,
+          includeIbge: false,
+          includeRegionalCompetitors: false,
+          includeCatalog: false,
+          includeStrategicMemory: true,
+        }).catch(() => null)
+      : null;
+
+  const resolvedNicheLabel = companyCtx?.nicheScope.nicheLabel || input.niche || "geral";
+  const resolvedBrandName = companyCtx?.company.name || input.brandName || "Waesy";
+  const complianceRules =
+    companyCtx?.nicheScope.copyComplianceRules.length
+      ? `\n6. Regras de conformidade do nicho (${resolvedNicheLabel}): ${companyCtx.nicheScope.copyComplianceRules.join(" | ")}.`
+      : "";
+  const forbiddenNote =
+    companyCtx?.strategicMemory.brandDna?.forbiddenWords.length
+      ? `\n7. Palavras proibidas da marca (NÃO USAR): ${companyCtx.strategicMemory.brandDna.forbiddenWords.join(", ")}.`
+      : "";
 
   const systemPrompt = `Você é o Diretor Criativo e Redator Sênior do Waesy Studio (sistema de carrosséis editoriais no padrão Instagram/LinkedIn de alta conversão).
 Sua missão é refinar e elevar os textos de um slide de carrossel, tornando-o atraente, direto, sem prolixidade e com forte apelo visual.
@@ -1955,12 +1977,12 @@ Regras Invioláveis:
 2. Kicker: 1 a 3 palavras em caixa alta (ex: TRANSPARÊNCIA PÚBLICA, ECONOMIA LOCAL, OPORTUNIDADE).
 3. Headline (Manchete): título de alto impacto, claro e magnético (máximo 12 palavras).
 4. Body (Texto de apoio): direto, conciso, fluido, máximo 40 palavras, ideal para leitura rápida no feed.
-5. Rationale: uma frase explicando por que esta versão converte e engaja.
-6. Retorne estritamente um JSON com array de 3 opções (variants) com chaves: badge, kicker, headline, body, cta_text, tone, rationale.`;
+5. Rationale: uma frase explicando por que esta versão converte e engaja.${complianceRules}${forbiddenNote}
+Retorne estritamente um JSON com array de 3 opções (variants) com chaves: badge, kicker, headline, body, cta_text, tone, rationale.`;
 
   const userPrompt = `Analise o texto atual do slide e gere 3 variações refinadas:
-- Nicho: ${input.niche || "geral"}
-- Marca: ${input.brandName || "Waesy"}
+- Nicho: ${resolvedNicheLabel}
+- Marca: ${resolvedBrandName}${companyCtx?.territory.locationLabel ? `\n- Localização: ${companyCtx.territory.locationLabel}` : ""}${companyCtx?.strategicMemory.brandDna?.toneOfVoice ? `\n- Tom da marca: ${companyCtx.strategicMemory.brandDna.toneOfVoice}` : ""}
 - Tom solicitado: ${targetTone}
 - Badge Atual: ${input.badge || "Nenhum"}
 - Kicker Atual: ${input.kicker || "Nenhum"}

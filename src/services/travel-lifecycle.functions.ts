@@ -18,6 +18,10 @@ import {
   normalizeMultimodalMedia,
 } from "@/lib/ai/multimodal-payload";
 import { publishDomainEvent } from "./domain-events.functions";
+import {
+  buildRegulatoryPropagationPayload,
+  detectTripRegulatoryRequirements,
+} from "@/lib/travel/destination-regulatory-intelligence";
 import { parseAndValidatePassportMrz, evaluateUsVisaDs160ConsularTies, type VisaDs160EvaluationInput } from "./travel-ecosystem-engines.functions";
 import type { TravelerDossier, ServiceTemplateType, DossierAuditLogEntry } from "@/types/travel-dossier";
 
@@ -343,6 +347,57 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
           ? propAny.excludes
           : [];
     const effectivePricing = acceptedOption?.pricing || propAny.payment_breakdown || propAny.pricing || {};
+    const effectiveFlights =
+      Array.isArray(acceptedOption?.flights) && acceptedOption.flights.length > 0
+        ? acceptedOption.flights
+        : Array.isArray(propAny.flights)
+          ? propAny.flights
+          : [];
+    const effectiveDepartureDate =
+      acceptedOption?.travel_start_date ||
+      propAny.travel_start_date ||
+      propAny.departure_date ||
+      null;
+    const effectiveReturnDate =
+      acceptedOption?.travel_end_date ||
+      propAny.travel_end_date ||
+      propAny.return_date ||
+      null;
+    const effectivePaxCount = Math.max(
+      1,
+      (Number(propAny.adults_count) || 1) + (Number(propAny.children_count) || 0),
+    );
+    const effectiveStayDays =
+      effectiveDepartureDate && effectiveReturnDate
+        ? Math.max(
+            1,
+            Math.round(
+              (new Date(effectiveReturnDate).getTime() - new Date(effectiveDepartureDate).getTime()) /
+                (1000 * 60 * 60 * 24),
+            ),
+          )
+        : 7;
+
+    const regulatoryPassengers = [
+      ...(data.leadPassenger ? [{ birth_date: data.leadPassenger.birthDate || null }] : []),
+      ...(Array.isArray(data.additionalPassengers)
+        ? data.additionalPassengers.map((p) => ({ birth_date: p.birthDate || null }))
+        : []),
+    ];
+    const regulatoryReport = detectTripRegulatoryRequirements({
+      destination: [propAny.destination, propAny.destination_city, propAny.title].filter(Boolean).join(" "),
+      flights: effectiveFlights,
+      stayDays: effectiveStayDays,
+      paxCount: effectivePaxCount,
+      departureDate: effectiveDepartureDate,
+      passengers: regulatoryPassengers.length > 0 ? regulatoryPassengers : null,
+    });
+    const regulatoryPayload = buildRegulatoryPropagationPayload(regulatoryReport, {
+      paxCount: effectivePaxCount,
+      stayDays: effectiveStayDays,
+      departureDate: effectiveDepartureDate,
+      overrides: propAny.custom_fields?.regulatory_overrides || null,
+    });
 
     const syncPatch: Record<string, any> = {
       itinerary: effectiveItinerary,
@@ -355,6 +410,41 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
     if (propAny.lead_id) syncPatch.lead_id = propAny.lead_id;
     if (propAny.customer_id) syncPatch.customer_id = propAny.customer_id;
 
+    if (regulatoryPayload.extraFees.length > 0 || regulatoryPayload.requiredProcedures.length > 0) {
+      const existingPortalRes = await supabase
+        .from("tourism_trips")
+        .select("portal_content")
+        .eq("id", result.trip_id)
+        .eq("store_id", effectiveStoreId)
+        .maybeSingle();
+      const prevPortal =
+        existingPortalRes?.data &&
+        typeof (existingPortalRes.data as any).portal_content === "object" &&
+        (existingPortalRes.data as any).portal_content
+          ? ((existingPortalRes.data as any).portal_content as Record<string, any>)
+          : {};
+
+      const existingFees = Array.isArray(prevPortal.extra_fees) ? prevPortal.extra_fees : [];
+      const existingFeeIds = new Set(existingFees.map((f: any) => f?.id).filter(Boolean));
+      const mergedFees = [
+        ...existingFees,
+        ...regulatoryPayload.extraFees.filter((f) => !existingFeeIds.has(f.id)),
+      ];
+
+      const existingProcs = Array.isArray(prevPortal.required_procedures) ? prevPortal.required_procedures : [];
+      const existingProcIds = new Set(existingProcs.map((p: any) => p?.id).filter(Boolean));
+      const mergedProcs = [
+        ...existingProcs,
+        ...regulatoryPayload.requiredProcedures.filter((p) => !existingProcIds.has(p.id)),
+      ];
+
+      syncPatch.portal_content = {
+        ...prevPortal,
+        extra_fees: mergedFees,
+        required_procedures: mergedProcs,
+      };
+    }
+
     const tripSyncRes = await supabase
       .from("tourism_trips")
       .update(syncPatch as any)
@@ -363,6 +453,119 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
     if (tripSyncRes && (tripSyncRes as any).error) {
       throw new Error(`Viagem convertida, porém falha ao sincronizar metadados: ${(tripSyncRes as any).error.message}`);
     }
+
+    // Sincronização pós-fechamento (não-bloqueante): Embarques (boarding_checklist_items) e Vistos (travel_visas)
+    if (
+      regulatoryPayload.checklistItems.length > 0 &&
+      effectiveDepartureDate &&
+      (propAny.client_name || data.leadPassenger?.name)
+    ) {
+      const resolvedClientName = String(data.leadPassenger?.name || propAny.client_name || "").trim();
+      const resolvedDest = String(propAny.destination || propAny.destination_city || propAny.title || "Destino").trim();
+      const depDateIso = String(effectiveDepartureDate).slice(0, 10);
+
+      try {
+        let departureId = result.departure_id || null;
+        if (!departureId) {
+          const existingDepRes = await supabase
+            .from("travel_departures_kanban")
+            .select("id")
+            .eq("store_id", effectiveStoreId)
+            .eq("client_name", resolvedClientName)
+            .eq("departure_date", depDateIso)
+            .limit(1)
+            .maybeSingle();
+          departureId = existingDepRes?.data?.id || null;
+        }
+
+        if (!departureId) {
+          const isIntl = regulatoryReport.hasPassportOrVisaAlerts || Boolean(regulatoryReport.matchedLayoverAirports?.length);
+          const createdDepRes = await supabase
+            .from("travel_departures_kanban")
+            .insert({
+              store_id: effectiveStoreId,
+              client_name: resolvedClientName,
+              client_phone: data.leadPassenger?.phone || propAny.client_phone || null,
+              destination: resolvedDest,
+              departure_date: depDateIso,
+              return_date: effectiveReturnDate ? String(effectiveReturnDate).slice(0, 10) : null,
+              stage: "booked",
+              passengers_count: effectivePaxCount,
+              destination_type: isIntl ? "international" : "domestic",
+            })
+            .select("id")
+            .single();
+          departureId = createdDepRes?.data?.id || null;
+        }
+
+        if (departureId) {
+          const existingChkRes = await supabase
+            .from("boarding_checklist_items")
+            .select("label")
+            .eq("store_id", effectiveStoreId)
+            .eq("departure_id", departureId);
+          const existingLabels = new Set(
+            (existingChkRes?.data || []).map((c: any) => String(c.label || "").trim()),
+          );
+          const toInsert = regulatoryPayload.checklistItems
+            .filter((item) => !existingLabels.has(item.text))
+            .map((item, idx) => ({
+              store_id: effectiveStoreId,
+              departure_id: departureId,
+              category: item.category === "taxa" || item.category === "escala" ? "payment" : "documentation",
+              label: item.text,
+              due_days_before: item.due_days_before,
+              is_required: true,
+              sort_order: 100 + idx,
+              is_completed: false,
+            }));
+          if (toInsert.length > 0) {
+            await supabase.from("boarding_checklist_items").insert(toInsert);
+          }
+        }
+      } catch (depSyncErr: any) {
+        console.warn("[convertProposalToTrip] Sincronização não-bloqueante de embarques:", depSyncErr?.message || depSyncErr);
+      }
+
+      // Abertura automática em travel_visas para vistos/ETAs obrigatórios prévios
+      try {
+        const visaReqs = regulatoryReport.requirements.filter(
+          (r) =>
+            r.category === "visa_and_passport" &&
+            r.paymentTiming === "prior_online" &&
+            r.id !== "passenger-minor-authorization",
+        );
+        for (const vReq of visaReqs) {
+          const countryLabel = regulatoryReport.matchedDestination || resolvedDest;
+          const existingVisaRes = await supabase
+            .from("travel_visas")
+            .select("id")
+            .eq("store_id", effectiveStoreId)
+            .eq("client_name", resolvedClientName)
+            .eq("country", countryLabel)
+            .limit(1)
+            .maybeSingle();
+          if (!existingVisaRes?.data?.id) {
+            await supabase.from("travel_visas").insert({
+              store_id: effectiveStoreId,
+              client_name: resolvedClientName,
+              country: countryLabel,
+              visa_category: vReq.title,
+              status: "coleta_documentos",
+              expected_date: vReq.suggestedDeadlineDate || null,
+              notes: vReq.actionTip || vReq.summary,
+              documents: [
+                { id: "d-1", title: vReq.title, status: "pendente" },
+                { id: "d-2", title: "Passaporte com validade mínima de 6 meses", status: "pendente" },
+              ],
+            });
+          }
+        }
+      } catch (visaSyncErr: any) {
+        console.warn("[convertProposalToTrip] Sincronização não-bloqueante de vistos:", visaSyncErr?.message || visaSyncErr);
+      }
+    }
+
     return {
       success: true,
       tripId: result.trip_id,
@@ -376,6 +579,109 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
       // reservation_state: "reserved_pending_issuance"
       reservationState: result.reservation_state || "reserved_pending_issuance",
     };
+  });
+
+export interface UpcomingRegulatoryDeadlineDTO {
+  tripId: string;
+  tripNumber: string;
+  clientName: string;
+  destination: string;
+  departureDate: string | null;
+  itemType: "extra_fee" | "required_procedure";
+  itemId: string;
+  title: string;
+  deadline: string | null;
+  status: string;
+  approximateText: string | null;
+  amountCents: number;
+  airportIata: string | null;
+  officialUrl: string | null;
+  isOverdue: boolean;
+}
+
+export const listUpcomingRegulatoryDeadlines = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        daysAhead: z.number().int().min(1).max(180).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }): Promise<UpcomingRegulatoryDeadlineDTO[]> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+    const effectiveStoreId = identity.store_id;
+    if (!effectiveStoreId) return [];
+
+    const daysAhead = data?.daysAhead ?? 45;
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const horizon = new Date(now.getTime() + daysAhead * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const { data: trips, error } = await supabase
+      .from("tourism_trips")
+      .select("id, trip_number, client_name, destination, title, travel_start_date, portal_content, status")
+      .eq("store_id", effectiveStoreId)
+      .neq("status", "cancelled")
+      .gte("travel_start_date", todayIso)
+      .lte("travel_start_date", horizon)
+      .order("travel_start_date", { ascending: true })
+      .limit(100);
+
+    if (error || !Array.isArray(trips)) return [];
+
+    const alerts: UpcomingRegulatoryDeadlineDTO[] = [];
+    for (const trip of trips as any[]) {
+      const portal = trip.portal_content && typeof trip.portal_content === "object" ? trip.portal_content : {};
+      const fees = Array.isArray(portal.extra_fees) ? portal.extra_fees : [];
+      const procs = Array.isArray(portal.required_procedures) ? portal.required_procedures : [];
+
+      for (const fee of fees) {
+        if (fee.status === "paid") continue;
+        const dl = fee.due_date ? String(fee.due_date).slice(0, 10) : null;
+        alerts.push({
+          tripId: trip.id,
+          tripNumber: trip.trip_number || `TRIP-${String(trip.id).slice(0, 8)}`,
+          clientName: trip.client_name || "Viajante",
+          destination: trip.destination || trip.title || "Viagem",
+          departureDate: trip.travel_start_date || null,
+          itemType: "extra_fee",
+          itemId: String(fee.id || fee.title),
+          title: String(fee.title || "Taxa Extra"),
+          deadline: dl,
+          status: String(fee.status || "pending"),
+          approximateText: fee.approximate_text || null,
+          amountCents: Number(fee.amount_cents || 0),
+          airportIata: fee.airport_iata || null,
+          officialUrl: fee.official_url || null,
+          isOverdue: Boolean(dl && dl < todayIso),
+        });
+      }
+
+      for (const proc of procs) {
+        if (proc.status === "concluido") continue;
+        const dl = proc.deadline ? String(proc.deadline).slice(0, 10) : null;
+        alerts.push({
+          tripId: trip.id,
+          tripNumber: trip.trip_number || `TRIP-${String(trip.id).slice(0, 8)}`,
+          clientName: trip.client_name || "Viajante",
+          destination: trip.destination || trip.title || "Viagem",
+          departureDate: trip.travel_start_date || null,
+          itemType: "required_procedure",
+          itemId: String(proc.id || proc.title),
+          title: String(proc.title || "Procedimento Obrigatório"),
+          deadline: dl,
+          status: String(proc.status || "pendente"),
+          approximateText: null,
+          amountCents: 0,
+          airportIata: proc.airport_iata || null,
+          officialUrl: proc.official_url || null,
+          isOverdue: Boolean(dl && dl < todayIso),
+        });
+      }
+    }
+
+    return alerts.sort((a, b) => (a.deadline || "9999-12-31").localeCompare(b.deadline || "9999-12-31"));
   });
 
 // ─── 2. Buscar Agregado Completo da Viagem ───────────────────────────────────
@@ -2749,6 +3055,17 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           payMethod === "pix" || payMethod.includes("dinheiro") || payMethod.includes("cash")
             ? "pix_direto_agencia"
             : "operadora_financiado";
+        let tripPropInternalPricing: Record<string, any> | null = null;
+        if ((trip as any).proposal_id) {
+          const { data: propRow } = await supabase
+            .from("travel_proposals")
+            .select("pricing, custom_fields")
+            .eq("id", (trip as any).proposal_id)
+            .maybeSingle();
+          const pObj = (propRow?.pricing && typeof propRow.pricing === "object" ? propRow.pricing : {}) as Record<string, any>;
+          const cObj = (propRow?.custom_fields && typeof propRow.custom_fields === "object" ? propRow.custom_fields : {}) as Record<string, any>;
+          tripPropInternalPricing = (pObj?.custom_fields?.internal_pricing || pObj?.internal_pricing || cObj?.internal_pricing || null) as Record<string, any> | null;
+        }
         const savedSheet = await syncTourismSaleToFinancialSheetServer({
           supabase,
           storeId: trip.store_id,
@@ -2764,9 +3081,21 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           departureDate: (trip as any).departure_date || null,
           returnDate: (trip as any).return_date || null,
           grossSaleCents: grossForSheet,
-          operatorTablePriceCents: Number(updatedDetails.operator_net_cents || 0) || undefined,
+          operatorTablePriceCents:
+            tripPropInternalPricing?.operator_table_price_cents ||
+            Number(updatedDetails.operator_net_cents || 0) ||
+            undefined,
           overPaymentMethod: overPayMethod,
           bookingStatus: "confirmada",
+          supplierFundedDiscountCents: tripPropInternalPricing?.supplier_funded_discount_cents ?? undefined,
+          agencyFundedDiscountCents: tripPropInternalPricing?.agency_funded_discount_cents ?? undefined,
+          agentFundedDiscountCents: tripPropInternalPricing?.agent_funded_discount_cents ?? undefined,
+          pricingSource: tripPropInternalPricing?.pricing_source ?? null,
+          farePricingMode: tripPropInternalPricing?.fare_pricing_mode ?? null,
+          embeddedCommissionPct: tripPropInternalPricing?.embedded_commission_pct ?? null,
+          embeddedCommissionCents: tripPropInternalPricing?.embedded_commission_cents ?? null,
+          commercialPolicyStatus: tripPropInternalPricing?.policy_status ?? "within_policy",
+          discountBreakdown: Array.isArray(tripPropInternalPricing?.discounts) ? tripPropInternalPricing.discounts : [],
         });
 
         if (Array.isArray(data.paymentSplits)) {
@@ -3822,7 +4151,7 @@ export const updateTravelerPortalOperationalItemFn = createServerFn({ method: "P
   .validator(
     z.object({
       tripId: z.string().uuid(),
-      action: z.enum(["confirm_meeting", "submit_procedure_proof"]),
+      action: z.enum(["confirm_meeting", "submit_procedure_proof", "submit_extra_fee_proof"]),
       itemId: z.string().min(1),
       proofUrl: z.string().optional().nullable(),
     }),
@@ -3864,6 +4193,12 @@ export const updateTravelerPortalOperationalItemFn = createServerFn({ method: "P
         p.id === data.itemId
           ? { ...p, status: "em_analise", proof_url: data.proofUrl || p.proof_url || null }
           : p,
+      );
+    } else if (data.action === "submit_extra_fee_proof" && Array.isArray(prevPortal.extra_fees)) {
+      nextPortal.extra_fees = prevPortal.extra_fees.map((f: any) =>
+        f.id === data.itemId
+          ? { ...f, status: "paid", proof_url: data.proofUrl || f.proof_url || null }
+          : f,
       );
     }
 
@@ -4215,7 +4550,7 @@ export const addTripGroupMemoryMedia = createServerFn({ method: "POST" })
       type: mediaType,
       caption: caption ? caption.trim() : null,
       author_id: identity.id,
-      author_name: identity.fullName || identity.email || "Viajante",
+      author_name: identity.name || identity.fullName || identity.email || "Viajante",
       created_at: new Date().toISOString(),
     };
     const nextAlbum = [newItem, ...prevAlbum].slice(0, 80);

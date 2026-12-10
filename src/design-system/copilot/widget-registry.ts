@@ -6,6 +6,15 @@ import { InChatForm } from "./in-chat-form";
 import { FlightSearchWidget } from "../travel/flight-search-widget";
 import { TravelSearchResults } from "../travel/travel-search-results";
 import { TravelIntentCard } from "../travel/travel-intent-card";
+import {
+  InlineInteractiveMapBlock,
+  VisualBentoGridBlock,
+  PlaceSpotlightBlock,
+  InlineKpiDashboardBlock,
+  ComparisonMatrixBlock,
+  MediaGalleryBlock,
+} from "@/components/chat/visual-blocks";
+import { ArtifactChart } from "@/components/chat/artifacts/ArtifactChart";
 
 export interface StructuredWidgetPayload {
   type: "widget";
@@ -27,6 +36,32 @@ class WidgetRegistryService {
     this.register("travel-intent", TravelIntentCard);
     this.register("product-carousel", InChatProductCarousel);
     this.register("form", InChatForm);
+    this.register("interactive-map", (props: any) =>
+      React.createElement(InlineInteractiveMapBlock, { data: props?.data ?? props }),
+    );
+    this.register("visual-bento-grid", (props: any) =>
+      React.createElement(VisualBentoGridBlock, { data: props?.data ?? props }),
+    );
+    this.register("place-spotlight", (props: any) =>
+      React.createElement(PlaceSpotlightBlock, { data: props?.data ?? props }),
+    );
+    this.register("kpi-dashboard", (props: any) =>
+      React.createElement(InlineKpiDashboardBlock, { data: props?.data ?? props }),
+    );
+    this.register("inline-chart", (props: any) =>
+      React.createElement(ArtifactChart, {
+        title: String(props?.title || "Grafico"),
+        subtitle: props?.subtitle,
+        chartType: props?.chartType || "bar",
+        data: Array.isArray(props?.data) ? props.data : [],
+      }),
+    );
+    this.register("comparison-matrix", (props: any) =>
+      React.createElement(ComparisonMatrixBlock, { data: props?.data ?? props }),
+    );
+    this.register("media-gallery", (props: any) =>
+      React.createElement(MediaGalleryBlock, { data: props?.data ?? props }),
+    );
   }
 
   public register<T>(widgetName: string, component: WidgetComponent<T>): void {

@@ -302,7 +302,9 @@ export function UnifiedNewProductPage() {
                       <TabsTrigger value="midias" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
                         Fotos
                       </TabsTrigger>
-                      {(nicheCtx?.isFoodBusiness || semantics.nicheId === "gastronomy") && (
+                      {(nicheCtx?.isFoodBusiness ||
+                        semantics.capabilities?.hasRecipeIngredients ||
+                        semantics.nicheId === "gastronomy") && (
                         <TabsTrigger value="insumos" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
                           Insumos
                         </TabsTrigger>

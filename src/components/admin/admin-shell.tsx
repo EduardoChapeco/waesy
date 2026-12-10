@@ -307,7 +307,7 @@ export function AdminShell({
  const res = await signOut();
 
  // LIMPEZA ATÔMICA DE CACHES (Evita vazamento de PII multi-tenant)
- clearAppCache(router, queryClient);
+ await Promise.resolve(clearAppCache(router, queryClient));
 
  toast.success("Sessão encerrada.");
  window.location.href = "/";

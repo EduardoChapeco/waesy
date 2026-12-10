@@ -212,4 +212,132 @@ Em até 12x de R$ 537,50
     expect(ocr.gross_price_cents).toBe(645000);
     expect(ocr.max_installments).toBe(12);
   });
+
+  it("5. Orinter sem rótulo 'Origem:', com 'Total de passageiros: 2' e total em linha seguinte BRL não zera valor nem omite origem", () => {
+    const rawOrinterTabular = `
+ORINTER
+Destino: Ilhéus
+Total de passageiros: 2 Adultos
+Voo: LA 3278 XAP -> IOS 13/03/2027 08:15 11:40
+Hotel Cana Brava Resort - 7 noites
+Total com Taxas e Imp.
+BRL 12.450,80
+Até 15x sem juros
+    `.trim();
+
+    const extracted = extractOperatorQuoteDeterministically(rawOrinterTabular);
+    expect(extracted.operator_name).toBe("Orinter");
+    expect(extracted.destination).toBe("Ilhéus");
+    expect(extracted.origin).toBe("Chapecó (XAP)");
+    expect(extracted.gross_price_cents).toBe(1245080);
+    expect(extracted.max_installments).toBe(15);
+  });
+
+  it("6. Normalizador infere origem de flights[0], calcula gross_price_cents quando IA retorna 0 e prioriza checkout do hotel sobre voo único", () => {
+    const normalized = normalizeExtractedQuoteResult({
+      operator_name: "Orinter",
+      destination: "Ilhéus",
+      origin: null,
+      travel_start: "2027-03-13",
+      travel_end: null,
+      gross_price_cents: 0,
+      products_subtotal_cents: 1120000,
+      taxes_cents: 125080,
+      max_installments: 15,
+      flights: [
+        {
+          airline: "LATAM",
+          flight_number: "3278",
+          origin_iata: "XAP",
+          destination_iata: "IOS",
+          departure_date: "2027-03-13",
+        },
+      ],
+      hotels: [
+        {
+          hotel_name: "Cana Brava All Inclusive Resort",
+          checkin_date: "2027-03-13",
+          checkout_date: "2027-03-20",
+        },
+      ],
+    });
+
+    expect(normalized.origin).toBe("Chapecó (XAP)");
+    expect(normalized.destination).toBe("Ilhéus");
+    expect(normalized.travel_start).toBe("2027-03-13");
+    expect(normalized.travel_end).toBe("2027-03-20");
+    expect(normalized.gross_price_cents).toBe(1245080);
+    expect(normalized.confidence_by_field.pricing).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it("7. Corpus real Orinter (Opaba Praia Hotel / Ilhéus ID:14467254): extrai R$ 5.052,98, origem Chapecó, período 13-18/03/2027 e hotel real", () => {
+    const realOrinterPdfText = `
+RESUMO DA VIAGEM
+Orçamento: Reservas ainda não efetivadas**
+ID:14467254
+Tarifa
+Taxas
+Impostos
+Total com taxas e imp.
+R$ 4.742,18
+R$ 310,80
+R$ 0,00
+R$ 5.052,98 *
+HOTEL
+OPABA PRAIA HOTEL
+Endereço: Avenue Nossa Sr3 Aparecida, 01 Praia do Sul - -
+CHECK-IN: 13/03/2027
+ADULTOS: 2
+CHECK-OUT: 18/03/2027
+CRIANÇAS: 0
+Nº NOITES: 5
+Nº REGIME: Café da manhã
+CATEGORIA: APARTAMENTO EXECUTIVO
+AÉREO
+IDA 2 Adultos 1 - 23 KG Sáb 13/03/2027 10:40
+VOLTA 2 Adultos 1 - 23 KG Qui 18/03/2027 17:55
+Chapeco (XAP)
+13/03/27 10:40
+São Paulo (GRU)
+13/03/27 12:10
+ECONÔMICA Cia Aérea: - LATAM
+Voo: 3279
+São Paulo (GRU)
+13/03/27 15:00
+Ilhéus (IOS)
+13/03/27 17:10
+ECONÔMICA Cia Aérea: - LATAM
+Voo: 3254
+Ilhéus (IOS)
+18/03/27 17:55
+São Paulo (GRU)
+18/03/27 20:10
+ECONÔMICA Cia Aérea: - LATAM
+Voo: 3255
+São Paulo (GRU)
+18/03/27 23:20
+Chapeco (XAP)
+19/03/27 00:55
+ECONÔMICA Cia Aérea: - LATAM
+Voo: 3238
+ORINTER - OTT
+Cartão de Crédito: Em até 15 parcelas sem juros (Parcela mínima de R$ 80,00)
+    `.trim();
+
+    const extracted = extractOperatorQuoteDeterministically(realOrinterPdfText);
+    const normalized = normalizeExtractedQuoteResult(extracted as any);
+
+    expect(normalized.operator_name).toBe("Orinter");
+    expect(normalized.origin).toContain("Chapec");
+    expect(normalized.destination).toBe("Ilhéus");
+    expect(normalized.travel_start).toBe("2027-03-13");
+    expect(normalized.travel_end).toBe("2027-03-18");
+    expect(normalized.products_subtotal_cents).toBe(474218);
+    expect(normalized.taxes_cents).toBe(31080);
+    expect(normalized.fees_cents ?? 0).toBe(0);
+    expect(normalized.gross_price_cents).toBe(505298);
+    expect(normalized.hotels[0]?.hotel_name).toBe("OPABA PRAIA HOTEL");
+    expect(normalized.hotels[0]?.meal_plan).toBe("Café da Manhã");
+    expect(normalized.max_installments).toBe(15);
+  });
 });

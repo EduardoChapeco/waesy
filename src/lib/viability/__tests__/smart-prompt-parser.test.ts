@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveEconomicBenchmark } from "@/lib/geo-analytics";
 import {
   NICHE_VIABILITY_DEFAULTS,
   cleanTargetAddress,
@@ -9,14 +10,25 @@ import {
 describe("smart-prompt-parser", () => {
   it("resolve o nicho canônico da loja e aplica defaults realistas por vertical", () => {
     expect(resolveStoreNicheSlug({ niche: "Turismo e Excursões" })).toBe("turismo");
-    expect(resolveStoreNicheSlug({ category: "Clínica Odontológica" })).toBe("servicos");
+    expect(resolveStoreNicheSlug({ category: "Clínica Odontológica" })).toBe("saude");
     expect(resolveStoreNicheSlug({ segment: "Moda e Varejo" })).toBe("varejo");
     expect(resolveStoreNicheSlug({ niche: "Academia Crossfit" })).toBe("fitness");
     expect(resolveStoreNicheSlug({ niche: "Imobiliária" })).toBe("imobiliario");
+    expect(resolveStoreNicheSlug({ niche: "Farmácia e Drogaria" })).toBe("farmacia");
+    expect(resolveStoreNicheSlug({ niche: "Oficina Mecânica" })).toBe("automotivo");
+    expect(resolveStoreNicheSlug({ niche: "Pet Shop Veterinário" })).toBe("pet");
+    expect(resolveStoreNicheSlug({ niche: "Barbearia" })).toBe("beleza");
+    expect(resolveStoreNicheSlug({ niche: "Supermercado" })).toBe("mercado");
+    expect(resolveStoreNicheSlug({ niche: "Advocacia" })).toBe("advocacia");
+    expect(resolveStoreNicheSlug({ niche: "Escola de Idiomas" })).toBe("educacao");
+    expect(resolveStoreNicheSlug({ niche: "Eventos e Buffet" })).toBe("eventos");
     expect(resolveStoreNicheSlug({})).toBe("gastronomia");
 
     expect(Number(NICHE_VIABILITY_DEFAULTS.turismo.baseTicketBrl)).toBeGreaterThan(200);
     expect(Number(NICHE_VIABILITY_DEFAULTS.gastronomia.baseTicketBrl)).toBe(58);
+    expect(resolveEconomicBenchmark("pharmacy").osmTags[0].value).toBe("pharmacy");
+    expect(resolveEconomicBenchmark("automotive").osmTags[0].value).toBe("car_repair");
+    expect(resolveEconomicBenchmark("turismo").osmTags.some((t) => t.value === "travel_agent")).toBe(true);
   });
 
   it("remove repetição de cidade e UF do endereço alvo", () => {

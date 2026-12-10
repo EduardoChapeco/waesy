@@ -38,6 +38,20 @@ function openChatIdb(): Promise<IDBDatabase | null> {
   });
 }
 
+export async function clearChatIndexedDb(): Promise<void> {
+  if (!hasIndexedDb()) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const req = window.indexedDB.deleteDatabase(IDB_NAME);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 export async function saveThreadMessagesToIndexedDb(
   storeId: string | null | undefined,
   threadId: string | null | undefined,

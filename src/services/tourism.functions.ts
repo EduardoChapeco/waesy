@@ -1589,6 +1589,7 @@ export const deleteAgencyTravelQuote = createServerFn({ method: "POST" })
 export const listTourRoomingAllocations = createServerFn({ method: "GET" })
   .validator(z.object({ tourId: z.string().uuid() }))
   .handler(async ({ data: { tourId } }) => {
+    const identity = await requireStaff();
     const supabase = getServerClient();
     const { data, error } = await supabase
       .from("travel_rooming_allocations")
@@ -1597,10 +1598,23 @@ export const listTourRoomingAllocations = createServerFn({ method: "GET" })
       .order("room_number", { ascending: true });
 
     if (error) {
-      console.warn("[tourism.functions] Erro ao listar rooming allocations:", error);
+      throw new Error(`Falha ao listar rooming allocations: ${error.message}`);
+    }
+    const rows = data || [];
+    if (rows.length === 0) {
+      assertStoreAccess(identity, STAFF_ROLES, identity.store_id);
       return [];
     }
-    return data || [];
+    for (const row of rows as Array<{ store_id?: string | null }>) {
+      if (!row?.store_id) {
+        if (!identity.isPlatformAdmin) {
+          throw new Error("Acesso negado ao rooming list sem vínculo de loja.");
+        }
+      } else {
+        assertStoreAccess(identity, STAFF_ROLES, row.store_id);
+      }
+    }
+    return rows;
   });
 
 export const saveTourRoomingAllocation = createServerFn({ method: "POST" })
@@ -1880,37 +1894,42 @@ export const createCarRentalBooking = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data: input }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Faça login para solicitar uma reserva de veículo.");
+    }
     const supabase = getServerClient();
-    const identity = await getCurrentIdentity().catch(() => null);
 
     const voucherCode = `LOC-CAR-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
     const { data, error } = await supabase.from("tourism_inquiries").insert({
-      profile_id: identity?.customer_id || null,
+      profile_id: identity.id,
       customer_name: input.driverName.trim(),
       customer_phone: input.driverPhone.trim(),
-      customer_email: (identity as any)?.email || "cliente@waesy.com",
+      customer_email: identity.email || "cliente@waesy.com",
       desired_date: new Date().toISOString().split("T")[0],
       guests_count: 1,
-      total_price_cents: input.totalPriceCents,
-      payment_status: input.paymentPreference === "pay_now" ? "paid" : "pending",
+      total_price_cents: 0,
+      payment_status: "pending",
       payment_method: input.paymentPreference === "pay_now" ? "pix" : "local_card",
       voucher_code: voucherCode,
       meeting_point: "Balcão da Locadora - Aeroporto / Centro",
-      notes: `Locação de veículo: ${input.carTitle} | ${input.days} diárias | CPF Condutor: ${input.driverCpf}`,
-      status: "confirmed",
+      notes: `Locação de veículo: ${input.carTitle} | ${input.days} diárias | Estimativa exibida (sujeita à conferência): ${input.totalPriceCents} centavos | CPF Condutor: ${input.driverCpf}`,
+      status: "pending",
     }).select().single();
 
     if (error) {
       console.error("[tourism.functions] Erro ao criar reserva de veículo:", error);
-      throw new Error("Erro ao confirmar reserva: " + error.message);
+      throw new Error("Erro ao registrar solicitação de reserva: " + error.message);
     }
 
     return {
       success: true,
       voucherCode,
       bookingId: data?.id,
-      message: `Reserva do veículo ${input.carTitle} confirmada com sucesso! Voucher: ${voucherCode}`,
+      status: "pending" as const,
+      paymentStatus: "pending" as const,
+      message: `Solicitação de reserva do veículo ${input.carTitle} registrada (aguardando pagamento/confirmação). Protocolo: ${voucherCode}`,
     };
   });
 

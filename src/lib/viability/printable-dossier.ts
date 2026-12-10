@@ -91,6 +91,33 @@ export function buildViabilityPrintableHtml(study: ViabilityStudyDTO): string {
           .join("")
       : "<li>Sem recomendações adicionais.</li>";
 
+  const financialBlock = study.financial_viability
+    ? `<h2>Unit Economics e Retorno</h2>
+       <div class="grid">
+         <div class="box"><span class="label">Margem de Contribuição</span><span class="val">${escapeHtml(formatBrlFromCents(study.financial_viability.contributionMarginCents))} (${escapeHtml(study.financial_viability.contributionMarginPct)}%)</span></div>
+         <div class="box"><span class="label">Equilíbrio Contábil</span><span class="val">${escapeHtml(study.financial_viability.realBreakevenOrdersPerMonth)} ped./mês</span></div>
+         <div class="box"><span class="label">VPL 24m (SELIC)</span><span class="val">${escapeHtml(formatBrlFromCents(study.financial_viability.npv24MonthsCents))}</span></div>
+         <div class="box"><span class="label">Payback / LTV:CAC</span><span class="val">${study.financial_viability.paybackMonths !== null ? `${escapeHtml(study.financial_viability.paybackMonths)}m` : "N/A"} · ${escapeHtml(study.financial_viability.ltvToCacRatio)}x</span></div>
+       </div>`
+    : "";
+
+  const flowAndInnovationBlock =
+    study.neighborhood_flow || study.innovation_experience
+      ? `<h2>Bairro e Oceano Azul</h2>
+         <div class="grid-2">
+           ${
+             study.neighborhood_flow
+               ? `<div class="box"><h3>${escapeHtml(study.neighborhood_flow.zoneVocationLabel)}</h3><p>${escapeHtml(study.neighborhood_flow.diagnosis)}</p></div>`
+               : ""
+           }
+           ${
+             study.innovation_experience
+               ? `<div class="box"><h3>Inovação ${escapeHtml(study.innovation_experience.innovationPotentialScore)}/100 · Experiência ${escapeHtml(study.innovation_experience.serviceExperienceScore)}/100</h3><p>Elevar: ${escapeHtml(study.innovation_experience.errcMatrix.raise[0] || "")}</p><p>Criar: ${escapeHtml(study.innovation_experience.errcMatrix.create[0] || "")}</p></div>`
+               : ""
+           }
+         </div>`
+      : "";
+
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -162,11 +189,62 @@ export function buildViabilityPrintableHtml(study: ViabilityStudyDTO): string {
     ${microregionHtml}
     ${macroregionHtml}
   </div>
-  <div class="meta">Fonte estatística: ${escapeHtml(study.ibge_source || "IBGE Censo 2022 & SIDRA")}${study.geocode_source ? ` · GPS: ${escapeHtml(study.geocode_source)}` : ""}</div>
+  <div class="meta">Fonte estatística: ${escapeHtml(study.ibge_source || "IBGE Censo 2022 & SIDRA")}${study.ibge_cempre?.activeCompanies ? ` · CEMPRE: ${escapeHtml(study.ibge_cempre.activeCompanies.toLocaleString("pt-BR"))} empresas ativas` : ""}${study.data_completeness ? ` · Completude: ${escapeHtml(study.data_completeness.scorePct)}%` : ""}${study.geocode_source ? ` · GPS: ${escapeHtml(study.geocode_source)}` : ""}</div>
 
   ${macroIndicatorsHtml}
   ${cnpjProfileHtml}
   ${dataSourcesHtml}
+  ${financialBlock}
+  ${flowAndInnovationBlock}
+  ${
+    study.huff_capture
+      ? `<h2>Captura Gravitacional (Huff)</h2>
+         <div class="grid">
+           <div class="box"><span class="label">Share Capturado</span><span class="val">${escapeHtml(study.huff_capture.captureSharePct)}%</span></div>
+           <div class="box"><span class="label">Clientes/mês</span><span class="val">${escapeHtml(study.huff_capture.estimatedMonthlyCustomers)}</span></div>
+           <div class="box"><span class="label">Fator Atratividade</span><span class="val">${escapeHtml(study.huff_capture.ownAttractiveness)}</span></div>
+           <div class="box"><span class="label">Densidade / Área</span><span class="val">${typeof study.ibge_density_hab_km2 === "number" ? `${escapeHtml(study.ibge_density_hab_km2.toLocaleString("pt-BR"))} hab/km²` : "Indisponível"}</span></div>
+         </div>`
+      : ""
+  }
+  ${
+    study.porter_five_forces
+      ? `<h2>5 Forças de Porter</h2>
+         <div class="grid-2">
+           <div class="box"><h3>1. Rivalidade Local (${escapeHtml(study.porter_five_forces.rivalry_among_competitors.level)} · ${escapeHtml(study.porter_five_forces.rivalry_among_competitors.score)})</h3><p>${escapeHtml(study.porter_five_forces.rivalry_among_competitors.diagnosis)}</p></div>
+           <div class="box"><h3>2. Poder dos Clientes (${escapeHtml(study.porter_five_forces.buyer_bargaining_power.level)} · ${escapeHtml(study.porter_five_forces.buyer_bargaining_power.score)})</h3><p>${escapeHtml(study.porter_five_forces.buyer_bargaining_power.diagnosis)}</p></div>
+           <div class="box"><h3>3. Fornecedores (${escapeHtml(study.porter_five_forces.supplier_bargaining_power.level)} · ${escapeHtml(study.porter_five_forces.supplier_bargaining_power.score)})</h3><p>${escapeHtml(study.porter_five_forces.supplier_bargaining_power.diagnosis)}</p></div>
+           <div class="box"><h3>4. Novos Entrantes (${escapeHtml(study.porter_five_forces.threat_of_new_entrants.level)} · ${escapeHtml(study.porter_five_forces.threat_of_new_entrants.score)})</h3><p>${escapeHtml(study.porter_five_forces.threat_of_new_entrants.diagnosis)}</p></div>
+           <div class="box"><h3>5. Substitutos (${escapeHtml(study.porter_five_forces.threat_of_substitutes.level)} · ${escapeHtml(study.porter_five_forces.threat_of_substitutes.score)})</h3><p>${escapeHtml(study.porter_five_forces.threat_of_substitutes.diagnosis)}</p></div>
+         </div>`
+      : ""
+  }
+  ${
+    study.sexy_canvas
+      ? `<h2>Direcionadores de Posicionamento</h2>
+         <div class="grid-2">
+           <div class="box"><h3>Desejo e Status</h3><p>${escapeHtml(study.sexy_canvas.lust_desire)}</p></div>
+           <div class="box"><h3>Zero Fricção</h3><p>${escapeHtml(study.sexy_canvas.sloth_convenience)}</p></div>
+           <div class="box"><h3>Pertencimento</h3><p>${escapeHtml(study.sexy_canvas.pride_belonging)}</p></div>
+           <div class="box"><h3>Vantagem Percebida</h3><p>${escapeHtml(study.sexy_canvas.greed_advantage)}</p></div>
+           <div class="box"><h3>Segurança e Confiança</h3><p>${escapeHtml(study.sexy_canvas.security_trust)}</p></div>
+         </div>`
+      : ""
+  }
+  ${
+    study.simlab_synthesis?.personaVerbatims?.length
+      ? `<h2>Simulação Exploratória (SimLab · ${escapeHtml(study.simlab_synthesis.sampleSize)} perfis)</h2>
+         <div class="meta">Aprovação base: ${escapeHtml(study.simlab_synthesis.basePriceApprovalRatePct)}% · Aprovação ótimo: ${escapeHtml(study.simlab_synthesis.dynamicPriceApprovalRatePct)}% · Pedidos/mês: ${escapeHtml(study.simlab_synthesis.estimatedMonthlyOrders)}</div>
+         <div class="grid-2">
+           ${study.simlab_synthesis.personaVerbatims
+             .map(
+               (pv) =>
+                 `<div class="box"><h3>${escapeHtml(pv.personaName)} (Classe ${escapeHtml(pv.socialClass)} · ${escapeHtml(pv.choiceProbabilityPct)}%)</h3><p>${escapeHtml(pv.verbatim)}</p></div>`,
+             )
+             .join("")}
+         </div>`
+      : ""
+  }
 
   <h2>Concorrentes Mapeados (${study.comperator_matrix?.length || 0})</h2>
   <table>

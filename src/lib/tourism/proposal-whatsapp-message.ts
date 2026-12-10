@@ -10,6 +10,7 @@
 import { formatMoney } from "@/lib/money";
 import { resolveFlightDirection } from "@/lib/tourism/flight-connections";
 import { resolveProposalCommercialOffer } from "@/lib/tourism/proposal-payment-calc";
+import { buildUnifiedTripIntelligence } from "@/lib/travel/destination-regulatory-intelligence";
 import type { TravelProposalDTO } from "@/services/travel-proposal.functions";
 
 export type ProposalWhatsappFormat =
@@ -583,6 +584,18 @@ export function buildProposalWhatsappMessage(
           ? `${WHATSAPP_EMOJIS.hotel} Localização: ${mainHotel.address}`
           : "";
 
+  const regulatorySummary = !(proposal as any)?.custom_fields?.hide_regulatory_notices
+    ? buildUnifiedTripIntelligence({
+        destination: [proposal.destination, proposal.destination_city, proposal.title].filter(Boolean).join(" "),
+        flights: Array.isArray(proposal.flights) ? proposal.flights : [],
+        paxCount: Math.max(1, (proposal.adults_count || 1) + (proposal.children_count || 0)),
+        departureDate: proposal.travel_start_date || null,
+        returnDate: proposal.travel_end_date || null,
+        overrides: (proposal as any)?.custom_fields?.regulatory_overrides || null,
+        customNote: (proposal as any)?.custom_fields?.regulatory_custom_note || null,
+      }).whatsappSummary
+    : "";
+
   const parts = [
     resolveOpeningLine(options.stage, firstName, destination, options.profile, options.priceDeltaNote),
     `${titleHeader}\n${WHATSAPP_EMOJIS.calendar} ${dateLabel}${nightsSuffix}`,
@@ -590,6 +603,7 @@ export function buildProposalWhatsappMessage(
     inclusions.join("\n"),
     flightLines.join("\n"),
     pricingLines.join("\n"),
+    regulatorySummary ? `${WHATSAPP_EMOJIS.pushpin} ${regulatorySummary}` : "",
     customNoteLine,
     linkLine,
     closingQuestion,

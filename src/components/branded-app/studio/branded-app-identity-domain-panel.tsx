@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { HostingDomainConnectContent } from "@/components/builder/HostingDomainConnectModal";
 import { TOKEN_HEX } from "@/lib/design-tokens";
-import type { AppEntryAnimation, PublishedOmniDocumentDTO } from "@/types/branded-app";
+import type { AppEntryAnimation } from "@/types/branded-app";
 
 export interface BrandedAppIdentityDomainPanelProps {
   storeId: string;
@@ -36,9 +36,6 @@ export interface BrandedAppIdentityDomainPanelProps {
   onCustomDomainChange: (val: string) => void;
   customDomainStatus: string;
   onCustomDomainStatusChange: (val: string) => void;
-  omniPageId: string | null;
-  onOmniPageIdChange: (val: string | null) => void;
-  omniDocuments: PublishedOmniDocumentDTO[];
   allowCustomerSelfSignup: boolean;
   onAllowCustomerSelfSignupChange: (val: boolean) => void;
   cityTargetingEnabled: boolean;
@@ -72,9 +69,6 @@ export function BrandedAppIdentityDomainPanel({
   onCustomDomainChange,
   customDomainStatus,
   onCustomDomainStatusChange,
-  omniPageId,
-  onOmniPageIdChange,
-  omniDocuments,
   allowCustomerSelfSignup,
   onAllowCustomerSelfSignupChange,
   cityTargetingEnabled,
@@ -224,26 +218,6 @@ export function BrandedAppIdentityDomainPanel({
                 </SelectContent>
               </Select>
             </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">Página Inicial (Omni Builder)</Label>
-            <Select
-              value={omniPageId || "__none__"}
-              onValueChange={(val) => onOmniPageIdChange(val === "__none__" ? null : val)}
-            >
-              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
-                <SelectValue placeholder="Usar apenas seções modulares" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">Usar apenas seções modulares padrão</SelectItem>
-                {omniDocuments.map((doc) => (
-                  <SelectItem key={doc.id} value={doc.id}>
-                    {doc.title} ({doc.slug || "página"})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           {/* Toggles planos com divisores (Zero Card dentro de Card — DL-31) */}

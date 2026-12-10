@@ -95,6 +95,7 @@ function WorkspaceAiSettingsPage() {
       intent: res.intent,
       confidence: res.confidence,
       handoffTriggered: res.handoffTriggered,
+      structuredPayload: (res as any).structuredPayload,
     };
   };
 
@@ -171,6 +172,7 @@ function WorkspaceAiSettingsPage() {
         <AiAgentStudioAndSimulator
           storeId={storeId}
           nicheLabel={semantics.name || "Atendimento"}
+          nicheId={semantics.unifiedNicheId || semantics.nicheId}
           loading={studioLoading}
           error={studioError}
           templates={studioBundle.templates}

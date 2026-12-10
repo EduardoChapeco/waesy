@@ -1294,6 +1294,35 @@ export const NICHE_SEMANTICS_REGISTRY: Record<string, NicheSemantics> = {
  ],
  suggestedPresets: [],
  },
+
+ // 31. GENÉRICO / NEGÓCIO MULTISSETORIAL
+ generic: {
+ nicheId: "generic",
+ name: "Negócio & Catálogo Geral",
+ itemSingular: "Item / Oferta",
+ itemPlural: "Itens & Ofertas",
+ catalogTitle: "Catálogo Geral",
+ newItemAction: "Novo Item",
+ editItemAction: "Editar Item",
+ categoriesLabel: "Categorias",
+ newCategoryAction: "Nova Categoria",
+ modifiersLabel: "Opções & Variações",
+ newModifierAction: "Nova Opção",
+ ordersLabel: "Pedidos & Atendimentos",
+ kdsLabel: "Gestão de Pedidos",
+ customerLabel: "Clientes",
+ stockLabel: "Estoque & Disponibilidade",
+ searchItemPlaceholder: "Buscar por nome, categoria ou código...",
+ emptyCatalogText: "Nenhum item cadastrado ainda.",
+ priceLabel: "Valor",
+ skuLabel: "Código / SKU",
+ primaryQuickAction: { label: "Catálogo Geral", path: "/workspace/catalogo/produtos" },
+ posServiceModes: [
+ { id: "counter", label: "Atendimento Balcão", placeholder: "Nome do Cliente" },
+ { id: "delivery", label: "Entrega / Envio", placeholder: "Endereço / Cliente" },
+ ],
+ suggestedPresets: [],
+ },
  };
 
 const LEGACY_EXACT_SEMANTICS_KEYS = new Set<string>([
@@ -1330,22 +1359,40 @@ function resolveRegistryEntry(segmentOrData: unknown): {
  }
  } else if (segmentOrData && typeof segmentOrData === "object") {
  const obj = segmentOrData as Record<string, any>;
- const rawExplicit = String(
- obj.segment ||
- obj.type ||
- obj.category ||
- obj.niche ||
- obj.stores?.segment ||
- obj.stores?.type ||
- obj.stores?.category ||
- obj.stores?.niche ||
- ""
- ).toLowerCase().trim();
- if (LEGACY_EXACT_SEMANTICS_KEYS.has(rawExplicit) && NICHE_SEMANTICS_REGISTRY[rawExplicit]) {
- return {
- base: NICHE_SEMANTICS_REGISTRY[rawExplicit],
- unifiedNicheId,
- };
+ const storeObj = obj.stores && typeof obj.stores === "object" ? obj.stores : {};
+ const settings = obj.settings && typeof obj.settings === "object" ? obj.settings : {};
+ const storeSettings = storeObj.settings && typeof storeObj.settings === "object" ? storeObj.settings : {};
+ const candidates = [
+   obj.primary_niche_id,
+   storeObj.primary_niche_id,
+   settings.primary_niche_id,
+   storeSettings.primary_niche_id,
+   obj.niche_id,
+   obj.nicheId,
+   obj.niche,
+   obj.segment,
+   obj.type,
+   obj.category,
+   storeObj.niche_id,
+   storeObj.niche,
+   storeObj.segment,
+   storeObj.type,
+   storeObj.category,
+   settings.niche,
+   settings.segment,
+   settings.type,
+   storeSettings.niche,
+   storeSettings.segment,
+   storeSettings.type,
+ ];
+ for (const cand of candidates) {
+   const rawExplicit = String(cand || "").toLowerCase().trim();
+   if (rawExplicit && LEGACY_EXACT_SEMANTICS_KEYS.has(rawExplicit) && NICHE_SEMANTICS_REGISTRY[rawExplicit]) {
+     return {
+       base: NICHE_SEMANTICS_REGISTRY[rawExplicit],
+       unifiedNicheId,
+     };
+   }
  }
  }
 

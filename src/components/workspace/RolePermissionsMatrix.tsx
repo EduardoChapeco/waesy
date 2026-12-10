@@ -154,13 +154,13 @@ export const TOURISM_MODULE_PERMISSIONS_CATALOG: PermissionModuleItem[] = [
   },
   {
     key: "comissoes",
-    label: "Comissões, Faixas & Recibos Por Fora",
-    description: "Alteração de faixas, tabela de Over, liberação e pagamento externo à folha CLT.",
+    label: "Comissões, Faixas & Recibos de Premiação",
+    description: "Alteração de faixas, tabela de Over, liberação e liquidação de premiações comerciais.",
     actions: [
       { key: "access", label: "Ver Minhas Vendas" },
       { key: "view_all", label: "Ver Toda a Agência", isSpecial: true },
       { key: "edit", label: "Editar Regras e Faixas", isSpecial: true },
-      { key: "pay", label: "Emitir Recibo Por Fora", isSpecial: true },
+      { key: "pay", label: "Emitir Recibo de Premiação", isSpecial: true },
     ],
   },
   {

@@ -15,6 +15,7 @@ import { enforceRateLimit } from "@/lib/rate-limiter";
 import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
 import { getServerClient } from "@/lib/supabase";
 import { searchPlatformForCopilot, shouldSearchPlatform } from "@/services/copilot-internal-search";
+import { buildVisualBlocksFromPlatformCards } from "@/lib/ai/visual-blocks";
 
 const streamRequestSchema = z
   .object({
@@ -456,31 +457,22 @@ export async function handleAiStreamRequest(
                   message: "Executando no gateway canônico de IA.",
                 });
                 if (platformSearch?.cards.length) {
-                  const items = platformSearch.cards.map((card) => ({
-                    id: card.id,
-                    title: card.title,
-                    subtitle: [card.kind, card.subtitle, card.location].filter(Boolean).join(" · "),
-                    description: card.description,
-                    location: card.location,
-                    image_url: card.image_url,
-                    price_cents: card.price_cents,
-                    source_table: card.source_table,
-                    source_id: card.source_id,
-                    action: card.action,
-                  }));
+                  const blocks = buildVisualBlocksFromPlatformCards(platformSearch.cards, {
+                    title: "Resultados no Waesy",
+                    query: platformSearch.query,
+                    city: normalizeActiveCity(input.city) ?? resolveActiveCity(),
+                    state: input.state,
+                    userLat: input.userLat,
+                    userLng: input.userLng,
+                  });
                   send({
                     type: "structured",
                     source: "platform",
-                    payload: {
-                      blocks: [{
-                        type: "card_carousel",
-                        data: { title: "Resultados no Waesy", source: "platform", query: platformSearch.query, items },
-                      }],
-                    },
+                    payload: { blocks },
                   });
                   send({
                     type: "delta",
-                    text: `Encontrei ${items.length} resultado(s) na plataforma para “${platformSearch.query}”.`,
+                    text: `Encontrei ${platformSearch.cards.length} resultado(s) na plataforma para “${platformSearch.query}”.`,
                     final: true,
                   });
                   send({ type: "done", provider: "platform", model: "supabase-catalog" });

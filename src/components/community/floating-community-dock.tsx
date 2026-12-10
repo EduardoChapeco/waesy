@@ -172,7 +172,7 @@ export function FloatingCommunityDock({ session }: FloatingCommunityDockProps) {
  ] as const;
 
  return (
- <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-3 pointer-events-auto">
+ <div className="fixed bottom-6 right-6 z-30 flex flex-col items-end gap-3 pointer-events-auto">
  {/* ── Card Minimalista Expansível (Card Flutuante Expansível) ── */}
  {isExpanded && (
  <div className="w-full max-w-sm sm:w-105 bg-card border border-border rounded-lg p-4 shadow-overlay space-y-4 animate-in fade-in zoom-in-95 duration-200">

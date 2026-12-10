@@ -20,6 +20,7 @@ import {
   searchStoreKnowledgeHybridServer,
   type StoreKnowledgeHit,
 } from "@/services/store-knowledge.server";
+import { buildVisualBlocksForSdrContext } from "@/lib/ai/visual-blocks";
 
 export const KnowledgeSourceTypeSchema = z.enum([
   "manual",
@@ -511,6 +512,7 @@ export const syncNativeStoreKnowledgeFn = createServerFn({ method: "POST" })
       policies.return_policy ? `Política de Trocas e Devoluções: ${policies.return_policy}` : null,
       policies.cancellation_policy ? `Política de Cancelamento: ${policies.cancellation_policy}` : null,
       policies.quotation_policy ? `Política de Cotações: ${policies.quotation_policy}` : null,
+      policies.boarding_rules ? `Regras de Embarque e Documentação: ${policies.boarding_rules}` : null,
       policies.terms ? `Termos de Atendimento: ${policies.terms}` : null,
     ].filter(Boolean) as string[];
 
@@ -645,12 +647,55 @@ export const runAiAgentSandboxSimulationFn = createServerFn({ method: "POST" })
     const storeId = resolveAuthorizedStoreId(identity, data.storeId);
     const db = getServerClient();
 
-    const brief = await buildOperationalStoreAiBrief({
-      db,
-      storeId,
-      queryText: data.inputText,
-      includeRag: true,
-      maxRagChunks: 4,
+    const [brief, storeMetaRes, productsRes] = await Promise.all([
+      buildOperationalStoreAiBrief({
+        db,
+        storeId,
+        queryText: data.inputText,
+        includeRag: true,
+        maxRagChunks: 4,
+      }),
+      Promise.resolve(
+        db
+          .from("stores")
+          .select("id, name, slug, address, city, state, latitude, longitude, phone, whatsapp, logo_url, cover_url, payment_instructions")
+          .eq("id", storeId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        db
+          .from("products")
+          .select("id, title, price_cents, slug, category, description, images")
+          .eq("store_id", storeId)
+          .in("status", ["published", "active"])
+          .limit(6),
+      ).catch(() => ({ data: [] })),
+    ]);
+
+    const storeMeta = (storeMetaRes as any)?.data || null;
+    const simProducts = Array.isArray((productsRes as any)?.data) ? (productsRes as any).data : [];
+    const structuredPayload = buildVisualBlocksForSdrContext({
+      userQuestion: data.inputText,
+      store: storeMeta
+        ? {
+            id: storeMeta.id,
+            name: storeMeta.name,
+            slug: storeMeta.slug,
+            address: storeMeta.address,
+            city: storeMeta.city,
+            state: storeMeta.state,
+            lat: typeof storeMeta.latitude === "number" ? storeMeta.latitude : null,
+            lng: typeof storeMeta.longitude === "number" ? storeMeta.longitude : null,
+            phone: storeMeta.phone,
+            whatsapp: storeMeta.whatsapp,
+            logoUrl: storeMeta.logo_url,
+            coverUrl: storeMeta.cover_url,
+            paymentInstructions: storeMeta.payment_instructions,
+          }
+        : { id: storeId, name: brief.storeName },
+      complementaryProducts: simProducts,
+      policies: brief.policiesText ? brief.policiesText.split("\n").filter(Boolean) : undefined,
+      workingHoursSummary: brief.workingHoursText || undefined,
     });
 
     const aiRes = await executeUnifiedAiCall({
@@ -701,5 +746,6 @@ Retorne APENAS JSON válido:
             : 0.78,
       handoffTriggered: Boolean(fallbackParsed.handoffTriggered),
       matchedDocs: brief.ragHits.map((h) => h.document_title),
+      structuredPayload,
     };
   });

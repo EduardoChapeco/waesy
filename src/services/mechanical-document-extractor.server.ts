@@ -328,17 +328,23 @@ export function extractPdfTextPureNode(pdfBuffer: Buffer): string {
   }
 
   const extractStringsFromContent = (content: string) => {
-    // Scanner ordenado de operadores de texto e quebra de linha (preserva tabelas e itinerários)
+    // Scanner espacial de operadores de texto (preserva linhas e colunas de tabelas Orinter/Infotera/CVC)
     const opRegex =
-      /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*(?:Tj|'|")|<([0-9a-fA-F]+)>\s*(?:Tj|'|")|\[([^\]]+)\]\s*TJ|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(?:Td|TD)|-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+(-?\d+(?:\.\d+)?)\s+Tm\b|(\bT\*|\bET\b)/g;
-    let lastTmY: number | null = null;
+      /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*(?:Tj|'|")|<([0-9a-fA-F]+)>\s*(?:Tj|'|")|\[([^\]]+)\]\s*TJ|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(?:Td|TD)|-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm\b|(\bT\*|\bET\b|\bBT\b)/g;
+    type TextSpan = { x: number; y: number; text: string; seq: number };
+    const spans: TextSpan[] = [];
+    let curX = 0;
+    let curY = 0;
+    let hasCoords = false;
+    let seq = 0;
     let m: RegExpExecArray | null;
     while ((m = opRegex.exec(content)) !== null) {
       if (m[1] !== undefined) {
-        chunks.push(unescapePdfLiteralString(m[1]));
+        const txt = unescapePdfLiteralString(m[1]);
+        if (txt) spans.push({ x: curX, y: curY, text: txt, seq: seq++ });
       } else if (m[2] !== undefined) {
         const decoded = decodeHexPdfString(m[2], cmap);
-        if (decoded) chunks.push(decoded);
+        if (decoded) spans.push({ x: curX, y: curY, text: decoded, seq: seq++ });
       } else if (m[3] !== undefined) {
         const inner = m[3];
         const tokenRegex = /\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9a-fA-F]+)>|(-?\d+(?:\.\d+)?)/g;
@@ -357,26 +363,57 @@ export function extractPdfTextPureNode(pdfBuffer: Buffer): string {
             }
           }
         }
-        if (lineParts.length > 0) chunks.push(lineParts.join(""));
+        const joinedPart = lineParts.join("");
+        if (joinedPart) spans.push({ x: curX, y: curY, text: joinedPart, seq: seq++ });
       } else if (m[4] !== undefined && m[5] !== undefined) {
+        const dx = parseFloat(m[4]);
         const dy = parseFloat(m[5]);
-        if (Math.abs(dy) >= 2) {
-          chunks.push("\n");
-        } else {
-          chunks.push(" ");
-        }
-      } else if (m[6] !== undefined) {
-        const y = parseFloat(m[6]);
-        if (lastTmY !== null && Math.abs(y - lastTmY) >= 2) {
-          chunks.push("\n");
-        } else if (lastTmY !== null) {
-          chunks.push(" ");
-        }
-        lastTmY = y;
-      } else if (m[7] !== undefined) {
-        chunks.push("\n");
-        lastTmY = null;
+        curX += dx;
+        curY += dy;
+        hasCoords = true;
+      } else if (m[6] !== undefined && m[7] !== undefined) {
+        curX = parseFloat(m[6]);
+        curY = parseFloat(m[7]);
+        hasCoords = true;
+      } else if (m[8] === "T*") {
+        curY -= 12;
+      } else if (m[8] === "BT") {
+        curX = 0;
+        curY = 0;
       }
+    }
+
+    if (spans.length === 0) return;
+    if (!hasCoords) {
+      chunks.push(spans.map((s) => s.text).join(" "));
+      chunks.push("\n");
+      return;
+    }
+
+    // Agrupa spans pela mesma linha visual (tolerância de 3pt em Y) e ordena Y desc, X asc
+    const sorted = [...spans].sort((a, b) => {
+      if (Math.abs(b.y - a.y) > 3) return b.y - a.y;
+      if (Math.abs(a.x - b.x) > 1) return a.x - b.x;
+      return a.seq - b.seq;
+    });
+
+    let currentLineY = sorted[0].y;
+    let lineBuf: string[] = [];
+    for (const sp of sorted) {
+      if (Math.abs(sp.y - currentLineY) > 3) {
+        if (lineBuf.length > 0) {
+          chunks.push(lineBuf.join(" "));
+          chunks.push("\n");
+        }
+        lineBuf = [sp.text];
+        currentLineY = sp.y;
+      } else {
+        lineBuf.push(sp.text);
+      }
+    }
+    if (lineBuf.length > 0) {
+      chunks.push(lineBuf.join(" "));
+      chunks.push("\n");
     }
   };
 

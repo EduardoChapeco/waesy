@@ -934,7 +934,7 @@ function ClientCarnesPage() {
           if (!open) setSelectedCompanionCarne(null);
         }}
       >
-        <DialogContent className="max-w-4xl max-h-screen overflow-y-auto p-4 sm:p-6 rounded-lg bg-background border border-border shadow-xs">
+        <DialogContent className="max-w-4xl max-h-dvh overflow-y-auto p-4 sm:p-6 rounded-lg bg-background border border-border shadow-xs">
           <DialogHeader className="sr-only">
             <DialogTitle>Carnê Digital 9:16 de Pagamento</DialogTitle>
           </DialogHeader>

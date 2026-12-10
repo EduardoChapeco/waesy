@@ -280,7 +280,7 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
       persona: persona || null,
       origin: "waesy_voice_studio",
       sender_id: identity.id,
-      sender_name: identity.fullName || "Atendente",
+      sender_name: identity.name || identity.fullName || "Atendente",
     };
 
     // 0. Valida módulos Atendimento/WhatsApp + IA Copilot e instância REALMENTE conectada ANTES de gravar mensagem

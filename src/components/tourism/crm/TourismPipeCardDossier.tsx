@@ -474,7 +474,7 @@ export function TourismPipeCardDossier({
     lead.estimated_value_cents || 0
   );
   const [contractFormPaymentConditions, setContractFormPaymentConditions] = useState(
-    lead.custom_fields?.payment_plan?.notes || "20% de entrada via PIX + 10x sem juros"
+    lead.custom_fields?.payment_plan?.notes || ""
   );
   const [isIssuingContract, setIsIssuingContract] = useState(false);
 
@@ -1002,8 +1002,12 @@ export function TourismPipeCardDossier({
         quote_flights: customFields.quote_flights || customFields.ocr_extracted_quote?.flights || [],
         quote_hotels: customFields.quote_hotels || customFields.ocr_extracted_quote?.hotels || [],
         quote_transfers: customFields.quote_transfers || customFields.ocr_extracted_quote?.transfers || [],
+        quote_bus_segments: customFields.quote_bus_segments || customFields.ocr_extracted_quote?.bus_segments || [],
         quote_cruises: customFields.quote_cruises || customFields.ocr_extracted_quote?.cruises || [],
         quote_tours: customFields.quote_tours || customFields.ocr_extracted_quote?.tours || [],
+        quote_tickets: customFields.quote_tickets || customFields.ocr_extracted_quote?.tickets || [],
+        quote_insurances: customFields.quote_insurances || customFields.ocr_extracted_quote?.insurances || [],
+        quote_car_rentals: customFields.quote_car_rentals || customFields.ocr_extracted_quote?.car_rentals || [],
         quote_inclusions: customFields.quote_inclusions || customFields.ocr_extracted_quote?.inclusions || [],
         quote_exclusions: customFields.quote_exclusions || customFields.ocr_extracted_quote?.exclusions || [],
         ocr_extracted_quote: customFields.ocr_extracted_quote || null,
@@ -2445,7 +2449,7 @@ export function TourismPipeCardDossier({
         }
       }
 
-      if (ocrApplyOptions.applyBudget && q.gross_price_cents) {
+      if (ocrApplyOptions.applyBudget && q.gross_price_cents && q.gross_price_cents > 0) {
         nextFormData.estimated_value_cents = q.gross_price_cents;
       }
 
@@ -2821,6 +2825,36 @@ export function TourismPipeCardDossier({
     const prevGroups = checklistGroups;
     const nextGroups = checklistGroups.filter((g) => g.id !== groupId);
     await persistChecklistGroups(nextGroups, prevGroups, "Checklist removido do card.");
+  };
+
+  const handleSyncRegulatoryToChecklist = async (
+    items: Array<{ id: string; text: string; done: boolean }>,
+  ) => {
+    if (!items || items.length === 0) return;
+    const prevGroups = checklistGroups;
+    const existingGroup = checklistGroups.find((g) => g.id === "regulatory-requirements");
+    const existingById = new Map((existingGroup?.items || []).map((it) => [it.id, it]));
+    const mergedItems: DynamicChecklistItem[] = items.map((item) => {
+      const prev = existingById.get(item.id);
+      return {
+        id: item.id,
+        text: item.text,
+        done: prev ? Boolean(prev.done) : false,
+      };
+    });
+    const nextGroup: DynamicChecklistGroup = {
+      id: "regulatory-requirements",
+      title: "Taxas, Vistos & Requisitos",
+      items: mergedItems,
+    };
+    const nextGroups = existingGroup
+      ? checklistGroups.map((g) => (g.id === "regulatory-requirements" ? nextGroup : g))
+      : [...checklistGroups, nextGroup];
+    await persistChecklistGroups(
+      nextGroups,
+      prevGroups,
+      `${mergedItems.length} requisito(s) sincronizado(s) no checklist!`,
+    );
   };
 
   // Open Unified Studio in Presentation 16:9 Context
@@ -3606,6 +3640,10 @@ export function TourismPipeCardDossier({
                       {unifiedNiche === "tourism" && (
                         <DestinationRegulatoryAlertWidget
                           destination={formData.destination || destinationTags}
+                          flights={effectiveProposals.flatMap((p: any) =>
+                            Array.isArray(p?.flights) ? p.flights : [],
+                          )}
+                          departureDate={formData.travel_start || null}
                           paxCount={
                             (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1) +
                             (formData.pax_children || 0)
@@ -3615,13 +3653,7 @@ export function TourismPipeCardDossier({
                               ? Math.max(1, Math.round((new Date(formData.travel_end).getTime() - new Date(formData.travel_start).getTime()) / (1000 * 60 * 60 * 24)))
                               : 7
                           }
-                          onIncludeFeesInProposal={(estimatedCents) => {
-                            setFormData((prev) => ({
-                              ...prev,
-                              estimated_value_cents: (prev.estimated_value_cents || 0) + estimatedCents,
-                            }));
-                            toast.success("Taxas estimadas adicionadas ao orçamento da viagem!");
-                          }}
+                          onSyncToChecklist={handleSyncRegulatoryToChecklist}
                         />
                       )}
 
@@ -4716,19 +4748,17 @@ export function TourismPipeCardDossier({
 
                 <DestinationRegulatoryAlertWidget
                   destination={formData.destination || destinationTags}
+                  flights={effectiveProposals.flatMap((p: any) =>
+                    Array.isArray(p?.flights) ? p.flights : [],
+                  )}
+                  departureDate={formData.travel_start || null}
                   paxCount={(formData.pax_adults || 2) + (formData.pax_children || 0)}
                   stayDays={
                     formData.travel_start && formData.travel_end
                       ? Math.max(1, Math.round((new Date(formData.travel_end).getTime() - new Date(formData.travel_start).getTime()) / (1000 * 60 * 60 * 24)))
                       : 7
                   }
-                  onIncludeFeesInProposal={(estimatedCents) => {
-                    setFormData((prev) => ({
-                      ...prev,
-                      estimated_value_cents: (prev.estimated_value_cents || 0) + estimatedCents,
-                    }));
-                    toast.success("Taxas estimadas adicionadas ao orçamento da viagem!");
-                  }}
+                  onSyncToChecklist={handleSyncRegulatoryToChecklist}
                 />
 
                 {effectiveProposals.length > 0 ? (
@@ -7977,7 +8007,11 @@ export function TourismPipeCardDossier({
                     <div>
                       <span className="text-muted-foreground block text-3xs uppercase">Período</span>
                       <strong className="text-foreground truncate block font-medium">
-                        {extractedOcrQuote.travel_start ? `${extractedOcrQuote.travel_start} até ${extractedOcrQuote.travel_end || ""}` : "Flexível"}
+                        {extractedOcrQuote.travel_start
+                          ? extractedOcrQuote.travel_end
+                            ? `${extractedOcrQuote.travel_start} até ${extractedOcrQuote.travel_end}`
+                            : extractedOcrQuote.travel_start
+                          : "Flexível"}
                       </strong>
                     </div>
                     <div>

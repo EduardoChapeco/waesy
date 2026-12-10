@@ -22,6 +22,7 @@ import type { TravelOfferDTO } from "@/types/corporate-travel";
 import { INFOTRAVEL_CONTRACT_VERSION, mapApiHotelToCanonical, mapApiFlightToCanonical, mapInfotravelV1BookingToNormalized, type NormalizedBooking, type ApiHotelAvail, type ApiFlightAvail, type InfotravelV1BookingDTO } from "@/types/infotravel";
 import { assertSafeOperatorBaseUrl, sanitizePostgrestFilterValue } from "@/lib/security/operator-url-guard";
 import { safeEdgeFetch } from "@/lib/safe-edge-fetch";
+import { formatWafHtmlErrorDetail } from "@/lib/travel/gds-diagnostics";
 
 // ── Erro estruturado para credenciais não configuradas ─────────────────────
 // O conector retorna códigos estruturados também para respostas HTTP não-2xx;
@@ -931,14 +932,27 @@ export async function authenticateInfotravelV1Token(params: {
   }
 
   const authUrl = `${safeBaseUrl}/api/v1/authenticate`;
+  const configuredProxyUrl =
+    typeof process !== "undefined" ? String(process.env?.INFOTRAVEL_PROXY_URL || "").trim() : "";
   const doFetch = params.fetchImpl
     ? (url: string, init: RequestInit) => params.fetchImpl!(url, init)
-    : (url: string, init: RequestInit) =>
-        safeEdgeFetch(url, {
+    : (url: string, init: RequestInit) => {
+        if (configuredProxyUrl) {
+          const proxyHeaders = new Headers(init.headers);
+          proxyHeaders.set("x-infotravel-target", url);
+          return safeEdgeFetch(configuredProxyUrl, {
+            ...init,
+            headers: proxyHeaders,
+            validateUrl: (targetUrl: string) => new URL(assertSafeOperatorBaseUrl(targetUrl)),
+            maxRedirects: 0,
+          });
+        }
+        return safeEdgeFetch(url, {
           ...init,
           validateUrl: (targetUrl: string) => new URL(assertSafeOperatorBaseUrl(targetUrl)),
           maxRedirects: 0,
         });
+      };
 
   const res = await doFetch(authUrl, {
     method: "POST",
@@ -946,6 +960,7 @@ export async function authenticateInfotravelV1Token(params: {
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      "User-Agent": "Waesy-Travel-Connector/1.0",
     },
     body: JSON.stringify({
       username: params.username,
@@ -989,7 +1004,10 @@ export async function authenticateInfotravelV1Token(params: {
     } catch {
       // plain text error body
     }
-    const detailText = apiMessage || errBody.slice(0, 180) || res.statusText;
+    const wafDetail = !apiMessage
+      ? formatWafHtmlErrorDetail(errBody, res.headers.get("content-type"))
+      : null;
+    const detailText = apiMessage || wafDetail || errBody.slice(0, 180) || res.statusText;
     const err = new Error(
       `Falha ao autenticar no InfoTravel (/api/v1/authenticate · HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""}): ${detailText}`,
     ) as Error & { exceptionCode?: string; httpStatus?: number };
@@ -1117,6 +1135,7 @@ export async function resolveStoreInfotravelCredentials(
   const authHeader: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
+    "User-Agent": "Waesy-Travel-Connector/1.0",
   };
   let authStrategy: "infotravel_v1" | "bearer" | "api_key" = "bearer";
 
@@ -1416,19 +1435,28 @@ export const infotravelSearchPackages = createServerFn({ method: "POST" })
         cacheHit: false,
       });
 
-      const normalizedOffers: TravelOfferDTO[] = packages.map((pkg) => ({
-        offer_id: pkg.id,
-        provider_code: "infotravel",
-        product_type: "package",
-        pricing: {
-          net_amount_cents: Math.max(0, Math.round((pkg.priceTotalBrl - pkg.taxesBrl) * 100)),
-          tax_amount_cents: Math.round(pkg.taxesBrl * 100),
-          supplier_fee_cents: 0,
-          agency_markup_cents: 0,
-          service_fee_cents: 0,
-          selling_total_cents: Math.round(pkg.priceTotalBrl * 100),
-          currency: "BRL",
-        },
+      const normalizedOffers: TravelOfferDTO[] = packages.map((pkg) => {
+        const netCents = Math.max(0, Math.round((pkg.priceTotalBrl - pkg.taxesBrl) * 100));
+        const commPct = Math.max(0, Number(pkg.commissionPercent) || 0);
+        const commCents = commPct > 0 ? Math.round((netCents * commPct) / 100) : 0;
+        const isGrossApi = commPct > 0;
+        return {
+          offer_id: pkg.id,
+          provider_code: "infotravel",
+          product_type: "package",
+          pricing: {
+            net_amount_cents: netCents,
+            tax_amount_cents: Math.round(pkg.taxesBrl * 100),
+            supplier_fee_cents: 0,
+            agency_markup_cents: 0,
+            service_fee_cents: 0,
+            selling_total_cents: Math.round(pkg.priceTotalBrl * 100),
+            currency: "BRL",
+            fare_pricing_mode: isGrossApi ? "gross" : "net",
+            embedded_commission_pct: commPct,
+            embedded_commission_cents: commCents,
+            pricing_source: isGrossApi ? "api_gross" : "api_net",
+          },
         expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
         revalidate_required: true,
         policy_status: "within_policy",
@@ -1445,7 +1473,8 @@ export const infotravelSearchPackages = createServerFn({ method: "POST" })
           image_url: pkg.imageUrl,
         },
         raw_snapshot_ref: pkg.id,
-      }));
+        };
+      });
       const snapshotIds = await persistCanonicalOfferSnapshots({ quoteSessionId, offers: normalizedOffers });
       await finalizeCanonicalQuoteSession({
         quoteSessionId,

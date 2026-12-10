@@ -200,19 +200,15 @@ describe("WAVE 2 Verification — Studio Unificado, Preview Iframe, Omni-Builder
       "utf8",
     );
 
-    expect(bffSrc).toContain("omni_block");
-    expect(bffSrc).toContain("omni_document");
-    expect(bffSrc).toContain("jobs_board");
-    expect(bffSrc).toContain("reviews_showcase");
-    expect(bffSrc).toContain("loadStoreOmniDocuments");
+    expect(bffSrc).toContain("BRANDED_APP_SECTION_TYPE_LIST");
+    expect(bffSrc).toContain("listReusableVitrineTemplatesFn");
     expect(bffSrc).toContain("allow_customer_self_signup");
     expect(bffSrc).toContain("city_targeting_enabled");
 
-    expect(rendererSrc).toContain("OmniPageRenderer");
-    expect(rendererSrc).toContain("omni_document");
-    expect(rendererSrc).toContain("omni_block");
+    expect(rendererSrc).toContain("renderNativeAppSectionView");
     expect(rendererSrc).toContain("jobs_board");
     expect(rendererSrc).toContain("reviews_showcase");
+    expect(rendererSrc).not.toContain("OmniPageRenderer");
   });
 
   it("W2-04 (Positivo + Negativo): segmentação por cidade (city_filter) filtra seções corretamente", () => {
@@ -1085,8 +1081,8 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
         "utf8",
       );
       expect(editorSrc).toContain("BrandedAppSectionInspector");
-      expect(inspectorSrc).toContain("getVisibleBuilderBlocks()");
-      expect(inspectorSrc).toContain("isBrandedAppSafeOmniBlock");
+      expect(inspectorSrc).toContain("getAllBrandedAppSections()");
+      expect(inspectorSrc).not.toContain("getVisibleBuilderBlocks()");
       expect(editorSrc).not.toContain("SITE_BUILDER_BLOCKS.slice(0, 60)");
       expect(inspectorSrc).not.toContain("SITE_BUILDER_BLOCKS.slice(0, 60)");
       expect(isBrandedAppSafeOmniBlock("vitrine_ifood_header")).toBe(false);

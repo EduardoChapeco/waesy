@@ -2,15 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { throwIfQueryFailed } from "@/lib/supabase-errors";
 
 const ABANDONED_CART_INACTIVITY_MS = 2 * 60 * 60 * 1000;
 const MATCH_TIME_PAGE_SIZE = 1000;
-
-function throwIfQueryFailed(error: { message?: string } | null, message: string): void {
- if (error) {
-  throw new Error(error.message ? `${message}: ${error.message}` : message);
- }
-}
 
 function requireRows<T>(rows: T[] | null, message: string): T[] {
  if (!Array.isArray(rows)) throw new Error(message);

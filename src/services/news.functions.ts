@@ -1647,7 +1647,7 @@ export const syncRegionalMinedNewsFn = createServerFn({ method: "POST" })
   .validator(SyncRegionalMinedNewsSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    if (!identity.user_id) {
+    if (!identity.id) {
       throw new Error("Autenticação necessária para sincronizar pautas.");
     }
 
@@ -2244,7 +2244,7 @@ export const scheduleEditorialSocialPostFn = createServerFn({ method: "POST" })
     } = data;
 
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) {
       throw new Error("Loja editorial não identificada para agendamento.");
     }
@@ -2293,7 +2293,7 @@ export const listEditorialSocialSchedulesFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { storeId: explicitStoreId, limit = 50 } = data;
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) return [];
 
     assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
@@ -2335,7 +2335,7 @@ export const getEditorialSocialSettingsFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { storeId: explicitStoreId } = data;
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) {
       return {
         store_id: "",
@@ -2407,7 +2407,7 @@ export const updateEditorialSocialSettingsFn = createServerFn({ method: "POST" }
     } = data;
 
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) {
       throw new Error("Loja editorial não identificada.");
     }

@@ -284,12 +284,12 @@ function CommissionsPage() {
           <div className="flex items-center gap-2 text-foreground">
             <Award className="size-4 text-primary shrink-0" />
             <span>
-              Para agências de viagens: gestão de Over, borderôs de operadoras e recibos automáticos <strong>por fora da folha CLT</strong>.
+              Para agências de viagens: gestão de Over, borderôs de operadoras e recibos automáticos de <strong>premiação por desempenho comercial</strong>.
             </span>
           </div>
           <div className="flex items-center gap-2">
             <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-              <Link to="/workspace/turismo/minhas-vendas">Vendas & Recibos Por Fora</Link>
+              <Link to="/workspace/turismo/minhas-vendas">Vendas & Recibos de Premiação</Link>
             </Button>
             <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
               <Link to="/workspace/turismo/comissoes">Comissões & Operadoras</Link>

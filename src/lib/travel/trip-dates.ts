@@ -66,7 +66,16 @@ export function reconcileFlightDates<T extends FlightDateLeg>(
   const total = flights.length;
   const out = flights.map((f, i) => {
     const next: T = { ...f };
-    const isReturn = f.leg === "volta" || (total > 1 && i === total - 1 && i > 0);
+    const legs = Array.isArray((f as any).legs) ? ((f as any).legs as Array<Record<string, any>>) : [];
+    const firstLegDep = legs[0]?.departure_date;
+    const lastLegArr = legs[legs.length - 1]?.arrival_date;
+    if (!isIsoDate(next.departure_date) && isIsoDate(firstLegDep)) {
+      next.departure_date = firstLegDep;
+    }
+    if (!isIsoDate(next.arrival_date) && isIsoDate(lastLegArr)) {
+      next.arrival_date = lastLegArr;
+    }
+    const isReturn = f.leg === "volta" || (f as any).type === "return" || (total === 2 && i === 1);
     if (!isIsoDate(next.departure_date)) {
       const fallback = isReturn ? range.end : range.start;
       next.departure_date = isIsoDate(fallback) ? fallback : null;

@@ -1,14 +1,13 @@
 {
-  "timestamp": "2026-12-09T18:06:15.043Z",
-  "totalFiles": 3298,
-  "totalImported": 2490,
-  "discoveredUnreferencedCount": 44,
-  "intentionalUnreferencedCount": 44,
+  "timestamp": "2026-12-10T18:11:56.505Z",
+  "totalFiles": 3339,
+  "totalImported": 2520,
+  "discoveredUnreferencedCount": 43,
+  "intentionalUnreferencedCount": 43,
   "intentionalUnreferencedFiles": [
     "src/components/admin/services/service-bom-card.tsx",
     "src/components/admin/working-hours-editor.tsx",
     "src/components/builder/GiftCardCommerceBlocks.tsx",
-    "src/components/classifieds/ad-details.tsx",
     "src/components/classifieds/classified-basic-info-section.tsx",
     "src/components/classifieds/classified-editor-navigation.tsx",
     "src/components/classifieds/classified-pricing-lifecycle-section.tsx",
@@ -50,8 +49,10 @@
     "src/lib/policies/cancellation-policy-registry.ts",
     "src/utils/storage-helper.ts"
   ],
-  "allowlistUnknownCount": 0,
-  "allowlistUnknownFiles": [],
+  "allowlistUnknownCount": 1,
+  "allowlistUnknownFiles": [
+    "src/components/classifieds/ad-details.tsx"
+  ],
   "unreferencedCount": 0,
   "unreferencedFiles": [],
   "duplicateComponentsCount": 0,

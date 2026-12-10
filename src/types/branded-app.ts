@@ -13,7 +13,7 @@ export type BrandedAppTemplateId =
   | "news_portal"
   | "digital_magazine";
 
-export type AppSectionLayoutMode = "carousel" | "grid" | "list" | "bento" | "infinite";
+export type AppSectionLayoutMode = "carousel" | "grid" | "list" | "bento" | "dock" | "infinite";
 
 export type AppSectionSourceType =
   | "all"
@@ -29,44 +29,149 @@ export type AppSectionSourceType =
   | "custom"
   | "api_quoter"
   | "corporate_cta"
-  | "omni"
   | "jobs"
   | "news"
   | "magazine"
   | "reviews";
 
 export type BrandedAppSectionType =
+  // 1. Heros & Destaques
   | "banner_carousel"
-  | "highlight_cards"
-  | "featured_services"
-  | "custom_text_block"
-  | "infinite_feed"
-  | "contact_hours"
-  | "coupons_grid"
+  | "hero_carousel"
+  | "split_banner"
+  | "flash_sale_hero"
+  | "announcement_bar"
+  | "metamorphic_banner"
+  | "landing_hero_immersive"
+  | "video_section"
+  // 2. Navegação & Descoberta de App
+  | "buttons_dock"
+  | "category_icon_grid"
+  | "subcategory_pills"
+  | "bento_tetris_grid"
+  | "mosaic_banners"
+  | "search_explore_bar"
+  // 3. Comércio, Catálogo & Conversão
   | "product_rail"
+  | "product_grid"
+  | "curated_hits_rail"
   | "category_items"
   | "collection_items"
+  | "infinite_feed"
+  | "delivery_menu"
+  | "food_menu_tabs"
+  | "food_menu_streamlined"
+  | "chef_special_banner"
+  | "table_order_comanda"
+  | "table_booking_card"
+  | "restaurant_hours_delivery"
+  | "coupons_grid"
+  | "gift_cards"
   | "promotional_flyers"
-  | "lead_form"
-  | "survey_form"
+  | "countdown_timer"
+  | "hotpages"
+  // 4. Turismo & Mobilidade
+  | "tourism_cvc_dock"
   | "travel_api_quoter"
   | "corporate_travel_cta"
-  | "tourism_cvc_dock"
+  | "tourism_destinations_carousel"
+  | "tourism_quote_hero"
+  | "tourism_services_grid"
+  | "travel_hotel_slider"
+  | "travel_itinerary_timeline"
+  | "travel_package_hero"
+  | "customer_travel_portal"
+  // 5. Serviços, Clínicas, Moda & Imóveis
+  | "featured_services"
+  | "booking_calendar"
+  | "service_pricing_table"
+  | "specialist_team_grid"
+  | "shop_the_look_hotspots"
+  | "size_guide_table"
+  | "before_after_slider"
+  | "property_features_grid"
+  | "classifieds_rail"
   | "events_rail"
-  | "delivery_menu"
-  | "brand_story"
-  | "hotpages"
-  | "omni_block"
-  | "omni_document"
-  | "custom_domain_cta"
-  | "jobs_board"
+  // 6. Editorial, Mídia, Social & Autoridade
+  | "stories_ring"
+  | "social_stream"
+  | "community_feed"
+  | "gallery_grid"
   | "news_feed"
   | "magazine_issues_rail"
-  | "magazine_subscription_cta"
   | "magazine_next_issue_promo"
+  | "magazine_subscription_cta"
   | "editorial_ad_banner"
+  | "jobs_board"
   | "reviews_showcase"
-  | "gift_cards";
+  | "testimonial_carousel"
+  | "trust_badges"
+  | "reputation_score_header"
+  | "faq_accordion"
+  // 7. Captação & Institucional
+  | "lead_form"
+  | "survey_form"
+  | "contact_form"
+  | "newsletter_capture"
+  | "contact_hours"
+  | "brand_story"
+  | "location_map_card"
+  | "custom_text_block"
+  | "highlight_cards"
+  | "custom_domain_cta";
+
+export type BrandedAppSectionCategory =
+  | "hero"
+  | "discovery"
+  | "commerce"
+  | "tourism"
+  | "services"
+  | "editorial"
+  | "institutional";
+
+export interface BrandedAppSectionStyleConfig {
+  aspectRatio?: "16:9" | "4:3" | "1:1" | "4:5" | "auto";
+  columnsMobile?: 1 | 2 | 3 | 4;
+  columnsDesktop?: 1 | 2 | 3 | 4;
+  spacing?: "compact" | "default" | "spacious";
+  surface?: "clean" | "flat" | "elevated";
+  radius?: "none" | "md" | "xl" | "2xl";
+  showHeader?: boolean;
+  accentTone?: "theme" | "neutral" | "muted" | "primary";
+}
+
+export interface BrandedAppSectionScheduleConfig {
+  starts_at?: string | null;
+  ends_at?: string | null;
+  show_on_mobile?: boolean;
+  show_on_desktop?: boolean;
+}
+
+export type BrandedAppSelectedTarget =
+  | { kind: "section"; id: string }
+  | { kind: "header" }
+  | { kind: "bottom_nav" }
+  | null;
+
+export interface BrandedAppReusableVitrineTemplateDTO {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string | null;
+  source: "marketplace_surface" | "vertical_preset" | "home_template";
+  badge: string;
+  niche: string;
+  tags: string[];
+  theme?: {
+    primaryColor?: string;
+    backgroundColor?: string;
+    textColor?: string;
+    fontFamily?: string;
+  };
+  sections: Array<
+    Omit<BrandedAppSectionDTO, "id" | "store_id" | "section_order" | "tab_id">
+  >;
+}
 
 export type AppEntryAnimation = "none" | "pulse" | "bounce" | "fade" | "slide_up";
 
@@ -124,11 +229,15 @@ export interface BrandedAppSectionDTO {
   items_limit: number;
   config: {
     subtitle?: string | null;
+    badge?: string | null;
     cards?: BrandedAppCustomCard[];
     ctaLabel?: string | null;
     ctaUrl?: string | null;
     formSlug?: string | null;
     showSearch?: boolean;
+    style?: BrandedAppSectionStyleConfig;
+    visibility?: BrandedAppSectionScheduleConfig;
+    preset_key?: string | null;
     [key: string]: any;
   };
 }
@@ -287,7 +396,6 @@ export interface BrandedAppRuntimeBundleDTO {
   leadForms: any[];
   stories?: any[];
   hotOffers?: any[];
-  omniDocuments?: PublishedOmniDocumentDTO[];
   coupons?: Array<{
     id: string;
     code: string;

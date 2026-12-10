@@ -219,13 +219,13 @@ function UniversalAutoSchemaContentFields({
           );
         }
 
-        if (typeof value === "string") {
+        if (typeof value === "string" || (value === null && MEDIA_KEY_REGEX.test(key) && !/alt$/i.test(key))) {
           if (MEDIA_KEY_REGEX.test(key) && !/alt$/i.test(key)) {
             return (
               <div key={key} className="space-y-1">
                 <Label className="text-xs font-medium text-foreground">{label}</Label>
                 <MediaUploader
-                  value={value}
+                  value={value || ""}
                   onChange={(url: string) => onUpdateConfig({ [key]: url })}
                   label={label}
                 />
@@ -233,7 +233,7 @@ function UniversalAutoSchemaContentFields({
             );
           }
 
-          if (LONG_TEXT_KEY_REGEX.test(key) || value.length > 85) {
+          if (typeof value === "string" && (LONG_TEXT_KEY_REGEX.test(key) || value.length > 85)) {
             return (
               <div key={key} className="space-y-1">
                 <Label className="text-xs font-medium text-foreground">{label}</Label>
@@ -251,7 +251,7 @@ function UniversalAutoSchemaContentFields({
             <div key={key} className="space-y-1">
               <Label className="text-xs font-medium text-foreground">{label}</Label>
               <Input
-                value={value}
+                value={value || ""}
                 onChange={(e) => onUpdateConfig({ [key]: e.target.value })}
                 className="h-11 min-h-11 text-xs rounded-lg"
               />
@@ -326,13 +326,20 @@ function UniversalAutoSchemaContentFields({
                       />
                     ) : entry && typeof entry === "object" ? (
                       Object.entries(entry)
-                        .filter(([subK, subV]) => subK !== "id" && (typeof subV === "string" || typeof subV === "number"))
+                        .filter(
+                          ([subK, subV]) =>
+                            subK !== "id" &&
+                            (typeof subV === "string" ||
+                              typeof subV === "number" ||
+                              (subV === null && MEDIA_KEY_REGEX.test(subK)) ||
+                              (Array.isArray(subV) && subV.every((x) => typeof x === "string"))),
+                        )
                         .slice(0, 6)
                         .map(([subK, subV]) =>
-                          MEDIA_KEY_REGEX.test(subK) && typeof subV === "string" && !/alt$/i.test(subK) ? (
+                          MEDIA_KEY_REGEX.test(subK) && (typeof subV === "string" || subV === null) && !/alt$/i.test(subK) ? (
                             <MediaUploader
                               key={subK}
-                              value={subV}
+                              value={subV || ""}
                               onChange={(url: string) => {
                                 const next = [...value];
                                 next[idx] = { ...entry, [subK]: url };
@@ -340,6 +347,27 @@ function UniversalAutoSchemaContentFields({
                               }}
                               label={formatFieldLabel(subK)}
                             />
+                          ) : Array.isArray(subV) ? (
+                            <div key={subK} className="space-y-1">
+                              <Label className="text-2xs text-muted-foreground">
+                                {formatFieldLabel(subK)} (separado por vírgula)
+                              </Label>
+                              <Input
+                                value={subV.join(", ")}
+                                onChange={(e) => {
+                                  const next = [...value];
+                                  next[idx] = {
+                                    ...entry,
+                                    [subK]: e.target.value
+                                      .split(",")
+                                      .map((s) => s.trim())
+                                      .filter(Boolean),
+                                  };
+                                  onUpdateConfig({ [key]: next });
+                                }}
+                                className="h-11 min-h-11 text-xs rounded-lg"
+                              />
+                            </div>
                           ) : (
                             <div key={subK} className="space-y-1">
                               <Label className="text-2xs text-muted-foreground">

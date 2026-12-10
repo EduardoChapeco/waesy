@@ -182,8 +182,10 @@ export function PreBoardingPresentationStudio({
           setMeetingLinkOrAddress(res.meeting.meetingLinkOrAddress);
         }
       })
-      .catch(() => {
-        // Sem agenda prévia disponível para esta viagem ainda
+      .catch((err) => {
+        if (!active) return;
+        console.warn("[PreBoardingPresentationStudio] Falha ao carregar reunião de pré-embarque:", err);
+        toast.error("Não foi possível carregar o agendamento de pré-embarque.");
       });
     return () => {
       active = false;

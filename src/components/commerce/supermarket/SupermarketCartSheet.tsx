@@ -88,7 +88,7 @@ export function SupermarketCartSheet({
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-lg p-0 flex flex-col bg-background gap-0 max-h-screen"
+        className="w-full sm:max-w-lg p-0 flex flex-col bg-background gap-0 max-h-dvh"
       >
         {/* ── Top Bar do Carrinho / Checkout ── */}
         <SheetHeader className="p-4 border-b border-border bg-background flex flex-row items-center justify-between gap-3 shrink-0">

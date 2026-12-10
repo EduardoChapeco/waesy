@@ -32,6 +32,20 @@ import { formatDate } from "@/lib/datetime";
 
 export const Route = createFileRoute("/workspace/configuracoes/ai")({
   head: () => ({ meta: [{ title: "Chaves de API e Modelos | Workspace Waesy" }] }),
+  loader: async () => {
+    try {
+      const [store, secrets, quota, bindings] = await Promise.all([
+        getStoreSettings().catch(() => null),
+        listConfiguredSecrets().catch(() => null),
+        getStoreAIQuotaStatus().catch(() => null),
+        getAICapabilityBindings().catch(() => null),
+      ]);
+      return { store, secrets, quota, bindings };
+    } catch (err) {
+      console.error("[loader:workspace.configuracoes.ai] Unhandled loader error:", err);
+      return { store: null, secrets: null, quota: null, bindings: null };
+    }
+  },
   component: AIConfigurationPage,
 });
 
@@ -63,6 +77,7 @@ const PROVIDER_ICONS: Record<string, { label: string; description: string; defau
 const LLM_PROVIDER_CHOICES = ["gemini", "openai", "groq", "openrouter", "anthropic", "deepseek"] as const;
 
 function AIConfigurationPage() {
+  const loaderData = (Route.useLoaderData as any)?.() || {};
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [provider, setProvider] = useState<string>("gemini");
@@ -76,11 +91,13 @@ function AIConfigurationPage() {
   const { data: store } = useQuery({
     queryKey: ["store-settings-for-ai"],
     queryFn: () => getStoreSettings(),
+    initialData: loaderData.store ?? undefined,
   });
 
   const { data: secrets, isLoading: loadingSecrets, error: secretsError, refetch: refetchSecrets } = useQuery({
     queryKey: ["secret-vault-keys"],
     queryFn: () => listConfiguredSecrets(),
+    initialData: loaderData.secrets ?? undefined,
   });
 
   const { data: legacyProviders } = useQuery({
@@ -92,11 +109,13 @@ function AIConfigurationPage() {
   const { data: quota, isLoading: loadingQuota } = useQuery({
     queryKey: ["store-ai-quota-status"],
     queryFn: () => getStoreAIQuotaStatus(),
+    initialData: loaderData.quota ?? undefined,
   });
 
   const { data: bindings, isLoading: loadingBindings, error: bindingsError, refetch: refetchBindings } = useQuery({
     queryKey: ["ai-capability-bindings"],
     queryFn: () => getAICapabilityBindings(),
+    initialData: loaderData.bindings ?? undefined,
   });
 
   const deleteMutation = useMutation({

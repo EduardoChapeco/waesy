@@ -26,7 +26,7 @@ export const getStoreAiQuotaStatus = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<AiQuotaStatusDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const targetStoreId = data?.storeId || identity.storeId;
+    const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("ID da loja não fornecido e nenhuma loja ativa na sessão.");
     }

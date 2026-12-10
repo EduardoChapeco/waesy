@@ -112,6 +112,13 @@ export function extractInfotravelErrorDetails(rawText: string): {
     const detail = typeof rawMsg === "string" && rawMsg.trim() ? rawMsg.trim().slice(0, 200) : undefined;
     return { exceptionCode, detail };
   } catch {
+    if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(trimmed)) {
+      const titleMatch = trimmed.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const htmlTitle = titleMatch?.[1]?.trim();
+      return {
+        detail: `Bloqueio de WAF/Firewall antes da API${htmlTitle ? ` (${htmlTitle})` : ""}.`,
+      };
+    }
     return { detail: trimmed.slice(0, 200) };
   }
 }
@@ -264,7 +271,11 @@ export async function authenticateOperator(
   const doFetch = options?.fetchImpl ?? fetch;
   const res = await doFetch(authUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "User-Agent": "Waesy-Travel-Connector/1.0",
+    },
     body: JSON.stringify(payload),
     redirect: "manual",
   });

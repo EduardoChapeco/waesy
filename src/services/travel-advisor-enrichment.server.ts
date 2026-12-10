@@ -13,6 +13,7 @@ import type {
 import { getActiveSecretForProvider } from "./secret-vault.functions";
 import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
 import { resolveFlightSegmentDirection } from "@/lib/tourism/proposal-normalization";
+import { buildUnifiedTripIntelligence } from "@/lib/travel/destination-regulatory-intelligence";
 
 const PUBLIC_FETCH_USER_AGENT = "WaesyTravelAdvisor/1.0 (+https://waesy.com.br)";
 const DEFAULT_HTTP_TIMEOUT_MS = 3200;
@@ -1069,62 +1070,25 @@ export interface DestinationTravelRequirements {
   formattedBrief: string;
 }
 
-const DESTINATION_REQUIREMENTS_RULES: Array<{
-  pattern: RegExp;
-  visa: string;
-  vaccine: string;
-  recommendations: string[];
-}> = [
-  {
-    pattern: /\b(eua|estados unidos|orlando|miami|nova york|new york|las vegas|california|los angeles)\b/i,
-    visa: "Visto americano válido (B1/B2) + passaporte com validade mínima recomendada de 6 meses.",
-    vaccine: "Sem obrigatoriedade sanitária geral atual para turistas brasileiros; recomendado manter calendário básico em dia.",
-    recommendations: [
-      "Seguro viagem internacional (despesas médicas nos EUA têm custo elevado).",
-      "Bagagem despachada / franquia conforme tarifa aérea.",
-      "Transfer ou locação de veículo com pedágio automático (SunPass/E-ZPass).",
-    ],
-  },
-  {
-    pattern: /\b(europa|portugal|espanha|fran[cç]a|paris|it[aá]lia|roma|londres|reino unido|alemanha|su[ií][cç]a|schengen)\b/i,
-    visa: "Passaporte válido (mínimo 3 meses após o retorno; recomendado 6 meses). Espaço Schengen exige seguro viagem mínimo de EUR 30.000 e comprovante de hospedagem/retorno.",
-    vaccine: "Sem vacina obrigatória para entrada direta do Brasil; verificar regras de conexão se houver escala em país endêmico.",
-    recommendations: [
-      "Seguro viagem obrigatório com cobertura mínima de EUR 30.000 (Tratado de Schengen).",
-      "Verificar ETIAS / ETA Reino Unido conforme data do embarque.",
-      "Transfer aeroporto-hotel e reserva antecipada de atrações.",
-    ],
-  },
-  {
-    pattern: /\b(argentina|buenos aires|bariloche|mendoza|ushuaia|chile|santiago|uruguai|montevid[eé]u|punta del este|paraguai)\b/i,
-    visa: "RG original em bom estado (emitido há menos de 10 anos) ou passaporte válido — não aceita CNH para embarque internacional.",
-    vaccine: "Sem obrigatoriedade geral para entrada direta do Brasil; seguro viagem altamente recomendado (exigido em estações de esqui/neve).",
-    recommendations: [
-      "Conferir validade/estado físico do RG (<10 anos) ou passaporte (CNH não embarca).",
-      "Seguro viagem com cobertura para esportes de inverno se for temporada de neve.",
-      "Transfer privativo ou regular na chegada.",
-    ],
-  },
-  {
-    pattern: /\b(caribe|canc[uú]n|m[eé]xico|punta cana|rep[uú]blica dominicana|cura[cç]ao|aruba|panam[aá]|col[oô]mbia|cartagena|san andr[eé]s)\b/i,
-    visa: "Passaporte válido (mínimo 6 meses). México exige visto físico ou eletrônico conforme elegibilidade vigente; verificar formulário migratório digital (E-Ticket/Check-Mig).",
-    vaccine: "Certificado Internacional de Vacinação contra Febre Amarela (CIVP - ANVISA) obrigatório com mínimo de 10 dias antes do embarque para vários países do Caribe/América Central.",
-    recommendations: [
-      "Emitir CIVP de Febre Amarela com no mínimo 10 dias de antecedência.",
-      "Seguro viagem internacional e conferência de taxas ambientais/turísticas locais.",
-      "Transfer aeroporto-resort incluso ou contratado previamente.",
-    ],
-  },
-];
-
 export async function resolveDestinationTravelRequirements(params: {
   destination: string;
   departureDate?: string | null;
   returnDate?: string | null;
+  flights?: Array<Record<string, any>> | null;
+  paxCount?: number;
+  hasMinor?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<DestinationTravelRequirements> {
   const dest = (params.destination || "").trim();
-  const matchedRule = DESTINATION_REQUIREMENTS_RULES.find((r) => r.pattern.test(dest));
+
+  const unified = buildUnifiedTripIntelligence({
+    destination: dest,
+    flights: params.flights || null,
+    paxCount: params.paxCount ?? 2,
+    departureDate: params.departureDate || null,
+    returnDate: params.returnDate || null,
+    hasMinor: params.hasMinor,
+  });
 
   const weatherSummary = dest
     ? await lookupTravelSeasonWeather(
@@ -1135,15 +1099,33 @@ export async function resolveDestinationTravelRequirements(params: {
       ).catch(() => null)
     : null;
 
+  const visaFromRegulatory = unified.requirements
+    .filter((r) => r.category === "visa_and_passport")
+    .map((r) => `${r.title}: ${r.summary}`)
+    .join(" | ");
+
+  const vaccineFromRegulatory = unified.requirements
+    .filter((r) => r.category === "health_vaccine" || r.category === "health_and_insurance")
+    .map((r) => `${r.title}: ${r.summary}`)
+    .join(" | ");
+
+  const localFeesLines = unified.requirements
+    .filter((r) => r.category !== "visa_and_passport" && r.category !== "health_vaccine")
+    .map(
+      (r) =>
+        `${r.title}${r.airportIata ? ` (Escala ${r.airportIata})` : ""}: ${r.summary} — ${r.approximateEstimateText}${r.suggestedDeadlineDate ? ` [Prazo: ${r.suggestedDeadlineDate}]` : ""}`,
+    );
+
   const visaRequirement =
-    matchedRule?.visa ||
+    visaFromRegulatory ||
     "Para destinos nacionais: documento oficial com foto (RG ou CNH). Para internacionais: passaporte válido e conferência consular prévia.";
   const vaccineRequirement =
-    matchedRule?.vaccine ||
+    vaccineFromRegulatory ||
     "Sem exigência sanitária específica padrão para destinos nacionais; para internacionais ou conexões, confirmar CIVP (Febre Amarela) com 10 dias de antecedência.";
-  const proactiveRecommendations = matchedRule?.recommendations || [
+  const proactiveRecommendations = [
     "Seguro viagem / assistência ao viajante.",
     "Transfer aeroporto-hotel e conferência da franquia de bagagem.",
+    ...localFeesLines,
   ];
 
   const briefLines = [
@@ -1151,6 +1133,9 @@ export async function resolveDestinationTravelRequirements(params: {
     weatherSummary ? `Clima previsto/histórico: ${weatherSummary.summaryText}` : null,
     `Documentação/Visto: ${visaRequirement}`,
     `Vacinas/Saúde: ${vaccineRequirement}`,
+    localFeesLines.length > 0
+      ? `Taxas Locais e de Conexão (pagas diretamente pelo viajante, não inclusas no pacote): ${localFeesLines.join(" | ")}`
+      : null,
     `Recomendações proativas: ${proactiveRecommendations.join(" | ")}`,
   ].filter(Boolean);
 

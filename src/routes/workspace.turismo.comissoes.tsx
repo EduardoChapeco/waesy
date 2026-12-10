@@ -149,6 +149,13 @@ interface SaleFinancialRecord {
   net_result_cents: number;
   margin_on_sale_pct: number;
   margin_on_revenue_pct: number;
+  discount_from_table_cents?: number;
+  supplier_funded_discount_cents?: number;
+  agency_funded_discount_cents?: number;
+  agent_funded_discount_cents?: number;
+  fare_pricing_mode?: string;
+  pricing_source?: string;
+  commercial_policy_status?: string;
 
   settlement_method:
     | "fatura_abatida"
@@ -705,7 +712,7 @@ function TravelSalesFinancialCompositionPage() {
       const res = await getAgencySalesAnalyticsDashboardFn({ data: { competenceMonth: month } });
       setAgencyAnalytics(res);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao carregar painel de prêmios por fora.");
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar painel de premiações.");
     } finally {
       setLoadingAnalytics(false);
     }
@@ -763,7 +770,7 @@ function TravelSalesFinancialCompositionPage() {
           markPaidImmediately: true,
         },
       });
-      toast.success(`Recibo ${res.receipt.receipt_code} gerado por fora da folha CLT.`);
+      toast.success(`Recibo ${res.receipt.receipt_code} gerado para premiação comercial.`);
       await loadAgencyAnalytics(competenceMonth);
       const persistedSheets = await listTravelSaleFinancialSheets({ data: {} });
       setSheets(persistedSheets as SaleFinancialRecord[]);
@@ -1191,6 +1198,14 @@ function TravelSalesFinancialCompositionPage() {
                       <span className="px-2 py-1 rounded-lg bg-primary/10 text-primary font-bold text-sm inline-block">
                         {formatMoney(sheet.agency_revenue_cents)}
                       </span>
+                      {Number(sheet.discount_from_table_cents || 0) > 0 && (
+                        <div className="text-2xs text-muted-foreground mt-1">
+                          Desc. Tabela: -{formatMoney(Number(sheet.discount_from_table_cents || 0))}
+                          {Number(sheet.agency_funded_discount_cents || 0) > 0
+                            ? ` (Ag: -${formatMoney(Number(sheet.agency_funded_discount_cents))})`
+                            : ""}
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-4 px-4 text-right font-mono">
@@ -1267,7 +1282,7 @@ function TravelSalesFinancialCompositionPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
-                  Premiações Variáveis Por Fora (Separado do Holerite CLT) — {competenceMonth}
+                  Premiações Variáveis por Desempenho Comercial — {competenceMonth}
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Liquide as vendas elegíveis gerando Recibo Automático e lançamento em Premiação Comercial no Financeiro.

@@ -59,6 +59,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CurrencyField } from "@/components/ui/currency-field";
@@ -346,6 +347,8 @@ export default function WorkspaceTurismoCockpitPage() {
   const [newLeadReminders, setNewLeadReminders] = useState<LeadReminderItem[]>([]);
   const [newLeadFollowUpAt, setNewLeadFollowUpAt] = useState<string | null>(null);
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
+  const [leadToDeleteId, setLeadToDeleteId] = useState<string | null>(null);
+  const [isDeletingLead, setIsDeletingLead] = useState(false);
 
   // Reunião
   const [meetingTitle, setMeetingTitle] = useState("");
@@ -667,16 +670,24 @@ export default function WorkspaceTurismoCockpitPage() {
   };
 
   // Exclusão de Lead
-  const handleDeleteLead = async (leadId: string) => {
-    if (!window.confirm("Deseja realmente remover esta oportunidade do funil comercial?")) return;
+  const handleDeleteLead = (leadId: string) => {
+    setLeadToDeleteId(leadId);
+  };
+
+  const confirmDeleteLead = async () => {
+    if (!leadToDeleteId) return;
+    setIsDeletingLead(true);
     try {
-      await deleteLead({ data: { leadId } });
+      await deleteLead({ data: { leadId: leadToDeleteId } });
       toast.success("Oportunidade removida com sucesso!");
       await refetchLeads();
       queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
-      if (selectedLead?.id === leadId) setSelectedLead(null);
+      if (selectedLead?.id === leadToDeleteId) setSelectedLead(null);
+      setLeadToDeleteId(null);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao excluir oportunidade.");
+    } finally {
+      setIsDeletingLead(false);
     }
   };
 
@@ -1374,7 +1385,7 @@ export default function WorkspaceTurismoCockpitPage() {
 
       {/* ── CONTEÚDO DA VISÃO ATIVA ── */}
 
-      {/* ABA DE DESTAQUE: VENDAS DO MÊS, COMISSÕES, PREMIAÇÕES POR FORA & OPERADORAS */}
+      {/* ABA DE DESTAQUE: VENDAS DO MÊS, COMISSÕES, PREMIAÇÕES & OPERADORAS */}
       {activeViewTab === "comissoes" && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1406,7 +1417,7 @@ export default function WorkspaceTurismoCockpitPage() {
 
             <div className="p-4 rounded-2xl border border-border bg-card space-y-1">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-semibold">Premiação Variável (Por Fora)</span>
+                <span className="text-xs font-semibold">Premiação Variável por Desempenho</span>
                 <ShieldCheck className="size-4 text-emerald-600" />
               </div>
               <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
@@ -1417,7 +1428,7 @@ export default function WorkspaceTurismoCockpitPage() {
                   ),
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">Separado do holerite CLT com recibo</p>
+              <p className="text-xs text-muted-foreground">Bonificação comercial com recibo formal</p>
             </div>
 
             <div className="p-4 rounded-2xl border border-border bg-card space-y-1">
@@ -1437,10 +1448,10 @@ export default function WorkspaceTurismoCockpitPage() {
               <div className="space-y-1">
                 <Badge variant="secondary" className="text-xs">Produção Individual & Geral</Badge>
                 <h3 className="text-sm font-bold text-foreground">
-                  Minhas Vendas, Ranking Agente a Agente & Recibos Por Fora
+                  Minhas Vendas, Ranking Agente a Agente & Recibos de Premiação
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Cada consultor acompanha suas vendas, crescimento mensal e assina seus recibos; a gerência vê a agência inteira e liquida premiações por fora.
+                  Cada consultor acompanha suas vendas, crescimento mensal e assina seus recibos; a gerência vê a agência inteira e liquida premiações comerciais.
                 </p>
               </div>
               <Button
@@ -2448,6 +2459,34 @@ export default function WorkspaceTurismoCockpitPage() {
         description="Indicadores comerciais de conversão, atendimentos e viagens da agência"
         metrics={dashboardMetricCards}
       />
+
+      <AlertDialog open={Boolean(leadToDeleteId)} onOpenChange={(open) => { if (!open && !isDeletingLead) setLeadToDeleteId(null); }}>
+        <AlertDialogContent className="max-w-md rounded-lg p-6 border-border">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-bold">
+              Remover oportunidade do funil?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+              Esta oportunidade comercial será excluída permanentemente do funil de turismo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mt-4 gap-2">
+            <AlertDialogCancel disabled={isDeletingLead} className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold">
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com anel de foco teclado nativo" expiry:"2027-12-31" */
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDeleteLead();
+              }}
+              disabled={isDeletingLead}
+              className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeletingLead ? "Removendo..." : "Remover Oportunidade"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

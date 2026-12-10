@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Plus, Plane, Hotel, CheckCircle2, Circle, ChevronLeft, ChevronRight, Send, FileText, ShieldAlert, ExternalLink, Loader2, AlertTriangle, Users, MapPin, Clock, Upload, X, Star, Download, Smartphone } from 'lucide-react';
@@ -23,6 +23,7 @@ import { humanizeErrorMessage } from '@/lib/humanize-error';
 import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { exportElementAsPdf } from '@/lib/pdf-export';
 import { listDepartureCards, getDepartureWithChecklist, createDepartureCard, updateDepartureStage, updateDepartureDetails, toggleChecklistItem, addChecklistItem, uploadBoardingDocument, deleteDepartureCard, AIRLINE_CHECKIN_LINKS, resolveAirlineCheckinUrl, type DepartureWithChecklist, type ChecklistItem, type BoardingDocument, type ChecklistCategory, type DocumentType } from '@/services/travel-departures.functions';
+import { listUpcomingRegulatoryDeadlines } from '@/services/travel-lifecycle.functions';
 import { DEPARTURE_STAGES, type DepartureStage } from '@/types/travel-departures';
 import { useWorkspaceStore } from '@/lib/store-context';
 import { CustomerSearchCombobox } from '@/components/crm/CustomerSearchCombobox';
@@ -175,6 +176,12 @@ function WorkspaceBoardingPage() {
   const { data: cards = [], isLoading } = useQuery({
     queryKey: ['travel-departures', storeId],
     queryFn: () => listDepartureCards({ data: { store_id: storeId } }),
+    enabled: Boolean(storeId),
+  });
+
+  const { data: regulatoryDeadlines = [] } = useQuery({
+    queryKey: ['travel-upcoming-regulatory-deadlines', storeId],
+    queryFn: () => listUpcomingRegulatoryDeadlines({ data: { daysAhead: 45 } }),
     enabled: Boolean(storeId),
   });
 
@@ -558,6 +565,47 @@ function WorkspaceBoardingPage() {
           isKanbanMode && !isLoading ? "pt-4 sm:overflow-hidden" : "py-4 sm:py-6",
         )}
       >
+        {regulatoryDeadlines.length > 0 && (
+          <div className="mb-4 rounded-xl border border-warning/40 bg-warning/5 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <ShieldAlert className="size-4 text-warning shrink-0" />
+                <span>Prazos Pendentes de Taxas, Vistos &amp; Escalas ({regulatoryDeadlines.length})</span>
+              </div>
+              <span className="text-2xs text-muted-foreground">
+                Sincronizado automaticamente com Minha Viagem e App do Cliente
+              </span>
+            </div>
+            <div className="waesy-tab-strip flex items-center gap-2 overflow-x-auto pb-1">
+              {regulatoryDeadlines.slice(0, 8).map((dl) => (
+                <Link
+                  key={`${dl.tripId}-${dl.itemId}`}
+                  to="/workspace/turismo/viagens/$id"
+                  params={{ id: dl.tripId }}
+                  className="shrink-0 rounded-lg bg-muted/40 hover:bg-muted/70 px-3 py-2 text-xs space-y-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-foreground">{dl.clientName}</span>
+                    {dl.airportIata && (
+                      <Badge variant="outline" className="text-2xs">
+                        Escala {dl.airportIata}
+                      </Badge>
+                    )}
+                    {dl.isOverdue && (
+                      <Badge variant="destructive" className="text-2xs">
+                        Atrasado
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-2xs text-muted-foreground truncate max-w-xs">
+                    {dl.title} {dl.deadline ? `· Prazo: ${dl.deadline}` : ''}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* ── CALENDAR VIEW ── */}
         {viewMode === 'calendar' && (
           <div className="space-y-4">

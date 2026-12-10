@@ -66,7 +66,7 @@ export const createTourCashEntry = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
- if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
+ if (data.store_id !== identity.store_id && !identity.isPlatformAdmin) {
  throw new Error("Acesso não autorizado para esta organização.");
  }
 
@@ -98,7 +98,7 @@ export const deleteTourCashEntry = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
- if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
+ if (data.store_id !== identity.store_id && !identity.isPlatformAdmin) {
  throw new Error("Acesso não autorizado para esta organização.");
  }
 
@@ -121,7 +121,7 @@ export const getTourCashSummary = createServerFn({ method: "GET" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
- if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
+ if (data.store_id !== identity.store_id && !identity.isPlatformAdmin) {
  throw new Error("Acesso não autorizado para esta organização.");
  }
 

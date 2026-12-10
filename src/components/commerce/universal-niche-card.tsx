@@ -24,6 +24,7 @@ import { Bed, WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { resolveClassifiedNiche } from "@/lib/classifieds/semantics";
+import { tryResolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { trackClassifiedWhatsAppClick } from "@/services/classifieds.functions";
 import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
 import { cn } from "@/lib/utils";
@@ -70,8 +71,29 @@ function getClassifiedCover(item: any): string | null {
  */
 export function resolveNicheFeaturePills(item: any, nicheId: string): [FeaturePill, FeaturePill] {
   const attrs = item.attributes || {};
+  const rawLower = String(nicheId || "").toLowerCase().trim();
+  const unified = tryResolveUnifiedNicheId(rawLower);
+  const canonicalCase =
+    rawLower === "agri" || rawLower === "agro" || rawLower === "business" || rawLower === "negocios" || rawLower === "jobs" || rawLower === "job" || rawLower === "vagas"
+      ? rawLower
+      : unified === "tourism"
+        ? "tourism"
+        : unified === "events"
+          ? "events"
+          : unified === "automotive"
+            ? "automotive"
+            : unified === "real_estate"
+              ? "real_estate"
+              : unified === "gastronomy" || unified === "market_perishables"
+                ? "gastronomy"
+                : unified === "pharmacy"
+                  ? "pharmacy"
+                  : unified && ["services", "law_firm", "accounting", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "education", "organizations", "vet_petshop"].includes(unified)
+                    ? "services"
+                    : rawLower;
 
-  switch (nicheId) {
+  switch (canonicalCase) {
+    case "tourism":
     case "travel":
     case "turismo": {
       // 1. Datas / Duração
@@ -116,6 +138,7 @@ export function resolveNicheFeaturePills(item: any, nicheId: string): [FeaturePi
       return [pill1, pill2];
     }
 
+    case "automotive":
     case "vehicles":
     case "veiculos": {
       // 1. Quilometragem
@@ -181,6 +204,7 @@ export function resolveNicheFeaturePills(item: any, nicheId: string): [FeaturePi
       return [pill1, pill2];
     }
 
+    case "gastronomy":
     case "food":
     case "gastronomia":
     case "mercado":

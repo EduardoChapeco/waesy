@@ -684,13 +684,21 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
             {activeTab === "swot" && brandDna && (
               <div className="w-full space-y-8">
                 <div className="bg-card border border-border/50 rounded-lg p-6 shadow-xs space-y-6">
-                  <div>
-                    <h2 className="text-xl font-bold tracking-tight text-foreground">
-                      Matriz SWOT Estratégica
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Diagnóstico competitivo cruzado com os dados dos concorrentes monitorados.
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-bold tracking-tight text-foreground">
+                        Matriz SWOT Estratégica
+                      </h2>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Diagnóstico competitivo cruzado com os dados cadastrados da empresa, região e concorrentes monitorados.
+                      </p>
+                    </div>
+                    <Button asChild variant="outline" className="h-11 min-h-11 px-4 text-xs font-medium gap-2 shrink-0">
+                      <Link to="/workspace/marketing/swot">
+                        Editar e Gerar com IA
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </Button>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

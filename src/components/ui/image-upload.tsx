@@ -65,7 +65,7 @@ export function ImageUpload({
  appLogoMode = false,
  initialLogoBgColor,
  onAppIconBundleUploaded,
- accept = "image/png, image/jpeg, image/webp, image/gif, image/svg+xml",
+ accept = "image/png, image/jpeg, image/webp, image/gif",
 }: ImageUploadProps) {
  const [isUploading, setIsUploading] = useState(false);
  const inputRef = useRef<HTMLInputElement>(null);

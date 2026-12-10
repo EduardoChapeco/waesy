@@ -25,15 +25,27 @@ import {
 import {
   KNOWN_MUNICIPALITY_COORDINATES,
   NICHE_ECONOMIC_BENCHMARKS,
+  resolveEconomicBenchmark,
+  OPERATING_MODEL_PROFILES,
   calculateHaversineDistanceKm,
   computeCortex360DynamicPrice,
+  computeFinancialViabilityMetrics,
   computeGoatGravitationalAccessibility,
+  computeHuffAnd2SfcaMarketCapture,
+  computeInnovationAndExperienceScore,
   computeRegionalTamSamSom,
+  computeViabilityCompleteness,
   findKnownCityCoordinates,
   generateCatchmentRingsFeatureCollection,
   normalizeCityKey,
+  type FinancialViabilityResult,
   type GeoPointOfInterest,
+  type HuffAnd2SfcaResult,
+  type InnovationAndExperienceResult,
   type IsochroneFeatureCollectionGeoJSON,
+  type NeighborhoodFlowProfile,
+  type ViabilityDataCompletenessReport,
+  type ViabilityOperatingModel,
 } from "@/lib/geo-analytics";
 import { cleanTargetAddress } from "@/lib/viability/smart-prompt-parser";
 
@@ -204,6 +216,23 @@ export interface ViabilityStudyDTO {
   porter_five_forces?: ViabilityPorterFiveForces;
   tactical_recommendations?: string[];
   report_pdf_url?: string | null;
+  operating_model?: ViabilityOperatingModel;
+  service_facilities?: string[];
+  financial_viability?: FinancialViabilityResult;
+  huff_capture?: HuffAnd2SfcaResult;
+  neighborhood_flow?: NeighborhoodFlowProfile;
+  innovation_experience?: InnovationAndExperienceResult;
+  data_completeness?: ViabilityDataCompletenessReport;
+  ibge_cempre?: {
+    activeCompanies: number | null;
+    salariedStaff: number | null;
+    year: string | null;
+  } | null;
+  platform_demand_telemetry?: {
+    storeOrdersLast30d: number;
+    storeLeadsLast30d: number;
+  } | null;
+  advisor_history?: Array<{ question: string; answer: string; askedAt: string }>;
   discovered_competitors: GeoPointOfInterest[];
   urban_anchors: GeoPointOfInterest[];
   comperator_matrix: ComperatorCompetitorRow[];
@@ -228,6 +257,16 @@ const runViabilityInputSchema = z.object({
   radiusKm: z.number().min(0.3).max(10).default(2.0),
   baseTicketCents: z.number().int().min(100).default(5500),
   estimatedRentCents: z.number().int().min(0).default(350000),
+  operatingModel: z
+    .enum(["presencial", "delivery", "ecommerce", "hibrido", "consultivo_online"])
+    .default("hibrido"),
+  serviceFacilities: z.array(z.string()).default([]),
+  payrollCents: z.number().int().min(0).optional(),
+  otherFixedCents: z.number().int().min(0).optional(),
+  cmvPct: z.number().min(0.01).max(0.9).optional(),
+  taxAndFeesPct: z.number().min(0).max(0.4).optional(),
+  capexCents: z.number().int().min(0).optional(),
+  cacCents: z.number().int().min(0).optional(),
 });
 
 const saveViabilityCanvasInputSchema = z.object({
@@ -273,6 +312,7 @@ function computeBoundingBoxFromRadius(
 }
 
 function resolveOsmCompetitorTags(nicheSlug: string, bbox: string): string {
+  const benchmark = resolveEconomicBenchmark(nicheSlug);
   const slugLower = (nicheSlug || "").toLowerCase();
   if (
     slugLower.includes("turism") ||
@@ -287,33 +327,21 @@ function resolveOsmCompetitorTags(nicheSlug: string, bbox: string): string {
       `node["tourism"="travel_agency"](${bbox});way["tourism"="travel_agency"](${bbox});`
     );
   }
-  if (
-    slugLower.includes("saude") ||
-    slugLower.includes("health") ||
-    slugLower.includes("servic") ||
-    slugLower.includes("estetica") ||
-    slugLower.includes("beleza")
-  ) {
-    return (
-      `node["amenity"~"clinic|pharmacy|doctors|dentist"](${bbox});way["amenity"~"clinic|pharmacy|doctors|dentist"](${bbox});` +
-      `node["shop"~"beauty|hairdresser"](${bbox});way["shop"~"beauty|hairdresser"](${bbox});`
-    );
+  const byKey = new Map<string, string[]>();
+  for (const tag of benchmark.osmTags || []) {
+    const list = byKey.get(tag.key) || [];
+    if (!list.includes(tag.value)) list.push(tag.value);
+    byKey.set(tag.key, list);
   }
-  if (
-    slugLower.includes("varejo") ||
-    slugLower.includes("retail") ||
-    slugLower.includes("moda") ||
-    slugLower.includes("mercado")
-  ) {
-    return `node["shop"~"supermarket|clothes|convenience|shoes|department_store"](${bbox});way["shop"~"supermarket|clothes|convenience|shoes|department_store"](${bbox});`;
+  const clauses: string[] = [];
+  for (const [key, values] of byKey.entries()) {
+    const pattern = values.join("|");
+    clauses.push(`node["${key}"~"${pattern}"](${bbox});way["${key}"~"${pattern}"](${bbox});`);
   }
-  if (slugLower.includes("imob") || slugLower.includes("real_estate")) {
-    return `node["office"~"estate_agent|architect"](${bbox});way["office"~"estate_agent|architect"](${bbox});`;
-  }
-  if (slugLower.includes("fitness") || slugLower.includes("academ") || slugLower.includes("esport")) {
-    return `node["leisure"~"fitness_centre|sports_centre"](${bbox});way["leisure"~"fitness_centre|sports_centre"](${bbox});`;
-  }
-  return `node["amenity"~"restaurant|bar|cafe|fast_food"](${bbox});way["amenity"~"restaurant|bar|cafe|fast_food"](${bbox});`;
+  return (
+    clauses.join("") ||
+    `node["amenity"~"restaurant|bar|cafe|fast_food"](${bbox});way["amenity"~"restaurant|bar|cafe|fast_food"](${bbox});`
+  );
 }
 
 function matchesNicheCategory(rawCategory: string, nicheSlug: string): boolean {
@@ -323,17 +351,44 @@ function matchesNicheCategory(rawCategory: string, nicheSlug: string): boolean {
   if (slug.includes("turism") || slug.includes("viag")) {
     return /(turism|viag|excurs|hotel|pousada|travel|passeio|agencia)/.test(cat);
   }
-  if (slug.includes("imob")) {
+  if (slug.includes("farmac") || slug.includes("pharmac")) {
+    return /(farmac|drogaria|manipul|medicamento)/.test(cat);
+  }
+  if (slug.includes("automot") || slug.includes("oficina")) {
+    return /(automot|oficina|mecanica|autope|concessionaria|veicul)/.test(cat);
+  }
+  if (slug.includes("pet") || slug.includes("vet")) {
+    return /(pet|veterin|banho|tosa|racao)/.test(cat);
+  }
+  if (slug.includes("imob") || slug.includes("real_estate")) {
     return /(imob|locac|corretor|arquitet|construtor)/.test(cat);
   }
   if (slug.includes("fitness")) {
     return /(fitness|academ|pilates|crossfit|esport)/.test(cat);
   }
-  if (slug.includes("servic")) {
-    return /(servic|clinic|saude|estetica|beleza|odont|barbear|oficina|pet)/.test(cat);
+  if (slug.includes("advoc") || slug.includes("law") || slug.includes("account")) {
+    return /(advoc|juridic|contabil|contador|consultoria)/.test(cat);
   }
-  if (slug.includes("varej")) {
-    return /(varej|loja|moda|roupa|calcad|mercad|comercio)/.test(cat);
+  if (slug.includes("educac") || slug.includes("educat") || slug.includes("escol")) {
+    return /(educac|escola|curso|idioma|ensino|treinamento)/.test(cat);
+  }
+  if (slug.includes("event")) {
+    return /(evento|buffet|festa|producao|espaco)/.test(cat);
+  }
+  if (slug.includes("belez") || slug.includes("beauty") || slug.includes("barber")) {
+    return /(belez|salao|barbear|estetica|manicure|cabeleireir)/.test(cat);
+  }
+  if (slug.includes("saude") || slug.includes("health") || slug.includes("dental") || slug.includes("psych")) {
+    return /(saude|clinic|odont|dentist|medic|psicolog|fisioterap)/.test(cat);
+  }
+  if (slug.includes("mercad") || slug.includes("market_perish")) {
+    return /(mercad|supermercad|padaria|acougue|hortifruti|emporio)/.test(cat);
+  }
+  if (slug.includes("servic")) {
+    return /(servic|lavanderia|assistencia|manutencao)/.test(cat);
+  }
+  if (slug.includes("varej") || slug.includes("retail")) {
+    return /(varej|loja|moda|roupa|calcad|comercio)/.test(cat);
   }
   return /(gastronom|restaur|lanch|pizz|cafe|padaria|bar|food|acai|docer|confeit)/.test(cat);
 }
@@ -359,66 +414,6 @@ async function queryNominatimSearch(queryText: string): Promise<{ lat: number; l
     }
   }
   return null;
-}
-
-async function geocodeAddressOrFallback(
-  targetAddress: string,
-  city: string,
-  state: string,
-  explicitLat?: number | null,
-  explicitLon?: number | null,
-): Promise<{ latitude: number; longitude: number; urbanAreaKm2: number }> {
-  const known = findKnownCityCoordinates(city);
-
-  if (
-    typeof explicitLat === "number" &&
-    typeof explicitLon === "number" &&
-    Number.isFinite(explicitLat) &&
-    Number.isFinite(explicitLon)
-  ) {
-    return {
-      latitude: explicitLat,
-      longitude: explicitLon,
-      urbanAreaKm2: known?.urbanAreaKm2 ?? 28,
-    };
-  }
-
-  try {
-    const cleanedAddress = cleanTargetAddress(targetAddress, city, state);
-    const fullQuery = `${cleanedAddress}, ${city}, ${state}, Brasil`;
-    const primaryHit = await queryNominatimSearch(fullQuery);
-    if (primaryHit) {
-      return {
-        latitude: primaryHit.lat,
-        longitude: primaryHit.lon,
-        urbanAreaKm2: known?.urbanAreaKm2 ?? 28,
-      };
-    }
-    const cityHit = await queryNominatimSearch(`${city}, ${state}, Brasil`);
-    if (cityHit) {
-      return {
-        latitude: cityHit.lat,
-        longitude: cityHit.lon,
-        urbanAreaKm2: known?.urbanAreaKm2 ?? 28,
-      };
-    }
-  } catch {
-    // Segue para coordenada conhecida da cidade
-  }
-
-  if (known) {
-    return {
-      latitude: known.latitude,
-      longitude: known.longitude,
-      urbanAreaKm2: known.urbanAreaKm2,
-    };
-  }
-
-  return {
-    latitude: KNOWN_MUNICIPALITY_COORDINATES.chapeco.latitude,
-    longitude: KNOWN_MUNICIPALITY_COORDINATES.chapeco.longitude,
-    urbanAreaKm2: 28,
-  };
 }
 
 export interface ReverseGeocodeResultDTO {
@@ -495,9 +490,11 @@ export function classifyOsmPoiIsAnchor(amenityOrShop: string, nicheSlug: string)
   const isHealth =
     slugLower.includes("saude") ||
     slugLower.includes("health") ||
+    slugLower.includes("farmac") ||
     slugLower.includes("servic") ||
     slugLower.includes("estetica") ||
     slugLower.includes("beleza");
+  const isEducation = slugLower.includes("educac") || slugLower.includes("escola");
   const isRetailNiche =
     slugLower.includes("varejo") ||
     slugLower.includes("retail") ||
@@ -506,8 +503,6 @@ export function classifyOsmPoiIsAnchor(amenityOrShop: string, nicheSlug: string)
 
   if (
     normalizedTag === "bank" ||
-    normalizedTag === "school" ||
-    normalizedTag === "university" ||
     normalizedTag === "bus_station" ||
     normalizedTag === "aerodrome" ||
     normalizedTag === "hotel" ||
@@ -516,6 +511,9 @@ export function classifyOsmPoiIsAnchor(amenityOrShop: string, nicheSlug: string)
     normalizedTag === "information"
   ) {
     return true;
+  }
+  if (normalizedTag === "school" || normalizedTag === "university") {
+    return !isEducation;
   }
   if (normalizedTag === "hospital") {
     return !isHealth;
@@ -959,6 +957,69 @@ export function buildNicheObjections(nicheSlug: string, city: string, radiusKm: 
       "Transparência de orçamento antes da confirmação do atendimento",
     ];
   }
+  if (slug.includes("farmac")) {
+    return [
+      "Disponibilidade imediata de medicamentos essenciais e entrega rápida no endereço",
+      `Comparação de descontos via convênios/PBM frente às redes de ${city}`,
+      "Confiança na orientação farmacêutica e horário estendido/plantão",
+    ];
+  }
+  if (slug.includes("automot")) {
+    return [
+      "Transparência no orçamento detalhado com aprovação antes do reparo",
+      "Garantia comprovada de peças e prazo confiável de entrega do veículo",
+      `Fácil acesso viário e histórico de reputação na região de ${city}`,
+    ];
+  }
+  if (slug.includes("pet")) {
+    return [
+      "Cuidado humanizado e segurança no transporte/banho & tosa",
+      "Recorrência competitiva em rações e medicamentos veterinários",
+      `Conveniência de agendamento digital dentro do raio de ${radiusKm} km`,
+    ];
+  }
+  if (slug.includes("saude")) {
+    return [
+      "Confiança clínica, pontualidade no atendimento e clareza nos valores/convênios",
+      "Facilidade de agendamento e confirmação rápida via WhatsApp",
+      "Localização acessível com estacionamento próximo ao consultório",
+    ];
+  }
+  if (slug.includes("belez")) {
+    return [
+      "Escolha direta do profissional e visualização prévia de portfólio real",
+      "Cumprimento do horário agendado e opção de pacotes recorrentes",
+      `Proximidade e conveniência de deslocamento no raio de ${radiusKm} km`,
+    ];
+  }
+  if (slug.includes("mercado")) {
+    return [
+      "Qualidade e frescor diário em hortifrúti, padaria e açougue",
+      `Competitividade de preço na cesta semanal frente aos atacarejos de ${city}`,
+      "Agilidade no caixa e opção de pedido online para reposição rápida",
+    ];
+  }
+  if (slug.includes("advoc")) {
+    return [
+      "Clareza sobre honorários, prazos realistas e acompanhamento transparente",
+      "Atendimento consultivo ágil (presencial ou vídeo) sem jargão excessivo",
+      "Credibilidade técnica e especialização comprovada na demanda",
+    ];
+  }
+  if (slug.includes("educac")) {
+    return [
+      "Retorno prático percebido na metodologia e qualidade dos docentes",
+      "Flexibilidade de horários (presencial/híbrido) e mensalidade previsível",
+      "Aula experimental ou diagnóstico inicial antes da matrícula",
+    ];
+  }
+  if (slug.includes("evento")) {
+    return [
+      "Transparência sobre capacidade, acústica, buffet e taxas de reserva",
+      "Facilidade na compra/gestão digital de lotes e check-in sem filas",
+      `Logística de acesso e estacionamento para convidados em ${city}`,
+    ];
+  }
   if (slug.includes("varej")) {
     return [
       "Disponibilidade imediata de estoque para retirada local ou entrega no mesmo dia",
@@ -1086,7 +1147,7 @@ export function buildDeterministicSwotAndBmc(params: {
     microregionName,
   } = params;
 
-  const benchmark = NICHE_ECONOMIC_BENCHMARKS[nicheSlug] || NICHE_ECONOMIC_BENCHMARKS.gastronomia;
+  const benchmark = resolveEconomicBenchmark(nicheSlug);
   const scope = resolveNicheStrategicScope({
     name: businessName,
     city,
@@ -1188,14 +1249,23 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
       radiusKm,
       baseTicketCents,
       estimatedRentCents,
+      operatingModel,
+      serviceFacilities,
+      payrollCents,
+      otherFixedCents,
+      cmvPct,
+      taxAndFeesPct,
+      capexCents,
+      cacCents,
     } = data;
 
     const identity = await getServerIdentity().catch(() => null);
     if (!identity?.id) {
       throw new Error("Não autorizado a executar estudo de viabilidade.");
     }
-    if (storeId) {
-      assertStoreAccess(identity, STAFF_ROLES, storeId);
+    const effectiveStoreId = storeId || identity?.store_id || null;
+    if (effectiveStoreId) {
+      assertStoreAccess(identity, STAFF_ROLES, effectiveStoreId);
     }
     const supabase = getServerClient();
 
@@ -1204,6 +1274,11 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
       geocodeExactLocation,
       enrichStoreCnpjProfile,
       fetchMacroEconomicContext,
+      readGeoIntelligenceCache,
+      writeGeoIntelligenceCache,
+      queryCachedPoiCatalog,
+      upsertPoiCatalogObservations,
+      fetchOsmNeighborhoodFlowSignals,
     } = await import("@/services/mining/viability-real-miner.server");
 
     let storeContextRow: { cnpj?: string | null; zip_code?: string | null } | null = null;
@@ -1239,8 +1314,38 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
       [2.0, 1.0, 0.5],
     );
 
-    // PASSO 2 & 3 EM PARALELO: Concorrentes Reais (Radar + Diretório + OSM + Web/CNPJ) + IBGE 3 Níveis + BCB + CNPJ da Loja
-    const [{ competitors, anchors }, ibgeData, macroIndicators, companyCnpjProfile] = await Promise.all([
+    // PASSO 2 & 3 EM PARALELO: Cache Lakehouse + Concorrentes Reais + Fluxo Bairro + IBGE 3 Níveis + BCB + CNPJ
+    const ibgeCacheKey = `ibge:${state.toUpperCase()}:${normalizeCityKey(city)}`;
+    const macroCacheKey = "bcb:macro_indicators";
+    const flowCacheKey = `osm_flow:${coords.latitude.toFixed(3)},${coords.longitude.toFixed(3)}:${radiusKm.toFixed(1)}`;
+
+    const [
+      cachedIbgeHit,
+      cachedMacroHit,
+      cachedFlowHit,
+      cachedPoiHits,
+    ] = await Promise.all([
+      readGeoIntelligenceCache<IbgeMarketIntelligenceDTO>(supabase, ibgeCacheKey),
+      readGeoIntelligenceCache<Awaited<ReturnType<typeof fetchMacroEconomicContext>>>(supabase, macroCacheKey),
+      readGeoIntelligenceCache<NeighborhoodFlowProfile>(supabase, flowCacheKey),
+      queryCachedPoiCatalog(supabase, {
+        city,
+        state,
+        nicheSlug,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        radiusKm,
+      }),
+    ]);
+
+    const [
+      discoveredTerritorial,
+      ibgeData,
+      macroIndicators,
+      companyCnpjProfile,
+      neighborhoodFlow,
+      platformDemandTelemetry,
+    ] = await Promise.all([
       discoverCompetitorsAndUrbanAnchors({
         centerLat: coords.latitude,
         centerLon: coords.longitude,
@@ -1252,29 +1357,142 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
         excludeStoreId: storeId,
         excludeBusinessName: businessName,
       }),
-      getIbgeMarketIntelligence({ data: { cityName: city, state } }).catch(
-        (): IbgeMarketIntelligenceDTO => ({
-          city,
-          state,
-          municipioId: 0,
-          population: 0,
-          populationFormatted: "Indisponível",
-          gdpThousandBrl: 0,
-          gdpFormatted: "Indisponível",
-          perCapitaGdpEstimatedBrl: 0,
-          territorialAreaKm2: undefined,
-          demographicDensityHabKm2: undefined,
-          populationYear: undefined,
-          gdpYear: undefined,
-          isDataAvailable: false,
-          microregion: null,
-          macroregion: null,
-          source: "IBGE (Indisponível)",
-          insight: "",
-        }),
-      ),
-      fetchMacroEconomicContext().catch(() => []),
+      cachedIbgeHit?.data
+        ? Promise.resolve(cachedIbgeHit.data)
+        : getIbgeMarketIntelligence({ data: { cityName: city, state } }).catch(
+            (): IbgeMarketIntelligenceDTO => ({
+              city,
+              state,
+              municipioId: 0,
+              population: 0,
+              populationFormatted: "Indisponível",
+              gdpThousandBrl: 0,
+              gdpFormatted: "Indisponível",
+              perCapitaGdpEstimatedBrl: 0,
+              territorialAreaKm2: undefined,
+              demographicDensityHabKm2: undefined,
+              populationYear: undefined,
+              gdpYear: undefined,
+              isDataAvailable: false,
+              microregion: null,
+              macroregion: null,
+              source: "IBGE (Indisponível)",
+              insight: "",
+            }),
+          ),
+      cachedMacroHit?.data
+        ? Promise.resolve(cachedMacroHit.data)
+        : fetchMacroEconomicContext().catch(() => []),
       enrichStoreCnpjProfile(storeContextRow?.cnpj).catch(() => null),
+      cachedFlowHit?.data
+        ? Promise.resolve(cachedFlowHit.data)
+        : fetchOsmNeighborhoodFlowSignals({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            radiusKm,
+            neighborhoodName:
+              coords.matchedDisplayName?.split(",")?.[1]?.trim() || cleanedAddress,
+            operatingModel,
+          }).catch(() => ({
+            neighborhoodName: cleanedAddress,
+            isMapped: false,
+            pedestrianFlowScore: 0,
+            transitAccessScore: 0,
+            zoneVocation: "baixa_densidade_mapeada" as const,
+            zoneVocationLabel: "Microzona sem densidade mapeada no OSM",
+            alignmentWithOperatingModelScore: 60,
+            busStopsCount: 0,
+            parkingCount: 0,
+            pedestrianWaysCount: 0,
+            arterialWaysCount: 0,
+            commercialOrOfficeCount: 0,
+            residentialWaysCount: 0,
+            educationAndHealthCount: 0,
+            diagnosis: "Fluxo urbano do bairro não disponível no momento.",
+          })),
+      (async (): Promise<{ storeOrdersLast30d: number; storeLeadsLast30d: number } | null> => {
+        if (!storeId) return null;
+        try {
+          const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+          const [ordersRes, leadsRes] = await Promise.all([
+            supabase
+              .from("orders")
+              .select("id", { count: "exact", head: true })
+              .eq("store_id", storeId)
+              .gte("created_at", sinceIso),
+            supabase
+              .from("customers_crm")
+              .select("id", { count: "exact", head: true })
+              .eq("store_id", storeId)
+              .gte("created_at", sinceIso),
+          ]);
+          return {
+            storeOrdersLast30d: Number(ordersRes.count || 0),
+            storeLeadsLast30d: Number(leadsRes.count || 0),
+          };
+        } catch {
+          return null;
+        }
+      })(),
+    ]);
+
+    // Mescla POIs frescos com catálogo persistente deduplicando por nome/id
+    const poiDedupMap = new Map<string, GeoPointOfInterest>();
+    for (const p of [...discoveredTerritorial.competitors, ...discoveredTerritorial.anchors]) {
+      poiDedupMap.set(`${p.kind}:${normalizeCityKey(p.name)}`, p);
+    }
+    for (const cachedPoi of cachedPoiHits) {
+      const k = `${cachedPoi.kind}:${normalizeCityKey(cachedPoi.name)}`;
+      if (!poiDedupMap.has(k)) {
+        poiDedupMap.set(k, cachedPoi);
+      }
+    }
+    const mergedPois = Array.from(poiDedupMap.values());
+    const competitors = mergedPois.filter((p) => p.kind === "competitor");
+    const anchors = mergedPois.filter((p) => p.kind === "anchor");
+
+    // Grava no Lakehouse persistente em background sem bloquear resposta
+    void Promise.allSettled([
+      !cachedIbgeHit && ibgeData.population > 0
+        ? writeGeoIntelligenceCache(supabase, {
+            cacheKey: ibgeCacheKey,
+            sourceProvider: "ibge_sidra",
+            city,
+            state,
+            payload: ibgeData,
+            completenessScore: 100,
+            ttlHours: 24 * 30,
+          })
+        : Promise.resolve(),
+      !cachedMacroHit && macroIndicators.length > 0
+        ? writeGeoIntelligenceCache(supabase, {
+            cacheKey: macroCacheKey,
+            sourceProvider: "bcb_olinda",
+            payload: macroIndicators,
+            completenessScore: 100,
+            ttlHours: 12,
+          })
+        : Promise.resolve(),
+      !cachedFlowHit && neighborhoodFlow.isMapped
+        ? writeGeoIntelligenceCache(supabase, {
+            cacheKey: flowCacheKey,
+            sourceProvider: "osm_overpass",
+            city,
+            state,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            radiusKm,
+            payload: neighborhoodFlow,
+            completenessScore: 100,
+            ttlHours: 24 * 14,
+          })
+        : Promise.resolve(),
+      upsertPoiCatalogObservations(supabase, {
+        city,
+        state,
+        nicheSlug,
+        pois: [...discoveredTerritorial.competitors, ...discoveredTerritorial.anchors],
+      }),
     ]);
 
     const allPois: GeoPointOfInterest[] = [...competitors, ...anchors];
@@ -1291,8 +1509,13 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
         ? Math.max(1650, Math.round((ibgeData.perCapitaGdpEstimatedBrl / 12) * 0.68))
         : 0;
 
-    const benchmark =
-      NICHE_ECONOMIC_BENCHMARKS[nicheSlug] || NICHE_ECONOMIC_BENCHMARKS.gastronomia;
+    const benchmark = resolveEconomicBenchmark(nicheSlug);
+    const opProfile =
+      OPERATING_MODEL_PROFILES[operatingModel] || OPERATING_MODEL_PROFILES.hibrido;
+    const effectiveCatchmentRadiusKm = Math.max(
+      opProfile.minEffectiveRadiusKm,
+      radiusKm * opProfile.effectiveRadiusMultiplier,
+    );
 
     const tamSamSom = hasRealIbge
       ? computeRegionalTamSamSom({
@@ -1301,7 +1524,7 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
           nicheMonthlySpendShare: benchmark.monthlySpendShare,
           targetAudienceShare: benchmark.targetAudienceShare,
           competitorCountInRadius: competitors.length,
-          catchmentRadiusKm: radiusKm,
+          catchmentRadiusKm: effectiveCatchmentRadiusKm,
           urbanAreaKm2: ibgeData.territorialAreaKm2 || coords.urbanAreaKm2,
         })
       : {
@@ -1312,6 +1535,24 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
           catchmentPopulation: 0,
           monthlySpendPerCapitaCents: 0,
         };
+
+    const huffCapture = computeHuffAnd2SfcaMarketCapture({
+      targetLat: coords.latitude,
+      targetLon: coords.longitude,
+      competitors,
+      catchmentPopulation: tamSamSom.catchmentPopulation,
+      effectiveRadiusKm: radiusKm,
+      operatingModel,
+      facilitiesCount: serviceFacilities.length,
+    });
+
+    const innovationExperience = computeInnovationAndExperienceScore({
+      operatingModel,
+      nicheSlug,
+      selectedFacilities: serviceFacilities,
+      competitors,
+      ideaDescription,
+    });
 
     const normalizedCity = normalizeCityKey(city);
     let presetKey = "Nacional";
@@ -1412,27 +1653,96 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
     const dynamicApprovalRatePct =
       Math.round((dynamicApprovedCount / Math.max(1, dynamicEvaluations.length)) * 1000) / 10;
 
-    // Viabilidade Financeira (SOM vs Aluguel & Ponto de Equilíbrio)
+    // Viabilidade Financeira Real (Unit Economics: Margem, Break-even real, Payback, VPL/SELIC, LTV/CAC)
     const conversionCaptureFactor = Math.max(0.25, cohortStats.mean_intent_percent / 100);
+    const huffShareBlend = Math.max(0.15, huffCapture.huffCaptureProbabilityPct / 100);
     const estimatedMonthlyRevenueCents = Math.round(
-      tamSamSom.somMonthlyCents * conversionCaptureFactor,
+      tamSamSom.samMonthlyCents > 0
+        ? tamSamSom.samMonthlyCents *
+            Math.min(0.45, huffShareBlend * 0.4 + (tamSamSom.estimatedMarketSharePct / 100) * 0.6) *
+            conversionCaptureFactor
+        : tamSamSom.somMonthlyCents * conversionCaptureFactor,
     );
     const estimatedMonthlyOrders = Math.max(
       1,
       Math.round(estimatedMonthlyRevenueCents / Math.max(100, cortexPrice.dynamicPriceCents)),
     );
+    const selicIndicator = macroIndicators.find(
+      (m) => m.code === 432 || m.name.toLowerCase().includes("selic"),
+    );
+    const financialViability = computeFinancialViabilityMetrics({
+      avgTicketCents: cortexPrice.dynamicPriceCents,
+      operatingModel,
+      nicheSlug,
+      estimatedRentCents,
+      payrollCents,
+      otherFixedCents,
+      cmvPct,
+      taxAndFeesPct,
+      capexCents,
+      cacCents,
+      projectedMonthlyOrders: estimatedMonthlyOrders,
+      selicAnnualPct: selicIndicator?.value ?? null,
+    });
     const rentToRevenueRatioPct =
       estimatedMonthlyRevenueCents > 0
         ? Math.round((estimatedRentCents / estimatedMonthlyRevenueCents) * 1000) / 10
         : 100;
-    // Assumindo margem de contribuição média de 55% para cobrir aluguel + custos fixos
-    const contributionMarginPerOrderCents = Math.max(
-      100,
-      Math.round(cortexPrice.dynamicPriceCents * 0.55),
-    );
-    const breakevenOrdersPerMonth = Math.ceil(
-      Math.max(50000, estimatedRentCents * 1.6) / contributionMarginPerOrderCents,
-    );
+    const breakevenOrdersPerMonth = financialViability.realBreakevenOrdersPerMonth;
+
+    const dataCompleteness = computeViabilityCompleteness([
+      {
+        id: "geocoding",
+        label: "Geocodificação Exata",
+        present: coords.precision !== "city_center",
+        fromCache: false,
+        detail: `${coords.source} (${coords.precision})`,
+      },
+      {
+        id: "ibge",
+        label: "Censo IBGE 2022 & PIB",
+        present: hasRealIbge,
+        fromCache: Boolean(cachedIbgeHit),
+        detail: hasRealIbge ? `${ibgeData.populationFormatted} hab.` : "Indisponível",
+      },
+      {
+        id: "macro",
+        label: "Indicadores BCB (SELIC/IPCA)",
+        present: macroIndicators.length > 0,
+        fromCache: Boolean(cachedMacroHit),
+        detail: selicIndicator ? `SELIC ${selicIndicator.value}% a.a.` : "Indisponível",
+      },
+      {
+        id: "neighborhood_flow",
+        label: "Fluxo Urbano do Bairro (OSM)",
+        present: neighborhoodFlow.isMapped,
+        fromCache: Boolean(cachedFlowHit),
+        detail: neighborhoodFlow.zoneVocationLabel,
+      },
+      {
+        id: "competitors",
+        label: "Concorrentes Reais",
+        present: competitors.length > 0,
+        fromCache: cachedPoiHits.length > 0,
+        detail: `${competitors.length} concorrentes + ${anchors.length} âncoras`,
+      },
+      {
+        id: "cnpj",
+        label: "CNPJ / CNAE da Empresa",
+        present: Boolean(companyCnpjProfile),
+        fromCache: false,
+        detail: companyCnpjProfile ? companyCnpjProfile.razaoSocial : "Não vinculado",
+      },
+      {
+        id: "unit_economics",
+        label: "Estrutura de Custos & Canal",
+        present: !financialViability.usesEstimatedCostDefaults,
+        fromCache: false,
+        detail: financialViability.usesEstimatedCostDefaults
+          ? `Benchmarks do canal ${opProfile.shortLabel}`
+          : "Custos reais informados",
+      },
+    ]);
 
     const simlabSynthesis: SimLabViabilityCohortSynthesis = {
       sampleSize: cohortResult.profiles.length,
@@ -1461,19 +1771,42 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
       })),
     };
 
-    // Score Composto de Viabilidade Comercial (0 a 100) e Veredito
-    const scoreAccessibility = goatMetrics.normalizedAccessibilityIndex * 0.25;
-    const scoreCohort = cohortStats.overall_approval_rate * 0.35;
-    const scoreRentHealth = Math.max(0, Math.min(100, 100 - rentToRevenueRatioPct * 2.2)) * 0.25;
-    const scoreCompetitionSpace = Math.max(10, 100 - goatMetrics.competitorSaturationIndex * 0.7) * 0.15;
+    // Score Composto de Viabilidade Comercial (0 a 100) calibrado pelo Canal Operacional + Unit Economics
+    const locationWeight = opProfile.physicalLocationWeight * 0.3;
+    const scoreAccessibility =
+      (goatMetrics.normalizedAccessibilityIndex * 0.55 +
+        neighborhoodFlow.alignmentWithOperatingModelScore * 0.45) *
+      locationWeight;
+    const scoreCohort = cohortStats.overall_approval_rate * 0.28;
+    const scoreEconomicsHealth =
+      (financialViability.npv24MonthsCents > 0 ? 78 : 38) * 0.22 +
+      Math.max(0, Math.min(100, 100 - rentToRevenueRatioPct * 2.0)) * 0.14;
+    const scoreInnovationFit =
+      (innovationExperience.innovationPotentialScore * 0.5 +
+        innovationExperience.serviceExperienceScore * 0.5) *
+      (0.36 - locationWeight);
     const viabilityScore = Math.round(
-      Math.max(12, Math.min(98, scoreAccessibility + scoreCohort + scoreRentHealth + scoreCompetitionSpace)),
+      Math.max(
+        12,
+        Math.min(
+          98,
+          scoreAccessibility + scoreCohort + scoreEconomicsHealth + scoreInnovationFit,
+        ),
+      ),
     );
 
     let verdict: "GO" | "PIVOT" | "NO_GO" = "GO";
-    if (viabilityScore < 45 || rentToRevenueRatioPct > 45) {
+    if (
+      viabilityScore < 45 ||
+      (opProfile.id === "presencial" && rentToRevenueRatioPct > 45) ||
+      financialViability.projectedMonthlyProfitCents < -estimatedRentCents
+    ) {
       verdict = "NO_GO";
-    } else if (viabilityScore < 68 || rentToRevenueRatioPct > 25) {
+    } else if (
+      viabilityScore < 68 ||
+      (opProfile.id === "presencial" && rentToRevenueRatioPct > 25) ||
+      financialViability.npv24MonthsCents <= 0
+    ) {
       verdict = "PIVOT";
     }
 
@@ -1747,6 +2080,23 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
         rentToRevenueRatioPct,
       }),
       tactical_recommendations: tacticalRecommendations,
+      operating_model: operatingModel,
+      service_facilities: serviceFacilities,
+      financial_viability: financialViability,
+      huff_capture: huffCapture,
+      neighborhood_flow: neighborhoodFlow,
+      innovation_experience: innovationExperience,
+      data_completeness: dataCompleteness,
+      ibge_cempre:
+        ibgeData.cempreActiveCompanies || ibgeData.cempreSalariedStaff
+          ? {
+              activeCompanies: ibgeData.cempreActiveCompanies ?? null,
+              salariedStaff: ibgeData.cempreSalariedStaff ?? null,
+              year: ibgeData.cempreYear ?? null,
+            }
+          : null,
+      platform_demand_telemetry: platformDemandTelemetry,
+      advisor_history: [],
       discovered_competitors: competitors,
       urban_anchors: anchors,
       comperator_matrix: comperatorMatrix,
@@ -1816,9 +2166,32 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
             sexy_canvas: dto.sexy_canvas,
             porter_five_forces: dto.porter_five_forces,
             tactical_recommendations: dto.tactical_recommendations,
+            operating_model: dto.operating_model,
+            service_facilities: dto.service_facilities,
+            financial_viability: dto.financial_viability,
+            huff_capture: dto.huff_capture,
+            neighborhood_flow: dto.neighborhood_flow,
+            innovation_experience: dto.innovation_experience,
+            data_completeness: dto.data_completeness,
+            ibge_cempre: dto.ibge_cempre,
+            platform_demand_telemetry: dto.platform_demand_telemetry,
+            advisor_history: dto.advisor_history || [],
           },
           isochrone_geojson: dto.isochrone_geojson,
           executive_summary: dto.executive_summary,
+          geocode_precision: dto.geocode_precision ?? null,
+          geocode_source: dto.geocode_source ?? null,
+          ibge_microregion: dto.ibge_microregion ?? null,
+          ibge_macroregion: dto.ibge_macroregion ?? null,
+          macro_indicators: dto.macro_indicators ?? [],
+          company_cnpj_profile: dto.company_cnpj_profile ?? null,
+          data_sources: dto.data_sources ?? [],
+          operating_model: dto.operating_model ?? null,
+          service_facilities: dto.service_facilities ?? [],
+          financial_viability: dto.financial_viability ?? {},
+          neighborhood_flow: dto.neighborhood_flow ?? {},
+          innovation_experience: dto.innovation_experience ?? {},
+          data_completeness: dto.data_completeness ?? {},
         })
         .select("id")
         .maybeSingle();
@@ -1856,9 +2229,9 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
         competitor_pressure_gamma: dto.competitor_pressure_gamma,
         ibge_population: dto.ibge_population,
         ibge_per_capita_income_brl: dto.ibge_per_capita_income_brl,
-        ibge_density_hab_km2: dto.ibge_density_hab_km2 || 0,
-        ibge_vehicle_fleet: 0,
-        ibge_schooling_rate_pct: 0,
+        ibge_density_hab_km2: dto.ibge_density_hab_km2 ?? null,
+        ibge_vehicle_fleet: null,
+        ibge_schooling_rate_pct: null,
         discovered_competitors: [...competitors, ...anchors],
         comperator_matrix: dto.comperator_matrix,
         swot_analysis: dto.swot_analysis,
@@ -1866,8 +2239,26 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
         sexy_canvas: dto.sexy_canvas || {},
         porter_five_forces: dto.porter_five_forces || {},
         tactical_recommendations: dto.tactical_recommendations || [],
+        operating_model: dto.operating_model || "hibrido",
+        service_facilities: dto.service_facilities || [],
+        financial_viability: dto.financial_viability || null,
+        neighborhood_flow: dto.neighborhood_flow || null,
+        innovation_experience: dto.innovation_experience || null,
+        data_completeness: dto.data_completeness || null,
         simlab_synthesis: {
           ...dto.simlab_synthesis,
+          gravitational_score: dto.gravitational_score,
+          accessibility_index: dto.accessibility_index,
+          competitor_saturation_index: dto.competitor_saturation_index,
+          territorial_diagnosis: dto.territorial_diagnosis,
+          ibge_population: dto.ibge_population,
+          ibge_per_capita_income_brl: dto.ibge_per_capita_income_brl,
+          ibge_gdp_thousand_brl: dto.ibge_gdp_thousand_brl,
+          ibge_area_km2: dto.ibge_area_km2,
+          ibge_density_hab_km2: dto.ibge_density_hab_km2,
+          ibge_population_year: dto.ibge_population_year,
+          ibge_gdp_year: dto.ibge_gdp_year,
+          ibge_source: dto.ibge_source,
           geocode_precision: dto.geocode_precision,
           geocode_source: dto.geocode_source,
           ibge_microregion: dto.ibge_microregion,
@@ -1875,12 +2266,30 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
           macro_indicators: dto.macro_indicators,
           company_cnpj_profile: dto.company_cnpj_profile,
           data_sources: dto.data_sources,
+          dynamic_price_multiplier: dto.dynamic_price_multiplier,
+          dynamic_price_rationale: dto.dynamic_price_rationale,
+          sexy_canvas: dto.sexy_canvas,
+          porter_five_forces: dto.porter_five_forces,
+          tactical_recommendations: dto.tactical_recommendations,
+          operating_model: dto.operating_model,
+          service_facilities: dto.service_facilities,
+          financial_viability: dto.financial_viability,
+          huff_capture: dto.huff_capture,
+          neighborhood_flow: dto.neighborhood_flow,
+          innovation_experience: dto.innovation_experience,
+          data_completeness: dto.data_completeness,
+          ibge_cempre: dto.ibge_cempre,
+          platform_demand_telemetry: dto.platform_demand_telemetry,
+          advisor_history: dto.advisor_history || [],
         },
         isochrone_geojson: dto.isochrone_geojson,
         executive_summary: dto.executive_summary,
       });
-      if (storeUpsertErr && dto.persisted) {
+      dto.persisted = !insertErr || !storeUpsertErr;
+      if (storeUpsertErr && !insertErr) {
         dto.persistence_warning = storeUpsertErr.message;
+      } else if (!storeUpsertErr && insertErr) {
+        dto.persistence_warning = null;
       }
     } catch (err: any) {
       dto.persisted = false;
@@ -1927,8 +2336,23 @@ export const listViabilityStudies = createServerFn({ method: "POST" })
         query = query.eq("user_id", identity.id);
       }
 
-      const { data: rows, error } = await query;
-      if (error || !rows) return [];
+      const { data: primaryRows, error } = await query;
+      let rows = Array.isArray(primaryRows) ? primaryRows : [];
+      if (error || rows.length === 0) {
+        let fallbackQuery = supabase
+          .from("store_viability_studies")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(limit);
+        fallbackQuery = storeId
+          ? fallbackQuery.eq("store_id", storeId)
+          : fallbackQuery.eq("user_id", identity.id);
+        const { data: fallbackRows } = await fallbackQuery;
+        if (Array.isArray(fallbackRows) && fallbackRows.length > 0) {
+          rows = fallbackRows;
+        }
+      }
+      if (!rows || rows.length === 0) return [];
 
       return rows.map((row: any) => {
         const rawPois: GeoPointOfInterest[] = Array.isArray(row.discovered_competitors)
@@ -1950,8 +2374,13 @@ export const listViabilityStudies = createServerFn({ method: "POST" })
           state: row.state,
           latitude: Number(row.latitude),
           longitude: Number(row.longitude),
-          geocode_precision: sim.geocode_precision || undefined,
-          geocode_source: typeof sim.geocode_source === "string" ? sim.geocode_source : null,
+          geocode_precision: row.geocode_precision || sim.geocode_precision || undefined,
+          geocode_source:
+            typeof row.geocode_source === "string"
+              ? row.geocode_source
+              : typeof sim.geocode_source === "string"
+                ? sim.geocode_source
+                : null,
           radius_km: Number(row.radius_km || 2.0),
           base_ticket_cents: Number(row.base_ticket_cents || 0),
           estimated_rent_cents: Number(row.estimated_rent_cents || 0),
@@ -1989,11 +2418,19 @@ export const listViabilityStudies = createServerFn({ method: "POST" })
             typeof sim.ibge_population_year === "string" ? sim.ibge_population_year : null,
           ibge_gdp_year: typeof sim.ibge_gdp_year === "string" ? sim.ibge_gdp_year : null,
           ibge_source: typeof sim.ibge_source === "string" ? sim.ibge_source : null,
-          ibge_microregion: sim.ibge_microregion ?? null,
-          ibge_macroregion: sim.ibge_macroregion ?? null,
-          macro_indicators: Array.isArray(sim.macro_indicators) ? sim.macro_indicators : undefined,
-          company_cnpj_profile: sim.company_cnpj_profile ?? null,
-          data_sources: Array.isArray(sim.data_sources) ? sim.data_sources : undefined,
+          ibge_microregion: row.ibge_microregion ?? sim.ibge_microregion ?? null,
+          ibge_macroregion: row.ibge_macroregion ?? sim.ibge_macroregion ?? null,
+          macro_indicators: Array.isArray(row.macro_indicators) && row.macro_indicators.length > 0
+            ? row.macro_indicators
+            : Array.isArray(sim.macro_indicators)
+              ? sim.macro_indicators
+              : undefined,
+          company_cnpj_profile: row.company_cnpj_profile ?? sim.company_cnpj_profile ?? null,
+          data_sources: Array.isArray(row.data_sources) && row.data_sources.length > 0
+            ? row.data_sources
+            : Array.isArray(sim.data_sources)
+              ? sim.data_sources
+              : undefined,
           report_pdf_url: row.report_pdf_url || sim.report_pdf_url || null,
           persisted: true,
           persistence_warning: null,
@@ -2004,6 +2441,28 @@ export const listViabilityStudies = createServerFn({ method: "POST" })
             : Array.isArray(row.tactical_recommendations)
               ? row.tactical_recommendations
               : undefined,
+          operating_model: (row.operating_model || sim.operating_model || "hibrido") as ViabilityOperatingModel,
+          service_facilities: Array.isArray(row.service_facilities)
+            ? row.service_facilities
+            : Array.isArray(sim.service_facilities)
+              ? sim.service_facilities
+              : [],
+          financial_viability: row.financial_viability?.contributionMarginCents
+            ? row.financial_viability
+            : sim.financial_viability || undefined,
+          huff_capture: sim.huff_capture || undefined,
+          neighborhood_flow: row.neighborhood_flow?.zoneVocation
+            ? row.neighborhood_flow
+            : sim.neighborhood_flow || undefined,
+          innovation_experience: row.innovation_experience?.innovationPotentialScore !== undefined
+            ? row.innovation_experience
+            : sim.innovation_experience || undefined,
+          data_completeness: row.data_completeness?.scorePct !== undefined
+            ? row.data_completeness
+            : sim.data_completeness || undefined,
+          ibge_cempre: sim.ibge_cempre ?? null,
+          platform_demand_telemetry: sim.platform_demand_telemetry ?? null,
+          advisor_history: Array.isArray(sim.advisor_history) ? sim.advisor_history : [],
           discovered_competitors: comps,
           urban_anchors: ancs,
           comperator_matrix: Array.isArray(row.comperator_matrix) ? row.comperator_matrix : [],
@@ -2362,6 +2821,38 @@ export const inspectCompetitorWebPresence = createServerFn({ method: "POST" })
       publicPriceRange = `R$ ${ticketBrl}`;
     }
 
+    // Enriquece o Lakehouse persistente para futuras análises na região (sem interpolação em .or)
+    try {
+      const poiUpdatePayload = {
+        website: osmMetadata?.website ?? undefined,
+        phone: osmMetadata?.phone ?? undefined,
+        whatsapp: osmMetadata?.whatsapp ?? undefined,
+        instagram: osmMetadata?.instagram ?? undefined,
+        opening_hours: osmMetadata?.openingHours ?? undefined,
+        raw_tags: {
+          channelsDetected,
+          digitalMaturityScore,
+          strategicWeaknessToExploit,
+        } as any,
+        verified_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      if (competitorId.startsWith("osm-")) {
+        await supabase
+          .from("viability_poi_catalog")
+          .update(poiUpdatePayload)
+          .eq("osm_id", competitorId);
+      } else {
+        const poiFingerprint = `${normalizeCityKey(competitorName)}|${normalizeCityKey(city)}|BR`;
+        await supabase
+          .from("viability_poi_catalog")
+          .update(poiUpdatePayload)
+          .eq("poi_fingerprint", poiFingerprint);
+      }
+    } catch {
+      // Nunca interrompe auditoria se catálogo não estiver disponível
+    }
+
     return {
       competitorId,
       competitorName,
@@ -2390,12 +2881,25 @@ export const exportViabilityStudyDossier = createServerFn({ method: "POST" })
       throw new Error("Não autorizado a exportar dossiê.");
     }
     const { studyId, storeId, htmlContent } = data;
-    if (storeId) {
-      assertStoreAccess(identity, STAFF_ROLES, storeId);
+    const supabase = getServerClient();
+    const { data: existingStudy } = await supabase
+      .from("market_viability_studies")
+      .select("id, store_id, user_id")
+      .eq("id", studyId)
+      .maybeSingle();
+
+    const scopedStoreId = storeId || existingStudy?.store_id || null;
+    if (scopedStoreId) {
+      assertStoreAccess(identity, STAFF_ROLES, scopedStoreId);
+    } else if (
+      existingStudy?.user_id &&
+      existingStudy.user_id !== identity.id &&
+      !identity.isPlatformAdmin
+    ) {
+      throw new Error("Acesso não autorizado para exportar este estudo.");
     }
 
-    const supabase = getServerClient();
-    const folder = storeId || `user-${identity.id}`;
+    const folder = scopedStoreId || `user-${identity.id}`;
     const storagePath = `${folder}/${studyId}.html`;
     const bytes = new TextEncoder().encode(htmlContent);
 
@@ -2413,7 +2917,7 @@ export const exportViabilityStudyDossier = createServerFn({ method: "POST" })
     const { data: pub } = supabase.storage.from("viability-reports").getPublicUrl(storagePath);
     const publicUrl = pub?.publicUrl || null;
     if (publicUrl) {
-      const [{ error: updateErr }] = await Promise.all([
+      const [{ error: storeErr }, { error: marketErr }] = await Promise.all([
         supabase
           .from("store_viability_studies")
           .update({ report_pdf_url: publicUrl })
@@ -2423,6 +2927,7 @@ export const exportViabilityStudyDossier = createServerFn({ method: "POST" })
           .update({ report_pdf_url: publicUrl })
           .eq("id", studyId),
       ]);
+      const updateErr = marketErr || storeErr;
       if (updateErr) {
         throw new Error(`Dossiê salvo, porém falhou ao vincular URL ao estudo: ${updateErr.message}`);
       }
@@ -2563,7 +3068,14 @@ export const getStoreViabilityAvgTicketCents = createServerFn({ method: "POST" }
       })
       .parse(d || {}),
   )
-  .handler(async ({ data }): Promise<{ avgTicketCents: number | null; offeringsCount: number }> => {
+  .handler(
+    async ({
+      data,
+    }): Promise<{
+      avgTicketCents: number | null;
+      offeringsCount: number;
+      suggestedOperatingModel?: ViabilityOperatingModel;
+    }> => {
     const { storeId } = data;
     if (!storeId) {
       return { avgTicketCents: null, offeringsCount: 0 };
@@ -2620,5 +3132,150 @@ export const getStoreViabilityAvgTicketCents = createServerFn({ method: "POST" }
     return {
       avgTicketCents: medianCents > 0 ? Math.round(medianCents) : null,
       offeringsCount: prices.length,
+      suggestedOperatingModel: (tourRows.length > 0 && prodRows.length === 0
+        ? "consultivo_online"
+        : prodRows.length > 0 && servRows.length === 0
+          ? "hibrido"
+          : "presencial") as ViabilityOperatingModel,
     };
   });
+
+export interface ViabilityAdvisorAnswerDTO {
+  answer: string;
+  usedAi: boolean;
+}
+
+export const askViabilityAdvisor = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({
+        studyId: z.string().min(2),
+        storeId: z.string().uuid().optional().nullable(),
+        question: z.string().min(3).max(500),
+        contextSnapshot: z.object({
+          businessName: z.string(),
+          nicheSlug: z.string(),
+          city: z.string(),
+          state: z.string(),
+          viabilityScore: z.number(),
+          verdict: z.string(),
+          baseTicketCents: z.number(),
+          dynamicPriceCents: z.number(),
+          estimatedRentCents: z.number(),
+          somMonthlyCents: z.number(),
+          breakevenOrdersPerMonth: z.number(),
+          ibgePopulation: z.number(),
+          competitors: z.array(z.string()).max(10),
+          anchorsCount: z.number(),
+          macroSummary: z.array(z.string()).max(5).optional(),
+        }),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<ViabilityAdvisorAnswerDTO> => {
+    const identity = await getServerIdentity().catch(() => null);
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para consultar o assistente de viabilidade.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+
+    const ctx = data.contextSnapshot;
+    const somBrl = Math.round(ctx.somMonthlyCents / 100).toLocaleString("pt-BR");
+    const optBrl = (ctx.dynamicPriceCents / 100).toFixed(2);
+    const rentBrl = Math.round(ctx.estimatedRentCents / 100).toLocaleString("pt-BR");
+    const deterministicAnswer =
+      `Para ${ctx.businessName} em ${ctx.city}/${ctx.state} (${ctx.verdict} · ${ctx.viabilityScore}/100): ` +
+      `o ponto de equilíbrio exige ${ctx.breakevenOrdersPerMonth} vendas/mês no preço ótimo de R$ ${optBrl} ` +
+      `para cobrir o aluguel de R$ ${rentBrl} frente a um potencial mensal (SOM) de R$ ${somBrl}. ` +
+      (ctx.competitors.length > 0
+        ? `Priorize diferenciação digital e atendimento rápido frente aos ${ctx.competitors.length} concorrentes mapeados (${ctx.competitors.slice(0, 3).join(", ")}).`
+        : `Aproveite as ${ctx.anchorsCount} âncoras urbanas próximas para acelerar aquisição inicial.`);
+
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const aiRes = await Promise.race([
+        executeUnifiedAiCall({
+          taskType: "fast_json",
+          feature: "geomarketing_cortex_advisor",
+          responseFormat: "json_object",
+          temperature: 0.25,
+          maxTokens: 600,
+          storeId: data.storeId || undefined,
+          ownerId: identity.id,
+          systemPrompt:
+            'Você é o Consultor Sênior de Geomarketing e Expansão da Waesy. Responda à pergunta do empreendedor de forma direta, prática e concisa (máximo 4 frases) usando EXCLUSIVAMENTE os números reais fornecidos no contexto. Nunca invente concorrentes ou estatísticas. Retorne JSON válido {"answer": "..."}.',
+          userPrompt: JSON.stringify({
+            question: data.question,
+            context: ctx,
+          }),
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("AI_TIMEOUT")), 6000);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+
+      const raw = (aiRes.text || "").trim();
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        const parsed = JSON.parse(match[0]);
+        if (parsed?.answer && typeof parsed.answer === "string" && parsed.answer.trim().length > 10) {
+          const finalAnswer = parsed.answer.trim();
+          await persistAdvisorTurn(data.studyId, data.question, finalAnswer, identity).catch(() => {});
+          return { answer: finalAnswer, usedAi: true };
+        }
+      }
+    } catch {
+      // Preserva resposta determinística calculada sobre dados reais
+    }
+
+    await persistAdvisorTurn(data.studyId, data.question, deterministicAnswer, identity).catch(() => {});
+    return { answer: deterministicAnswer, usedAi: false };
+  });
+
+async function persistAdvisorTurn(
+  studyId: string,
+  question: string,
+  answer: string,
+  identity: { id: string; isPlatformAdmin?: boolean; store_id?: string | null; memberships?: any[] },
+): Promise<void> {
+  const supabase = getServerClient();
+  const { data: row } = await supabase
+    .from("market_viability_studies")
+    .select("simlab_synthesis, store_id, user_id")
+    .eq("id", studyId)
+    .maybeSingle();
+  if (row?.store_id) {
+    assertStoreAccess(identity as any, STAFF_ROLES, row.store_id);
+  } else if (row?.user_id && row.user_id !== identity.id && !identity.isPlatformAdmin) {
+    return;
+  }
+  const currentSim = (row?.simlab_synthesis as Record<string, any>) || {};
+  const history = Array.isArray(currentSim.advisor_history) ? currentSim.advisor_history : [];
+  const nextHistory = [
+    ...history.slice(-14),
+    { question, answer, askedAt: new Date().toISOString() },
+  ];
+  const updatedAt = new Date().toISOString();
+  await Promise.all([
+    row
+      ? supabase
+          .from("market_viability_studies")
+          .update({
+            simlab_synthesis: { ...currentSim, advisor_history: nextHistory },
+            updated_at: updatedAt,
+          })
+          .eq("id", studyId)
+      : Promise.resolve(),
+    supabase
+      .from("store_viability_studies")
+      .update({
+        simlab_synthesis: { ...currentSim, advisor_history: nextHistory },
+        updated_at: updatedAt,
+      })
+      .eq("id", studyId),
+  ]);
+}

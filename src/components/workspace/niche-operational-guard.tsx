@@ -210,8 +210,10 @@ export function NicheOperationalGuard({
  };
 
  const suggestions = getSuggestions();
- const targetLabel =
- targetNiche === "gastronomy" ? "Gastronomia" : targetNiche;
+ const allowedNichesLabel = effectiveNiches
+   .map((n) => getNicheSemantics(n).name)
+   .filter(Boolean)
+   .join(" / ");
 
  return (
  <div className="max-w-3xl mx-auto py-12 px-4 space-y-6 animate-in fade-in duration-200">
@@ -227,7 +229,7 @@ export function NicheOperationalGuard({
  </h2>
  <p className="text-xs text-muted-foreground leading-relaxed">
  {toolDescription} Sua empresa (<strong>{store?.name || "sua conta"}</strong>) está
- operando no segmento de <strong>{semantics.name}</strong>.{effectiveNiches.includes("gastronomy") ? " Este módulo é exclusivo para Gastronomia e Salão." : ""}
+ operando no segmento de <strong>{semantics.name}</strong>.{allowedNichesLabel ? ` Este módulo é exclusivo para ${allowedNichesLabel}.` : ""}
  </p>
  </div>
 
@@ -265,7 +267,7 @@ export function NicheOperationalGuard({
 
  <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
  <span>
- Precisa operar com {targetLabel}? Ajuste o segmento da loja nas configurações.
+ Precisa operar com {allowedNichesLabel || toolTitle}? Ajuste o segmento da loja nas configurações.
  </span>
  {allowBypass && (
  <Button

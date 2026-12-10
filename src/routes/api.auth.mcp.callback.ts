@@ -2,17 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { encryptSecret, maskSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
 import { discoverExternalMcpTools, exchangeMcpOAuthCode } from "@/lib/ai/mcp-client";
+import { sanitizeReturnToPath } from "@/lib/auth-return-path";
 
 import type {} from "@tanstack/react-start";
-
-function sanitizeReturnPath(raw: unknown): string {
-  if (typeof raw !== "string") return "/workspace/marketing/anuncios";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\") || trimmed.includes("://")) {
-    return "/workspace/marketing/anuncios";
-  }
-  return trimmed;
-}
 
 /**
  * Callback OAuth 2.1 + PKCE para conectores remotos (incluindo Meta Ads MCP https://mcp.facebook.com/ads).
@@ -40,7 +32,7 @@ export const Route = createFileRoute("/api/auth/mcp/callback")({
           isMetaPreset?: boolean;
         }>(stateRaw);
 
-        const returnTo = sanitizeReturnPath(decoded?.returnTo);
+        const returnTo = sanitizeReturnToPath(decoded?.returnTo);
         const redirectWith = (params: Record<string, string>) => {
           const target = new URL(returnTo, url.origin);
           if (target.origin !== url.origin) {

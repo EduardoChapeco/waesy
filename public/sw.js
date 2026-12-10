@@ -1,4 +1,4 @@
-const CACHE_NAME = "waesy-v6-app-realtime";
+const CACHE_NAME = "waesy-v7-app-realtime";
 const TENANT_RUNTIME_CACHE_PREFIX = "waesy-app-runtime-";
 const STATIC_ASSETS = [
   "/offline.html",
@@ -61,7 +61,6 @@ self.addEventListener("install", (event) => {
       return cache.addAll(STATIC_ASSETS).catch(() => {});
     })
   );
-  self.skipWaiting();
 });
 
 // Permite ativação forçada ou purge seletivo por tenant de cache de mídia via postMessage
@@ -78,6 +77,22 @@ self.addEventListener("message", (event) => {
           .then((cache) => Promise.allSettled(urls.map((u) => cache.add(u))))
       );
     }
+  } else if (event.data.type === "PURGE_ALL_PRIVATE_CACHES") {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((cacheNames) =>
+          Promise.all(
+            cacheNames
+              .filter(
+                (name) =>
+                  name.startsWith(TENANT_RUNTIME_CACHE_PREFIX) ||
+                  name.startsWith("waesy-magazine-offline-")
+              )
+              .map((name) => caches.delete(name))
+          )
+        )
+    );
   } else if (event.data.type === "PURGE_APP_CACHE") {
     const rawTarget = String(event.data.slug || event.data.host || "").trim().toLowerCase();
     const targetCacheName = rawTarget ? `${TENANT_RUNTIME_CACHE_PREFIX}${rawTarget}` : null;
@@ -149,7 +164,10 @@ function isAuthRoute(url) {
 function isAdminRoute(url) {
   return (
     url.pathname.startsWith("/admin") ||
-    url.pathname.startsWith("/workspace")
+    url.pathname.startsWith("/workspace") ||
+    url.pathname.startsWith("/conta") ||
+    url.pathname.startsWith("/painel") ||
+    url.pathname.startsWith("/afiliados")
   );
 }
 

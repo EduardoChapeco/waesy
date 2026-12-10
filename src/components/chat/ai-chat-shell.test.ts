@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveAiPipelineSteps } from "@/services/ai-conversations.functions";
+import { resolveAiPipelineSteps } from "@/lib/ai/legacy-pipeline";
 import type { AIActivityStep } from "./ai-activity-trail";
 import type { ChatArtifactData } from "./chat-artifact-card";
 import { buildArtifactCsv, getArtifactTableRows } from "./ai-chat-shell";

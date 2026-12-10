@@ -607,7 +607,7 @@ export function ExtensionWebStoreModal({
         {/* Body Tabs */}
         <div className="p-6 sm:p-8 space-y-6 max-h-96 overflow-y-auto">
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-6">
-            <TabsList className="grid grid-cols-1 sm:grid-cols-3 w-full h-auto sm:h-11 p-1 bg-muted/60 rounded-xl gap-1">
+            <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 p-1 bg-muted/60 rounded-xl gap-1">
               <TabsTrigger value="overview" className="h-9 text-xs font-semibold cursor-pointer">
                 Visão Geral
               </TabsTrigger>

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { slugifyHotelName } from "@/lib/data/hotels-resorts-catalog";
 import { getRelatedRealTravelOffersFn } from "@/services/travel-catalog.functions";
 import { formatTravelPetsSummary, normalizeTravelPetsList } from "@/lib/tourism/pets";
+import { formatBrDate } from "@/lib/datetime";
 import {
   Bot,
   Building2,
@@ -23,6 +24,7 @@ import {
   Maximize2,
   MessageCircle,
   PawPrint,
+  PhoneCall,
   Plane,
   ShieldAlert,
   ShieldCheck,
@@ -41,6 +43,7 @@ import {
   type CommercialPaymentPreference,
 } from "@/components/tourism/shared/ProposalCommercialPanel";
 import { TourismProposalAiDrawer } from "@/components/tourism/shared/TourismProposalAiDrawer";
+import { ProposalRegulatoryNoticesSection } from "@/components/tourism/shared/ProposalRegulatoryNoticesSection";
 import { ProposalCountdownWidget } from "@/components/tourism/shared/ProposalCountdownWidget";
 import { ProposalMediaCarousel } from "@/components/tourism/shared/ProposalMediaCarousel";
 import type { TravelProposalDTO } from "@/services/travel-proposal.functions";
@@ -77,13 +80,6 @@ import {
   PenaltyMiniTimer,
   type SectionPolicyPayload,
 } from "@/components/turismo/trip-policies-and-penalty-modal";
-
-function formatBrDate(raw?: string | null): string {
-  if (!raw) return "";
-  const match = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
-  return String(raw).trim();
-}
 
 function MediaItemViewer({
   item,
@@ -336,6 +332,7 @@ export function ProposalWebShowcase({
           departure_time: seg.departure_time || undefined,
           arrival_iata: (seg.destination_iata || seg.destination || "---").slice(0, 3).toUpperCase(),
           arrival_city: seg.destination_city || seg.destination || undefined,
+          arrival_date: seg.arrival_date ? formatBrDate(seg.arrival_date) : undefined,
           arrival_time: seg.arrival_time || undefined,
           total_duration: totalDuration,
           stops_count: stopsCount,
@@ -356,7 +353,7 @@ export function ProposalWebShowcase({
   const totalCents =
     Number(proposal.pricing?.total_price_cents ?? (proposal.pricing as any)?.total_cents ?? 0) ||
     Math.round(quoteTotals.total * 100);
-  const currency = "BRL" as const;
+  const currency = (String(proposal.pricing?.currency || "BRL").toUpperCase() || "BRL") as "BRL" | "USD" | "EUR";
   const paxSummary = `${proposal.adults_count || 1} Adulto(s)${proposal.children_count > 0 ? ` + ${proposal.children_count} Criança(s)` : ""}`;
   const dateRangeText =
     proposal.travel_start_date && proposal.travel_end_date
@@ -409,6 +406,10 @@ export function ProposalWebShowcase({
   const commercialNode = (
     <ProposalCommercialPanel
       offer={commercialOffer}
+      currency={currency}
+      taxesCents={Number((proposal.pricing as any)?.taxes_cents ?? proposal.pricing?.boarding_tax_cents ?? 0)}
+      feesCents={Number((proposal.pricing as any)?.fees_cents ?? proposal.pricing?.other_taxes_cents ?? 0)}
+      exchangeRate={(proposal.pricing as any)?.exchange_rate ?? null}
       countdownConfig={webConfig.countdown_config}
       validUntil={proposal.valid_until}
       paxSummary={paxSummary}
@@ -788,32 +789,79 @@ export function ProposalWebShowcase({
       }
 
       case "summary": {
+        const timelineEvents: Array<{ dateLabel: string; title: string; detail: string }> = [];
+        for (const fl of flights) {
+          const dep = fl.departure_date ? formatBrDate(fl.departure_date) : "";
+          const route = `${fl.origin_iata || fl.origin || ""} → ${fl.destination_iata || fl.destination || ""}`;
+          const conns = Array.isArray((fl as any).connection_airports) && (fl as any).connection_airports.length > 0
+            ? ` (via ${(fl as any).connection_airports.join(", ")})`
+            : "";
+          timelineEvents.push({
+            dateLabel: `${dep} ${fl.departure_time || ""}`.trim(),
+            title: `Voo ${route}${conns}`,
+            detail: [fl.airline_name || fl.airline, fl.flight_number].filter(Boolean).join(" · "),
+          });
+        }
+        for (const h of hotels) {
+          timelineEvents.push({
+            dateLabel: h.checkin_date ? formatBrDate(h.checkin_date) : "Check-in",
+            title: `Hospedagem: ${h.hotel_name}`,
+            detail: [h.room_type, h.board_basis, h.checkout_date ? `até ${formatBrDate(h.checkout_date)}` : null].filter(Boolean).join(" · "),
+          });
+        }
+        for (const tr of transfers) {
+          timelineEvents.push({
+            dateLabel: tr.date ? formatBrDate(tr.date) : "Traslado",
+            title: resolveTransferDisplayTitle(tr, 0),
+            detail: [(tr as any).supplier, tr.is_private ? "Privativo" : "Regular"].filter(Boolean).join(" · "),
+          });
+        }
         return (
-          <section key={block.id} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                <MapPin className="size-3.5 text-primary" /> Destino
-              </span>
-              <p className="text-sm font-bold text-foreground break-words">{proposal.destination_city || "A definir"}</p>
+          <section key={block.id} className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                  <MapPin className="size-3.5 text-primary" /> Destino
+                </span>
+                <p className="text-sm font-bold text-foreground break-words">{proposal.destination_city || "A definir"}</p>
+              </div>
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                  <Calendar className="size-3.5 text-primary" /> Período
+                </span>
+                <p className="text-sm font-bold text-foreground">{dateRangeText || "Datas flexíveis"}</p>
+              </div>
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                  <Users className="size-3.5 text-primary" /> Passageiros
+                </span>
+                <p className="text-sm font-bold text-foreground">{paxSummary}</p>
+              </div>
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                  <Building2 className="size-3.5 text-primary" /> Hospedagens
+                </span>
+                <p className="text-sm font-bold text-foreground">{hotels.length} selecionada(s)</p>
+              </div>
             </div>
-            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                <Calendar className="size-3.5 text-primary" /> Período
-              </span>
-              <p className="text-sm font-bold text-foreground">{dateRangeText || "Datas flexíveis"}</p>
-            </div>
-            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                <Users className="size-3.5 text-primary" /> Passageiros
-              </span>
-              <p className="text-sm font-bold text-foreground">{paxSummary}</p>
-            </div>
-            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                <Building2 className="size-3.5 text-primary" /> Hospedagens
-              </span>
-              <p className="text-sm font-bold text-foreground">{hotels.length} selecionada(s)</p>
-            </div>
+            {timelineEvents.length > 0 && (
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-3")}>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Linha do Tempo da Viagem (Porta a Porta)
+                </h3>
+                <div className="space-y-2 border-l-2 border-primary/30 pl-4">
+                  {timelineEvents.map((ev, idx) => (
+                    <div key={idx} className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 text-xs">
+                      <div>
+                        <span className="font-bold text-foreground">{ev.title}</span>
+                        {ev.detail && <span className="text-muted-foreground"> · {ev.detail}</span>}
+                      </div>
+                      {ev.dateLabel && <span className="font-mono text-primary shrink-0">{ev.dateLabel}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         );
       }
@@ -1281,14 +1329,32 @@ export function ProposalWebShowcase({
                       <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
                         {tr.date && <span>Data: {formatBrDate(tr.date)}</span>}
                         {tr.pickup_time && <span>Embarque: {tr.pickup_time}</span>}
+                        {(tr as any).supplier && <span>Operador/Receptivo: {(tr as any).supplier}</span>}
+                        {(tr as any).emergency_phone && <span>Plantão/WhatsApp: {(tr as any).emergency_phone}</span>}
+                        {(tr as any).duration && <span>Duração: {(tr as any).duration}</span>}
+                        {(tr as any).driver_language && <span>Idioma: {(tr as any).driver_language}</span>}
                         {tr.meeting_point && <span>Ponto de Encontro: {tr.meeting_point}</span>}
                         {tr.luggage_notes && <span>Bagagem: {tr.luggage_notes}</span>}
+                        {(tr as any).exclusions && <span>Não inclui: {(tr as any).exclusions}</span>}
                       </div>
 
                       {tr.notes && (
                         <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed pt-1 border-t border-border/60">
                           {tr.notes}
                         </p>
+                      )}
+                      {(tr as any).emergency_phone && (
+                        <div className="pt-2">
+                          <a
+                            href={`https://wa.me/${String((tr as any).emergency_phone).replace(/\D/g, "")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-2 h-11 px-4 rounded-lg border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground"
+                          >
+                            <PhoneCall className="size-3.5 text-primary" />
+                            <span>WhatsApp do Receptivo ({(tr as any).emergency_phone})</span>
+                          </a>
+                        </div>
                       )}
                     </div>
 
@@ -1305,6 +1371,123 @@ export function ProposalWebShowcase({
                   </div>
                 );
               })}
+            </div>
+          </section>
+        );
+      }
+
+      case "bus_segments": {
+        const buses = Array.isArray((proposal as any).bus_segments) ? (proposal as any).bus_segments : [];
+        if (buses.length === 0) return null;
+        return (
+          <section key={block.id} className="space-y-4">
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <Car className="size-5 text-primary" />
+              <span>{block.title || "Transporte Rodoviário"}</span>
+            </h2>
+            <div className="space-y-3">
+              {buses.map((b: any, idx: number) => (
+                <div key={b.id || idx} style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-2")}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-foreground">{b.origin} → {b.destination}</p>
+                    {b.company && <Badge variant="outline" className="text-xs">{b.company}{b.seat_class ? ` · ${b.seat_class}` : ""}</Badge>}
+                  </div>
+                  <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+                    {b.departure_date && <span>Saída: {formatBrDate(b.departure_date)} {b.departure_time || ""}</span>}
+                    {b.boarding_point && <span>Embarque: {b.boarding_point}</span>}
+                  </div>
+                  {b.notes && <p className="text-xs text-muted-foreground whitespace-pre-line">{b.notes}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      }
+
+      case "tickets": {
+        const tickets = Array.isArray((proposal as any).tickets) ? (proposal as any).tickets : [];
+        if (tickets.length === 0) return null;
+        return (
+          <section key={block.id} className="space-y-4">
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <Compass className="size-5 text-primary" />
+              <span>{block.title || "Ingressos e Atrações"}</span>
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {tickets.map((tkt: any, idx: number) => (
+                <div key={tkt.id || idx} style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-2")}>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-bold text-foreground">{tkt.title}</h3>
+                    <Badge variant="secondary" className="text-2xs shrink-0">{tkt.included !== false ? "Incluso" : "Opcional"}</Badge>
+                  </div>
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    {tkt.venue && <p>Local: {tkt.venue}</p>}
+                    {tkt.ticket_type && <p>Tipo: {tkt.ticket_type}</p>}
+                    {tkt.date && <p>Data: {formatBrDate(tkt.date)}</p>}
+                  </div>
+                  {tkt.notes && <p className="text-xs text-muted-foreground whitespace-pre-line">{tkt.notes}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      }
+
+      case "insurances": {
+        const insurances = Array.isArray((proposal as any).insurances) ? (proposal as any).insurances : [];
+        if (insurances.length === 0) return null;
+        return (
+          <section key={block.id} className="space-y-4">
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <ShieldCheck className="size-5 text-primary" />
+              <span>{block.title || "Seguro Viagem"}</span>
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {insurances.map((ins: any, idx: number) => (
+                <div key={ins.id || idx} style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-2")}>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-bold text-foreground">{ins.provider} · {ins.plan_name}</h3>
+                    <Badge variant="secondary" className="text-2xs shrink-0">{ins.included !== false ? "Incluso" : "Opcional"}</Badge>
+                  </div>
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    {ins.coverage_medical && <p>Despesas Médicas: {ins.coverage_medical}</p>}
+                    {ins.coverage_baggage && <p>Bagagem: {ins.coverage_baggage}</p>}
+                    {(ins.start_date || ins.end_date) && (
+                      <p>Vigência: {formatBrDate(ins.start_date)} até {formatBrDate(ins.end_date)}</p>
+                    )}
+                  </div>
+                  {ins.notes && <p className="text-xs text-muted-foreground whitespace-pre-line">{ins.notes}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      }
+
+      case "car_rentals": {
+        const cars = Array.isArray((proposal as any).car_rentals) ? (proposal as any).car_rentals : [];
+        if (cars.length === 0) return null;
+        return (
+          <section key={block.id} className="space-y-4">
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <Car className="size-5 text-primary" />
+              <span>{block.title || "Locação de Veículos"}</span>
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {cars.map((car: any, idx: number) => (
+                <div key={car.id || idx} style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-2")}>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-bold text-foreground">{car.company} · {car.category}</h3>
+                    <Badge variant="secondary" className="text-2xs shrink-0">{car.included !== false ? "Incluso" : "Opcional"}</Badge>
+                  </div>
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    {car.vehicle_model && <p>Modelo: {car.vehicle_model}</p>}
+                    {car.pickup_location && <p>Retirada: {car.pickup_location}</p>}
+                    {car.protection_included && <p>Proteções: {car.protection_included}</p>}
+                  </div>
+                  {car.notes && <p className="text-xs text-muted-foreground whitespace-pre-line">{car.notes}</p>}
+                </div>
+              ))}
             </div>
           </section>
         );
@@ -1586,7 +1769,12 @@ export function ProposalWebShowcase({
       }
 
       case "pricing": {
-        if (!Array.isArray(quoteTotals.roomsBreakdown) || quoteTotals.roomsBreakdown.length === 0) return null;
+        const hasRooms = Array.isArray(quoteTotals.roomsBreakdown) && quoteTotals.roomsBreakdown.length > 0;
+        const pTaxes = Number((proposal.pricing as any)?.taxes_cents ?? proposal.pricing?.boarding_tax_cents ?? 0);
+        const pFees = Number((proposal.pricing as any)?.fees_cents ?? proposal.pricing?.other_taxes_cents ?? 0);
+        const pBase = Number(proposal.pricing?.base_price_cents ?? 0);
+        const pExRate = (proposal.pricing as any)?.exchange_rate;
+        if (!hasRooms && totalCents <= 0 && pTaxes <= 0 && pFees <= 0) return null;
         return (
           <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
@@ -1598,26 +1786,56 @@ export function ProposalWebShowcase({
                 {formatMoney(totalCents, currency)}
               </span>
             </div>
-            <div
-              className={cn(
-                "grid grid-cols-1 gap-3",
-                quoteTotals.roomsBreakdown.length > 1 && "sm:grid-cols-2",
-              )}
-            >
-              {quoteTotals.roomsBreakdown.map((rm) => (
-                <div key={rm.id} style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3 flex items-center justify-between gap-2")}>
-                  <div>
-                    <p className="text-xs font-bold text-foreground">{rm.label}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {rm.adults} Adulto(s){rm.children > 0 ? ` + ${rm.children} Criança(s)` : ""}
+            {(pBase > 0 || pTaxes > 0 || pFees > 0 || pExRate) && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {pBase > 0 && (
+                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
+                    <p className="text-muted-foreground">Tarifa</p>
+                    <p className="font-bold font-mono text-foreground">{formatMoney(pBase, currency)}</p>
+                  </div>
+                )}
+                {pTaxes > 0 && (
+                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
+                    <p className="text-muted-foreground">Taxas</p>
+                    <p className="font-bold font-mono text-foreground">{formatMoney(pTaxes, currency)}</p>
+                  </div>
+                )}
+                {pFees > 0 && (
+                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
+                    <p className="text-muted-foreground">Impostos</p>
+                    <p className="font-bold font-mono text-foreground">{formatMoney(pFees, currency)}</p>
+                  </div>
+                )}
+                {pExRate && (
+                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
+                    <p className="text-muted-foreground">Câmbio ref.</p>
+                    <p className="font-bold font-mono text-foreground">R$ {Number(pExRate).toFixed(2).replace(".", ",")}</p>
+                  </div>
+                )}
+              </div>
+            )}
+            {hasRooms && (
+              <div
+                className={cn(
+                  "grid grid-cols-1 gap-3",
+                  quoteTotals.roomsBreakdown.length > 1 && "sm:grid-cols-2",
+                )}
+              >
+                {quoteTotals.roomsBreakdown.map((rm) => (
+                  <div key={rm.id} style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3 flex items-center justify-between gap-2")}>
+                    <div>
+                      <p className="text-xs font-bold text-foreground">{rm.label}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {rm.adults} Adulto(s){rm.children > 0 ? ` + ${rm.children} Criança(s)` : ""}
+                      </p>
+                    </div>
+                    <p className="text-sm font-bold font-mono text-foreground">
+                      {formatMoney(Math.round(rm.totalReais * 100), currency)}
                     </p>
                   </div>
-                  <p className="text-sm font-bold font-mono text-foreground">
-                    {formatMoney(Math.round(rm.totalReais * 100), currency)}
-                  </p>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
         );
       }
@@ -1780,6 +1998,9 @@ export function ProposalWebShowcase({
             pol?.hotel_policies ||
             pol?.air_policies ||
             pol?.transfer_tour_policies ||
+            (pol as any)?.car_rental_policies ||
+            (pol as any)?.local_hotel_fees ||
+            (pol as any)?.minor_travel_policy ||
             pol?.cancellation_rules ||
             pol?.baggage_rules ||
             pol?.documentation_rules ||
@@ -1791,8 +2012,11 @@ export function ProposalWebShowcase({
           { id: "doc", label: "Políticas da Agência", text: pol?.agency_policies },
           { id: "gen", label: "Políticas Gerais", text: pol?.general_policies },
           { id: "hotel", label: "Políticas do Hotel", text: pol?.hotel_policies },
+          { id: "local_fees", label: "Taxas Locais de Hospedagem", text: (pol as any)?.local_hotel_fees },
           { id: "air", label: "Regras Tarifárias Aéreas", text: pol?.air_policies },
           { id: "trf", label: "Transfers e Passeios", text: pol?.transfer_tour_policies },
+          { id: "car", label: "Locação de Veículos", text: (pol as any)?.car_rental_policies },
+          { id: "minor", label: "Viagem com Menores", text: (pol as any)?.minor_travel_policy },
           { id: "cancel", label: "Cancelamento e Remarcação", text: pol?.cancellation_rules },
           { id: "bag", label: "Bagagem", text: pol?.baggage_rules },
           { id: "docs", label: "Documentação e Vistos", text: pol?.documentation_rules },
@@ -2050,6 +2274,34 @@ export function ProposalWebShowcase({
             {commercialNode}
           </div>
           {nonHeroBlocks.map((block) => renderBlock(block))}
+          {!proposal.custom_fields?.hide_regulatory_notices && (
+            <ProposalRegulatoryNoticesSection
+              destination={
+                [proposal.destination, proposal.destination_city, proposal.title]
+                  .filter(Boolean)
+                  .join(" ") || null
+              }
+              flights={flights as any[]}
+              paxCount={Math.max(1, (proposal.adults_count || 1) + (proposal.children_count || 0))}
+              stayDays={
+                proposal.travel_start_date && proposal.travel_end_date
+                  ? Math.max(
+                      1,
+                      Math.round(
+                        (new Date(proposal.travel_end_date).getTime() -
+                          new Date(proposal.travel_start_date).getTime()) /
+                          (1000 * 60 * 60 * 24),
+                      ),
+                    )
+                  : 7
+              }
+              departureDate={proposal.travel_start_date || null}
+              overrides={proposal.custom_fields?.regulatory_overrides || null}
+              customNote={proposal.custom_fields?.regulatory_custom_note || null}
+              surfaceCardStyle={surface.cardStyle}
+              surfaceCardClassName={surface.cardClassName}
+            />
+          )}
           {supplementarySlot}
           {ctaBlocks.map((block) => renderBlock(block))}
         </div>

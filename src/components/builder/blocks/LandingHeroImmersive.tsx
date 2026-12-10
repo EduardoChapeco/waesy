@@ -34,6 +34,7 @@ export interface LandingHeroImmersiveProps {
   styling?: OmniBlockStyling;
   isEditing?: boolean;
   className?: string;
+  fallbackVisual?: React.ReactNode;
 }
 
 export const LandingHeroImmersive: React.FC<LandingHeroImmersiveProps> = ({
@@ -42,6 +43,7 @@ export const LandingHeroImmersive: React.FC<LandingHeroImmersiveProps> = ({
   styling,
   isEditing = false,
   className = "",
+  fallbackVisual,
 }) => {
   const { isMobile } = useEffectiveViewport();
   const sectionStyle = getSectionStyle(styling, isMobile);
@@ -49,9 +51,98 @@ export const LandingHeroImmersive: React.FC<LandingHeroImmersiveProps> = ({
   const desktopImg = data?.desktopImageUrl || null;
   const mobileImg = data?.mobileImageUrl || desktopImg;
   const activeImg = isMobile ? mobileImg : desktopImg;
+  const hasMedia = Boolean(data?.videoUrl || activeImg);
   const primaryHref = getSafeBuilderHref(data?.primaryCtaHref || "#") || "#";
   const secondaryHref = data?.secondaryCtaHref ? getSafeBuilderHref(data.secondaryCtaHref) : null;
   const topHref = data?.topActionHref ? getSafeBuilderHref(data.topActionHref) : null;
+
+  if (!hasMedia && fallbackVisual) {
+    return (
+      <section
+        id={id}
+        style={sectionStyle.style}
+        className={cn(
+          "relative w-full overflow-hidden bg-muted/35 text-foreground border-b border-border/60",
+          sectionStyle.className,
+          className,
+        )}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-12 sm:py-14 space-y-8">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              {data?.logoUrl ? (
+                <img
+                  src={data.logoUrl}
+                  alt={data.brandName || "Logo"}
+                  className="h-8 w-auto max-w-32 object-contain"
+                />
+              ) : null}
+              {data?.badgeText && (
+                <span className="inline-flex items-center rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold text-primary">
+                  {data.badgeText}
+                </span>
+              )}
+            </div>
+
+            {data?.topActionLabel && topHref && (
+              <Button
+                asChild
+                variant="outline"
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold"
+              >
+                <a href={topHref}>{data.topActionLabel}</a>
+              </Button>
+            )}
+          </div>
+
+          <div className={cn("grid gap-8 lg:gap-12 items-center", isMobile ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-12")}>
+            <div className={cn("space-y-6", !isMobile && "lg:col-span-6")}>
+              <div className="space-y-4">
+                <h1
+                  className={cn(
+                    "font-bold tracking-tight text-foreground leading-tight text-balance",
+                    isMobile ? "text-3xl" : "text-3xl sm:text-5xl",
+                  )}
+                >
+                  {data?.title || "Sua operação completa em um só lugar"}
+                </h1>
+                {data?.subtitle && (
+                  <p className="text-sm sm:text-base text-muted-foreground leading-relaxed max-w-xl">
+                    {data.subtitle}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {data?.primaryCtaLabel && (
+                  <Button
+                    asChild
+                    className={cn("h-11 min-h-11 px-6 rounded-xl text-xs font-semibold gap-2", isMobile && "w-full")}
+                  >
+                    <a href={primaryHref}>
+                      <span>{data.primaryCtaLabel}</span>
+                      <ArrowRight className="size-4" />
+                    </a>
+                  </Button>
+                )}
+                {data?.secondaryCtaLabel && secondaryHref && (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className={cn("h-11 min-h-11 px-5 rounded-xl text-xs font-semibold", isMobile && "w-full")}
+                  >
+                    <a href={secondaryHref}>{data.secondaryCtaLabel}</a>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className={cn(!isMobile && "lg:col-span-6")}>{fallbackVisual}</div>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (variant === "rounded_card") {
     return (

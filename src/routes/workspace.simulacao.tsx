@@ -24,6 +24,7 @@ import {
   getSimLabStatus,
   MUNICIPALITY_DEMOGRAPHIC_PRESETS,
 } from "@/services/simlab.functions";
+import { UNIFIED_NICHE_SPECS } from "@/lib/niches/niche-ssot";
 import { getStoreSettings } from "@/services/store.functions";
 import { getUserSession } from "@/services/auth.functions";
 import {
@@ -87,12 +88,10 @@ export const Route = createFileRoute("/workspace/simulacao")({
 
 const NICHES = [
   { id: "all", label: "Todos" },
-  { id: "eventos", label: "Eventos e Festas" },
-  { id: "gastronomia", label: "Gastronomia" },
-  { id: "moda", label: "Moda e Varejo" },
-  { id: "turismo", label: "Turismo e Viagens" },
-  { id: "servicos", label: "Serviços Locais" },
-  { id: "classificados", label: "Classificados P2P" },
+  ...Object.values(UNIFIED_NICHE_SPECS).map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+  })),
 ] as const;
 
 const MUNICIPALITY_OPTIONS = Object.keys(MUNICIPALITY_DEMOGRAPHIC_PRESETS);

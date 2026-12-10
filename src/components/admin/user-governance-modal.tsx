@@ -99,7 +99,7 @@ export function UserGovernanceModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-screen overflow-y-auto">
+      <DialogContent className="max-w-xl max-h-dvh overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base font-bold">
             <ShieldCheck className="size-5 text-primary" />

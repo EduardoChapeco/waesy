@@ -175,7 +175,7 @@ function GrowthValuationDashboard() {
 
       {/* Tabs Principais */}
       <Tabs defaultValue="overview" className="w-full space-y-6">
-        <TabsList className="grid grid-cols-2 md:grid-cols-4 h-auto p-1 bg-muted/60 rounded-lg">
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 p-1 bg-muted/60 rounded-lg gap-1">
           <TabsTrigger value="overview" className="gap-2 py-3 text-xs sm:text-sm">
             <Target className="w-4 h-4" />
             Metas vs Realidade

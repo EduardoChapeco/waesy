@@ -122,11 +122,13 @@ function CarRentalDetailPage() {
                 <span className="text-xs text-muted-foreground font-semibold">Km Livre • Seguro Incluso</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                {car?.title || "Veículo Econômico 1.0 (Com Ar)"}
+                {car?.title || "Veículo sob consulta"}
               </h1>
-              <p className="text-xs text-muted-foreground">
-                {car?.subtitle || "Chevrolet Onix, Hyundai HB20 ou similar"}
-              </p>
+              {car?.subtitle && (
+                <p className="text-xs text-muted-foreground">
+                  {car.subtitle}
+                </p>
+              )}
             </div>
 
             <div className="text-right">

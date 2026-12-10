@@ -62,13 +62,16 @@ export const OperatorFlightItemSchema = z.object({
       z.object({
         from_iata: z.string().optional(),
         from_city: z.string().optional(),
+        departure_date: z.string().optional(),
         departure_time: z.string().optional(),
         to_iata: z.string().optional(),
         to_city: z.string().optional(),
+        arrival_date: z.string().optional(),
         arrival_time: z.string().optional(),
         duration_text: z.string().optional(),
         airline: z.string().optional(),
         flight_number: z.string().optional(),
+        cabin_class: z.string().optional(),
         layover_duration_after: z.string().optional(),
         layover_notes: z.string().optional(),
       }),
@@ -103,7 +106,93 @@ export const OperatorTransferItemSchema = z.object({
   date: z.string().optional(),
   included: z.boolean().optional(),
   price_cents: z.coerce.number().optional().default(0),
+  supplier: z.string().optional().nullable(),
+  emergency_phone: z.string().optional().nullable(),
+  duration: z.string().optional().nullable(),
+  exclusions: z.string().optional().nullable(),
+  driver_language: z.string().optional().nullable(),
+  meeting_point: z.string().optional().nullable(),
+  luggage_notes: z.string().optional().nullable(),
   notes: z.string().optional(),
+});
+
+export const OperatorTicketItemSchema = z.object({
+  id: z.string().optional(),
+  title: z.string(),
+  venue: z.string().optional().nullable(),
+  ticket_type: z.string().optional().nullable(),
+  date: z.string().optional().nullable(),
+  valid_until: z.string().optional().nullable(),
+  quantity: z.coerce.number().int().optional().nullable(),
+  included: z.boolean().optional().default(true),
+  price_cents: z.coerce.number().optional().default(0),
+  description: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
+
+export const OperatorInsuranceItemSchema = z.object({
+  id: z.string().optional(),
+  provider: z.string(),
+  plan_name: z.string(),
+  coverage_medical: z.string().optional().nullable(),
+  coverage_baggage: z.string().optional().nullable(),
+  start_date: z.string().optional().nullable(),
+  end_date: z.string().optional().nullable(),
+  travelers_count: z.coerce.number().int().optional().nullable(),
+  included: z.boolean().optional().default(true),
+  price_cents: z.coerce.number().optional().default(0),
+  policy_number: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
+
+export const OperatorCarRentalItemSchema = z.object({
+  id: z.string().optional(),
+  company: z.string(),
+  category: z.string(),
+  vehicle_model: z.string().optional().nullable(),
+  pickup_location: z.string().optional().nullable(),
+  dropoff_location: z.string().optional().nullable(),
+  pickup_date: z.string().optional().nullable(),
+  dropoff_date: z.string().optional().nullable(),
+  pickup_time: z.string().optional().nullable(),
+  dropoff_time: z.string().optional().nullable(),
+  protection_included: z.string().optional().nullable(),
+  included: z.boolean().optional().default(true),
+  price_cents: z.coerce.number().optional().default(0),
+  notes: z.string().optional().nullable(),
+});
+
+export const OperatorBusSegmentItemSchema = z.object({
+  id: z.string().optional(),
+  company: z.string(),
+  seat_class: z.string().optional().nullable(),
+  origin: z.string(),
+  destination: z.string(),
+  departure_date: z.string().optional().nullable(),
+  departure_time: z.string().optional().nullable(),
+  arrival_date: z.string().optional().nullable(),
+  arrival_time: z.string().optional().nullable(),
+  boarding_point: z.string().optional().nullable(),
+  dropoff_point: z.string().optional().nullable(),
+  included: z.boolean().optional().default(true),
+  price_cents: z.coerce.number().optional().default(0),
+  notes: z.string().optional().nullable(),
+});
+
+export const OperatorCruiseItemSchema = z.object({
+  id: z.string().optional(),
+  ship_name: z.string(),
+  company: z.string().optional().nullable(),
+  cabin_category: z.string().optional().nullable(),
+  departure_port: z.string().optional().nullable(),
+  arrival_port: z.string().optional().nullable(),
+  departure_date: z.string().optional().nullable(),
+  return_date: z.string().optional().nullable(),
+  duration_nights: z.coerce.number().int().optional().nullable(),
+  board_basis: z.string().optional().nullable(),
+  route_summary: z.string().optional().nullable(),
+  price_cents: z.coerce.number().optional().default(0),
+  notes: z.string().optional().nullable(),
 });
 
 export const OperatorTourItemSchema = z.object({
@@ -138,6 +227,8 @@ export const OperatorQuoteExtractionResultSchema = z.object({
   client_document: z.string().optional().nullable(),
   operator_name: z.string().optional().nullable(),
   quote_reference_number: z.string().optional().nullable(),
+  agency_name: z.string().optional().nullable(),
+  consultant_name: z.string().optional().nullable(),
   origin: z.string().optional().nullable(),
   destination: z.string().optional().default("Destino a definir"),
   travel_start: z.string().optional().nullable(),
@@ -149,14 +240,34 @@ export const OperatorQuoteExtractionResultSchema = z.object({
   flights: z.array(OperatorFlightItemSchema).optional().nullable(),
   hotels: z.array(OperatorHotelItemSchema).optional().nullable(),
   transfers: z.array(z.union([z.string(), OperatorTransferItemSchema])).optional().nullable(),
+  bus_segments: z.array(OperatorBusSegmentItemSchema).optional().nullable(),
+  cruises: z.array(OperatorCruiseItemSchema).optional().nullable(),
   tours: z.array(z.union([z.string(), OperatorTourItemSchema])).optional().nullable(),
+  tickets: z.array(OperatorTicketItemSchema).optional().nullable(),
+  insurances: z.array(OperatorInsuranceItemSchema).optional().nullable(),
+  car_rentals: z.array(OperatorCarRentalItemSchema).optional().nullable(),
   inclusions: z.array(z.string()).optional().nullable(),
   exclusions: z.array(z.string()).optional().nullable(),
   taxes_cents: z.coerce.number().int().optional().nullable(),
+  fees_cents: z.coerce.number().int().optional().nullable(),
   products_subtotal_cents: z.coerce.number().int().optional().nullable(),
   gross_price_cents: z.coerce.number().int().optional().nullable(),
   operator_net_cents: z.coerce.number().int().optional().nullable(),
   suggested_commission_cents: z.coerce.number().int().optional().nullable(),
+  exchange_rate: z.coerce.number().optional().nullable(),
+  exchange_rate_date: z.string().optional().nullable(),
+  payment_options: z
+    .array(
+      z.object({
+        method: z.string(),
+        max_installments: z.coerce.number().int().optional().nullable(),
+        min_installment_cents: z.coerce.number().int().optional().nullable(),
+        has_interest: z.boolean().optional().nullable(),
+        notes: z.string().optional().nullable(),
+      }),
+    )
+    .optional()
+    .nullable(),
   max_installments: z.coerce.number().int().optional().nullable(),
   installment_cents: z.coerce.number().int().optional().nullable(),
   has_downpayment: z.boolean().optional().nullable(),
@@ -259,32 +370,32 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - adults_count: Quantidade de adultos
    - children_count: Quantidade de crianças
    - children_ages: Array de números com as idades das crianças (ex: [4, 8])
-7. Extraia os voos com precisão:
-   - Direção do trecho: "leg": "ida" | "volta" e "type": "outbound" | "return"
-   - Cia aérea (GOL, LATAM, Azul, TAP, Copa, etc.)
-   - Número do voo, origem (IATA e cidade), destino (IATA e cidade)
-   - Datas e horários de partida/chegada
-   - Paradas / Conexões: "stops_count" e "connections_count" (0 para voo direto, 1 para 1 parada, etc.)
-   - Aeroportos de conexão em "connection_airports" (array de IATAs, ex: ["GRU"] ou ["VCP", "REC"])
-   - Tempo de conexão/espera em "connection_wait" (ex: "2h 15m") e "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "2h 15m" }]
-   - Duração total do trecho em "total_duration" (ex: "6h 40m")
-   - Se o documento detalhar as pernas separadas (ex: XAP->GRU e GRU->MCZ), preencha "legs" com cada perna e "layover_duration_after"
-   - Bagagem inclusa (se mala despachada 23kg ou apenas mão 10kg)
-8. Extraia TODOS os hotéis/resorts listados (mesmo que haja 2 ou 3 hospedagens na mesma viagem, cada uma com suas datas de check-in/check-out, cidade, categoria do quarto, regime e price_cents individual).
-9. Extraia TODOS os traslados/serviços terrestres como objetos individuais (NUNCA descarte nenhum trecho ou serviço adicional como Cadeirinha para Crianças, Transfer 4x4 ou Intermunicipal):
-   - "name": nome completo descritivo do traslado/serviço (ex: "Transfer Aeroporto Fortaleza / Hotel", "Transfer Fortaleza / Jericoacoara 4x4", "Serviço Cadeirinha para Crianças").
-   - "kind": "arrival" | "departure" | "round_trip" | "intercity" | "service" | "bus".
-   - "vehicle_type": tipo real do veículo ("Transfer Regular", "Veículo 4x4", "Van Executiva", "Ônibus Leito DD", etc.). Se o documento não especificar veículo privativo, use "Transfer Regular".
-   - "is_private": boolean. O PADRÃO DAS OPERADORAS É REGULAR/COMPARTILHADO (false). Defina is_private = false por padrão e só marque true quando o documento disser EXPLICITAMENTE "privativo", "privado", "exclusivo", "particular" ou "VIP". Termos como "van", "4x4", "executivo" ou "in/out" sozinhos NÃO significam privativo.
-   - "date": YYYY-MM-DD se houver data.
-   - "price_cents": valor individual em centavos (ex: BRL 243,06 -> 24306). Se um traslado tiver "+ Passeio City Tour ...", separe o passeio também no array "tours"!
-10. Extraia TODOS os passeios, ingressos e experiências listados em "tours" como objetos estruturados (title, date em YYYY-MM-DD se informada, duration se houver, included: true, price_cents em centavos).
-11. Se o documento contiver roteiro dia a dia ou circuito multi-cidades ("Dia 1...", "Dia 2...", etc.), extraia TANTO as linhas em "raw_itinerary_lines" QUANTO o array estruturado "itinerary_days" com:
-    - "day_number" (1, 2, 3...), "date" (YYYY-MM-DD se houver), "city" (cidade principal do dia), "title" (título curto do dia), "description" (descrição completa das atividades, deslocamentos e visitas), "hotel_name" (hotel de pernoite naquele dia, se houver), "overnight_city" (cidade de pernoite), "included_meals" (ex: ["Café da manhã", "Jantar"]), "transfers" (traslados do dia) e "activities" (passeios/visitas do dia).
-12. Extraia a composição financeira completa (todos valores em centavos inteiros: R$ 243,06 -> 24306; R$ 10.491,33 -> 1049133):
-   - products_subtotal_cents (Tarifa/Produtos), taxes_cents (Impostos e taxas), gross_price_cents (Total com taxas),
-   - operator_net_cents (valor líquido operadora se houver), suggested_commission_cents,
-   - has_downpayment, downpayment_pct, downpayment_cents, first_installment_due, max_installments, card_installments, boleto_installments, pix_discount_pct.
+7. Extraia os voos com precisão TOTAL (NUNCA omita conexões):
+   - Agrupe as pernas da IDA em 1 objeto ("leg": "ida", "type": "outbound", origin_iata = primeiro aeroporto, destination_iata = destino final, departure_date/departure_time da 1ª perna, arrival_date/arrival_time da última perna) e as pernas da VOLTA em 1 objeto ("leg": "volta", "type": "return").
+   - SEMPRE preencha "legs" com TODAS as pernas individuais (ex: XAP->GRU, GRU->LIM, LIM->PUJ), incluindo "from_iata", "from_city", "departure_date" (YYYY-MM-DD), "departure_time", "to_iata", "to_city", "arrival_date" (YYYY-MM-DD), "arrival_time", "airline", "flight_number", "cabin_class" e "layover_duration_after".
+   - Paradas / Conexões: "stops_count" e "connections_count" (= legs.length - 1), "connection_airports" (array de IATAs intermediários, ex: ["GRU", "LIM"]), "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "8h 15m" }].
+   - Bagagem inclusa (ex: "sem bagagem", "1x Mala de mão 10kg", "1x Despachada 23kg").
+8. Extraia TODOS os hotéis/resorts listados (mesmo que haja 2 ou 3 hospedagens na mesma viagem, cada uma com suas datas exatas de check-in/check-out, cidade, ENDEREÇO COMPLETO em "address", categoria do quarto em "room_category", regime em "meal_plan", "nights_count", "stars" e "price_cents").
+9. Extraia TODOS os traslados/serviços terrestres em "transfers" preservando 100% das observações (inclusive blocos longos de páginas seguintes):
+   - "name": nome completo descritivo do traslado/serviço.
+   - "kind": "arrival" | "departure" | "round_trip" | "intercity" | "service".
+   - "vehicle_type": tipo real do veículo ("Transfer Regular", "Veículo 4x4", "Van Executiva", etc.). Se o documento não especificar privativo, use "Transfer Regular" e "is_private": false.
+   - "supplier": fornecedor/receptivo local (ex: "Otium International"), "emergency_phone": WhatsApp/telefone de emergência (ex: "+1 809 696-9397"), "duration": duração estimada (ex: "Aproximadamente 01 hora cada trecho"), "driver_language": idioma (ex: "espanhol"), "luggage_notes": franquia de malas no transfer, "meeting_point": instruções de encontro ao chegar no aeroporto, "exclusions": o que não inclui (ex: "Não inclui manejo de malas e gorjeta ao motorista"), e "notes": TODAS as observações completas e avisos importantes do transfer sem resumir nem cortar.
+10. SEPARE CORRETAMENTE CADA TIPO DE SERVIÇO (NUNCA MISTURE):
+   - "tours": SOMENTE passeios, excursões guiadas e experiências (title, date, duration, included, price_cents, notes).
+   - "tickets": SOMENTE ingressos de parques, museus, shows e atrações (title, venue, ticket_type, date, quantity, included, price_cents, notes).
+   - "insurances": SOMENTE seguros viagem (provider, plan_name, coverage_medical, coverage_baggage, start_date, end_date, travelers_count, included, price_cents, policy_number, notes).
+   - "car_rentals": SOMENTE locação de carros (company, category, vehicle_model, pickup_location, dropoff_location, pickup_date, dropoff_date, protection_included, price_cents, notes).
+   - "bus_segments": SOMENTE transporte rodoviário/ônibus (company, seat_class, origin, destination, departure_date, departure_time, arrival_date, arrival_time, boarding_point, price_cents, notes).
+   - "cruises": SOMENTE cruzeiros marítimos (ship_name, company, cabin_category, departure_port, arrival_port, departure_date, return_date, duration_nights, board_basis, route_summary, price_cents, notes).
+11. Se o documento contiver roteiro dia a dia ou circuito multi-cidades ("Dia 1...", "Dia 2...", etc.), extraia TANTO as linhas em "raw_itinerary_lines" QUANTO o array estruturado "itinerary_days".
+12. Extraia a composição financeira completa (todos valores em centavos inteiros: R$ 243,06 -> 24306; R$ 33.565,86 -> 3356586):
+   - products_subtotal_cents (Tarifa), taxes_cents (Taxas), fees_cents (Impostos), gross_price_cents (Total com taxas e impostos),
+   - exchange_rate (câmbio numérico, ex: 5.82) e exchange_rate_date (YYYY-MM-DD),
+   - agency_name e consultant_name (consultor/vendedor da agência, se constar),
+   - operator_net_cents, suggested_commission_cents,
+   - card_installments (SOMENTE parcelas no cartão de crédito, ex: 15), boleto_installments (SOMENTE se boleto constar explicitamente), max_installments, has_downpayment, downpayment_pct, downpayment_cents, first_installment_due, pix_discount_pct,
+   - payment_options: lista detalhada por forma de pagamento (ex: [{ method: "Cartão de Crédito", max_installments: 15, min_installment_cents: 8000, has_interest: false, notes: "Em até 15 parcelas sem juros" }, ...]).
 13. Extraia POLÍTICAS ISOLADAS POR FORNECEDOR E PRAZOS DE MULTA (CRÍTICO):
    - "hotel_policies": check-in/out, early check-in/late check-out com valores, alteração de nomes, tarifa não reembolsável, política de crianças no hotel e cancelamento por alta/baixa temporada.
    - "air_policies": traduza tokens GDS como CHANGE_PDE_TRUE_BRL_400_0 ("Alteração R$ 400,00") e REFUND_PDE_TRUE_PERCENT_90 ("Retenção de 90%"), regra 24h ANAC, bagagem real (ex: "SEM BAGAGEM"), churning e fake names.
@@ -474,8 +585,63 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       }
     }
 
-    // Tentativa Multimodal: se ainda não obteve resultado e há arquivo presente
-    if (!rawJson && hasFile) {
+    // Verifica se o JSON text-only ficou estruturalmente incompleto em relação ao documento (ex: PDF tabular sem voos ou sem total)
+    const textLooksAviation = /\b(?:a[ée]reo|voo|iata|embarque|desembarque|\([A-Z]{3}\))\b/i.test(effectiveText);
+    const textLooksHotel = /\b(?:hotel|resort|pousada|hospedagem|check-?in)\b/i.test(effectiveText);
+    const textLooksTransfer = /\b(?:traslado|transfer|receptivo)\b/i.test(effectiveText);
+    const textHasMoney = /\b(?:R\$|BRL|US\$|USD)\s*[\d.,]+/i.test(effectiveText);
+    const rawGrossCents = Number(rawJson?.gross_price_cents || 0);
+    const rawHotelsArePlaceholder =
+      !Array.isArray(rawJson?.hotels) ||
+      rawJson.hotels.length === 0 ||
+      rawJson.hotels.every((h: any) =>
+        !h?.hotel_name ||
+        /^(?:n[ãa]o\s+especificad[oa]|n[ãa]o\s+informad[oa]|hotel\s+a\s+definir|a\s+definir)$/i.test(
+          String(h.hotel_name).trim(),
+        ),
+      );
+    const textResultIncomplete = Boolean(
+      rawJson &&
+        ((textLooksAviation && (!Array.isArray(rawJson.flights) || rawJson.flights.length === 0)) ||
+          (textLooksHotel && rawHotelsArePlaceholder) ||
+          (textLooksTransfer && (!Array.isArray(rawJson.transfers) || rawJson.transfers.length === 0)) ||
+          !rawJson.origin ||
+          !rawJson.travel_start ||
+          !rawJson.travel_end ||
+          (textHasMoney && rawGrossCents <= 0 && !rawJson.total && !rawJson.valor_total)),
+    );
+
+    const mergeOcrPayloads = (baseObj: Record<string, any> | null, incomingObj: Record<string, any>): Record<string, any> => {
+      if (!baseObj) return incomingObj;
+      const merged: Record<string, any> = { ...baseObj };
+      const isPlaceholderStr = (val: unknown) =>
+        typeof val === "string" &&
+        /^(?:n[ãa]o\s+especificad[oa]|n[ãa]o\s+informad[oa]|hotel\s+a\s+definir|destino\s+a\s+definir|a\s+definir)$/i.test(
+          val.trim(),
+        );
+      for (const [key, val] of Object.entries(incomingObj)) {
+        if (val === undefined || val === null || val === "" || isPlaceholderStr(val)) continue;
+        if (Array.isArray(val)) {
+          if (val.length === 0) continue;
+          if (
+            key === "hotels" &&
+            val.every((h: any) => !h?.hotel_name || isPlaceholderStr(h.hotel_name))
+          ) {
+            continue;
+          }
+          merged[key] = val;
+          continue;
+        }
+        if (typeof val === "number" && val <= 0 && typeof merged[key] === "number" && merged[key] > 0) {
+          continue;
+        }
+        merged[key] = val;
+      }
+      return merged;
+    };
+
+    // Tentativa Multimodal: se não obteve resultado OU resultado text-only veio incompleto em arquivo com suporte visual
+    if ((!rawJson || textResultIncomplete) && hasFile) {
       try {
         const effectiveStoreId = data.storeId || identity.store_id || undefined;
         const aiResponse = await executeUnifiedAiCall({
@@ -495,7 +661,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           aiResponse.parsedJson ??
           extractJsonFromAiText(aiResponse.text || aiResponse.content || "");
         if (parsedVisionJson && typeof parsedVisionJson === "object") {
-          rawJson = parsedVisionJson;
+          rawJson = mergeOcrPayloads(rawJson, parsedVisionJson);
           ocrSource = "llm_multimodal";
         }
       } catch (aiErr) {
@@ -531,10 +697,35 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       // Mesclagem defensiva: preenche campos omitidos ou arrays vazios retornados pela IA com a extração determinística
       for (const [k, v] of Object.entries(deterministicBase)) {
         const currentVal = rawJson[k];
+        const isNumericPriceKey =
+          k.endsWith("_cents") || k === "max_installments" || k === "adults_count";
+        const isDateKey = k === "travel_start" || k === "travel_end";
+        const isPlaceholderHotels =
+          k === "hotels" &&
+          Array.isArray(currentVal) &&
+          currentVal.length > 0 &&
+          currentVal.every((h: any) =>
+            !h?.hotel_name ||
+            /^(?:n[ãa]o\s+especificad[oa]|n[ãa]o\s+informad[oa]|hotel\s+a\s+definir|a\s+definir)$/i.test(
+              String(h.hotel_name).trim(),
+            ),
+          );
+        const isInvalidDate =
+          isDateKey &&
+          typeof currentVal === "string" &&
+          !/^\d{4}-\d{2}-\d{2}/.test(currentVal.trim());
+        const isPlaceholderDest =
+          k === "destination" &&
+          typeof currentVal === "string" &&
+          /^(?:destino\s+a\s+definir|n[ãa]o\s+informad[oa]|a\s+definir)$/i.test(currentVal.trim());
         const isEmpty =
           currentVal === undefined ||
           currentVal === null ||
           currentVal === "" ||
+          isPlaceholderDest ||
+          isInvalidDate ||
+          isPlaceholderHotels ||
+          (isNumericPriceKey && typeof currentVal === "number" && currentVal <= 0) ||
           (Array.isArray(currentVal) && currentVal.length === 0);
         if (v !== undefined && v !== null && isEmpty) {
           rawJson[k] = v;
@@ -611,7 +802,15 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       rawJson.client_email = rawJson.client_email || rawJson.email;
       rawJson.client_document = rawJson.client_document || rawJson.cpf || rawJson.document || rawJson.documento || rawJson.passaporte;
       rawJson.operator_name = rawJson.operator_name || rawJson.operator || rawJson.operadora || rawJson.fornecedor;
-      rawJson.origin = rawJson.origin || rawJson.origem || rawJson.cidade_origem || rawJson.origin_city || rawJson.origin_iata;
+      rawJson.origin =
+        rawJson.origin ||
+        rawJson.origem ||
+        rawJson.cidade_origem ||
+        rawJson.origin_city ||
+        rawJson.origin_iata ||
+        (Array.isArray(rawJson.flights) && rawJson.flights[0]
+          ? rawJson.flights[0].origin_city || rawJson.flights[0].origin_iata
+          : undefined);
       rawJson.destination = rawJson.destination || rawJson.cidade_destino || rawJson.destino;
       rawJson.travel_start = rawJson.travel_start || rawJson.start_date || rawJson.data_ida || rawJson.checkin;
       rawJson.travel_end = rawJson.travel_end || rawJson.end_date || rawJson.data_volta || rawJson.checkout;
@@ -623,8 +822,29 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           ? rawJson.idades_criancas.map(Number).filter((n: any) => !isNaN(n))
           : undefined);
       rawJson.max_installments = rawJson.max_installments || rawJson.installments || rawJson.parcelas || rawJson.num_parcelas;
-      rawJson.card_installments = rawJson.card_installments || rawJson.parcelas_cartao || rawJson.max_installments;
-      rawJson.boleto_installments = rawJson.boleto_installments || rawJson.parcelas_boleto || rawJson.max_installments;
+      rawJson.card_installments =
+        rawJson.card_installments ||
+        rawJson.parcelas_cartao ||
+        (Array.isArray(rawJson.payment_options)
+          ? rawJson.payment_options.find((o: any) => /cart[aã]o|credit/i.test(String(o?.method || "")))?.max_installments
+          : undefined) ||
+        rawJson.max_installments;
+      rawJson.boleto_installments =
+        rawJson.boleto_installments ||
+        rawJson.parcelas_boleto ||
+        (Array.isArray(rawJson.payment_options)
+          ? rawJson.payment_options.find((o: any) => /boleto/i.test(String(o?.method || "")))?.max_installments
+          : undefined);
+      rawJson.fees_cents =
+        parseCents(rawJson.fees_cents, true) ??
+        parseCents(rawJson.impostos_cents, true) ??
+        parseCents(rawJson.impostos || rawJson.fees, false);
+      rawJson.exchange_rate =
+        rawJson.exchange_rate !== undefined && rawJson.exchange_rate !== null
+          ? Number(String(rawJson.exchange_rate).replace(",", "."))
+          : undefined;
+      rawJson.agency_name = rawJson.agency_name || rawJson.agencia || undefined;
+      rawJson.consultant_name = rawJson.consultant_name || rawJson.consultor || rawJson.vendedor || undefined;
       rawJson.has_downpayment = typeof rawJson.has_downpayment === "boolean"
         ? rawJson.has_downpayment
         : (typeof rawJson.com_entrada === "boolean"

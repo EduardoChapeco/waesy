@@ -5,7 +5,7 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getServerClient, getAnonServerClient } from "@/lib/supabase";
+import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 
 // ============================================================
@@ -101,7 +101,7 @@ export const createBusLayout = createServerFn({ method: "POST" })
 export const listExperienceSeatReservations = createServerFn({ method: "GET" })
  .validator(z.object({ experience_id: z.string().uuid() }))
  .handler(async ({ data }) => {
- const supabase = getAnonServerClient();
+ const supabase = getServerClient();
  const { data: reservations, error } = await supabase
   .from("trip_seat_reservations")
   .select("seat_number, status")
@@ -121,6 +121,20 @@ export const reserveExperienceSeat = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
  const supabase = getServerClient();
+
+ const { data: experience, error: expError } = await supabase
+  .from("tourism_experiences")
+  .select("id, store_id")
+  .eq("id", data.experience_id)
+  .maybeSingle();
+
+ if (expError) {
+  throw new Error(`Falha ao validar experiência turística: ${expError.message}`);
+ }
+ if (!experience?.store_id) {
+  throw new Error("Experiência turística não encontrada ou sem loja vinculada.");
+ }
+ assertStoreAccess(identity, STAFF_ROLES, experience.store_id);
 
  // Checa se o assento já está ocupado
  const { data: existing } = await supabase

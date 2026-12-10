@@ -13,6 +13,7 @@ import { Surface } from "@/components/ui/surface";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { getClientActiveTenant } from "@/lib/context-auth";
 import { createCategory, listCategories } from "@/services/admin-catalog.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 
 export const Route = createFileRoute("/workspace/catalogo/categorias/novo")({
  head: () => ({ meta: [{ title: "Nova Categoria | Workspace Waesy" }] }),
@@ -64,6 +65,7 @@ function NewCategoryPage() {
 
  if (res) {
  toast.success("Categoria criada com sucesso!");
+ void notifyOnboardingProgressUpdated();
  navigate({ to: "/workspace/catalogo/categorias" });
  }
  } catch (e: any) {

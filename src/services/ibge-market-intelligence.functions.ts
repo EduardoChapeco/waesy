@@ -43,6 +43,10 @@ export interface IbgeMarketIntelligenceDTO {
   isDataAvailable?: boolean;
   vehicleFleetEstimate?: number;
   schoolingRatePct?: number;
+  cempreActiveCompanies?: number | null;
+  cempreLocalUnits?: number | null;
+  cempreSalariedStaff?: number | null;
+  cempreYear?: string | null;
   microregion?: IbgeMicroregionDTO | null;
   macroregion?: IbgeMacroregionDTO | null;
   fetchedAt?: string;
@@ -382,14 +386,18 @@ export const getIbgeMarketIntelligence = createServerFn({ method: "POST" })
         }
       }
 
-      // 3. Consultas SIDRA oficiais + Localidade em paralelo:
-      const [censoRes, gdpRes, detailRes] = await Promise.all([
+      // 3. Consultas SIDRA oficiais (Censo 4714 + PIB 5938 + CEMPRE 9509) + Localidade em paralelo:
+      const [censoRes, gdpRes, cempreRes, detailRes] = await Promise.all([
         fetch(
           `https://servicodados.ibge.gov.br/api/v3/agregados/4714/periodos/2022/variaveis/93|614|6318?localidades=N6[${munId}]`,
           { signal: AbortSignal.timeout(3000) }
         ).catch(() => null),
         fetch(
           `https://servicodados.ibge.gov.br/api/v3/agregados/5938/periodos/-1/variaveis/37?localidades=N6[${munId}]`,
+          { signal: AbortSignal.timeout(3000) }
+        ).catch(() => null),
+        fetch(
+          `https://servicodados.ibge.gov.br/api/v3/agregados/9509/periodos/-1/variaveis/706|367|708?localidades=N6[${munId}]`,
           { signal: AbortSignal.timeout(3000) }
         ).catch(() => null),
         munMetadata
@@ -424,6 +432,10 @@ export const getIbgeMarketIntelligence = createServerFn({ method: "POST" })
       let areaKm2Val: number | undefined;
       let gdpVal = 0;
       let gdpYear: string | undefined;
+      let cempreActiveCompanies: number | null = null;
+      let cempreLocalUnits: number | null = null;
+      let cempreSalariedStaff: number | null = null;
+      let cempreYear: string | null = null;
 
       if (censoRes && censoRes.ok) {
         const censoData: any[] = await censoRes.json();
@@ -451,6 +463,23 @@ export const getIbgeMarketIntelligence = createServerFn({ method: "POST" })
         if (extracted.value !== null) {
           gdpVal = extracted.value;
           gdpYear = extracted.year;
+        }
+      }
+
+      if (cempreRes && cempreRes.ok) {
+        const cempreData: any[] = await cempreRes.json().catch(() => []);
+        if (Array.isArray(cempreData)) {
+          for (const item of cempreData) {
+            const varId = String(item?.id || "");
+            const serie = item?.resultados?.[0]?.series?.[0]?.serie;
+            const extracted = extractLatestSerieValue(serie);
+            if (extracted.value !== null) {
+              if (varId === "367") cempreActiveCompanies = Math.round(extracted.value);
+              else if (varId === "706") cempreLocalUnits = Math.round(extracted.value);
+              else if (varId === "708") cempreSalariedStaff = Math.round(extracted.value);
+              if (extracted.year && !cempreYear) cempreYear = extracted.year;
+            }
+          }
         }
       }
 
@@ -490,6 +519,10 @@ export const getIbgeMarketIntelligence = createServerFn({ method: "POST" })
         populationYear: popYear,
         gdpYear,
         isDataAvailable,
+        cempreActiveCompanies,
+        cempreLocalUnits,
+        cempreSalariedStaff,
+        cempreYear,
         microregion: finalMicroregion,
         macroregion: finalMacroregion,
         fetchedAt,

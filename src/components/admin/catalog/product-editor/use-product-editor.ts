@@ -7,6 +7,7 @@ import { slugify } from "@/lib/slug-utils";
 export { slugify };
 import { getClientActiveTenant } from "@/lib/context-auth";
 import { createProduct, createCategory, createStoreBrand } from "@/services/admin-catalog.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { importProductFromUrl } from "@/services/api-orchestrator.functions";
 import type { MasterProductRecord } from "@/lib/data/master-products-catalog";
 import type { RawVariant } from "@/components/admin/catalog/variant-matrix-grid";
@@ -469,6 +470,7 @@ export function useProductEditor(
         },
       });
       toast.success(`${nicheCtx.entityName} cadastrado com sucesso!`);
+      void notifyOnboardingProgressUpdated(store?.id);
       navigate({ to: "/workspace/catalogo/produtos" });
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err, "Erro ao salvar produto."));

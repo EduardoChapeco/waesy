@@ -530,14 +530,24 @@ export const listAirportsForAdminCuration = createServerFn({ method: "GET" })
       search: z.string().optional(),
     }).optional().parse(data)
   )
-  .handler(async () => {
+  .handler(async ({ data }) => {
     await requirePlatformAdmin();
     const db = getServerClient();
 
-    const { data: customProfiles } = await db
+    let query = db
       .from("airport_cms_profiles")
       .select("*")
       .order("view_count", { ascending: false });
+
+    const term = data?.search?.trim();
+    if (term) {
+      const safe = term.replace(/[,%()]/g, "");
+      if (safe) {
+        query = query.or(`iata_code.ilike.%${safe}%,airport_name.ilike.%${safe}%,city_name.ilike.%${safe}%`);
+      }
+    }
+
+    const { data: customProfiles } = await query;
 
     return {
       customProfiles: customProfiles || [],

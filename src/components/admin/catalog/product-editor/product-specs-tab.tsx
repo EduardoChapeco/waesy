@@ -23,6 +23,7 @@ import {
   PACKAGING_FORMATS,
   type ProductLogisticsMetadata,
 } from "./product-packaging-selector";
+import { resolveUnifiedNicheId, tryResolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 export interface NicheAttributesData {
   // Veículo
@@ -156,31 +157,57 @@ export function ProductSpecsTab({
   };
 
   const resolvedNicheId = explicitNicheId || nicheContext?.nicheId || "retail";
+  const canonicalNicheId = tryResolveUnifiedNicheId(resolvedNicheId) || resolveUnifiedNicheId(nicheContext || resolvedNicheId);
+  const rawNicheLower = String(resolvedNicheId).toLowerCase().trim();
+
   const isTourism = Boolean(
-    resolvedNicheId === "tourism" ||
+    canonicalNicheId === "tourism" ||
+    rawNicheLower === "tourism" ||
     nicheContext?.isTourismBusiness ||
     nicheContext?.isTravel ||
     nicheContext?.showcaseMode === "travel"
   );
-  const isVehicle = Boolean(resolvedNicheId === "vehicles" || nicheContext?.isVehicleBusiness);
-  const isRealEstate = Boolean(resolvedNicheId === "real_estate" || nicheContext?.isRealEstateBusiness);
+  const isVehicle = Boolean(
+    canonicalNicheId === "automotive" ||
+    rawNicheLower === "vehicles" ||
+    nicheContext?.isVehicleBusiness
+  );
+  const isRealEstate = Boolean(
+    canonicalNicheId === "real_estate" ||
+    rawNicheLower === "real_estate" ||
+    nicheContext?.isRealEstateBusiness
+  );
   const isService = Boolean(
-    resolvedNicheId === "services" ||
-    resolvedNicheId === "legal" ||
+    [
+      "services",
+      "law_firm",
+      "accounting",
+      "beauty_salon",
+      "barbershop",
+      "aesthetics_clinic",
+      "healthcare",
+      "dental",
+      "psychology",
+    ].includes(canonicalNicheId) ||
+    rawNicheLower === "legal" ||
     nicheContext?.isServiceBusiness
   );
   const isFoodOrMarket = Boolean(
-    resolvedNicheId === "gastronomy" ||
-    resolvedNicheId === "supermarket" ||
+    canonicalNicheId === "gastronomy" ||
+    canonicalNicheId === "market_perishables" ||
+    rawNicheLower === "supermarket" ||
     nicheContext?.isFoodBusiness ||
     nicheContext?.isSupermarketBusiness
   );
-  const isPharmacy = resolvedNicheId === "pharmacy";
-  const isPet = resolvedNicheId === "pet";
-  const isTech = resolvedNicheId === "tech_repair";
-  const isRental = resolvedNicheId === "rental";
-  const isWholesale = resolvedNicheId === "wholesale";
-  const isEventOrEdu = resolvedNicheId === "events" || resolvedNicheId === "education";
+  const isPharmacy = canonicalNicheId === "pharmacy" || rawNicheLower === "pharmacy";
+  const isPet = canonicalNicheId === "vet_petshop" || rawNicheLower === "pet";
+  const isTech = rawNicheLower === "tech_repair";
+  const isRental = rawNicheLower === "rental";
+  const isWholesale = rawNicheLower === "wholesale";
+  const isEventOrEdu =
+    canonicalNicheId === "events" ||
+    canonicalNicheId === "education" ||
+    canonicalNicheId === "organizations";
   const isPhysical = !isTourism && !isVehicle && !isRealEstate && !isService && !isEventOrEdu && !isFoodOrMarket;
 
   const logisticsMeta = synchronizedLogistics?.logistics || attributes.logistics || {};

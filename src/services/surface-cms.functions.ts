@@ -1037,6 +1037,7 @@ export const upsertSurfaceSection = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw new Error(error.message);
+ microCache.invalidatePrefix("surface_cms:");
  return data as SurfaceSectionDTO;
  } else {
  const { data, error } = await supabase
@@ -1064,6 +1065,7 @@ export const upsertSurfaceSection = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw new Error(error.message);
+ microCache.invalidatePrefix("surface_cms:");
  return data as SurfaceSectionDTO;
  }
  });
@@ -1992,6 +1994,7 @@ export const openOrCreatePageExperienceDocument = createServerFn({ method: "POST
    document_snapshot: hydratedSnapshot,
   });
 
+  microCache.invalidatePrefix("surface_cms:");
   return { documentId: newDoc.id, slug: newDoc.slug };
  });
 
@@ -2026,6 +2029,7 @@ export const deleteSurfaceSection = createServerFn({ method: "POST" })
 
   const { error } = await supabase.from("marketplace_sections").delete().eq("id", sectionId);
   if (error) throw new Error(error.message);
+  microCache.invalidatePrefix("surface_cms:");
   return { success: true };
  });
 
@@ -2087,6 +2091,7 @@ export const reorderSurfaceSections = createServerFn({ method: "POST" })
   );
 
   await Promise.all(updates);
+  microCache.invalidatePrefix("surface_cms:");
   return { success: true };
  });
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowRight, CheckCircle2, Play } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ export function VerticalLandingSections({
   sections,
   defaultSignupHref,
 }: VerticalLandingSectionsProps) {
+  const [playingVideoIds, setPlayingVideoIds] = useState<Record<string, boolean>>({});
   const activeSections = sections.filter((s) => s.is_active);
   if (activeSections.length === 0) {
     return null;
@@ -110,6 +112,7 @@ export function VerticalLandingSections({
                   label: item.badge || item.title,
                   title: item.title,
                   description: item.description,
+                  highlights: Array.isArray((item as any).highlights) ? (item as any).highlights : undefined,
                   imageUrl: item.imageUrl || section.media_desktop_url || null,
                   linkLabel: section.cta_label || undefined,
                   linkHref: section.cta_href || defaultSignupHref,
@@ -170,6 +173,52 @@ export function VerticalLandingSections({
                 primaryCtaHref: section.cta_href || defaultSignupHref,
               }}
             />
+          );
+        }
+
+        if (section.section_type === "video_demo" && section.video_url) {
+          const isPlaying = Boolean(playingVideoIds[section.id]);
+          const posterUrl = section.media_desktop_url || section.media_mobile_url || undefined;
+          return (
+            <section key={section.id} id={`section-${section.id}`} className="py-10 sm:py-14 space-y-6">
+              <div className="text-center max-w-2xl mx-auto space-y-3">
+                <div className="mx-auto h-1 w-8 rounded-full bg-primary" aria-hidden="true" />
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                  {section.title}
+                </h2>
+                {section.subtitle && (
+                  <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                    {section.subtitle}
+                  </p>
+                )}
+              </div>
+
+              <div className="max-w-3xl mx-auto rounded-2xl overflow-hidden border border-border bg-muted aspect-video relative">
+                {isPlaying || !posterUrl ? (
+                  <video
+                    src={section.video_url}
+                    poster={posterUrl}
+                    controls
+                    autoPlay={isPlaying}
+                    playsInline
+                    preload="metadata"
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <>
+                    <img src={posterUrl} alt={section.title} className="size-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPlayingVideoIds((prev) => ({ ...prev, [section.id]: true }))}
+                      className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-11 min-h-11 px-6 rounded-full bg-background text-foreground font-semibold text-sm inline-flex items-center gap-2 hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Play className="size-4 text-primary" />
+                      <span>Ver</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </section>
           );
         }
 

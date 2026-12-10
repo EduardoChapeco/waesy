@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   House,
@@ -36,8 +36,22 @@ import { EmptyState } from "@/components/state/states";
 import { CartSheet } from "@/components/commerce/cart-sheet";
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
-import { TicketPurchaseModal } from "@/components/eventos/ticket-purchase-modal";
-import { TravelQuoteModal } from "@/components/tourism/travel-quote-modal";
+import { BrandedAppBottomNav } from "@/components/branded-app/BrandedAppBottomNav";
+const TicketPurchaseModal = lazy(() =>
+  import("@/components/eventos/ticket-purchase-modal").then((m) => ({
+    default: m.TicketPurchaseModal,
+  })),
+);
+const TravelQuoteModal = lazy(() =>
+  import("@/components/tourism/travel-quote-modal").then((m) => ({
+    default: m.TravelQuoteModal,
+  })),
+);
+const AdvancedStoryViewer = lazy(() =>
+  import("@/components/stories/advanced-story-viewer").then((m) => ({
+    default: m.AdvancedStoryViewer,
+  })),
+);
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
@@ -64,7 +78,6 @@ import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInj
 import { HotFlameAvatar } from "@/components/branded-app/hot-flame-avatar";
 import { AppHotOfferDetailSheet } from "@/components/branded-app/app-hot-offer-detail-sheet";
 import { AppCheckoutSheet } from "@/components/branded-app/app-checkout-sheet";
-import { AdvancedStoryViewer } from "@/components/stories/advanced-story-viewer";
 import { getPublicHotOfferByIdFn } from "@/services/hot-offers.functions";
 import { getClientStorePortalSummaryFn } from "@/services/branded-app.functions";
 import { applyToBrandedAppJobFn } from "@/services/branded-app-portal-actions.functions";
@@ -73,7 +86,7 @@ import {
   resolveBrandedAppNicheTaxonomy,
   type PortalModuleKey,
 } from "@/lib/branded-app-niche-taxonomy";
-import { isBlockedGlobalWaesyUrl, sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { isBlockedGlobalWaesyUrl, isVideoMediaUrl, sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import { AppContextualAuthCard } from "@/components/branded-app/app-contextual-auth-card";
 import type { HotOfferDTO, HotFlameStyle } from "@/lib/tourism/hot-offer-sanitizer";
 import { Flame } from "lucide-react";
@@ -87,15 +100,18 @@ import { cn } from "@/lib/utils";
 import type {
   AppNavTabConfig,
   BrandedAppRuntimeBundleDTO,
+  BrandedAppSelectedTarget,
 } from "@/types/branded-app";
 
 export interface BrandedAppShellProps {
   bundle: BrandedAppRuntimeBundleDTO;
   isPreview?: boolean;
+  builderMode?: boolean;
   controlledTabId?: string;
   onTabChange?: (tabId: string) => void;
   controlledCity?: string | null;
   selectedSectionId?: string | null;
+  selectedTarget?: BrandedAppSelectedTarget;
 }
 
 function renderTabIcon(kind: AppNavTabConfig["kind"], className?: string) {
@@ -130,18 +146,15 @@ function renderTabIcon(kind: AppNavTabConfig["kind"], className?: string) {
   }
 }
 
-function isVideoMediaUrl(url?: string | null): boolean {
-  if (!url) return false;
-  return /\.(mp4|webm|mov)(\?|$)/i.test(url.trim());
-}
-
 export function BrandedAppShell({
   bundle,
   isPreview = false,
+  builderMode = false,
   controlledTabId,
   onTabChange,
   controlledCity,
   selectedSectionId = null,
+  selectedTarget = null,
 }: BrandedAppShellProps) {
   const { store, appConfig, sections, categories, leadForms } = bundle;
   const queryClient = useQueryClient();
@@ -735,7 +748,18 @@ export function BrandedAppShell({
         />
       )}
       {/* 1. Cabeçalho Padrão App (Capa + Logo Proporcionalizada + Menu Tabs) */}
-      <header className="sticky top-0 z-30 bg-card/95 backdrop-blur border-b border-border safe-top">
+      <header
+        data-app-chrome="header"
+        className={cn(
+          "sticky top-0 z-30 bg-card/95 backdrop-blur border-b border-border safe-top transition-colors",
+          builderMode && "cursor-pointer",
+          builderMode && selectedTarget?.kind === "header"
+            ? "outline-2 outline-offset-2 outline-primary"
+            : builderMode
+              ? "hover:outline-1 hover:outline-primary/40"
+              : undefined,
+        )}
+      >
         <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <HotFlameAvatar
@@ -880,7 +904,7 @@ export function BrandedAppShell({
       </header>
 
       {/* 2. Conteúdo Principal da Aba Ativa */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 pb-32 safe-area-bottom space-y-6">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 pb-32 pb-safe safe-area-bottom space-y-6">
         {/* Capa White-Label da Empresa na Home quando configurada */}
         {activeTab?.kind === "home" &&
           coverUrl &&
@@ -923,6 +947,7 @@ export function BrandedAppShell({
             isHomeTab
             activeCity={effectiveCity}
             isPreview={isPreview}
+            builderMode={builderMode}
             selectedSectionId={selectedSectionId}
             activeTourismChannel={tourismChannel}
             onTourismChannelChange={setTourismChannel}
@@ -1762,33 +1787,15 @@ export function BrandedAppShell({
       </main>
 
       {/* 3. Barra de Navegação Inferior Mobile Nativa (z-30 < z-50 overlays) */}
-      {bottomTabs.length > 0 && (
-        <nav
-          aria-label="Navegação inferior do aplicativo"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur border-t border-border safe-area-bottom"
-        >
-          <div className="flex items-center justify-around px-1 py-2">
-            {bottomTabs.map((tab) => {
-              const isSelected = activeTab?.id === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleTabClick(tab)}
-                  style={isSelected ? ({ "--dyn-fg": themeColor } as React.CSSProperties) : undefined}
-                  className={cn(
-                    "min-h-11 flex-1 px-2 py-1 rounded-xl flex flex-col items-center justify-center gap-1 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected ? "waesy-dyn-fg font-extrabold" : "text-muted-foreground font-medium",
-                  )}
-                >
-                  {renderTabIcon(tab.kind, "size-5 shrink-0")}
-                  <span className="truncate max-w-20">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-      )}
+      <BrandedAppBottomNav
+        tabs={bottomTabs}
+        activeTabId={activeTab?.id}
+        themeColor={themeColor}
+        builderMode={builderMode}
+        selectedTarget={selectedTarget}
+        onTabClick={handleTabClick}
+        renderTabIcon={renderTabIcon}
+      />
 
       {/* 4. Overlays Integrados */}
       {!isPreview && (
@@ -1886,18 +1893,20 @@ export function BrandedAppShell({
       />
 
       {ticketModalState && (
-        <TicketPurchaseModal
-          open={Boolean(ticketModalState)}
-          onOpenChange={(open) => {
-            if (!open) setTicketModalState(null);
-          }}
-          event={ticketModalState.event}
-          lot={ticketModalState.lot}
-          onViewTickets={() => {
-            setTicketModalState(null);
-            navigateToPortalModule("tickets");
-          }}
-        />
+        <Suspense fallback={null}>
+          <TicketPurchaseModal
+            open={Boolean(ticketModalState)}
+            onOpenChange={(open) => {
+              if (!open) setTicketModalState(null);
+            }}
+            event={ticketModalState.event}
+            lot={ticketModalState.lot}
+            onViewTickets={() => {
+              setTicketModalState(null);
+              navigateToPortalModule("tickets");
+            }}
+          />
+        </Suspense>
       )}
 
       <ProductModifiersModal
@@ -1910,34 +1919,40 @@ export function BrandedAppShell({
         onConfirm={handleConfirmModifiers}
       />
 
-      <TravelQuoteModal
-        open={quoteModalOpen}
-        onOpenChange={(open) => {
-          setQuoteModalOpen(open);
-          if (!open) setQuotePrefill(null);
-        }}
-        defaultDestination={quoteDestination}
-        prefill={quotePrefill}
-        storeId={store.id}
-        storeName={store.name}
-      />
+      {quoteModalOpen && (
+        <Suspense fallback={null}>
+          <TravelQuoteModal
+            open={quoteModalOpen}
+            onOpenChange={(open) => {
+              setQuoteModalOpen(open);
+              if (!open) setQuotePrefill(null);
+            }}
+            defaultDestination={quoteDestination}
+            prefill={quotePrefill}
+            storeId={store.id}
+            storeName={store.name}
+          />
+        </Suspense>
+      )}
 
       {storyGroups.length > 0 && isStoryViewerOpen && (
-        <AdvancedStoryViewer
-          groups={storyGroups}
-          isOpen={isStoryViewerOpen}
-          onClose={() => setIsStoryViewerOpen(false)}
-          onOpenInternalOffer={handleOpenInternalOffer}
-          isBrandedApp
-          onSelectProduct={(prodId) => {
-            const matched = (bundle.products || []).find(
-              (p: any) => String(p.id) === String(prodId),
-            );
-            if (matched) {
-              setInspectedProduct(matched);
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <AdvancedStoryViewer
+            groups={storyGroups}
+            isOpen={isStoryViewerOpen}
+            onClose={() => setIsStoryViewerOpen(false)}
+            onOpenInternalOffer={handleOpenInternalOffer}
+            isBrandedApp
+            onSelectProduct={(prodId) => {
+              const matched = (bundle.products || []).find(
+                (p: any) => String(p.id) === String(prodId),
+              );
+              if (matched) {
+                setInspectedProduct(matched);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       <Dialog

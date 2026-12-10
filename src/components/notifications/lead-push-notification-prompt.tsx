@@ -9,6 +9,87 @@ interface LeadPushNotificationPromptProps {
   storeId?: string;
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function bufferToBase64(buf: ArrayBuffer | null): string {
+  if (!buf) return "";
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export async function activateRealWebPushSubscription(options: {
+  storeId?: string;
+  vapidPublicKey?: string;
+  onPermissionChange?: (perm: NotificationPermission) => void;
+}): Promise<{ ok: boolean; reason?: string }> {
+  if (typeof window === "undefined" || !("Notification" in window)) {
+    toast.error("Notificações não são suportadas por este navegador.");
+    return { ok: false, reason: "notification_unsupported" };
+  }
+
+  const perm = await Notification.requestPermission();
+  options.onPermissionChange?.(perm);
+
+  if (perm !== "granted") {
+    toast.info("Permissão de notificações não foi concedida.");
+    return { ok: false, reason: "permission_not_granted" };
+  }
+
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    toast.error("Push Web nativo indisponível neste navegador (sem Service Worker / PushManager).");
+    return { ok: false, reason: "push_manager_unsupported" };
+  }
+
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const key = String(options.vapidPublicKey ?? (import.meta as any)?.env?.VITE_VAPID_PUBLIC_KEY ?? "").trim();
+    if (!key) {
+      toast.error("Push Web real indisponível: configure a chave VAPID pública para ativar alertas nativos.");
+      return { ok: false, reason: "missing_vapid_key" };
+    }
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
+    });
+  }
+
+  const pushEndpoint = sub?.endpoint || "";
+  const p256dh = bufferToBase64(sub?.getKey("p256dh") || null);
+  const auth = bufferToBase64(sub?.getKey("auth") || null);
+
+  if (!pushEndpoint || !p256dh || !auth) {
+    toast.error("Não foi possível obter chaves criptográficas reais de inscrição Web Push.");
+    return { ok: false, reason: "invalid_subscription_keys" };
+  }
+
+  await savePushSubscription({
+    data: {
+      storeId: options.storeId,
+      endpoint: pushEndpoint,
+      p256dh,
+      auth,
+      deviceLabel: navigator.userAgent.includes("Mobile") ? "Celular / Mobile" : "Computador / Desktop",
+    },
+  });
+
+  toast.success("Notificações instantâneas ativadas com sucesso!");
+  return { ok: true };
+}
+
 export function LeadPushNotificationPrompt({ storeId }: LeadPushNotificationPromptProps) {
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [isRegistering, setIsRegistering] = useState(false);
@@ -21,54 +102,14 @@ export function LeadPushNotificationPrompt({ storeId }: LeadPushNotificationProm
   }, []);
 
   const handleEnablePush = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) {
-      toast.error("Notificações não são suportadas por este navegador.");
-      return;
-    }
-
     setIsRegistering(true);
     try {
-      const perm = await Notification.requestPermission();
-      setPermission(perm);
-
-      if (perm === "granted") {
-        // Tentar obter ou simular chave push do service worker
-        let pushEndpoint = `https://fcm.googleapis.com/fcm/send/${Math.random().toString(36).substring(2)}`;
-        let p256dh = btoa("mock-p256dh-key-waesy-" + Date.now());
-        let auth = btoa("mock-auth-" + Date.now());
-
-        if ("serviceWorker" in navigator) {
-          try {
-            const reg = await navigator.serviceWorker.ready;
-            const existingSub = await reg.pushManager.getSubscription();
-            if (existingSub) {
-              pushEndpoint = existingSub.endpoint;
-              const rawKey = existingSub.getKey("p256dh");
-              const rawAuth = existingSub.getKey("auth");
-              if (rawKey) p256dh = btoa(String.fromCharCode(...new Uint8Array(rawKey)));
-              if (rawAuth) auth = btoa(String.fromCharCode(...new Uint8Array(rawAuth)));
-            }
-          } catch (swErr) {
-            console.warn("[push-prompt] Service worker subscription fallback:", swErr);
-          }
-        }
-
-        await savePushSubscription({
-          data: {
-            storeId,
-            endpoint: pushEndpoint,
-            p256dh,
-            auth,
-            deviceLabel: navigator.userAgent.includes("Mobile") ? "Celular / Mobile" : "Computador / Desktop",
-          },
-        });
-
-        toast.success("Notificações instantâneas ativadas com sucesso!");
-      } else {
-        toast.info("Permissão de notificações não foi concedida.");
-      }
+      await activateRealWebPushSubscription({
+        storeId,
+        onPermissionChange: setPermission,
+      });
     } catch (err: any) {
-      toast.error(err.message || "Erro ao ativar notificações.");
+      toast.error(err?.message || "Erro ao ativar notificações.");
     } finally {
       setIsRegistering(false);
     }

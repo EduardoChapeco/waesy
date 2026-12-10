@@ -121,21 +121,54 @@ export function buildDefaultSectionsForTemplate(
   nicheFeatures: BrandedAppNicheFeatures = {},
 ): BrandedAppSectionDTO[] {
   const prefix = storeId.slice(0, 8);
+  const heroSectionType =
+    templateId === "tourism_cvc"
+      ? "tourism_quote_hero"
+      : templateId === "delivery_ifood"
+        ? "chef_special_banner"
+        : "landing_hero_immersive";
+
   const baseSections: BrandedAppSectionDTO[] = [
     {
-      id: `default-banners-${prefix}`,
+      id: `default-hero-${prefix}`,
       store_id: storeId,
-      section_type: "banner_carousel",
+      section_type: heroSectionType,
       section_order: 0,
-      title: "Destaques",
+      title:
+        templateId === "tourism_cvc"
+          ? "Planeje Sua Próxima Viagem"
+          : templateId === "delivery_ifood"
+            ? "Sugestão Especial de Hoje"
+            : "Bem-vindo ao App Oficial",
       is_active: true,
-      layout_mode: "carousel",
-      source_type: "all",
+      layout_mode: "grid",
+      source_type: templateId === "tourism_cvc" ? "tourism" : "custom",
       source_id: null,
       tab_id: "home",
       city_filter: null,
       items_limit: 8,
-      config: {},
+      config: {
+        badge: "App Oficial",
+        subtitle:
+          templateId === "tourism_cvc"
+            ? "Pacotes nacionais e internacionais, cruzeiros e atendimento consultivo direto no app."
+            : templateId === "delivery_ifood"
+              ? "Peça direto pelo aplicativo com preparo fresco e entrega rápida."
+              : "Confira destaques, novidades e atendimento direto pelo aplicativo oficial.",
+        ctaLabel:
+          templateId === "tourism_cvc"
+            ? "Solicitar Cotação"
+            : templateId === "delivery_ifood"
+              ? "Ver Cardápio"
+              : "Explorar Catálogo",
+        style: {
+          aspectRatio: "16:9",
+          surface: "elevated",
+          radius: "2xl",
+          spacing: "default",
+          showHeader: false,
+        },
+      },
     },
   ];
 
@@ -550,23 +583,26 @@ export function buildDefaultSectionsForVerticalPreset(
       {
         id: `preset-wowbook-team-${prefix}`,
         store_id: storeId,
-        section_type: "omni_block",
+        section_type: "specialist_team_grid",
         section_order: 2,
         title: "Nossos Especialistas",
         is_active: true,
         layout_mode: "grid",
-        source_type: "omni",
-        source_id: "specialist_team_grid",
+        source_type: "custom",
+        source_id: null,
         tab_id: "home",
         city_filter: null,
         items_limit: 8,
         config: {
-          omni_block_id: "specialist_team_grid",
-          omni_props: {
-            title: "Equipe de Especialistas",
-            subtitle: "Profissionais prontos para atender no horário reservado.",
-          },
-          omni_styling: { paddingY: "md" },
+          subtitle: "Profissionais prontos para atender no horário reservado.",
+          cards: [
+            {
+              id: "spec-1",
+              title: "Equipe de Especialistas",
+              subtitle: "Atendimento personalizado no horário agendado.",
+              tag: "Equipe",
+            },
+          ],
         },
       },
       {
@@ -637,35 +673,19 @@ export function buildDefaultSectionsForVerticalPreset(
       {
         id: `preset-auto-calc-${prefix}`,
         store_id: storeId,
-        section_type: "omni_block",
+        section_type: "custom_text_block",
         section_order: 2,
-        title: "Simulador de Orçamento",
+        title: "Estime sua Revisão",
         is_active: true,
         layout_mode: "list",
-        source_type: "omni",
-        source_id: "interactive_quote_calculator",
+        source_type: "custom",
+        source_id: null,
         tab_id: "home",
         city_filter: null,
         items_limit: 6,
         config: {
-          omni_block_id: "interactive_quote_calculator",
-          omni_props: {
-            title: "Estime sua Revisão",
-            subtitle: "Selecione os itens desejados e solicite orçamento direto.",
-            basePriceCents: 0,
-            unitPriceCents: 0,
-            minUnits: 1,
-            maxUnits: 10,
-            defaultUnits: 1,
-            unitLabel: "Veículo",
-            unitPluralLabel: "Veículos",
-            options: [],
-            whatsappNumber: "",
-            submitButtonText: "Solicitar Orçamento",
-            successMessage: "Solicitação registrada!",
-            disclaimer: "Valores finais confirmados após inspeção técnica na oficina.",
-          },
-          omni_styling: { paddingY: "md" },
+          subtitle: "Selecione os serviços automotivos desejados e solicite orçamento direto.",
+          ctaLabel: "Solicitar Orçamento",
         },
       },
       {
@@ -736,28 +756,19 @@ export function buildDefaultSectionsForVerticalPreset(
       {
         id: `preset-re-features-${prefix}`,
         store_id: storeId,
-        section_type: "omni_block",
+        section_type: "contact_form",
         section_order: 2,
-        title: "Atendimento Consultivo",
+        title: "Agende sua Visita",
         is_active: true,
         layout_mode: "list",
-        source_type: "omni",
-        source_id: "contact_form_direct",
+        source_type: "custom",
+        source_id: null,
         tab_id: "home",
         city_filter: null,
         items_limit: 1,
         config: {
-          omni_block_id: "contact_form_direct",
-          omni_props: {
-            title: "Agende sua Visita",
-            subtitle: "Informe o perfil de imóvel desejado para falar com um corretor.",
-            submitButtonText: "Solicitar Visita",
-            whatsappNumber: "",
-            showPhoneField: true,
-            showMessageField: true,
-            successMessage: "Solicitação recebida!",
-          },
-          omni_styling: { paddingY: "md" },
+          subtitle: "Informe o perfil de imóvel desejado para falar com um corretor.",
+          ctaLabel: "Falar com Corretor",
         },
       },
       {

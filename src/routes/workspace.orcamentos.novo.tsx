@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { PLATFORM_LOCATION } from "@/lib/brand.config";
-import { ArrowLeft, Loader2, Plus, Trash2, User, Plane, Building2, MapPin, Calendar, DollarSign, FileSpreadsheet, CheckCircle2, ShieldCheck, Luggage, Clock, Car, Compass, ArrowRight, FileCheck2, Image as ImageIcon, FileText, Boxes, Wrench, Package, MessageCircle, Database, Copy, ChevronDown } from "lucide-react";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
+import { ArrowLeft, Loader2, Plus, Trash2, User, Plane, Building2, MapPin, Calendar, DollarSign, FileSpreadsheet, CheckCircle2, ShieldCheck, Luggage, Clock, Car, Compass, ArrowRight, FileCheck2, Image as ImageIcon, FileText, Boxes, Wrench, Package, MessageCircle, Database, Copy, ChevronDown, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import {
@@ -225,8 +226,8 @@ function NovoOrcamentoTravelosPage({
 
  // Origem & Destino Canônico
  const [selectedCanonicalDest, setSelectedCanonicalDest] = useState<CanonicalDestination | null>(null);
- const [originCity, setOriginCity] = useState(PLATFORM_LOCATION.defaultCity);
- const [originIata, setOriginIata] = useState("XAP");
+ const [originCity, setOriginCity] = useState("");
+ const [originIata, setOriginIata] = useState("");
  const [destinationIata, setDestinationIata] = useState("");
 
  // 2. Trechos Aéreos (Flight Segments)
@@ -551,14 +552,14 @@ function NovoOrcamentoTravelosPage({
  ...prev,
  {
  id: crypto.randomUUID(),
- hotel_name: "Hotel Boutique Central",
- stars: 4,
- room_type: "Suíte Standard",
- board_basis: "breakfast",
+ hotel_name: "",
+ stars: undefined,
+ room_type: "",
+ board_basis: "",
  checkin_date: "",
  checkout_date: "",
- nights_count: 3,
- amenities: ["Wi-Fi", "Piscina", "Café da Manhã"],
+ nights_count: 0,
+ amenities: [],
  },
  ]);
  };
@@ -1328,8 +1329,8 @@ function NovoOrcamentoTravelosPage({
  <Badge variant="secondary" className="text-xs font-bold px-2 py-1 rounded-lg">
  Opção {idx + 1}
  </Badge>
- <span className="text-xs font-bold text-foreground">{hotel.hotel_name}</span>
- <span className="text-xs text-warning-strong">{"".repeat(hotel.stars || 5)}</span>
+ <span className="text-xs font-bold text-foreground">{hotel.hotel_name || "Hospedagem"}</span>
+ {hotel.stars ? <span className="inline-flex items-center gap-1 text-xs text-warning-strong">{hotel.stars}<Star className="size-3 fill-current" /></span> : null}
  </div>
  {hotels.length > 1 && (
  <Button
@@ -2334,6 +2335,7 @@ function NovoOrcamentoComercialUniversalPage({
  await createQuote({ data: payload });
 
  toast.success("Orçamento comercial criado e vinculado com sucesso!");
+ void notifyOnboardingProgressUpdated();
  navigate({ to: "/workspace/orcamentos" });
  } catch (err: any) {
  toast.error(err?.message || "Erro ao salvar o orçamento.");

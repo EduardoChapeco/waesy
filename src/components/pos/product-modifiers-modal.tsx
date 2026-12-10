@@ -61,8 +61,8 @@ export function ProductModifiersModal({
 
  const IconComponent = useMemo(() => {
  if (semantics.nicheId === "tourism") return Compass;
- if (semantics.nicheId === "services") return Layers;
- if (semantics.nicheId === "retail") return ShoppingBag;
+ if (["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "automotive"].includes(semantics.nicheId)) return Layers;
+ if (["retail", "supermarket", "market_perishables", "pharmacy", "vet_petshop", "wholesale"].includes(semantics.nicheId)) return ShoppingBag;
  if (semantics.nicheId === "gastronomy") return Utensils;
  return Layers;
  }, [semantics.nicheId]);

@@ -301,7 +301,7 @@ export function EmployeeDossierModal({
 
         <div className="flex-1 overflow-y-auto no-scrollbar p-6 space-y-6">
           <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="space-y-6">
-            <TabsList className="grid grid-cols-2 sm:grid-cols-5 h-auto sm:h-11 min-h-11 gap-1 p-1">
+            <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 gap-1 p-1">
               <TabsTrigger value="aso" className="text-xs font-semibold gap-2 focus-visible:ring-2">
                 <Activity className="size-3.5" />
                 <span>ASO</span>
@@ -767,7 +767,7 @@ export function EmployeeDossierModal({
               </div>
             </TabsContent>
 
-            {/* ── ABA 5: PRODUÇÃO COMERCIAL & PREMIAÇÕES POR FORA ── */}
+            {/* ── ABA 5: PRODUÇÃO COMERCIAL & PREMIAÇÕES ── */}
             <TabsContent value="commercial" className="space-y-4 mt-0">
               <EmployeeCommercialProfilePanel
                 employeeId={employee.id}

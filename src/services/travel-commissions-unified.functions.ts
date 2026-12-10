@@ -88,6 +88,15 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
   operatorTablePriceCents?: number | null;
   taxesAndFeesCents?: number | null;
   baseCommissionPct?: number | null;
+  supplierFundedDiscountCents?: number | null;
+  agencyFundedDiscountCents?: number | null;
+  agentFundedDiscountCents?: number | null;
+  pricingSource?: string | null;
+  farePricingMode?: string | null;
+  embeddedCommissionPct?: number | null;
+  embeddedCommissionCents?: number | null;
+  commercialPolicyStatus?: string | null;
+  discountBreakdown?: unknown[] | null;
   overPaymentMethod?: "pix_direto_agencia" | "operadora_financiado";
   settlementMethod?: string;
   bookingStatus?: "rascunho" | "confirmada" | "emitida" | "em_viagem" | "concluida" | "cancelada";
@@ -153,6 +162,9 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     settlementMethod: params.settlementMethod || supRule?.default_settlement_method || "fatura_abatida",
     overRetentionFeePct: overRetentionPct,
     bookingStatus: params.bookingStatus || "confirmada",
+    supplierFundedDiscountCents: params.supplierFundedDiscountCents,
+    agencyFundedDiscountCents: params.agencyFundedDiscountCents,
+    agentFundedDiscountCents: params.agentFundedDiscountCents,
     cumulativeMonthlyGoalVolumeCents: cumulativeVolume,
     agentProfile: resolvedProfile,
   });
@@ -258,15 +270,48 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     agent_over_commission_cents: calc.agentOverCommissionCents,
     agent_commission_total_cents: calc.agentCommissionTotalCents,
     agent_commission_status: releaseStatus,
+    pricing_source: params.pricingSource || "manual_net",
+    fare_pricing_mode: params.farePricingMode || "net",
+    embedded_commission_pct: Number(params.embeddedCommissionPct ?? baseAgencyPct) || 0,
+    embedded_commission_cents: Number(params.embeddedCommissionCents ?? calc.baseCommissionGrossCents) || 0,
+    discount_from_table_cents: calc.discountFromTableCents,
+    supplier_funded_discount_cents: calc.supplierFundedDiscountCents,
+    agency_funded_discount_cents: calc.agencyFundedDiscountCents,
+    agent_funded_discount_cents: calc.agentFundedDiscountCents,
+    commercial_policy_status: params.commercialPolicyStatus || "within_policy",
+    discount_breakdown: Array.isArray(params.discountBreakdown) ? params.discountBreakdown : [],
     updated_by: params.actorProfileId,
     updated_at: new Date().toISOString(),
   };
 
-  const { data: saved, error } = await supabase
+  let { data: saved, error } = await supabase
     .from("travel_sale_financial_sheets")
     .upsert(payload)
     .select("*")
     .single();
+
+  if (error && /pricing_source|fare_pricing_mode|discount_from_table_cents|commercial_policy_status|discount_breakdown/i.test(error.message)) {
+    const {
+      pricing_source: _ps,
+      fare_pricing_mode: _fm,
+      embedded_commission_pct: _ep,
+      embedded_commission_cents: _ec,
+      discount_from_table_cents: _dt,
+      supplier_funded_discount_cents: _sd,
+      agency_funded_discount_cents: _ad,
+      agent_funded_discount_cents: _agd,
+      commercial_policy_status: _cps,
+      discount_breakdown: _db,
+      ...legacyPayload
+    } = payload;
+    const retry = await supabase
+      .from("travel_sale_financial_sheets")
+      .upsert(legacyPayload)
+      .select("*")
+      .single();
+    saved = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(`Erro ao sincronizar Ficha Financeira da Venda: ${error.message}`);
@@ -856,6 +901,9 @@ export const recalculateMonthCommissionsFn = createServerFn({ method: "POST" })
         bookingStatus: sheet.booking_status,
         deductCommissionOnCancel: Boolean(sheet.deduct_commission_on_cancel),
         managerCommissionClawbackCents: sheet.manager_commission_clawback_cents,
+        supplierFundedDiscountCents: Number((sheet as any).supplier_funded_discount_cents || 0) || undefined,
+        agencyFundedDiscountCents: Number((sheet as any).agency_funded_discount_cents || 0) || undefined,
+        agentFundedDiscountCents: Number((sheet as any).agent_funded_discount_cents || 0) || undefined,
         cumulativeMonthlyGoalVolumeCents: accumulatedVolume,
         agentProfile: ruleProfile,
       });

@@ -209,10 +209,83 @@ export interface TransferDTO {
   sort_order?: number;
   date?: string;
   notes?: string;
+  supplier?: string;
+  emergency_phone?: string;
+  duration?: string;
+  exclusions?: string;
+  driver_language?: string;
   image_url?: string;
   meeting_point?: string;
   luggage_notes?: string;
   sequence_number?: number;
+}
+
+export interface TicketOptionDTO {
+  id?: string;
+  title: string;
+  venue?: string;
+  ticket_type?: string;
+  date?: string;
+  valid_until?: string;
+  quantity?: number;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  description?: string;
+  notes?: string;
+  image_url?: string;
+}
+
+export interface InsuranceOptionDTO {
+  id?: string;
+  provider: string;
+  plan_name: string;
+  coverage_medical?: string;
+  coverage_baggage?: string;
+  start_date?: string;
+  end_date?: string;
+  travelers_count?: number;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  policy_number?: string;
+  notes?: string;
+}
+
+export interface CarRentalOptionDTO {
+  id?: string;
+  company: string;
+  category: string;
+  vehicle_model?: string;
+  pickup_location?: string;
+  dropoff_location?: string;
+  pickup_date?: string;
+  dropoff_date?: string;
+  pickup_time?: string;
+  dropoff_time?: string;
+  protection_included?: string;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  notes?: string;
+}
+
+export interface BusSegmentDTO {
+  id?: string;
+  company: string;
+  seat_class?: string;
+  origin: string;
+  destination: string;
+  departure_date?: string;
+  departure_time?: string;
+  arrival_date?: string;
+  arrival_time?: string;
+  boarding_point?: string;
+  dropoff_point?: string;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  notes?: string;
 }
 
 export interface CruiseItineraryDayDTO {
@@ -288,12 +361,22 @@ export interface PricingBreakdownDTO {
   subtotal_cents?: number;
   final_total_cents?: number;
   taxes_cents?: number;
+  fees_cents?: number;
+  exchange_rate?: number | null;
+  exchange_rate_date?: string | null;
   price_per_person_cents?: number;
   installments_max?: number;
   installment_value_cents?: number;
   pix_discount_percent?: number;
   pix_total_cents?: number;
   payment_notes?: string | null;
+  payment_options?: Array<{
+    method: string;
+    max_installments?: number | null;
+    min_installment_cents?: number | null;
+    has_interest?: boolean;
+    notes?: string | null;
+  }>;
   installments_options: Array<{
     installments_count: number;
     installment_value_cents: number;
@@ -302,6 +385,7 @@ export interface PricingBreakdownDTO {
   }>;
   payment_terms?: string;
   custom_fields?: Record<string, any>;
+  internal_pricing?: Record<string, any> | null;
   source_listing_id?: string | null;
   source_listing_origin?: string | null;
 }
@@ -330,6 +414,7 @@ export interface TravelProposalDTO {
   client_email?: string | null;
   client_document?: string | null;
   custom_fields?: Record<string, any>;
+  internal_pricing?: Record<string, any> | null;
   source_listing_id?: string | null;
   source_listing_origin?: string | null;
   adults_count: number;
@@ -344,8 +429,12 @@ export interface TravelProposalDTO {
   hotels: HotelDTO[];
   itinerary: ItineraryDayDTO[];
   transfers: TransferDTO[];
+  bus_segments?: BusSegmentDTO[];
   cruises?: CruiseDTO[];
   tours: any[];
+  tickets?: TicketOptionDTO[];
+  insurances?: InsuranceOptionDTO[];
+  car_rentals?: CarRentalOptionDTO[];
   rooms: any[];
   includes: string[];
   excludes: string[];
@@ -392,8 +481,12 @@ export interface TravelProposalOptionDTO {
   hotels?: HotelDTO[];
   itinerary?: ItineraryDayDTO[];
   transfers?: TransferDTO[];
+  bus_segments?: BusSegmentDTO[];
   cruises?: CruiseDTO[];
   tours?: any[];
+  tickets?: TicketOptionDTO[];
+  insurances?: InsuranceOptionDTO[];
+  car_rentals?: CarRentalOptionDTO[];
   includes?: string[];
   excludes?: string[];
   pricing: PricingBreakdownDTO;
@@ -642,6 +735,13 @@ function rowToProposalDTO(
     hotels: normalizedStructure.hotels as HotelDTO[],
     itinerary,
     transfers: normalizedTransfers as TransferDTO[],
+    bus_segments: (Array.isArray(row.bus_segments)
+      ? row.bus_segments
+      : Array.isArray(meta.bus_segments)
+        ? meta.bus_segments
+        : Array.isArray((customFields as any)?.bus_segments)
+          ? (customFields as any).bus_segments
+          : []) as BusSegmentDTO[],
     cruises: (Array.isArray(row.cruises)
       ? row.cruises
       : Array.isArray(meta.cruises)
@@ -650,6 +750,27 @@ function rowToProposalDTO(
           ? (customFields as any).cruises
           : []) as CruiseDTO[],
     tours: normalizedTours,
+    tickets: (Array.isArray(row.tickets)
+      ? row.tickets
+      : Array.isArray(meta.tickets)
+        ? meta.tickets
+        : Array.isArray((customFields as any)?.tickets)
+          ? (customFields as any).tickets
+          : []) as TicketOptionDTO[],
+    insurances: (Array.isArray(row.insurances)
+      ? row.insurances
+      : Array.isArray(meta.insurances)
+        ? meta.insurances
+        : Array.isArray((customFields as any)?.insurances)
+          ? (customFields as any).insurances
+          : []) as InsuranceOptionDTO[],
+    car_rentals: (Array.isArray(row.car_rentals)
+      ? row.car_rentals
+      : Array.isArray(meta.car_rentals)
+        ? meta.car_rentals
+        : Array.isArray((customFields as any)?.car_rentals)
+          ? (customFields as any).car_rentals
+          : []) as CarRentalOptionDTO[],
     rooms: Array.isArray(row.rooms)
       ? row.rooms
       : Array.isArray(meta.rooms)
@@ -828,7 +949,7 @@ const PUBLIC_STUDIO_CUSTOM_FIELD_KEYS = [
 ] as const;
 
 const INTERNAL_SENSITIVE_CUSTOM_KEY_RE =
-  /(secret|password|pin|token|private|cost|margin|net_cents|supplier|internal|api_key|document|cpf)/i;
+  /(secret|password|pin|token|private|cost|margin|net_cents|supplier|internal|api_key|document|cpf|embedded_commission|agency_markup|policy_status|policy_violations|fare_pricing|over_pct)/i;
 
 function publicCustomFields(value: unknown): Record<string, string> {
   const source = publicObject(value);
@@ -917,6 +1038,21 @@ function publicPricing(value: unknown): PricingBreakdownDTO {
     : [];
   const safeCustomFields = publicCustomFields(pricing.custom_fields);
 
+  const paymentOptions = Array.isArray(pricing.payment_options)
+    ? pricing.payment_options.slice(0, 12).flatMap((opt) => {
+        const o = publicObject(opt);
+        const method = publicText(o.method, 80);
+        if (!method) return [];
+        return [{
+          method,
+          max_installments: publicNumber(o.max_installments) ?? null,
+          min_installment_cents: publicNumber(o.min_installment_cents) ?? null,
+          has_interest: o.has_interest === true,
+          notes: publicText(o.notes, 400) || null,
+        }];
+      })
+    : undefined;
+
   return {
     currency: publicText(pricing.currency, 8) || "BRL",
     base_price_cents: publicNumber(pricing.base_price_cents) ?? total,
@@ -925,12 +1061,31 @@ function publicPricing(value: unknown): PricingBreakdownDTO {
     discount_cents: publicNumber(pricing.discount_cents) ?? 0,
     total_price_cents: total,
     total_cents: total,
+    ...(publicNumber(pricing.taxes_cents) !== undefined ? { taxes_cents: publicNumber(pricing.taxes_cents) } : {}),
+    ...(publicNumber(pricing.fees_cents) !== undefined ? { fees_cents: publicNumber(pricing.fees_cents) } : {}),
+    ...(typeof pricing.exchange_rate === "number" && Number.isFinite(pricing.exchange_rate)
+      ? { exchange_rate: pricing.exchange_rate }
+      : {}),
+    ...(publicText(pricing.exchange_rate_date, 32) ? { exchange_rate_date: publicText(pricing.exchange_rate_date, 32) } : {}),
+    ...(publicNumber(pricing.price_per_person_cents) !== undefined
+      ? { price_per_person_cents: publicNumber(pricing.price_per_person_cents) }
+      : {}),
+    ...(publicNumber(pricing.installments_max) !== undefined ? { installments_max: publicNumber(pricing.installments_max) } : {}),
+    ...(publicNumber(pricing.installment_value_cents) !== undefined
+      ? { installment_value_cents: publicNumber(pricing.installment_value_cents) }
+      : {}),
+    ...(publicNumber(pricing.pix_discount_percent) !== undefined
+      ? { pix_discount_percent: publicNumber(pricing.pix_discount_percent) }
+      : {}),
+    ...(publicNumber(pricing.pix_total_cents) !== undefined ? { pix_total_cents: publicNumber(pricing.pix_total_cents) } : {}),
+    ...(publicText(pricing.payment_notes, 2000) ? { payment_notes: publicText(pricing.payment_notes, 2000) } : {}),
+    ...(paymentOptions && paymentOptions.length > 0 ? { payment_options: paymentOptions } : {}),
     installments_options: installments,
     payment_terms: publicText(
       typeof pricing.payment_terms === "string"
         ? sanitizeRichTextToPlain(pricing.payment_terms)
         : null,
-      500,
+      2500,
     ),
     ...(Object.keys(safeCustomFields).length > 0 ? { custom_fields: safeCustomFields } : {}),
   };
@@ -1093,10 +1248,104 @@ function publicTransfersList(value: unknown): TransferDTO[] {
     "quantity",
     "sort_order",
     "price_cents",
+    "notes",
+    "supplier",
+    "emergency_phone",
+    "duration",
+    "exclusions",
+    "driver_language",
+    "meeting_point",
+    "luggage_notes",
+    "image_url",
+    "sequence_number",
   ] as const;
   if (!Array.isArray(value)) return [];
   const raw = value.slice(0, 40).map((item) => pickPublicFields(item, fields));
   return normalizeTransfersList(raw) as TransferDTO[];
+}
+
+function publicTicketsList(value: unknown): TicketOptionDTO[] {
+  const fields = [
+    "id",
+    "title",
+    "venue",
+    "ticket_type",
+    "date",
+    "valid_until",
+    "quantity",
+    "price_cents",
+    "included",
+    "is_included",
+    "description",
+    "notes",
+    "image_url",
+  ] as const;
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 40).map((item) => pickPublicFields(item, fields) as unknown as TicketOptionDTO);
+}
+
+function publicInsurancesList(value: unknown): InsuranceOptionDTO[] {
+  const fields = [
+    "id",
+    "provider",
+    "plan_name",
+    "coverage_medical",
+    "coverage_baggage",
+    "start_date",
+    "end_date",
+    "travelers_count",
+    "price_cents",
+    "included",
+    "is_included",
+    "policy_number",
+    "notes",
+  ] as const;
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).map((item) => pickPublicFields(item, fields) as unknown as InsuranceOptionDTO);
+}
+
+function publicCarRentalsList(value: unknown): CarRentalOptionDTO[] {
+  const fields = [
+    "id",
+    "company",
+    "category",
+    "vehicle_model",
+    "pickup_location",
+    "dropoff_location",
+    "pickup_date",
+    "dropoff_date",
+    "pickup_time",
+    "dropoff_time",
+    "protection_included",
+    "price_cents",
+    "included",
+    "is_included",
+    "notes",
+  ] as const;
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).map((item) => pickPublicFields(item, fields) as unknown as CarRentalOptionDTO);
+}
+
+function publicBusSegmentsList(value: unknown): BusSegmentDTO[] {
+  const fields = [
+    "id",
+    "company",
+    "seat_class",
+    "origin",
+    "destination",
+    "departure_date",
+    "departure_time",
+    "arrival_date",
+    "arrival_time",
+    "boarding_point",
+    "dropoff_point",
+    "price_cents",
+    "included",
+    "is_included",
+    "notes",
+  ] as const;
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 30).map((item) => pickPublicFields(item, fields) as unknown as BusSegmentDTO);
 }
 
 function publicToursList(value: unknown): TourOptionDTO[] {
@@ -1152,15 +1401,24 @@ function publicHotels(value: unknown): HotelDTO[] {
     "badges",
     "amenities",
     "price_cents",
+    "hotel_slug",
+    "canonical_slug",
+    "global_hotel_id",
+    "hotel_id",
   ] as const;
   const list = Array.isArray(value) ? value.slice(0, 40).flatMap((item) => {
     const hotel = publicObject(item);
     const hotelName = publicText(hotel.hotel_name ?? hotel.name, 160);
     if (!hotelName) return [];
     const media = publicMediaItems(hotel.media);
+    const roomSnapshot =
+      hotel.room_snapshot && typeof hotel.room_snapshot === "object"
+        ? hotel.room_snapshot
+        : undefined;
     return [{
       ...pickPublicFields(hotel, fields),
       hotel_name: hotelName,
+      ...(roomSnapshot ? { room_snapshot: roomSnapshot } : {}),
       ...(media ? { media } : {}),
     } as HotelDTO];
   }) : [];
@@ -1216,13 +1474,45 @@ function sanitizeWebCountdownConfig(raw: unknown): ProposalWebCountdownConfig | 
 function sanitizeWebPoliciesConfig(raw: unknown) {
   if (!raw || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
+  const penaltyTiers = Array.isArray(obj.penalty_tiers)
+    ? obj.penalty_tiers.slice(0, 20).flatMap((tier) => {
+        if (!tier || typeof tier !== "object") return [];
+        const t = tier as Record<string, unknown>;
+        const label = publicText(t.label, 200);
+        if (!label) return [];
+        const pType = String(t.penalty_type || "percent");
+        const penaltyType =
+          pType === "free" || pType === "fixed" || pType === "percent" || pType === "full"
+            ? pType
+            : "percent";
+        return [{
+          label,
+          scope: publicText(t.scope, 64) || null,
+          starts_at: publicText(t.starts_at, 40) || null,
+          ends_at: publicText(t.ends_at, 40) || null,
+          penalty_type: penaltyType as "free" | "fixed" | "percent" | "full",
+          penalty_cents: publicNumber(t.penalty_cents) ?? null,
+          penalty_pct: publicNumber(t.penalty_pct) ?? null,
+          description: publicText(t.description, 500) || null,
+        }];
+      })
+    : null;
   return {
     agency_policies: publicText(obj.agency_policies, 4000) || null,
     general_policies: publicText(obj.general_policies, 4000) || null,
     cancellation_rules: publicText(obj.cancellation_rules, 2500) || null,
     baggage_rules: publicText(obj.baggage_rules, 2000) || null,
     documentation_rules: publicText(obj.documentation_rules, 2000) || null,
-    payment_rules: publicText(obj.payment_rules, 2000) || null,
+    payment_rules: publicText(obj.payment_rules, 2500) || null,
+    hotel_policies: publicText(obj.hotel_policies, 3000) || null,
+    air_policies: publicText(obj.air_policies, 3000) || null,
+    transfer_tour_policies: publicText(obj.transfer_tour_policies, 3000) || null,
+    car_rental_policies: publicText(obj.car_rental_policies, 2500) || null,
+    local_hotel_fees: publicText(obj.local_hotel_fees, 1500) || null,
+    minor_travel_policy: publicText(obj.minor_travel_policy, 1500) || null,
+    booking_emission_deadline: publicText(obj.booking_emission_deadline, 120) || null,
+    agency_penalty_pct: publicNumber(obj.agency_penalty_pct) ?? null,
+    penalty_tiers: penaltyTiers && penaltyTiers.length > 0 ? penaltyTiers : null,
   };
 }
 
@@ -1444,8 +1734,12 @@ function toPublicTravelProposalDTO(dto: TravelProposalDTO): TravelProposalDTO {
     hotels: normalizedPublicOpt.hotels as HotelDTO[],
     itinerary: publicItinerary(dto.itinerary),
     transfers: publicTransfersList(dto.transfers),
+    bus_segments: publicBusSegmentsList(dto.bus_segments),
     cruises: Array.isArray(dto.cruises) ? dto.cruises : [],
     tours: publicToursList(dto.tours),
+    tickets: publicTicketsList(dto.tickets),
+    insurances: publicInsurancesList(dto.insurances),
+    car_rentals: publicCarRentalsList(dto.car_rentals),
     rooms: publicRooms(dto.rooms),
     includes: publicStringList(dto.includes),
     excludes: publicStringList(dto.excludes),
@@ -1457,7 +1751,10 @@ function toPublicTravelProposalDTO(dto: TravelProposalDTO): TravelProposalDTO {
     captured_map_url: dto.captured_map_url || null,
     ai_sales_advisor_enabled: false,
     ai_sales_advisor_prompt: null,
-    special_notes: null,
+    special_notes: publicText(
+      typeof dto.special_notes === "string" ? sanitizeRichTextToPlain(dto.special_notes) : null,
+      4000,
+    ) || null,
     access_pin: null,
     lead_id: null,
     customer_id: null,
@@ -1567,8 +1864,12 @@ export const createTravelProposalInputSchema = z.object({
   hotels: z.array(z.any()).optional(),
   itinerary: z.array(z.any()).optional(),
   transfers: z.array(z.any()).optional(),
+  bus_segments: z.array(z.any()).optional(),
   cruises: z.array(z.any()).optional(),
   tours: z.array(z.any()).optional(),
+  tickets: z.array(z.any()).optional(),
+  insurances: z.array(z.any()).optional(),
+  car_rentals: z.array(z.any()).optional(),
   rooms: z.array(z.any()).optional(),
   pets: z.array(z.any()).max(10).optional(),
   options: z.array(z.any()).max(12).optional(),
@@ -1637,7 +1938,11 @@ function buildTravelProposalSchemaPreserveMap(): Record<
     "visibility_mode",
     "is_hidden",
     "transfers",
+    "bus_segments",
     "tours",
+    "tickets",
+    "insurances",
+    "car_rentals",
     "rooms",
     "options",
   ] as const;
@@ -1933,6 +2238,18 @@ export const createTravelProposal = createServerFn({ method: "POST" })
         if (Array.isArray(input.cruises) && input.cruises.length > 0) {
           proposalInsertPayload.cruises = input.cruises;
         }
+        if (Array.isArray(input.bus_segments) && input.bus_segments.length > 0) {
+          proposalInsertPayload.bus_segments = input.bus_segments;
+        }
+        if (Array.isArray(input.tickets) && input.tickets.length > 0) {
+          proposalInsertPayload.tickets = input.tickets;
+        }
+        if (Array.isArray(input.insurances) && input.insurances.length > 0) {
+          proposalInsertPayload.insurances = input.insurances;
+        }
+        if (Array.isArray(input.car_rentals) && input.car_rentals.length > 0) {
+          proposalInsertPayload.car_rentals = input.car_rentals;
+        }
         if (input.map_image_url || input.captured_map_url) {
           proposalInsertPayload.map_image_url = input.map_image_url || input.captured_map_url;
         }
@@ -2177,6 +2494,47 @@ export const createTravelProposal = createServerFn({ method: "POST" })
 
       if ((input.createWebPage || input.webPageConfig) && insertedId) {
         try {
+          const persistedCustomFields = hasCustomFields ? normalizedCustomFields : undefined;
+          const rawCfPolicies =
+            persistedCustomFields &&
+            typeof (persistedCustomFields as any).policies_config === "object"
+              ? ((persistedCustomFields as any).policies_config as Record<string, any>)
+              : null;
+          let storePoliciesFallback: Record<string, any> | null = null;
+          if (effectiveStoreId) {
+            try {
+              const { data: storePolRow } = await supabase
+                .from("stores")
+                .select("settings")
+                .eq("id", effectiveStoreId)
+                .maybeSingle();
+              const sp = ((storePolRow?.settings as Record<string, any>)?.policies || {}) as Record<string, any>;
+              const agencyPolicies = String(sp.terms || "").trim() || null;
+              const cancellationRules = String(sp.cancellation_policy || sp.return_policy || "").trim() || null;
+              const documentationRules = String(sp.boarding_rules || "").trim() || null;
+              const paymentRules = String(sp.quotation_policy || "").trim() || null;
+              if (agencyPolicies || cancellationRules || documentationRules || paymentRules) {
+                storePoliciesFallback = {
+                  ...(agencyPolicies ? { agency_policies: agencyPolicies } : {}),
+                  ...(cancellationRules ? { cancellation_rules: cancellationRules } : {}),
+                  ...(documentationRules ? { documentation_rules: documentationRules } : {}),
+                  ...(paymentRules ? { payment_rules: paymentRules } : {}),
+                };
+              }
+            } catch {
+              // fallback silencioso se store não retornar políticas
+            }
+          }
+          const cfPolicies =
+            rawCfPolicies || storePoliciesFallback
+              ? {
+                  ...(storePoliciesFallback || {}),
+                  ...(rawCfPolicies || {}),
+                }
+              : null;
+          const cfFaq = Array.isArray((persistedCustomFields as any)?.faq_items)
+            ? ((persistedCustomFields as any).faq_items as any[])
+            : null;
           const baseWebPage = buildDefaultWebPageConfig({
             id: insertedId,
             public_token: publicToken,
@@ -2188,9 +2546,18 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             hotels: input.hotels || [],
             itinerary: input.itinerary || [],
             transfers: input.transfers || [],
+            bus_segments: input.bus_segments || [],
+            cruises: input.cruises || [],
             tours: input.tours || [],
+            tickets: input.tickets || [],
+            insurances: input.insurances || [],
+            car_rentals: input.car_rentals || [],
             includes: includesList,
             excludes: excludesList,
+            pricing: initialPricing,
+            policies_config: cfPolicies,
+            faq_items: cfFaq,
+            custom_fields: persistedCustomFields,
             options: input.options || [],
           });
           const importedCfg = input.webPageConfig && typeof input.webPageConfig === "object"
@@ -2200,6 +2567,7 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             ? {
                 ...baseWebPage,
                 ...importedCfg,
+                policies_config: importedCfg.policies_config || baseWebPage.policies_config || null,
                 hero_media:
                   Array.isArray(importedCfg.hero_media) && importedCfg.hero_media.length > 0
                     ? importedCfg.hero_media
@@ -2210,36 +2578,40 @@ export const createTravelProposal = createServerFn({ method: "POST" })
                     : baseWebPage.blocks,
               }
             : baseWebPage;
-          await supabase.from("proposal_web_pages").upsert(
-            {
-              proposal_id: insertedId,
-              store_id: effectiveStoreId,
-              headline: initialWebPage.headline,
-              subheadline: initialWebPage.subheadline,
-              theme_preset: initialWebPage.theme_preset || "editorial",
-              accent_color: initialWebPage.accent_color || null,
-              hero_layout: initialWebPage.hero_layout || "split",
-              hero_media: initialWebPage.hero_media || [],
-              blocks: initialWebPage.blocks || [],
-              show_option_tabs: Boolean(initialWebPage.show_option_tabs),
-              cta_label: initialWebPage.cta_label || "Aprovar Proposta",
-              is_published: true,
-              seo_title: initialWebPage.seo_title,
-              seo_description: initialWebPage.seo_description,
-              countdown_config: initialWebPage.countdown_config || { enabled: false, mode: "proposal_valid_until" },
-              availability_config: initialWebPage.availability_config || { enabled: false, spots_remaining: null },
-              payment_display_config: initialWebPage.payment_display_config || {
-                show_pix: true,
-                show_card: true,
-                show_boleto: false,
-                show_financing: false,
-                show_installment_simulator: true,
-              },
-              trust_badges_config: initialWebPage.trust_badges_config || { agency_verified: true },
-              show_flight_route_map: initialWebPage.show_flight_route_map !== false,
-              updated_by: identity?.id || null,
+          const webPageUpsertPayload: Record<string, any> = {
+            proposal_id: insertedId,
+            store_id: effectiveStoreId,
+            headline: initialWebPage.headline,
+            subheadline: initialWebPage.subheadline,
+            theme_preset: initialWebPage.theme_preset || "editorial",
+            accent_color: initialWebPage.accent_color || null,
+            hero_layout: initialWebPage.hero_layout || "split",
+            hero_media: initialWebPage.hero_media || [],
+            blocks: initialWebPage.blocks || [],
+            show_option_tabs: Boolean(initialWebPage.show_option_tabs),
+            cta_label: initialWebPage.cta_label || "Aprovar Proposta",
+            is_published: true,
+            seo_title: initialWebPage.seo_title,
+            seo_description: initialWebPage.seo_description,
+            countdown_config: initialWebPage.countdown_config || { enabled: false, mode: "proposal_valid_until" },
+            availability_config: initialWebPage.availability_config || { enabled: false, spots_remaining: null },
+            payment_display_config: initialWebPage.payment_display_config || {
+              show_pix: true,
+              show_card: true,
+              show_boleto: false,
+              show_financing: false,
+              show_installment_simulator: true,
             },
-            { onConflict: "proposal_id" },
+            trust_badges_config: initialWebPage.trust_badges_config || { agency_verified: true },
+            show_flight_route_map: initialWebPage.show_flight_route_map !== false,
+            ...(initialWebPage.policies_config ? { policies_config: initialWebPage.policies_config } : {}),
+            updated_by: identity?.id || null,
+          };
+          await writeWithMissingColumnFallback(
+            webPageUpsertPayload,
+            (payload) =>
+              supabase.from("proposal_web_pages").upsert(payload, { onConflict: "proposal_id" }),
+            { maxRetries: 8 },
           );
         } catch (webErr) {
           console.warn("[travel-proposal] Aviso ao inicializar proposal_web_pages:", webErr);
@@ -2444,8 +2816,12 @@ export const updateTravelProposal = createServerFn({ method: "POST" })
         hotels: z.array(z.any()).optional(),
         itinerary: z.array(z.any()).optional(),
         transfers: z.array(z.any()).optional(),
+        bus_segments: z.array(z.any()).optional(),
         cruises: z.array(z.any()).optional(),
         tours: z.array(z.any()).optional(),
+        tickets: z.array(z.any()).optional(),
+        insurances: z.array(z.any()).optional(),
+        car_rentals: z.array(z.any()).optional(),
         rooms: z.array(z.any()).optional(),
         options: z.array(z.any()).max(12).optional(),
         includes: z.array(z.string()).optional(),
@@ -2562,8 +2938,12 @@ export const updateTravelProposal = createServerFn({ method: "POST" })
       if (data.patch.hotels !== undefined) propPatch.hotels = data.patch.hotels;
       if (data.patch.itinerary !== undefined) propPatch.itinerary = data.patch.itinerary;
       if (data.patch.transfers !== undefined) propPatch.transfers = data.patch.transfers;
+      if (data.patch.bus_segments !== undefined) propPatch.bus_segments = data.patch.bus_segments;
       if (data.patch.cruises !== undefined) propPatch.cruises = data.patch.cruises;
       if (data.patch.tours !== undefined) propPatch.tours = data.patch.tours;
+      if (data.patch.tickets !== undefined) propPatch.tickets = data.patch.tickets;
+      if (data.patch.insurances !== undefined) propPatch.insurances = data.patch.insurances;
+      if (data.patch.car_rentals !== undefined) propPatch.car_rentals = data.patch.car_rentals;
       if (data.patch.rooms !== undefined) propPatch.rooms = data.patch.rooms;
       if (data.patch.options !== undefined) propPatch.options = data.patch.options;
       if (data.patch.map_image_url !== undefined) propPatch.map_image_url = data.patch.map_image_url;
@@ -3579,8 +3959,17 @@ export const approveTravelProposal = createServerFn({ method: "POST" })
       console.warn("[approveTravelProposal] Erro ao emitir contrato digital vinculado:", ctrErr);
     }
 
-    // 3. Postagem do Lançamento Financeiro a Receber em `financial_transactions` (schema real)
+    // 3. Postagem do Lançamento Financeiro a Receber em `financial_transactions` + Ficha Financeira SSOT
     try {
+      const pricingObj = (proposal.pricing && typeof proposal.pricing === "object" ? proposal.pricing : {}) as Record<string, any>;
+      const customFieldsObj = ((proposal as any).custom_fields && typeof (proposal as any).custom_fields === "object" ? (proposal as any).custom_fields : {}) as Record<string, any>;
+      const internalPricing = (
+        pricingObj?.custom_fields?.internal_pricing ||
+        pricingObj?.internal_pricing ||
+        customFieldsObj?.internal_pricing ||
+        null
+      ) as Record<string, any> | null;
+
       if (resolvedTotalCents > 0) {
         const { data: existingTx } = await supabase
           .from("financial_transactions")
@@ -3589,13 +3978,13 @@ export const approveTravelProposal = createServerFn({ method: "POST" })
           .eq("metadata->>proposal_id", proposal.id)
           .maybeSingle();
 
-        if (!existingTx) {
-          const pixDiscountPct = Number((proposal.pricing as any)?.pix_discount_percent || 0);
-          const effectiveTxAmountCents =
-            data.paymentPreference === "pix" && pixDiscountPct > 0
-              ? Math.max(0, resolvedTotalCents - Math.round((resolvedTotalCents * Math.min(50, pixDiscountPct)) / 100))
-              : resolvedTotalCents;
+        const pixDiscountPct = Number(pricingObj?.pix_discount_percent || 0);
+        const effectiveTxAmountCents =
+          data.paymentPreference === "pix" && pixDiscountPct > 0
+            ? Math.max(0, resolvedTotalCents - Math.round((resolvedTotalCents * Math.min(50, pixDiscountPct)) / 100))
+            : resolvedTotalCents;
 
+        if (!existingTx) {
           await supabase.from("financial_transactions").insert({
             store_id: proposal.store_id,
             type: "revenue_sale",
@@ -3611,8 +4000,68 @@ export const approveTravelProposal = createServerFn({ method: "POST" })
               installments_count: data.paymentInstallments || 1,
               gross_total_cents: resolvedTotalCents,
               pix_discount_percent: data.paymentPreference === "pix" ? pixDiscountPct : 0,
+              ...(internalPricing
+                ? {
+                    operator_table_price_cents: internalPricing.operator_table_price_cents ?? resolvedTotalCents,
+                    supplier_net_cents: internalPricing.supplier_net_cents ?? 0,
+                    total_discount_cents: internalPricing.total_discount_cents ?? 0,
+                    supplier_funded_discount_cents: internalPricing.supplier_funded_discount_cents ?? 0,
+                    agency_funded_discount_cents: internalPricing.agency_funded_discount_cents ?? 0,
+                    agent_funded_discount_cents: internalPricing.agent_funded_discount_cents ?? 0,
+                    net_agency_margin_cents: internalPricing.net_agency_margin_cents ?? 0,
+                    policy_status: internalPricing.policy_status ?? "within_policy",
+                  }
+                : {}),
             },
           });
+        }
+
+        // Propagar automaticamente para a Ficha Financeira Soberana (comissão a receber da operadora + comissão do vendedor)
+        if (proposal.store_id) {
+          try {
+            const { syncTourismSaleToFinancialSheetServer } = await import("./travel-commissions-unified.functions");
+            const overPayMethod =
+              data.paymentPreference === "pix" ? "pix_direto_agencia" : "operadora_financiado";
+            await syncTourismSaleToFinancialSheetServer({
+              supabase,
+              storeId: proposal.store_id,
+              actorProfileId: (proposal as any).created_by_profile_id || (proposal as any).created_by || null,
+              proposalId: proposal.id,
+              sellerProfileId: (proposal as any).created_by_profile_id || (proposal as any).created_by || null,
+              clientName: data.acceptedByName?.trim() || leadPassenger.name || proposal.client_name || "Cliente",
+              clientDocument: leadPassenger?.document || (proposal as any).client_document || null,
+              destination: proposal.destination_city || proposal.title || "Pacote Turístico",
+              primaryOperator: String(
+                customFieldsObj?.operator_name ||
+                  pricingObj?.operator_name ||
+                  "Operadora",
+              ),
+              departureDate: (proposal as any).travel_start_date || null,
+              returnDate: (proposal as any).travel_end_date || null,
+              grossSaleCents: effectiveTxAmountCents,
+              operatorTablePriceCents: internalPricing?.operator_table_price_cents || undefined,
+              taxesAndFeesCents:
+                Number(internalPricing?.taxes_and_fees_cents || 0) ||
+                Number(pricingObj?.boarding_tax_cents || 0) + Number(pricingObj?.other_taxes_cents || 0),
+              baseCommissionPct:
+                internalPricing?.embedded_commission_pct != null
+                  ? Number(internalPricing.embedded_commission_pct)
+                  : undefined,
+              overPaymentMethod: overPayMethod,
+              bookingStatus: "confirmada",
+              supplierFundedDiscountCents: internalPricing?.supplier_funded_discount_cents ?? undefined,
+              agencyFundedDiscountCents: internalPricing?.agency_funded_discount_cents ?? undefined,
+              agentFundedDiscountCents: internalPricing?.agent_funded_discount_cents ?? undefined,
+              pricingSource: internalPricing?.pricing_source ?? null,
+              farePricingMode: internalPricing?.fare_pricing_mode ?? null,
+              embeddedCommissionPct: internalPricing?.embedded_commission_pct ?? null,
+              embeddedCommissionCents: internalPricing?.embedded_commission_cents ?? null,
+              commercialPolicyStatus: internalPricing?.policy_status ?? "within_policy",
+              discountBreakdown: Array.isArray(internalPricing?.discounts) ? internalPricing.discounts : [],
+            });
+          } catch (sheetSyncErr) {
+            console.warn("[approveTravelProposal] Aviso ao sincronizar Ficha Financeira SSOT:", sheetSyncErr);
+          }
         }
       }
     } catch (txErr) {
@@ -4556,7 +5005,31 @@ export const UpsertProposalWebPageSchema = z.object({
       cancellation_rules: z.string().trim().max(2500).optional().nullable(),
       baggage_rules: z.string().trim().max(2000).optional().nullable(),
       documentation_rules: z.string().trim().max(2000).optional().nullable(),
-      payment_rules: z.string().trim().max(2000).optional().nullable(),
+      payment_rules: z.string().trim().max(2500).optional().nullable(),
+      hotel_policies: z.string().trim().max(3000).optional().nullable(),
+      air_policies: z.string().trim().max(3000).optional().nullable(),
+      transfer_tour_policies: z.string().trim().max(3000).optional().nullable(),
+      car_rental_policies: z.string().trim().max(2500).optional().nullable(),
+      local_hotel_fees: z.string().trim().max(1500).optional().nullable(),
+      minor_travel_policy: z.string().trim().max(1500).optional().nullable(),
+      booking_emission_deadline: z.string().trim().max(120).optional().nullable(),
+      agency_penalty_pct: z.number().min(0).max(100).optional().nullable(),
+      penalty_tiers: z
+        .array(
+          z.object({
+            label: z.string().trim().max(200),
+            scope: z.string().trim().max(64).optional().nullable(),
+            starts_at: z.string().trim().max(40).optional().nullable(),
+            ends_at: z.string().trim().max(40).optional().nullable(),
+            penalty_type: z.enum(["free", "fixed", "percent", "full"]),
+            penalty_cents: z.number().int().nonnegative().optional().nullable(),
+            penalty_pct: z.number().min(0).max(100).optional().nullable(),
+            description: z.string().trim().max(500).optional().nullable(),
+          }),
+        )
+        .max(20)
+        .optional()
+        .nullable(),
     })
     .nullable()
     .optional(),

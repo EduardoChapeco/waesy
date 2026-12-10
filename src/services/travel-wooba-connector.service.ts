@@ -9,7 +9,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { decryptSecret } from "@/lib/crypto-vault.server";
 import { formatMoney } from "@/lib/money";
-import { calculateNormalizedPricing } from "@/lib/travel-pricing";
+import { calculateNormalizedPricing, detectApiOfferPricingMode } from "@/lib/travel-pricing";
 import type { TravelOfferDTO, TravelOfferPricing } from "@/types/corporate-travel";
 
 // ─── 1. Schemas de Credenciais e Configuração do Cofre ──────────────────────
@@ -201,13 +201,27 @@ export async function searchWoobaFlights(
 
     const netCents = Math.round(netAmount * 100);
     const taxesCents = Math.max(0, Math.round(Number(flight.Taxes ?? flight.taxes ?? 0) * 100));
+    const apiCommPct = Number(flight.CommissionPercent ?? flight.commission_percent ?? 0);
+    const apiCommCents = Math.max(0, Math.round(Number(flight.CommissionAmount ?? flight.commission_amount ?? 0) * 100));
+    const detectedFlight = detectApiOfferPricingMode({
+      grossTotalCents: netCents + taxesCents,
+      taxesCents,
+      commissionPercent: apiCommPct,
+      agencyCommissionCents: apiCommCents > 0 ? apiCommCents : null,
+      channel: "agency",
+      fallbackMarkupPercent: credentials.default_markup_percent,
+    });
 
     const pricing = calculateNormalizedPricing({
-      netAmountCents: netCents,
+      netAmountCents: detectedFlight.netAmountCents,
       taxAmountCents: taxesCents,
       supplierFeeCents: 0,
-      agencyMarkupPercent: credentials.default_markup_percent,
+      agencyMarkupPercent: detectedFlight.effectiveMarkupPercent,
       agencyFixedFeeCents: credentials.default_fixed_fee_cents,
+      farePricingMode: detectedFlight.farePricingMode,
+      embeddedCommissionPct: detectedFlight.embeddedCommissionPct,
+      embeddedCommissionCents: detectedFlight.embeddedCommissionCents,
+      pricingSource: detectedFlight.pricingSource,
       currency: "BRL",
     });
 
@@ -682,13 +696,25 @@ export async function searchWoobaCars(
     const netCents = Math.round(totalNetBrl * 100);
     const taxesRaw = Number(car?.Taxes ?? car?.taxes ?? 0);
     const taxesCents = Number.isFinite(taxesRaw) && taxesRaw > 0 ? Math.round(taxesRaw * 100) : 0;
+    const carCommPct = Number(car?.CommissionPercent ?? car?.commission_percent ?? 0);
+    const detectedCar = detectApiOfferPricingMode({
+      grossTotalCents: netCents + taxesCents,
+      taxesCents,
+      commissionPercent: carCommPct,
+      channel: "agency",
+      fallbackMarkupPercent: credentials.default_markup_percent,
+    });
 
     const pricing = calculateNormalizedPricing({
-      netAmountCents: netCents,
+      netAmountCents: detectedCar.netAmountCents,
       taxAmountCents: taxesCents,
       supplierFeeCents: 0,
-      agencyMarkupPercent: credentials.default_markup_percent,
+      agencyMarkupPercent: detectedCar.effectiveMarkupPercent,
       agencyFixedFeeCents: credentials.default_fixed_fee_cents,
+      farePricingMode: detectedCar.farePricingMode,
+      embeddedCommissionPct: detectedCar.embeddedCommissionPct,
+      embeddedCommissionCents: detectedCar.embeddedCommissionCents,
+      pricingSource: detectedCar.pricingSource,
       currency: "BRL",
     });
 

@@ -93,7 +93,7 @@ export function ClassifiedJobApplicationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg rounded-lg max-h-screen overflow-y-auto">
+      <DialogContent className="sm:max-w-lg rounded-lg max-h-dvh overflow-y-auto">
         {viewerContext === "anonymous" && activeTab !== "whatsapp" ? (
           <div className="text-center py-6 space-y-4">
             <Briefcase className="size-10 text-primary mx-auto" />

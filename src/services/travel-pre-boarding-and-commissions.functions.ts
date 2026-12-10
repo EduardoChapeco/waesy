@@ -2293,7 +2293,7 @@ export const schedulePreBoardingMeetingFn = createServerFn({ method: "POST" })
       throw new Error("Autenticação obrigatória para agendar reunião de pré-embarque.");
     }
 
-    const resolvedStoreId = storeId || identity.store_id || identity.tenant_id;
+    const resolvedStoreId = storeId || identity.store_id;
     if (!resolvedStoreId) {
       throw new Error("Organização não identificada para agendar reunião de pré-embarque.");
     }
@@ -2456,7 +2456,7 @@ export const importUniversalCrmSpreadsheetBatchFn = createServerFn({ method: "PO
       throw new Error("Autenticação obrigatória para importar clientes no CRM.");
     }
 
-    const targetStoreId = storeId || identity.store_id || identity.tenant_id;
+    const targetStoreId = storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("Identidade de loja não localizada para importação no CRM.");
     }

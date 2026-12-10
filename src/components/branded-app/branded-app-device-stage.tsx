@@ -24,11 +24,23 @@ import { PwaSplashPreview } from "@/components/pwa/PwaSplashPreview";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
-import type { BrandedAppRuntimeBundleDTO } from "@/types/branded-app";
+import type {
+  BrandedAppRuntimeBundleDTO,
+  BrandedAppSelectedTarget,
+} from "@/types/branded-app";
 
 const PREVIEW_READY = "WAESY_APP_PREVIEW_READY";
 const PREVIEW_STATE = "WAESY_APP_PREVIEW_STATE";
 export const WAESY_APP_PREVIEW_SELECT_SECTION = "WAESY_APP_PREVIEW_SELECT_SECTION";
+export const WAESY_APP_PREVIEW_SELECT_TARGET = "WAESY_APP_PREVIEW_SELECT_TARGET";
+export const WAESY_APP_PREVIEW_SECTION_ACTION = "WAESY_APP_PREVIEW_SECTION_ACTION";
+
+export type StageSectionQuickAction =
+  | "move_up"
+  | "move_down"
+  | "duplicate"
+  | "toggle_active"
+  | "delete";
 
 const MOBILE_VIEWPORT_WIDTH = 390;
 const MOBILE_VIEWPORT_HEIGHT = 760;
@@ -45,10 +57,13 @@ export interface BrandedAppDeviceStageProps {
   onPreviewDeviceChange: (device: "mobile" | "desktop") => void;
   activeTabId?: string;
   selectedSectionId?: string | null;
+  selectedTarget?: BrandedAppSelectedTarget;
   appUrl: string;
   customDomainStatus?: string | null;
   cityTargetingEnabled?: boolean;
   onSelectSection?: (sectionId: string) => void;
+  onSelectTarget?: (target: BrandedAppSelectedTarget) => void;
+  onSectionQuickAction?: (sectionId: string, action: StageSectionQuickAction) => void;
 }
 
 export function BrandedAppDeviceStage({
@@ -61,16 +76,20 @@ export function BrandedAppDeviceStage({
   onPreviewDeviceChange,
   activeTabId,
   selectedSectionId,
+  selectedTarget,
   appUrl,
   customDomainStatus,
   cityTargetingEnabled,
   onSelectSection,
+  onSelectTarget,
+  onSectionQuickAction,
 }: BrandedAppDeviceStageProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const modalIframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const modalWellRef = useRef<HTMLDivElement | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
+  const [interactionMode, setInteractionMode] = useState<"builder" | "preview">("builder");
   const [previewCity, setPreviewCity] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
@@ -137,6 +156,8 @@ export function BrandedAppDeviceStage({
         activeTabId: activeTabId || undefined,
         activeCity: previewCity.trim() || null,
         selectedSectionId: selectedSectionId ?? null,
+        selectedTarget: selectedTarget ?? (selectedSectionId ? { kind: "section", id: selectedSectionId } : null),
+        interactionMode,
       },
     };
     for (const targetWindow of [
@@ -160,20 +181,44 @@ export function BrandedAppDeviceStage({
         setIframeReady(true);
         sendStateToIframe();
       } else if (
+        event.data?.type === WAESY_APP_PREVIEW_SELECT_TARGET &&
+        event.data?.target
+      ) {
+        onSelectTarget?.(event.data.target as BrandedAppSelectedTarget);
+      } else if (
         event.data?.type === WAESY_APP_PREVIEW_SELECT_SECTION &&
         typeof event.data?.sectionId === "string"
       ) {
         onSelectSection?.(event.data.sectionId);
+      } else if (
+        event.data?.type === WAESY_APP_PREVIEW_SECTION_ACTION &&
+        typeof event.data?.sectionId === "string" &&
+        typeof event.data?.action === "string"
+      ) {
+        onSectionQuickAction?.(
+          event.data.sectionId,
+          event.data.action as StageSectionQuickAction,
+        );
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [liveBundle, activeTabId, previewCity, selectedSectionId, onSelectSection]);
+  }, [
+    liveBundle,
+    activeTabId,
+    previewCity,
+    selectedSectionId,
+    selectedTarget,
+    interactionMode,
+    onSelectSection,
+    onSelectTarget,
+    onSectionQuickAction,
+  ]);
 
   useEffect(() => {
     if (!iframeReady) return;
     sendStateToIframe();
-  }, [iframeReady, liveBundle, activeTabId, previewCity, selectedSectionId]);
+  }, [iframeReady, liveBundle, activeTabId, previewCity, selectedSectionId, selectedTarget, interactionMode]);
 
   const handleCopyUrl = async () => {
     try {
@@ -243,6 +288,37 @@ export function BrandedAppDeviceStage({
               Abertura
             </Button>
           </div>
+
+          {previewMode === "app" && (
+            <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Modo do palco">
+              <Button
+                type="button"
+                variant={interactionMode === "builder" ? "secondary" : "ghost"}
+                onClick={() => setInteractionMode("builder")}
+                className={cn(
+                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  interactionMode === "builder"
+                    ? "bg-background text-foreground hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Construtor
+              </Button>
+              <Button
+                type="button"
+                variant={interactionMode === "preview" ? "secondary" : "ghost"}
+                onClick={() => setInteractionMode("preview")}
+                className={cn(
+                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  interactionMode === "preview"
+                    ? "bg-background text-foreground hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Testar App
+              </Button>
+            </div>
+          )}
 
           {previewMode === "app" && (
             <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">

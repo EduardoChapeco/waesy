@@ -387,6 +387,7 @@ export const resetProviderPoolCooldowns = createServerFn({ method: "POST" })
  */
 export const listMasterPrompts = createServerFn({ method: "GET" }).handler(
   async (): Promise<MasterPromptDTO[]> => {
+    await requirePlatformAdmin();
     const supabase = getServerClient();
     const { data, error } = await supabase
       .from("ai_master_prompts")

@@ -20,6 +20,8 @@ import {
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
   ProposalPricingBreakdownBlock,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
 import {
@@ -409,6 +411,10 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
                 theme={theme}
                 formatCurrency={formatCurrency}
                 currency={p.currency}
+              />
+              <ProposalExtraServicesCanvasBlock raw={raw} />
+              <ProposalPoliciesCanvasBlock
+                policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
               />
             </div>
           )}

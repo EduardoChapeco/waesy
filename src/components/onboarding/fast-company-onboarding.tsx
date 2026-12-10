@@ -656,6 +656,8 @@ export function FastCompanyOnboarding({
         }
         handleApplyAiResult(res.result, { overwrite: false });
         toast.success("Dados, prints e BrandKit aplicados automaticamente!", { id: "ai-extract" });
+      } else if (res && res.success === false && !resolvedByPoll) {
+        throw new Error(res.message || "Falha na extração de dados.");
       }
     } catch (err: any) {
       const msg = err?.message || "Falha na extração de dados.";

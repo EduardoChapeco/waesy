@@ -13,7 +13,9 @@
  */
 
 import React from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { purgeAllClientCaches } from "@/lib/cache";
 import {
   User,
   Store,
@@ -72,11 +74,13 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
     (typeof user?.email === "string" ? user.email.split("@")[0] : null);
 
   // Determina o contexto ativo atual via cookie canônico
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const currentContext = getClientActiveContext();
 
-  const handleSwitchContext = (type: "civil" | "store" | "courier" | "creator") => {
+  const handleSwitchContext = async (type: "civil" | "store" | "courier" | "creator") => {
     setOpen(false);
-    purgeClientSessionResidue();
+    await purgeAllClientCaches({ router, queryClient, fullSignOut: false });
     if (type === "civil") {
       setClientContextCookies({ context: "civil" });
       navigate({ to: "/conta" });
@@ -113,7 +117,7 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
       // Ignora erro de rede em logout
     }
     if (typeof window !== "undefined") {
-      purgeClientSessionResidue({ fullSignOut: true });
+      await purgeAllClientCaches({ router, queryClient, fullSignOut: true });
       setClientContextCookies({ context: "civil" });
       window.location.href = "/entrar";
     }

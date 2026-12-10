@@ -37,6 +37,8 @@ import { LandingPlatformTabsShowcase } from "./blocks/LandingPlatformTabsShowcas
 import { LandingIntroCarouselSplit } from "./blocks/LandingIntroCarouselSplit";
 import { LandingChecklistIllustration } from "./blocks/LandingChecklistIllustration";
 import { LandingConversionBanner } from "./blocks/LandingConversionBanner";
+import { LandingInlineStatement } from "./blocks/LandingInlineStatement";
+import { LandingAlertModal } from "./blocks/LandingAlertModal";
 import {
   VitrineMetamorphicBannerBlock,
   VitrineBentoTetrisBlock,
@@ -277,6 +279,8 @@ export const BLOCK_DATA_BINDING_MATRIX: Record<string, boolean> = {
   landing_intro_carousel: false,
   landing_checklist_illustration: false,
   landing_conversion_banner: false,
+  landing_inline_statement: false,
+  landing_alert_modal: false,
   location_map_card: false,
   store_hours: false,
   store_contact: false,
@@ -2147,6 +2151,41 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
       secondaryCtaHref: "#faq",
     },
   },
+  {
+    id: "landing_inline_statement",
+    name: "Declaração com Pílulas de Mídia",
+    category: "services",
+    description: "Frase editorial de alto impacto com pílulas de imagem uploadáveis inline e CTA.",
+    capabilities: ["responsive", "media"],
+    component: LandingInlineStatement,
+    defaultProps: {
+      segments: [
+        { text: "Para", imageUrl: "" },
+        { text: "vender mais ou", imageUrl: "" },
+        { text: "ser encontrado na sua cidade.", imageUrl: "" },
+      ],
+      ctaLabel: "Conhecer recursos",
+      ctaHref: "#contato",
+    },
+  },
+  {
+    id: "landing_alert_modal",
+    name: "Modal de Aviso / Segurança",
+    category: "faq",
+    description: "Modal configurável de recomendações e avisos oficiais na abertura da página.",
+    capabilities: ["responsive", "media"],
+    component: LandingAlertModal,
+    defaultProps: {
+      enabled: true,
+      iconUrl: "",
+      title: "Cuidado com possíveis golpes!",
+      subtitle: "Para sua segurança, considere as seguintes recomendações:",
+      items: [
+        { title: "Cadastre-se apenas pelos canais oficiais.", imageUrl: "" },
+        { title: "Não compartilhe dados bancários por terceiros.", imageUrl: "" },
+      ],
+    },
+  },
 
   // ── 12. VITRINE & APP WAESY (PARIDADE 100% BIDIRECIONAL MOBILE / DESKTOP) ──
   {
@@ -2835,6 +2874,8 @@ export const BLOCK_TO_WIX_CATEGORY: Record<string, WixBlockCategory> = {
   landing_intro_carousel: "commerce",
   landing_checklist_illustration: "services",
   landing_conversion_banner: "faq",
+  landing_inline_statement: "services",
+  landing_alert_modal: "faq",
   location_map_card: "faq",
   store_hours: "faq",
   store_contact: "faq",
@@ -2947,6 +2988,8 @@ const STATIC_NON_BINDABLE_IDS = new Set<string>([
   "landing_intro_carousel",
   "landing_checklist_illustration",
   "landing_conversion_banner",
+  "landing_inline_statement",
+  "landing_alert_modal",
 ]);
 
 /**

@@ -224,7 +224,7 @@ export const listClaimRequests = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<ClaimProfile[]> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.storeId !== identity.storeId && !identity.isPlatformAdmin) {
+    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
       throw new Error('Acesso não autorizado para esta organização.');
     }
 
@@ -252,7 +252,7 @@ export const getClaimIntelligence = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<ClaimIntelligence | null> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.storeId !== identity.storeId && !identity.isPlatformAdmin) {
+    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
       throw new Error('Acesso não autorizado para esta organização.');
     }
 
@@ -276,7 +276,7 @@ export const createConsumerClaim = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<{ success: boolean; claim: ConsumerClaim }> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.storeId !== identity.storeId && !identity.isPlatformAdmin) {
+    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
       throw new Error('Acesso não autorizado para esta organização.');
     }
 
@@ -312,7 +312,7 @@ export const listConsumerClaims = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<ConsumerClaim[]> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.storeId !== identity.storeId && !identity.isPlatformAdmin) {
+    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
       throw new Error('Acesso não autorizado para esta organização.');
     }
 
@@ -343,7 +343,7 @@ export const respondToConsumerClaim = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<{ success: boolean }> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.storeId !== identity.storeId && !identity.isPlatformAdmin) {
+    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
       throw new Error('Acesso não autorizado para esta organização.');
     }
 
@@ -371,7 +371,7 @@ export const escalateClaimToLegal = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<{ success: boolean; lawsuitId?: string }> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.storeId !== identity.storeId && !identity.isPlatformAdmin) {
+    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
       throw new Error('Acesso não autorizado para esta organização.');
     }
 

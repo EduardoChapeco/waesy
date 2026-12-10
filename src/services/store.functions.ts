@@ -663,6 +663,7 @@ export const savePoliciesSchema = z.object({
   quotation_policy: z.string().optional().default(""),
   sensitive_data_policy: z.string().optional().default(""),
   cancellation_policy: z.string().optional().default(""),
+  boarding_rules: z.string().optional().default(""),
   custom_policies: z.record(z.string()).optional().default({}),
 });
 
@@ -681,9 +682,26 @@ export async function _savePolicies(data: z.infer<typeof savePoliciesSchema>) {
  throw new Error("Erro ao carregar configurações da loja: " + readErr.message);
  }
 
+ const prevSettings = (currentStore?.settings as Record<string, any>) || {};
+ const prevPolicies = (prevSettings.policies || {}) as Record<string, any>;
+ const nextPolicies = {
+   ...prevPolicies,
+   privacy_policy: data.privacy_policy || prevPolicies.privacy_policy || "",
+   return_policy: data.return_policy || prevPolicies.return_policy || "",
+   terms: data.terms || prevPolicies.terms || "",
+   quotation_policy: data.quotation_policy || prevPolicies.quotation_policy || "",
+   sensitive_data_policy: data.sensitive_data_policy || prevPolicies.sensitive_data_policy || "",
+   cancellation_policy: data.cancellation_policy || prevPolicies.cancellation_policy || "",
+   boarding_rules: data.boarding_rules || prevPolicies.boarding_rules || "",
+   custom_policies: {
+     ...(prevPolicies.custom_policies || {}),
+     ...(data.custom_policies || {}),
+   },
+ };
+
  const nextSettings = {
- ...((currentStore?.settings as Record<string, any>) || {}),
- policies: data,
+   ...prevSettings,
+   policies: nextPolicies,
  };
 
  const { error } = await db.from("stores").update({ settings: nextSettings }).eq("id", identity.store_id);

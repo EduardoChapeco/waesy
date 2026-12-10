@@ -11,6 +11,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getRequest } from "@tanstack/start-server-core";
 import { extractClientIp } from "@/lib/rate-limiter";
+import { requirePlatformAdmin } from "@/lib/server-access";
 
 
 // ─── Helper: extrair cabeçalhos Cloudflare ────────────────────────────────────
@@ -255,6 +256,7 @@ export const listTransactionCertificates = createServerFn({ method: "GET" })
  limit: z.number().int().min(1).max(100).optional().default(50),
  }))
  .handler(async ({ data }) => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  const { data: rows, error } = await db.rpc("list_transaction_certificates", {
@@ -277,6 +279,7 @@ export const listTransactionCertificates = createServerFn({ method: "GET" })
 export const getCertificateDetail = createServerFn({ method: "GET" })
  .validator(z.object({ id: z.string().uuid() }))
  .handler(async ({ data }) => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  const { data: result, error } = await db.rpc("get_certificate_detail", {
@@ -294,6 +297,7 @@ export const getCertificateDetail = createServerFn({ method: "GET" })
 export const getSecurityTelemetryOverview = createServerFn({ method: "GET" })
  .validator(z.object({}).optional())
  .handler(async () => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  const { data: result, error } = await db.rpc("get_security_telemetry_overview");
@@ -312,6 +316,7 @@ export const listSecurityEvents = createServerFn({ method: "GET" })
  offset: z.number().int().min(0).optional().default(0),
  }))
  .handler(async ({ data }) => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  let query = db
@@ -401,6 +406,7 @@ export const listSecurityAttackIncidents = createServerFn({ method: "GET" })
     }).optional(),
   )
   .handler(async ({ data }) => {
+    await requirePlatformAdmin();
     const db = getServerClient();
 
     const limit = data?.limit || 50;

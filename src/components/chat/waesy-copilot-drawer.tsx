@@ -32,6 +32,7 @@ import { ChatArtifactCard, type ChatArtifactData } from "@/components/chat/chat-
 import { StructuredMessageView, type AIChatAction } from "@/components/chat/structured-message-view";
 import { CopilotApprovalPanel } from "@/components/chat/copilot-approval-panel";
 import type { CopilotFsmPhase } from "@/types/copilot-fsm";
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 import { toast } from "sonner";
 import { useCartContext } from "@/lib/cart-context";
 
@@ -131,11 +132,14 @@ export function WaesyCopilotDrawer(_props: {
     },
   ]);
 
-  const quickPrompts = [
-    "Onde encontro pacotes de viagem?",
-    "Como vender no Marketplace?",
-    "Quais servicos estao disponiveis?",
-  ];
+  const isWorkspaceRoute = currentPath.startsWith("/workspace");
+  const quickPrompts = isWorkspaceRoute
+    ? getNicheChatProfile("generic").copilotWorkspaceQuickPrompts
+    : [
+        "Mostrar estabelecimentos perto de mim no mapa",
+        "Quais ofertas e serviços estão disponíveis?",
+        "Como anunciar meu negócio no Waesy?",
+      ];
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
@@ -256,7 +260,7 @@ export function WaesyCopilotDrawer(_props: {
         <SheetContent
           side={isCompact ? "bottom" : "right"}
           className={`p-0 flex flex-col bg-card border-border ${
-            isCompact ? "h-5/6 rounded-t-xl" : "w-full sm:max-w-md h-full"
+            isCompact ? "h-5/6 rounded-t-xl" : "w-full sm:max-w-lg h-full"
           }`}
         >
           {/* Cabecalho */}
@@ -310,7 +314,7 @@ export function WaesyCopilotDrawer(_props: {
                   </div>
                 )}
 
-                <div className="max-w-md w-full space-y-2">
+                <div className="flex-1 min-w-0 space-y-2">
                   <div
                     className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
                       m.role === "user"

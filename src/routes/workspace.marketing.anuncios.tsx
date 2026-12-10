@@ -586,9 +586,9 @@ function AnunciosWorkspacePage() {
                   <SelectValue placeholder="Selecione um item do catálogo..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {(storeTargets?.products || []).map((prod: any) => (
+                  {(storeTargets?.offerings || storeTargets?.products || []).map((prod: any) => (
                     <SelectItem key={prod.id} value={prod.id} className="text-xs">
-                      {prod.title} — {formatMoney(prod.price_cents || 0)}
+                      {prod.entity_label ? `[${prod.entity_label}] ` : ""}{prod.title} — {formatMoney(prod.price_cents || 0)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -605,14 +605,18 @@ function AnunciosWorkspacePage() {
                 }
                 const targetId = selectedCatalogItemId;
                 if (!targetId) {
-                  toast.error("Cadastre ao menos um produto publicado no catálogo.");
+                  toast.error("Cadastre ao menos um item publicado no catálogo.");
                   return;
                 }
+                const selectedItem = (storeTargets?.offerings || storeTargets?.products || []).find(
+                  (item: any) => item.id === targetId
+                );
+                const resolvedItemType = selectedItem?.item_type || "product";
                 setIsGeneratingAiCreative(true);
                 try {
                   const res = await generateAiAdCreativeFromCatalog({
                     data: {
-                      itemType: "product",
+                      itemType: resolvedItemType,
                       itemId: targetId,
                       platform: activeTab === "google_ads" ? "google_search" : "meta_instagram",
                     },

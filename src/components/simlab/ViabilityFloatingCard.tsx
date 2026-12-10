@@ -30,7 +30,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatMoney as formatBrlFromCents } from "@/lib/money";
-import { NICHE_ECONOMIC_BENCHMARKS, type GeoPointOfInterest } from "@/lib/geo-analytics";
+import {
+  NICHE_ECONOMIC_BENCHMARKS,
+  OPERATING_MODEL_PROFILES,
+  SERVICE_FACILITIES_CATALOG,
+  computeFinancialViabilityMetrics,
+  resolveEconomicBenchmark,
+  type GeoPointOfInterest,
+  type ViabilityOperatingModel,
+} from "@/lib/geo-analytics";
 import {
   PRIORITY_POLES,
   type DetectedPromptTag,
@@ -81,6 +89,12 @@ export interface ViabilityFloatingCardProps {
   onPromoteToRadar?: (comp: ComperatorCompetitorRow) => void;
   promotingCompetitorId?: string | null;
   promotedCompetitorIds?: Record<string, boolean>;
+  onApplyScenario?: (
+    ticketBrl: string,
+    rentBrl: string,
+    options?: { operatingModel?: ViabilityOperatingModel; cmvPct?: string },
+  ) => void;
+  onAskAdvisor?: (question: string) => Promise<string>;
 }
 
 const ANALYZING_STEPS = [
@@ -129,10 +143,49 @@ export function ViabilityFloatingCard({
   onPromoteToRadar,
   promotingCompetitorId = null,
   promotedCompetitorIds = {},
+  onApplyScenario,
+  onAskAdvisor,
 }: ViabilityFloatingCardProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [showParameters, setShowParameters] = useState(false);
   const [poiFilter, setPoiFilter] = useState<"competitors" | "anchors">("competitors");
+  const [showWhatIf, setShowWhatIf] = useState(false);
+  const [whatIfTicket, setWhatIfTicket] = useState("");
+  const [whatIfRent, setWhatIfRent] = useState("");
+  const [whatIfCmvPct, setWhatIfCmvPct] = useState("");
+  const [whatIfModel, setWhatIfModel] = useState<ViabilityOperatingModel>("hibrido");
+  const [advisorQuestion, setAdvisorQuestion] = useState("");
+  const [advisorAnswer, setAdvisorAnswer] = useState<string | null>(null);
+  const [isAskingAdvisor, setIsAskingAdvisor] = useState(false);
+
+  useEffect(() => {
+    if (activeStudy) {
+      setWhatIfTicket(String(Math.round(activeStudy.base_ticket_cents / 100)));
+      setWhatIfRent(String(Math.round(activeStudy.estimated_rent_cents / 100)));
+      setWhatIfCmvPct(
+        activeStudy.financial_viability
+          ? String(activeStudy.financial_viability.cmvPctUsed)
+          : "",
+      );
+      setWhatIfModel(activeStudy.operating_model || "hibrido");
+      const lastHistory = activeStudy.advisor_history?.[activeStudy.advisor_history.length - 1];
+      setAdvisorAnswer(lastHistory?.answer || null);
+      setAdvisorQuestion("");
+    }
+  }, [activeStudy?.id]);
+
+  async function submitAdvisorQuestion(q: string) {
+    const clean = q.trim();
+    if (!clean || !onAskAdvisor) return;
+    setAdvisorQuestion(clean);
+    setIsAskingAdvisor(true);
+    try {
+      const reply = await onAskAdvisor(clean);
+      setAdvisorAnswer(reply);
+    } finally {
+      setIsAskingAdvisor(false);
+    }
+  }
 
   // Expande automaticamente ao entrar em análise ou erro
   useEffect(() => {
@@ -337,7 +390,7 @@ export function ViabilityFloatingCard({
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-mono">
               <span className="truncate max-w-44 text-foreground font-sans font-medium">
-                {NICHE_ECONOMIC_BENCHMARKS[formState.nicheSlug]?.label.split(",")[0] || formState.nicheSlug}
+                {resolveEconomicBenchmark(formState.nicheSlug).label.split(",")[0]}
               </span>
               <span>·</span>
               <span>{formState.city}/{formState.state}</span>
@@ -356,6 +409,23 @@ export function ViabilityFloatingCard({
                 ))}
               </div>
             )}
+
+            <div className="flex flex-wrap items-center gap-1">
+              {Object.values(OPERATING_MODEL_PROFILES).map((mode) => {
+                const activeMode = (formState.operatingModel || "hibrido") === mode.id;
+                return (
+                  <Button
+                    key={mode.id}
+                    type="button"
+                    variant={activeMode ? "secondary" : "ghost"}
+                    onClick={() => onFormFieldChange("operatingModel", mode.id)}
+                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {mode.shortLabel}
+                  </Button>
+                );
+              })}
+            </div>
 
             <div className="flex items-center justify-between gap-2">
               <Button
@@ -509,6 +579,152 @@ export function ViabilityFloatingCard({
                         <SelectItem value="3">3 km</SelectItem>
                       </SelectContent>
                     </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Canal e Modelo de Atendimento</Label>
+                  <Select
+                    value={formState.operatingModel || "hibrido"}
+                    onValueChange={(val) =>
+                      onFormFieldChange("operatingModel", val as ViabilityOperatingModel)
+                    }
+                  >
+                    <SelectTrigger className="h-11 min-h-11 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.values(OPERATING_MODEL_PROFILES).map((mode) => (
+                        <SelectItem key={mode.id} value={mode.id} className="text-xs">
+                          {mode.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">
+                    Facilidades no Atendimento
+                  </Label>
+                  <div className="flex flex-wrap gap-2">
+                    {SERVICE_FACILITIES_CATALOG.map((fac) => {
+                      const selectedList = formState.serviceFacilities || [];
+                      const isSelected = selectedList.includes(fac.id);
+                      return (
+                        <Button
+                          key={fac.id}
+                          type="button"
+                          variant={isSelected ? "secondary" : "outline"}
+                          onClick={() => {
+                            const next = isSelected
+                              ? selectedList.filter((id) => id !== fac.id)
+                              : [...selectedList, fac.id];
+                            onFormFieldChange("serviceFacilities", next);
+                          }}
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium gap-1 focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {isSelected && <Check className="size-4 text-primary shrink-0" />}
+                          <span>{fac.label}</span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="viability-payroll" className="text-xs text-muted-foreground">
+                      Folha/mês (R$)
+                    </Label>
+                    <Input
+                      id="viability-payroll"
+                      type="number"
+                      min={0}
+                      step={200}
+                      placeholder="Auto"
+                      value={formState.payrollBrlInput || ""}
+                      onChange={(e) => onFormFieldChange("payrollBrlInput", e.target.value)}
+                      className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="viability-cmv" className="text-xs text-muted-foreground">
+                      CMV/Custo (%)
+                    </Label>
+                    <Input
+                      id="viability-cmv"
+                      type="number"
+                      min={1}
+                      max={85}
+                      placeholder="Auto"
+                      value={formState.cmvPctInput || ""}
+                      onChange={(e) => onFormFieldChange("cmvPctInput", e.target.value)}
+                      className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="viability-capex" className="text-xs text-muted-foreground">
+                      CAPEX (R$)
+                    </Label>
+                    <Input
+                      id="viability-capex"
+                      type="number"
+                      min={0}
+                      step={1000}
+                      placeholder="Auto"
+                      value={formState.capexBrlInput || ""}
+                      onChange={(e) => onFormFieldChange("capexBrlInput", e.target.value)}
+                      className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="viability-other-fixed" className="text-xs text-muted-foreground">
+                      Outros fixos (R$)
+                    </Label>
+                    <Input
+                      id="viability-other-fixed"
+                      type="number"
+                      min={0}
+                      step={100}
+                      placeholder="Auto"
+                      value={formState.otherFixedBrlInput || ""}
+                      onChange={(e) => onFormFieldChange("otherFixedBrlInput", e.target.value)}
+                      className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="viability-tax-fees" className="text-xs text-muted-foreground">
+                      Impostos (%)
+                    </Label>
+                    <Input
+                      id="viability-tax-fees"
+                      type="number"
+                      min={1}
+                      max={40}
+                      placeholder="Auto"
+                      value={formState.taxAndFeesPctInput || ""}
+                      onChange={(e) => onFormFieldChange("taxAndFeesPctInput", e.target.value)}
+                      className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="viability-cac" className="text-xs text-muted-foreground">
+                      CAC (R$)
+                    </Label>
+                    <Input
+                      id="viability-cac"
+                      type="number"
+                      min={0}
+                      step={5}
+                      placeholder="Auto"
+                      value={formState.cacBrlInput || ""}
+                      onChange={(e) => onFormFieldChange("cacBrlInput", e.target.value)}
+                      className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                    />
                   </div>
                 </div>
               </div>
@@ -699,6 +915,70 @@ export function ViabilityFloatingCard({
                   {activeStudy.territorial_diagnosis}
                 </p>
 
+                {(activeStudy.neighborhood_flow ||
+                  activeStudy.innovation_experience ||
+                  activeStudy.data_completeness) && (
+                  <div className="divide-y divide-border/50 border-t border-border/50 pt-1">
+                    {activeStudy.neighborhood_flow && (
+                      <div className="py-2 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">
+                            Fluxo do Bairro
+                          </span>
+                          <Badge variant="secondary" className="text-xs font-mono tabular-nums">
+                            {activeStudy.neighborhood_flow.isMapped
+                              ? `Pedestre ${activeStudy.neighborhood_flow.pedestrianFlowScore}/100 · Trânsito ${activeStudy.neighborhood_flow.transitAccessScore}/100`
+                              : "Sem densidade OSM"}
+                          </Badge>
+                        </div>
+                        <p className="text-muted-foreground leading-relaxed">
+                          {activeStudy.neighborhood_flow.zoneVocationLabel}
+                        </p>
+                      </div>
+                    )}
+                    {activeStudy.innovation_experience && (
+                      <div className="py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">
+                          Inovação & Experiência
+                        </span>
+                        <span className="font-mono font-semibold tabular-nums text-foreground">
+                          {activeStudy.innovation_experience.innovationPotentialScore}/100 · Exp.{" "}
+                          {activeStudy.innovation_experience.serviceExperienceScore}/100
+                        </span>
+                      </div>
+                    )}
+                    {activeStudy.data_completeness && (
+                      <div className="py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">Completude dos dados</span>
+                        <span className="font-mono font-semibold tabular-nums text-foreground">
+                          {activeStudy.data_completeness.scorePct}% (
+                          {activeStudy.data_completeness.level})
+                        </span>
+                      </div>
+                    )}
+                    {activeStudy.ibge_cempre &&
+                      (activeStudy.ibge_cempre.activeCompanies ||
+                        activeStudy.ibge_cempre.salariedStaff) && (
+                        <div className="py-2 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">IBGE CEMPRE</span>
+                          <span className="font-mono font-semibold tabular-nums text-foreground">
+                            {activeStudy.ibge_cempre.activeCompanies?.toLocaleString("pt-BR") || "—"} emp. ·{" "}
+                            {activeStudy.ibge_cempre.salariedStaff?.toLocaleString("pt-BR") || "—"} assal.
+                          </span>
+                        </div>
+                      )}
+                    {activeStudy.platform_demand_telemetry && (
+                      <div className="py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">Telemetria Loja (30d)</span>
+                        <span className="font-mono font-semibold tabular-nums text-foreground">
+                          {activeStudy.platform_demand_telemetry.storeOrdersLast30d} ped. ·{" "}
+                          {activeStudy.platform_demand_telemetry.storeLeadsLast30d} leads
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="divide-y divide-border/50">
                   {(activeStudy.isochrone_geojson?.features || []).map((feat) => (
                     <div
@@ -764,6 +1044,51 @@ export function ViabilityFloatingCard({
                       {activeStudy.simlab_synthesis.dynamicPriceApprovalRatePct}%
                     </span>
                   </div>
+                  {activeStudy.financial_viability && (
+                    <>
+                      <div className="py-2 flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Margem de contribuição</span>
+                        <span className="font-mono font-semibold tabular-nums text-foreground">
+                          {formatBrlFromCents(
+                            activeStudy.financial_viability.contributionMarginCents,
+                          )}{" "}
+                          ({activeStudy.financial_viability.contributionMarginPct}%)
+                        </span>
+                      </div>
+                      <div className="py-2 flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">VPL (24m · SELIC)</span>
+                        <span
+                          className={cn(
+                            "font-mono font-semibold tabular-nums",
+                            activeStudy.financial_viability.npv24MonthsCents > 0
+                              ? "text-primary"
+                              : "text-destructive",
+                          )}
+                        >
+                          {formatBrlFromCents(activeStudy.financial_viability.npv24MonthsCents)}
+                        </span>
+                      </div>
+                      <div className="py-2 flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Payback & LTV/CAC</span>
+                        <span className="font-mono font-semibold tabular-nums text-foreground">
+                          {activeStudy.financial_viability.paybackMonths !== null
+                            ? `${activeStudy.financial_viability.paybackMonths}m`
+                            : "N/A"}{" "}
+                          · {activeStudy.financial_viability.ltvToCacRatio}x
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  {activeStudy.huff_capture && (
+                    <div className="py-2 flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">Captura Huff & 2SFCA</span>
+                      <span className="font-mono font-semibold tabular-nums text-foreground">
+                        {activeStudy.huff_capture.huffCaptureProbabilityPct}% ·{" "}
+                        {activeStudy.huff_capture.twoSfcaSupplyDemandRatio.toLocaleString("pt-BR")}{" "}
+                        hab/player
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <p className="text-xs text-muted-foreground leading-relaxed">
@@ -783,16 +1108,155 @@ export function ViabilityFloatingCard({
                   </div>
                 )}
 
-                {onQuickEditCurrent && (
+                {showWhatIf && (() => {
+                  const simTicketBrl = Math.max(5, Number(whatIfTicket) || activeStudy.base_ticket_cents / 100);
+                  const simRentBrl = Math.max(0, Number(whatIfRent) || 0);
+                  const simDynamicCents = Math.round(
+                    simTicketBrl * 100 * (activeStudy.dynamic_price_multiplier || 1),
+                  );
+                  const parsedCmv = Number(whatIfCmvPct);
+                  const simMetrics = computeFinancialViabilityMetrics({
+                    avgTicketCents: simDynamicCents,
+                    operatingModel: whatIfModel,
+                    nicheSlug: activeStudy.niche_slug,
+                    estimatedRentCents: Math.round(simRentBrl * 100),
+                    cmvPct:
+                      Number.isFinite(parsedCmv) && parsedCmv > 0
+                        ? Math.min(0.85, Math.max(0.05, parsedCmv / 100))
+                        : undefined,
+                    projectedMonthlyOrders: activeStudy.simlab_synthesis.estimatedMonthlyOrders,
+                  });
+                  return (
+                    <div className="p-3 rounded-xl bg-muted/40 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="whatif-ticket" className="text-xs text-muted-foreground">
+                            Ticket (R$)
+                          </Label>
+                          <Input
+                            id="whatif-ticket"
+                            type="number"
+                            min={5}
+                            value={whatIfTicket}
+                            onChange={(e) => setWhatIfTicket(e.target.value)}
+                            className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="whatif-rent" className="text-xs text-muted-foreground">
+                            Aluguel (R$)
+                          </Label>
+                          <Input
+                            id="whatif-rent"
+                            type="number"
+                            min={0}
+                            step={100}
+                            value={whatIfRent}
+                            onChange={(e) => setWhatIfRent(e.target.value)}
+                            className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="whatif-cmv" className="text-xs text-muted-foreground">
+                            CMV (%)
+                          </Label>
+                          <Input
+                            id="whatif-cmv"
+                            type="number"
+                            min={5}
+                            max={85}
+                            value={whatIfCmvPct}
+                            onChange={(e) => setWhatIfCmvPct(e.target.value)}
+                            className="h-11 min-h-11 text-sm font-mono tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {Object.values(OPERATING_MODEL_PROFILES).map((mode) => (
+                          <Button
+                            key={mode.id}
+                            type="button"
+                            variant={whatIfModel === mode.id ? "secondary" : "ghost"}
+                            onClick={() => setWhatIfModel(mode.id)}
+                            className="h-11 min-h-11 px-2 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {mode.shortLabel}
+                          </Button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
+                        <span className="text-muted-foreground">
+                          PE Real:{" "}
+                          <strong className="text-foreground">
+                            {simMetrics.realBreakevenOrdersPerMonth} ped.
+                          </strong>
+                        </span>
+                        <span className="text-muted-foreground">
+                          Margem:{" "}
+                          <strong className="text-foreground">
+                            {simMetrics.contributionMarginPct}%
+                          </strong>
+                        </span>
+                        <span className="text-muted-foreground">
+                          Payback:{" "}
+                          <strong className="text-foreground">
+                            {simMetrics.paybackMonths !== null
+                              ? `${simMetrics.paybackMonths}m`
+                              : "N/A"}
+                          </strong>
+                        </span>
+                        <span className="text-muted-foreground">
+                          VPL 24m:{" "}
+                          <strong
+                            className={
+                              simMetrics.npv24MonthsCents > 0
+                                ? "text-primary"
+                                : "text-destructive"
+                            }
+                          >
+                            {formatBrlFromCents(simMetrics.npv24MonthsCents)}
+                          </strong>
+                        </span>
+                      </div>
+                      {onApplyScenario && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() =>
+                            onApplyScenario(whatIfTicket, whatIfRent, {
+                              operatingModel: whatIfModel,
+                              cmvPct: whatIfCmvPct,
+                            })
+                          }
+                          className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Aplicar cenário
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={onQuickEditCurrent}
-                    className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => setShowWhatIf((prev) => !prev)}
+                    className="flex-1 h-11 min-h-11 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Ajustar parâmetros
+                    {showWhatIf ? "Fechar simulador" : "Simular cenário"}
                   </Button>
-                )}
+                  {onQuickEditCurrent && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={onQuickEditCurrent}
+                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Editar tudo
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1003,6 +1467,96 @@ export function ViabilityFloatingCard({
                       ))}
                     </div>
                   )}
+
+                {activeStudy.innovation_experience?.errcMatrix && (
+                  <div className="pt-2 border-t border-border/50 space-y-1 text-xs">
+                    <span className="font-semibold text-foreground block">
+                      Oceano Azul (Elevar & Criar)
+                    </span>
+                    <p className="text-muted-foreground">
+                      + Elevar: {activeStudy.innovation_experience.errcMatrix.raise[0]}
+                    </p>
+                    <p className="text-muted-foreground">
+                      + Criar: {activeStudy.innovation_experience.errcMatrix.create[0]}
+                    </p>
+                  </div>
+                )}
+
+                {onAskAdvisor && (
+                  <div className="pt-3 border-t border-border/60 space-y-2">
+                    <Label htmlFor="viability-advisor-input" className="text-xs font-semibold text-foreground block">
+                      Consultar estrategista
+                    </Label>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        "Como reduzir o equilíbrio?",
+                        "Como vencer concorrentes?",
+                        "Plano de 30 dias",
+                      ].map((prompt) => (
+                        <Button
+                          key={prompt}
+                          type="button"
+                          variant="ghost"
+                          disabled={isAskingAdvisor}
+                          onClick={() => void submitAdvisorQuestion(prompt)}
+                          className="h-11 min-h-11 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {prompt}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="viability-advisor-input"
+                        value={advisorQuestion}
+                        onChange={(e) => setAdvisorQuestion(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void submitAdvisorQuestion(advisorQuestion);
+                          }
+                        }}
+                        placeholder="Pergunte sobre margem, preço ou local..."
+                        className="h-11 min-h-11 text-sm"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isAskingAdvisor || advisorQuestion.trim().length < 3}
+                        onClick={() => void submitAdvisorQuestion(advisorQuestion)}
+                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {isAskingAdvisor ? "Analisando..." : "Perguntar"}
+                      </Button>
+                    </div>
+                    {advisorAnswer && (
+                      <div className="p-3 rounded-xl bg-muted/40 text-xs text-foreground leading-relaxed">
+                        {advisorAnswer}
+                      </div>
+                    )}
+                    {activeStudy.advisor_history &&
+                      activeStudy.advisor_history.length > 1 && (
+                        <div className="space-y-2 pt-1">
+                          {activeStudy.advisor_history
+                            .slice(-4, -1)
+                            .reverse()
+                            .map((turn, idx) => (
+                              <div
+                                key={`${turn.askedAt}-${idx}`}
+                                className="p-2 rounded-lg bg-muted/20 text-xs space-y-1"
+                              >
+                                <span className="font-semibold text-muted-foreground block">
+                                  {turn.question}
+                                </span>
+                                <span className="text-foreground block leading-relaxed">
+                                  {turn.answer}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 <Button
                   type="button"

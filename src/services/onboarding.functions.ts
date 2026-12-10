@@ -202,6 +202,8 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
    serviceOrdersRes,
    classifiedsRes,
    contractsRes,
+   manualPaymentMethodsRes,
+   paymentSettingsRes,
  ] = await Promise.all([
    requiredChecks.has("shipping_rates") ? fetchShippingRatesCount() : Promise.resolve(okCountZero),
    requiredChecks.has("categories_count") ? fetchCount("categories") : Promise.resolve(okCountZero),
@@ -254,6 +256,14 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
    requiredChecks.has("contracts_or_proposals")
      ? fetchCount("contracts").then((r) => (r.status === "ok" ? r : okCountZero))
      : Promise.resolve(okCountZero),
+   requiredChecks.has("store_payment")
+     ? fetchCount("manual_payment_methods", "is_active", true).then((r) =>
+         r.status === "ok" ? r : okCountZero,
+       )
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("store_payment")
+     ? fetchCount("store_payment_settings").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
  ]);
 
  const evaluateStepCheck = (
@@ -298,9 +308,15 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
      }
      case "store_payment": {
        if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
-       const hasPay = Boolean(
+       const hasPix = Boolean(
          String(storeRes.data?.pix_key || storeSettings.pix_key || "").trim(),
        );
+       const isPlatformGateway = storeSettings.payment_processing_mode === "platform_gateway";
+       const hasManualMethod =
+         manualPaymentMethodsRes.status === "ok" && manualPaymentMethodsRes.count > 0;
+       const hasPaymentSettings =
+         paymentSettingsRes.status === "ok" && paymentSettingsRes.count > 0;
+       const hasPay = hasPix || isPlatformGateway || hasManualMethod || hasPaymentSettings;
        return {
          status: hasPay ? "completed" : "unconfigured",
          details: hasPay ? completedLabel : pendingLabel,
@@ -319,13 +335,19 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
      case "store_policies": {
        if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
        const p = (storeSettings.policies || {}) as Record<string, any>;
+       const hasTourismClauses =
+         Array.isArray(storeSettings.tourism_contract_clauses) &&
+         storeSettings.tourism_contract_clauses.length > 0;
        const hasPolicies = Boolean(
          p?.returns ||
            p?.return_policy ||
            p?.privacy_policy ||
            p?.terms ||
            p?.cancellation_policy ||
-           p?.quotation_policy,
+           p?.quotation_policy ||
+           p?.boarding_rules ||
+           p?.sensitive_data_policy ||
+           hasTourismClauses,
        );
        return {
          status: hasPolicies ? "completed" : "unconfigured",
@@ -545,15 +567,23 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
  // Etapas adicionais de Distribuidora B2B com rota externa quando aplicável
  const commercialModel = resolveCommercialOperatingModel(storeData?.settings as any);
  if (commercialModel === "distribuidora_b2b_rota") {
+   const [b2bPriceTablesRes, b2bSalesRoutesRes] = await Promise.all([
+     fetchCount("customer_price_table_assignments").then((r) => (r.status === "ok" ? r : okCountZero)),
+     fetchCount("sales_routes").then((r) => (r.status === "ok" ? r : okCountZero)),
+   ]);
+   const hasPriceTables = b2bPriceTablesRes.count > 0;
+   const hasSalesRoutes = b2bSalesRoutesRes.count > 0;
    steps.push(
      {
        id: "b2b_price_tables",
        category: "vendas",
        label: "Tabelas de Preço & Regras B2B",
        description: "Tabelas de preços restritas por CNPJ/cliente e regras atacadistas.",
-       status: "unconfigured",
+       status: hasPriceTables ? "completed" : "unconfigured",
        targetRoute: "/workspace/catalogo/tabelas",
-       details: "Configure tabelas de atacado e descontos por cliente",
+       details: hasPriceTables
+         ? `${b2bPriceTablesRes.count} tabela(s) B2B vinculada(s)`
+         : "Configure tabelas de atacado e descontos por cliente",
        iconKey: "Layers",
      },
      {
@@ -561,9 +591,11 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
        category: "vendas",
        label: "Carteira & Rotas por Vendedor",
        description: "Distribuição semanal de clientes e roteirização com check-in GPS.",
-       status: "unconfigured",
+       status: hasSalesRoutes ? "completed" : "unconfigured",
        targetRoute: "/workspace/crm",
-       details: "Defina a frequência de visitas e atribuições de representantes",
+       details: hasSalesRoutes
+         ? `${b2bSalesRoutesRes.count} rota(s) comercial(is) ativa(s)`
+         : "Defina a frequência de visitas e atribuições de representantes",
        iconKey: "MapPin",
      },
    );

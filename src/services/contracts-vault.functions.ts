@@ -522,7 +522,7 @@ export const getUserSignatureProfile = createServerFn({ method: "GET" }).handler
   return {
     authenticated: true,
     profileId: identity.id,
-    fullName: profile?.full_name || identity.fullName || identity.name || null,
+    fullName: profile?.full_name || identity.name || identity.fullName || null,
     email: identity.email || null,
     phone: profile?.phone || null,
     cpf: profile?.cpf || null,

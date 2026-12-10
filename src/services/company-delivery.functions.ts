@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { getServerClient } from "@/lib/supabase";
 import { logSystemError } from "@/lib/logger";
 import { getDefaultCity } from "@/lib/brand.config";
@@ -139,7 +140,7 @@ export const saveCompanyDeliverySettings = createServerFn({ method: "POST" })
       throw new Error("Autenticação obrigatória para salvar configurações de entrega.");
     }
 
-    const targetStoreId = storeId || identity.store_id || identity.tenant_id;
+    const targetStoreId = storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("Identidade de loja não localizada para salvar configurações.");
     }
@@ -207,7 +208,7 @@ export const createDeliveryDispatch = createServerFn({ method: "POST" })
       throw new Error("Autenticação obrigatória para despachar entrega.");
     }
 
-    const targetStoreId = storeId || identity.store_id || identity.tenant_id;
+    const targetStoreId = storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("Identidade de loja não localizada para despachar entrega.");
     }
@@ -353,32 +354,62 @@ export const updateDispatchStatusByToken = createServerFn({ method: "POST" })
 /**
  * Consulta o despacho ativo de entrega vinculado a um Deal
  */
+function hasStoreStaffPermission(identity: any, storeId?: string | null): boolean {
+  if (!storeId) return false;
+  try {
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const getDispatchByDealId = createServerFn({ method: "GET" })
   .validator(GetDispatchByDealSchema)
   .handler(async ({ data }) => {
     const { dealId } = data ?? {};
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Unauthorized: Autenticação obrigatória.");
+    }
     const supabase = getServerClient();
 
-    try {
-      const { data: dispatch, error } = await (supabase as any)
-        .from("classified_delivery_dispatches")
-        .select(`
-          *,
-          store:stores(id, name, logo_url, phone)
-        `)
-        .eq("deal_id", dealId)
-        .order("created_at", { ascending: false })
-        .limit(1)
+    const { data: dispatch, error } = await (supabase as any)
+      .from("classified_delivery_dispatches")
+      .select(`
+        *,
+        store:stores(id, name, logo_url, phone)
+      `)
+      .eq("deal_id", dealId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Falha ao consultar despacho da negociação: ${error.message}`);
+    }
+
+    let authorized =
+      isPlatformAdminIdentity(identity) ||
+      hasStoreStaffPermission(identity, dispatch?.store_id);
+
+    if (!authorized) {
+      const { data: deal } = await (supabase as any)
+        .from("deals")
+        .select("id, buyer_id, seller_id")
+        .eq("id", dealId)
         .maybeSingle();
 
-      if (error || !dispatch) {
-        return { dispatch: null };
-      }
-
-      return { dispatch };
-    } catch {
-      return { dispatch: null };
+      authorized = Boolean(
+        deal && (deal.buyer_id === identity.id || deal.seller_id === identity.id),
+      );
     }
+
+    if (!authorized) {
+      throw new Error("Unauthorized: Sem permissão para consultar despacho desta negociação.");
+    }
+
+    return { dispatch: dispatch || null };
   });
 
 /**
@@ -388,28 +419,52 @@ export const getDispatchByOrderId = createServerFn({ method: "GET" })
   .validator(GetDispatchByOrderSchema)
   .handler(async ({ data }) => {
     const { orderId } = data ?? {};
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Unauthorized: Autenticação obrigatória.");
+    }
     const supabase = getServerClient();
 
-    try {
-      const { data: dispatch, error } = await (supabase as any)
-        .from("classified_delivery_dispatches")
-        .select(`
-          *,
-          store:stores(id, name, logo_url, phone)
-        `)
-        .eq("order_id", orderId)
-        .order("created_at", { ascending: false })
-        .limit(1)
+    const { data: dispatch, error } = await (supabase as any)
+      .from("classified_delivery_dispatches")
+      .select(`
+        *,
+        store:stores(id, name, logo_url, phone)
+      `)
+      .eq("order_id", orderId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Falha ao consultar despacho do pedido: ${error.message}`);
+    }
+
+    let authorized =
+      isPlatformAdminIdentity(identity) ||
+      hasStoreStaffPermission(identity, dispatch?.store_id);
+
+    if (!authorized) {
+      const { data: ord } = await (supabase as any)
+        .from("orders")
+        .select("id, store_id, customer_id, seller_id, context_profile_id")
+        .eq("id", orderId)
         .maybeSingle();
 
-      if (error || !dispatch) {
-        return { dispatch: null };
-      }
-
-      return { dispatch };
-    } catch {
-      return { dispatch: null };
+      authorized = Boolean(
+        ord &&
+          (ord.customer_id === identity.id ||
+            ord.seller_id === identity.id ||
+            ord.context_profile_id === identity.id ||
+            hasStoreStaffPermission(identity, ord.store_id)),
+      );
     }
+
+    if (!authorized) {
+      throw new Error("Unauthorized: Sem permissão para consultar despacho deste pedido.");
+    }
+
+    return { dispatch: dispatch || null };
   });
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import {
   ArrowLeft,
   ArrowRight,
@@ -1341,6 +1342,7 @@ export function ContractWorkspaceStudio({
         },
       });
       await queryClient.invalidateQueries({ queryKey: ["contracts-list"] });
+      void notifyOnboardingProgressUpdated();
       toast.success("Minuta criada. Posicione as assinaturas e realize o envio.");
       navigate({ to: `/workspace/contratos/${contract.id}/editor` });
     } catch (err: any) {

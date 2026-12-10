@@ -5,12 +5,14 @@ import { assertStoreAccess, getServerIdentity } from "@/lib/server-access";
 import { decryptSecret, encryptSecret } from "@/lib/crypto-vault.server";
 import {
   calculateNormalizedPricing,
+  detectApiOfferPricingMode,
   resolveSupplierChannelMarkup,
   type TravelSalesChannel,
 } from "@/lib/travel-pricing";
 import { assertSafeOperatorBaseUrl } from "@/lib/security/operator-url-guard";
 import {
   buildTravelGdsDiagnosticHint,
+  formatWafHtmlErrorDetail,
   type TravelGdsDiagnosticHint,
 } from "@/lib/travel/gds-diagnostics";
 import { loadSupplierMarkupPolicyForStore } from "@/services/travel-suppliers.functions";
@@ -731,7 +733,8 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
           bodyJson = null;
         }
         const exceptionCode = extractExceptionCode(bodyJson);
-        const apiDetail = extractApiDetail(bodyJson, rawText);
+        const wafDetail = formatWafHtmlErrorDetail(rawText, res.headers.get("content-type"));
+        const apiDetail = wafDetail || extractApiDetail(bodyJson, rawText);
         if (res.status === 401 || res.status === 403) {
           return persistTestDiagnostic(opSlug, {
             ok: false,
@@ -1024,17 +1027,20 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
       string,
       Promise<Awaited<ReturnType<typeof loadSupplierMarkupPolicyForStore>>>
     >();
-    const resolveOperatorChannelPolicy = async (
-      operatorHint?: string | null,
-      fallbackPercent = 0,
-    ) => {
+    const resolveOperatorPolicyRow = async (operatorHint?: string | null) => {
       const cacheKey = String(operatorHint || "__default__").toLowerCase();
       let pending = markupPolicyCache.get(cacheKey);
       if (!pending) {
         pending = loadSupplierMarkupPolicyForStore(supabase, identity.store_id, operatorHint);
         markupPolicyCache.set(cacheKey, pending);
       }
-      const supplierPolicy = await pending;
+      return pending;
+    };
+    const resolveOperatorChannelPolicy = async (
+      operatorHint?: string | null,
+      fallbackPercent = 0,
+    ) => {
+      const supplierPolicy = await resolveOperatorPolicyRow(operatorHint);
       return resolveSupplierChannelMarkup({
         channel: salesChannel,
         supplier: supplierPolicy,
@@ -1270,6 +1276,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   opSlug,
                   Number(creds.rawPayload.default_markup_percent ?? 0),
                 );
+                const pkgSupplierPolicy = await resolveOperatorPolicyRow(opSlug);
                 let validCount = 0;
                 for (const pkg of list) {
                   const pkgId = String(pkg?.id || "").trim();
@@ -1278,11 +1285,27 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   if (!pkgId || !pkgName || !Number.isFinite(priceBrl) || priceBrl <= 0) continue;
                   validCount++;
                   const taxesBrl = Math.max(0, Number(pkg?.taxes?.amount) || 0);
+                  const supplierNetBrl = Number(pkg?.supplierNet?.amount ?? pkg?.netAmount ?? 0);
+                  const apiCommPct = Number(pkg?.commissionPercent ?? 0);
+                  const apiCommBrl = Number(pkg?.agencyCommission?.amount ?? pkg?.commissionAmount ?? 0);
+                  const detectedPkg = detectApiOfferPricingMode({
+                    grossTotalCents: Math.round(priceBrl * 100),
+                    supplierNetCents: supplierNetBrl > 0 ? Math.round(supplierNetBrl * 100) : null,
+                    taxesCents: Math.round(taxesBrl * 100),
+                    commissionPercent: apiCommPct,
+                    agencyCommissionCents: apiCommBrl > 0 ? Math.round(apiCommBrl * 100) : null,
+                    supplierPolicy: pkgSupplierPolicy,
+                    channel: salesChannel,
+                    fallbackMarkupPercent: Number(creds.rawPayload.default_markup_percent ?? 0),
+                  });
                   const pricing = calculateNormalizedPricing({
-                    netAmountCents: Math.max(0, Math.round((priceBrl - taxesBrl) * 100)),
+                    netAmountCents: detectedPkg.netAmountCents,
                     taxAmountCents: Math.round(taxesBrl * 100),
-                    agencyMarkupPercent: channelPolicy.effectiveMarkupPercent,
-                    farePricingMode: channelPolicy.farePricingMode,
+                    agencyMarkupPercent: detectedPkg.effectiveMarkupPercent,
+                    farePricingMode: detectedPkg.farePricingMode,
+                    embeddedCommissionPct: detectedPkg.embeddedCommissionPct,
+                    embeddedCommissionCents: detectedPkg.embeddedCommissionCents,
+                    pricingSource: detectedPkg.pricingSource,
                   });
                   snapshotsToPersist.push({
                     offer_id: `${opSlug}_pkg_${pkgId}`,
@@ -1368,7 +1391,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 rooms: data.rooms.length,
               });
               const latencyMs = Date.now() - startedAt;
-              const hotelChannelPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
+              const hotelPolicyRow = await resolveOperatorPolicyRow(selectedInfoSlugs[0] || "infotravel");
               let count = 0;
               for (const h of apiHotels) {
                 const hAny = h as any;
@@ -1377,10 +1400,20 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 if (!hotelName || !Number.isFinite(nightly) || nightly <= 0) continue;
                 count++;
                 const baseTotalCents = Math.round(nightly * 100) * nightsCount;
+                const detectedHotel = detectApiOfferPricingMode({
+                  grossTotalCents: baseTotalCents,
+                  commissionPercent: Number(hAny.commissionPercent ?? 0),
+                  supplierPolicy: hotelPolicyRow,
+                  channel: salesChannel,
+                  fallbackMarkupPercent: 0,
+                });
                 const pricing = calculateNormalizedPricing({
-                  netAmountCents: baseTotalCents,
-                  agencyMarkupPercent: hotelChannelPolicy.effectiveMarkupPercent,
-                  farePricingMode: hotelChannelPolicy.farePricingMode,
+                  netAmountCents: detectedHotel.netAmountCents,
+                  agencyMarkupPercent: detectedHotel.effectiveMarkupPercent,
+                  farePricingMode: detectedHotel.farePricingMode,
+                  embeddedCommissionPct: detectedHotel.embeddedCommissionPct,
+                  embeddedCommissionCents: detectedHotel.embeddedCommissionCents,
+                  pricingSource: detectedHotel.pricingSource,
                 });
                 const totalPriceCents = pricing.selling_total_cents;
                 const pricePerNightCents = Math.round(totalPriceCents / Math.max(1, nightsCount));
@@ -1456,7 +1489,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 date: data.departureDate,
               });
               const latencyMs = Date.now() - startedAt;
-              const flightChannelPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
+              const flightPolicyRow = await resolveOperatorPolicyRow(selectedInfoSlugs[0] || "infotravel");
               let count = 0;
               for (const f of apiFlights) {
                 const fAny = f as any;
@@ -1464,10 +1497,20 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 if (!fAny.flight_number || !Number.isFinite(priceNum) || priceNum <= 0) continue;
                 count++;
                 const netCents = Math.round(priceNum * 100);
+                const detectedFlight = detectApiOfferPricingMode({
+                  grossTotalCents: netCents,
+                  commissionPercent: Number(fAny.commissionPercent ?? 0),
+                  supplierPolicy: flightPolicyRow,
+                  channel: salesChannel,
+                  fallbackMarkupPercent: 0,
+                });
                 const pricing = calculateNormalizedPricing({
-                  netAmountCents: netCents,
-                  agencyMarkupPercent: flightChannelPolicy.effectiveMarkupPercent,
-                  farePricingMode: flightChannelPolicy.farePricingMode,
+                  netAmountCents: detectedFlight.netAmountCents,
+                  agencyMarkupPercent: detectedFlight.effectiveMarkupPercent,
+                  farePricingMode: detectedFlight.farePricingMode,
+                  embeddedCommissionPct: detectedFlight.embeddedCommissionPct,
+                  embeddedCommissionCents: detectedFlight.embeddedCommissionCents,
+                  pricingSource: detectedFlight.pricingSource,
                 });
                 snapshotsToPersist.push({
                   offer_id: `infotravel_flt_${fAny.flight_number}`,
@@ -1658,7 +1701,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 },
               });
               const latencyMs = Date.now() - startedAt;
-              const carPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
+              const carPolicyRow = await resolveOperatorPolicyRow(selectedInfoSlugs[0] || "infotravel");
               let count = 0;
               for (const car of infoCars) {
                 const daily = Number(car.dailyRateBrl);
@@ -1666,10 +1709,20 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 if (!car.rentalCompany || !car.vehicleCategory || !Number.isFinite(daily) || daily <= 0) continue;
                 count++;
                 const baseTotalCents = Math.round((Number.isFinite(total) && total > 0 ? total : daily * nightsCount) * 100);
+                const detectedCar = detectApiOfferPricingMode({
+                  grossTotalCents: baseTotalCents,
+                  commissionPercent: Number((car as any).commissionPercent ?? 0),
+                  supplierPolicy: carPolicyRow,
+                  channel: salesChannel,
+                  fallbackMarkupPercent: 0,
+                });
                 const carPricing = calculateNormalizedPricing({
-                  netAmountCents: baseTotalCents,
-                  agencyMarkupPercent: carPolicy.effectiveMarkupPercent,
-                  farePricingMode: carPolicy.farePricingMode,
+                  netAmountCents: detectedCar.netAmountCents,
+                  agencyMarkupPercent: detectedCar.effectiveMarkupPercent,
+                  farePricingMode: detectedCar.farePricingMode,
+                  embeddedCommissionPct: detectedCar.embeddedCommissionPct,
+                  embeddedCommissionCents: detectedCar.embeddedCommissionCents,
+                  pricingSource: detectedCar.pricingSource,
                 });
                 cars.push({
                   id: `infotravel_car_${car.id}`,

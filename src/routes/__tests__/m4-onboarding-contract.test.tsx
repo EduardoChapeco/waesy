@@ -247,5 +247,118 @@ describe("M4 Onboarding Contract & Error Propagation", () => {
     expect(tourismRoutes).toContain("/workspace/turismo/fornecedores");
     expect(gastroRoutes).toContain("/workspace/configuracoes?tab=horarios");
     expect(gastroRoutes).toContain("/workspace/configuracoes?tab=entrega");
+
+    const tourismPoliciesStep = getNicheOnboardingStepBlueprints("tourism").find(
+      (s) => s.id === "policies",
+    );
+    expect(tourismPoliciesStep?.label).toBe("Políticas de Viagem & Embarque ANAC");
+    expect(tourismPoliciesStep?.targetRoute).toBe("/workspace/configuracoes?tab=politicas");
+  });
+
+  it("agrupa etapas por fase e distingue estados Parcial e Bloqueado na UI", async () => {
+    mockLoaderData.mockReturnValue({
+      onboarding: {
+        storeId: "store-tur-1",
+        storeCategory: "tourism",
+        storeName: "Agência Horizonte",
+        totalSteps: 3,
+        completedSteps: 1,
+        partiallyConfiguredSteps: 1,
+        progressPercentage: 50,
+        isStoreReadyToSell: false,
+        steps: [
+          {
+            id: "profile",
+            category: "fundamentos",
+            label: "Perfil e Dados da Agência",
+            description: "Dados básicos",
+            status: "completed",
+            targetRoute: "/workspace/configuracoes?tab=vitrine",
+          },
+          {
+            id: "address",
+            category: "fundamentos",
+            label: "Localização da Agência",
+            description: "Endereço",
+            status: "partially_configured",
+            targetRoute: "/workspace/configuracoes?tab=contato",
+          },
+          {
+            id: "policies",
+            category: "operacao",
+            label: "Políticas de Viagem & Embarque ANAC",
+            description: "ANAC e cancelamento",
+            status: "locked",
+            targetRoute: "/workspace/configuracoes?tab=politicas",
+          },
+        ],
+      },
+      loadError: null,
+    });
+
+    const { Route } = await import("../workspace.onboarding.index");
+    const Comp = (Route as any).options.component;
+    const html = renderToStaticMarkup(React.createElement(Comp));
+
+    expect(html).toContain("Fundamentos da Empresa");
+    expect(html).toContain("Operação &amp; Regras");
+    expect(html).toContain("Parcial");
+    expect(html).toContain("Bloqueado");
+    expect(html).toContain("Completar");
+  });
+
+  it("preserva campos de políticas existentes em _savePolicies e reconhece gateway/métodos manuais em store_payment", () => {
+    const storeFunctions = fs.readFileSync(
+      path.resolve(process.cwd(), "src/services/store.functions.ts"),
+      "utf8",
+    );
+    expect(storeFunctions).toContain("boarding_rules");
+    expect(storeFunctions).toContain("...prevPolicies");
+
+    const onboardingFunctions = fs.readFileSync(
+      path.resolve(process.cwd(), "src/services/onboarding.functions.ts"),
+      "utf8",
+    );
+    expect(onboardingFunctions).toContain('payment_processing_mode === "platform_gateway"');
+    expect(onboardingFunctions).toContain("manual_payment_methods");
+    expect(onboardingFunctions).toContain("p?.boarding_rules");
+    expect(onboardingFunctions).toContain("tourism_contract_clauses");
+    expect(onboardingFunctions).toContain("customer_price_table_assignments");
+    expect(onboardingFunctions).toContain("sales_routes");
+
+    const proposalFunctions = fs.readFileSync(
+      path.resolve(process.cwd(), "src/services/travel-proposal.functions.ts"),
+      "utf8",
+    );
+    expect(proposalFunctions).toContain("sp.boarding_rules");
+    expect(proposalFunctions).toContain("sp.quotation_policy");
+    expect(proposalFunctions).toContain("storePoliciesFallback");
+
+    const settingsRoute = fs.readFileSync(
+      path.resolve(process.cwd(), "src/routes/workspace.configuracoes.index.tsx"),
+      "utf8",
+    );
+    expect(settingsRoute).toContain("notifyOnboardingProgressUpdated");
+
+    const suppliersRoute = fs.readFileSync(
+      path.resolve(process.cwd(), "src/routes/workspace.turismo.fornecedores.tsx"),
+      "utf8",
+    );
+    expect(suppliersRoute).toContain("notifyOnboardingProgressUpdated");
+
+    const propagatedModules = [
+      "src/components/branded-app/branded-app-workspace-editor.tsx",
+      "src/routes/workspace.catalogo.categorias.novo.tsx",
+      "src/components/tourism/contract/agency-clauses-editor-modal.tsx",
+      "src/components/admin/catalog/product-editor/use-product-editor.ts",
+      "src/routes/workspace.agenda.servicos.index.tsx",
+      "src/routes/workspace.eventos.index.tsx",
+      "src/routes/workspace.logistica.tabelas.tsx",
+      "src/routes/workspace.estoque.index.tsx",
+    ];
+    for (const relPath of propagatedModules) {
+      const src = fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+      expect(src).toContain("notifyOnboardingProgressUpdated");
+    }
   });
 });

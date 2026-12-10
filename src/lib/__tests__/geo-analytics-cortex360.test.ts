@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   calculateHaversineDistanceKm,
   computeCortex360DynamicPrice,
+  computeFinancialViabilityMetrics,
   computeGoatGravitationalAccessibility,
+  computeHuffAnd2SfcaMarketCapture,
+  computeInnovationAndExperienceScore,
+  computeNeighborhoodFlowProfile,
   computeRegionalTamSamSom,
+  computeViabilityCompleteness,
   findKnownCityCoordinates,
   generateCatchmentRingsFeatureCollection,
   generateIsochronePolygonGeoJSON,
@@ -168,6 +173,121 @@ describe("Geomarketing Spatial Engine & Cortex 360 Econometrics (Pilar 2)", () =
       expect(findKnownCityCoordinates("")).toBeNull();
       expect(findKnownCityCoordinates("Cidade Inexistente XYZ")).toBeNull();
       expect(findKnownCityCoordinates("São Miguel do Oeste")?.state).toBe("SC");
+    });
+  });
+
+  describe("Motores V4 (Unit Economics, Huff/2SFCA, Fluxo de Bairro & Inovação)", () => {
+    it("calcula Margem de Contribuição, Ponto de Equilíbrio Contábil Real, Payback e VPL com SELIC", () => {
+      const econ = computeFinancialViabilityMetrics({
+        avgTicketCents: 10000, // R$ 100
+        operatingModel: "delivery",
+        nicheSlug: "gastronomia",
+        estimatedRentCents: 300000, // R$ 3.000
+        payrollCents: 400000, // R$ 4.000
+        otherFixedCents: 100000, // R$ 1.000 => CF = R$ 8.000
+        cmvPct: 0.35,
+        taxAndFeesPct: 0.08,
+        capexCents: 4000000, // R$ 40.000
+        cacCents: 1500,
+        projectedMonthlyOrders: 400,
+        selicAnnualPct: 12.25,
+      });
+
+      // 1 - (0.35 + 0.08 + 0.07 logistics delivery) = 0.50 -> R$ 50,00 de MC unitária
+      expect(econ.contributionMarginCents).toBe(5000);
+      expect(econ.contributionMarginPct).toBe(50);
+      // R$ 8.000 / R$ 50 = 160 pedidos
+      expect(econ.realBreakevenOrdersPerMonth).toBe(160);
+      expect(econ.paybackMonths).not.toBeNull();
+      expect(econ.npv24MonthsCents).toBeGreaterThan(0);
+      expect(econ.ltvToCacRatio).toBeGreaterThan(1);
+      expect(econ.usesEstimatedCostDefaults).toBe(false);
+    });
+
+    it("expande raio efetivo para Delivery/Ecommerce no Modelo Huff e 2SFCA", () => {
+      const comps: GeoPointOfInterest[] = [
+        {
+          id: "c1",
+          name: "Concorrente Digital",
+          kind: "competitor",
+          category: "restaurant",
+          latitude: -26.726,
+          longitude: -53.519,
+          website: "https://comp.example.com",
+          whatsapp: "4999999999",
+        },
+      ];
+      const deliveryCapture = computeHuffAnd2SfcaMarketCapture({
+        targetLat: -26.7253,
+        targetLon: -53.5183,
+        competitors: comps,
+        catchmentPopulation: 20000,
+        effectiveRadiusKm: 2,
+        operatingModel: "delivery",
+        facilitiesCount: 4,
+      });
+      expect(deliveryCapture.effectiveRadiusKm).toBe(4.5);
+      expect(deliveryCapture.huffCaptureProbabilityPct).toBeGreaterThan(20);
+      expect(deliveryCapture.twoSfcaSupplyDemandRatio).toBe(10000);
+    });
+
+    it("classifica fluxo do bairro sem fabricar dados quando OSM estiver vazio", () => {
+      const unmapped = computeNeighborhoodFlowProfile({
+        busStopsCount: 0,
+        parkingCount: 0,
+        pedestrianWaysCount: 0,
+        arterialWaysCount: 0,
+        residentialWaysCount: 0,
+        commercialOrOfficeCount: 0,
+        educationAndHealthCount: 0,
+        operatingModel: "presencial",
+      });
+      expect(unmapped.isMapped).toBe(false);
+      expect(unmapped.pedestrianFlowScore).toBe(0);
+
+      const commercialZone = computeNeighborhoodFlowProfile({
+        neighborhoodName: "Centro",
+        busStopsCount: 4,
+        parkingCount: 3,
+        pedestrianWaysCount: 2,
+        arterialWaysCount: 6,
+        residentialWaysCount: 1,
+        commercialOrOfficeCount: 12,
+        educationAndHealthCount: 2,
+        operatingModel: "presencial",
+      });
+      expect(commercialZone.isMapped).toBe(true);
+      expect(commercialZone.zoneVocation).toBe("comercial_intenso");
+      expect(commercialZone.alignmentWithOperatingModelScore).toBeGreaterThanOrEqual(80);
+    });
+
+    it("mede atrito digital real dos concorrentes, ERRC Oceano Azul e Completude de Dados", () => {
+      const comps: GeoPointOfInterest[] = [
+        {
+          id: "c1",
+          name: "Agência Analógica",
+          kind: "competitor",
+          category: "travel_agency",
+          latitude: -26.72,
+          longitude: -53.51,
+        },
+      ];
+      const innov = computeInnovationAndExperienceScore({
+        operatingModel: "consultivo_online",
+        nicheSlug: "turismo",
+        selectedFacilities: ["agendamento_online", "atendimento_whatsapp_24h"],
+        competitors: comps,
+        ideaDescription: "Agência consultiva com cotação em tempo real e suporte 24/7.",
+      });
+      expect(innov.competitorDigitalFrictionPct).toBe(100);
+      expect(innov.errcMatrix.raise[0]).toContain("1 de 1 concorrentes");
+
+      const completeness = computeViabilityCompleteness([
+        { id: "ibge", label: "IBGE", present: true, fromCache: true, detail: "OK" },
+        { id: "cnpj", label: "CNPJ", present: false, fromCache: false, detail: "Ausente" },
+      ]);
+      expect(completeness.scorePct).toBe(50);
+      expect(completeness.level).toBe("moderada");
     });
   });
 });

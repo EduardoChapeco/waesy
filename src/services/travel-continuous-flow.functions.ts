@@ -12,7 +12,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import {
   normalizeDestinationTagList,
   normalizeRoomsFromLeadOrLegacy,
@@ -652,6 +652,17 @@ export const signContractAsPayer = createServerFn({ method: "POST" })
             try {
               const { syncTourismSaleToFinancialSheetServer } = await import("./travel-commissions-unified.functions");
               const payMethod = String((signer as any).payment_method || "").toLowerCase();
+              let propInternalPricing: Record<string, any> | null = null;
+              if (proposalId) {
+                const { data: propRow } = await supabase
+                  .from("travel_proposals")
+                  .select("pricing, custom_fields")
+                  .eq("id", proposalId)
+                  .maybeSingle();
+                const pObj = (propRow?.pricing && typeof propRow.pricing === "object" ? propRow.pricing : {}) as Record<string, any>;
+                const cObj = (propRow?.custom_fields && typeof propRow.custom_fields === "object" ? propRow.custom_fields : {}) as Record<string, any>;
+                propInternalPricing = (pObj?.custom_fields?.internal_pricing || pObj?.internal_pricing || cObj?.internal_pricing || null) as Record<string, any> | null;
+              }
               await syncTourismSaleToFinancialSheetServer({
                 supabase,
                 storeId,
@@ -666,9 +677,20 @@ export const signContractAsPayer = createServerFn({ method: "POST" })
                 locatorCode: String(canonicalMeta.pnr_locator || signer.contract_id.slice(0, 8)),
                 internalCode: `CT-${signer.contract_id.slice(0, 6)}`,
                 grossSaleCents: totalValueCents,
-                operatorTablePriceCents: supplierNetCents > 0 ? supplierNetCents : undefined,
+                operatorTablePriceCents:
+                  propInternalPricing?.operator_table_price_cents ||
+                  (supplierNetCents > 0 ? supplierNetCents : undefined),
                 overPaymentMethod: payMethod === "pix" || payMethod === "cash" ? "pix_direto_agencia" : "operadora_financiado",
                 bookingStatus: "confirmada",
+                supplierFundedDiscountCents: propInternalPricing?.supplier_funded_discount_cents ?? undefined,
+                agencyFundedDiscountCents: propInternalPricing?.agency_funded_discount_cents ?? undefined,
+                agentFundedDiscountCents: propInternalPricing?.agent_funded_discount_cents ?? undefined,
+                pricingSource: propInternalPricing?.pricing_source ?? null,
+                farePricingMode: propInternalPricing?.fare_pricing_mode ?? null,
+                embeddedCommissionPct: propInternalPricing?.embedded_commission_pct ?? null,
+                embeddedCommissionCents: propInternalPricing?.embedded_commission_cents ?? null,
+                commercialPolicyStatus: propInternalPricing?.policy_status ?? "within_policy",
+                discountBreakdown: Array.isArray(propInternalPricing?.discounts) ? propInternalPricing.discounts : [],
               });
             } catch (ssotErr) {
               console.warn("[signContractAsPayer] Aviso ao sincronizar ficha SSOT:", ssotErr);
@@ -726,9 +748,7 @@ export const recordTaxShieldEntry = createServerFn({ method: "POST" })
       if (tripErr || !tripRow) {
         throw new Error("Viagem vinculada não encontrada.");
       }
-      if (tripRow.store_id !== identity.store_id && identity.role !== "platform_admin") {
-        throw new Error("Acesso negado: viagem pertence a outra loja.");
-      }
+      assertStoreAccess(identity, STAFF_ROLES, tripRow.store_id);
     }
 
     const projectedTaxCents = Math.round(

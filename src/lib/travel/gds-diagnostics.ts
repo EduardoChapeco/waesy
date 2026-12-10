@@ -5,6 +5,23 @@ export interface TravelGdsDiagnosticHint {
 }
 
 /**
+ * Formats an HTML error payload (e.g. WAF/Firewall 403 page) into a concise human-readable reason.
+ */
+export function formatWafHtmlErrorDetail(
+  rawText?: string | null,
+  contentType?: string | null,
+): string | null {
+  const text = String(rawText ?? "").trim();
+  if (!text) return null;
+  const ct = String(contentType ?? "").toLowerCase();
+  const isHtml = ct.includes("text/html") || /^\s*(?:<!doctype\s+html|<html\b)/i.test(text);
+  if (!isHtml) return null;
+  const titleMatch = text.match(/<title[^>]*>([^<]+)<\/title>/i);
+  const htmlTitle = titleMatch?.[1]?.trim();
+  return `Bloqueio de WAF/Firewall antes da API${htmlTitle ? ` (${htmlTitle})` : ""}. A requisição server-side (Cloudflare Workers) foi barrada antes de alcançar o servidor InfoTravel.`;
+}
+
+/**
  * Extracts an outbound egress IP (IPv4 or IPv6) reported by external GDS APIs (e.g. InfoTravel 2109).
  */
 export function extractGdsEgressIp(message?: string | null): string | null {
@@ -43,6 +60,22 @@ export function buildTravelGdsDiagnosticHint(params: {
       title: "Credenciais ou IP recusados pela operadora (2109)",
       egressIp,
       steps,
+    };
+  }
+
+  const isWaf403 =
+    (status === 403 || /\bHTTP\s*403\b/i.test(msg)) &&
+    /waf|firewall|403 forbidden|<!doctype\s+html|<html\b/i.test(msg);
+
+  if (isWaf403) {
+    return {
+      title: "Bloqueio de WAF/Firewall na operadora (HTTP 403)",
+      egressIp,
+      steps: [
+        "A resposta veio em HTML do firewall/WAF antes de alcançar a API InfoTravel — não é erro de usuário/senha.",
+        "Solicite à TI da operadora liberar POST /api/v1/* no WAF para requisições server-side (Cloudflare Workers) ou informe a URL dedicada da API.",
+        "Enquanto a TI não libera, utilize a Extensão Chrome ou o Extrator Local (Playwright) nesta mesma página (rodam no seu IP local).",
+      ],
     };
   }
 

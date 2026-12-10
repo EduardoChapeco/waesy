@@ -22,6 +22,9 @@ import {
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
   ProposalPricingBreakdownBlock,
+  ProposalFlightLegsList,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
 import {
@@ -178,7 +181,7 @@ export default function TemplateVerticalPremium({ proposal: p, agency }: Templat
                       </span>
                     </div>
                     <span className="text-xs font-mono font-bold p-text-ink p-surface-card px-3 py-1 rounded-full border p-border-main">
-                      {f.flight_number || "Voo Confirmado"}
+                      {f.flight_number || "Trecho aéreo"}
                     </span>
                   </div>
                   <div className="p-5 flex items-center justify-between gap-4">
@@ -211,6 +214,7 @@ export default function TemplateVerticalPremium({ proposal: p, agency }: Templat
                       </div>
                     </div>
                   </div>
+                  <ProposalFlightLegsList legs={(f as any).legs} formatDateFn={formatDate} />
                 </div>
               ))}
             </div>
@@ -570,6 +574,11 @@ export default function TemplateVerticalPremium({ proposal: p, agency }: Templat
               theme={theme}
               formatCurrency={formatCurrency}
               currency={p.currency}
+              raw={raw}
+            />
+            <ProposalExtraServicesCanvasBlock raw={raw} />
+            <ProposalPoliciesCanvasBlock
+              policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
             />
           </section>
         )}

@@ -226,7 +226,7 @@ export function LawsuitDetailsSheet({
  {/* ── 2. CORPO COM ABAS DETALHADAS ── */}
  <div className="flex-1 overflow-y-auto no-scrollbar p-6">
  <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
- <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3 h-11 bg-muted/40 p-1 rounded-lg">
+ <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 bg-muted/40 p-1 rounded-lg gap-1">
  <TabsTrigger value="movimentacoes" className="text-xs font-bold rounded-lg gap-2">
  <Clock className="size-3.5" />
  <span>Movimentações ({movements.length})</span>

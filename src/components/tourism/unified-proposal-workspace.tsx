@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect, useRef, useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
+import { ProposalRegulatoryNoticesSection } from "@/components/tourism/shared/ProposalRegulatoryNoticesSection";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Plane,
@@ -36,6 +38,9 @@ import {
   Compass,
   Ship,
   Anchor,
+  Ticket,
+  ShieldCheck,
+  Car,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -78,8 +83,12 @@ import {
   type HotelDTO,
   type TourOptionDTO,
   type TransferDTO,
+  type BusSegmentDTO,
   type CruiseDTO,
   type CruiseItineraryDayDTO,
+  type TicketOptionDTO,
+  type InsuranceOptionDTO,
+  type CarRentalOptionDTO,
 } from "@/services/travel-proposal.functions";
 import { CruiseRouteSvgMap } from "@/components/tourism/shared/CruiseRouteSvgMap";
 import {
@@ -105,7 +114,12 @@ import { TravelPetsEditor } from "@/components/tourism/shared/TravelPetsEditor";
 import { formatTravelPetsSummary, normalizeTravelPetsList, type TravelPetDTO } from "@/lib/tourism/pets";
 import { PassHubLiveQuoterPanel } from "@/components/tourism/quotes/passhub-live-quoter-panel";
 import { listHotelsBank } from "@/services/travel-catalog.functions";
-import { listTravelSuppliers } from "@/services/travel-suppliers.functions";
+import { listTravelSuppliers, getTravelCommercialPolicyFn } from "@/services/travel-suppliers.functions";
+import { ProposalInternalPricingPanel } from "@/components/tourism/studio/ProposalInternalPricingPanel";
+import {
+  calculateInternalProposalPricing,
+  type ProposalInternalPricingBreakdown,
+} from "@/lib/travel-pricing";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
 import { getMySalesAndCommissionsSummaryFn } from "@/services/travel-commissions-unified.functions";
 import { calculateTravelSaleCommissionBreakdown } from "@/lib/travel/commission-engine";
@@ -244,7 +258,42 @@ export function UnifiedProposalWorkspace({
   const queryClient = useQueryClient();
   const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [stepTab, setStepTab] = useState<"destino" | "aereo" | "quartos" | "opcoes" | "rodoviario" | "pagamento">("destino");
+  type WorkspaceStepTab =
+    | "destino"
+    | "aereo"
+    | "quartos"
+    | "traslados"
+    | "passeios"
+    | "ingressos"
+    | "seguros"
+    | "rodoviario"
+    | "cruzeiros"
+    | "carros"
+    | "roteiro"
+    | "opcoes"
+    | "pagamento";
+  const WIZARD_STEP_ORDER: WorkspaceStepTab[] = [
+    "destino",
+    "aereo",
+    "quartos",
+    "traslados",
+    "passeios",
+    "ingressos",
+    "seguros",
+    "rodoviario",
+    "cruzeiros",
+    "carros",
+    "roteiro",
+    "opcoes",
+    "pagamento",
+  ];
+  const [stepTab, setStepTab] = useState<WorkspaceStepTab>("destino");
+  const [enabledServiceTabs, setEnabledServiceTabs] = useState<WorkspaceStepTab[]>([
+    "aereo",
+    "quartos",
+    "traslados",
+    "passeios",
+  ]);
   const [quoteSourceMode, setQuoteSourceMode] = useState<"manual_ocr" | "infotravel_api">("manual_ocr");
   const [builderViewMode, setBuilderViewMode] = useState<"quick_canvas" | "wizard">("quick_canvas");
   const [showCatalogModal, setShowCatalogModal] = useState(false);
@@ -319,16 +368,8 @@ export function UnifiedProposalWorkspace({
   const destPickerContainerRef = useRef<HTMLDivElement | null>(null);
   const [lastOcrExtraction, setLastOcrExtraction] = useState<OperatorQuoteExtractionResult | null>(null);
   const [newInclusionInput, setNewInclusionInput] = useState("");
-  const [departureDate, setDepartureDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return d.toISOString().split("T")[0];
-  });
-  const [returnDate, setReturnDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 37);
-    return d.toISOString().split("T")[0];
-  });
+  const [departureDate, setDepartureDate] = useState("");
+  const [returnDate, setReturnDate] = useState("");
 
   // Malha Aérea Dinâmica (Voos - PassHub / Infotravel)
   const [proposalFlights, setProposalFlights] = useState<FlightSegmentDTO[]>([]);
@@ -406,8 +447,10 @@ export function UnifiedProposalWorkspace({
       destination_iata: f.destination_iata || f.destination || "",
       destination_city: f.destination_city || f.destinationCity || options?.fallbackDestCity || "",
       departure_date: f.departure_date || f.date || options?.fallbackDate || "",
+      ...(f.arrival_date ? { arrival_date: f.arrival_date } : {}),
       departure_time: f.departure_time || f.departureTime || options?.defaultDepTime || "",
       arrival_time: f.arrival_time || f.arrivalTime || options?.defaultArrTime || "",
+      ...(f.cabin_class ? { cabin_class: f.cabin_class } : {}),
       baggage: baggageText,
       baggage_included: baggageText,
       stops,
@@ -456,10 +499,18 @@ export function UnifiedProposalWorkspace({
     );
   };
 
-  // Transporte Rodoviário, Cruzeiros, Passeios & Cotação Multi-API PassHub
+  // Serviços Separados por Tipo (Traslados, Rodoviário, Cruzeiros, Passeios, Ingressos, Seguros, Carros)
   const [proposalTransfers, setProposalTransfers] = useState<TransferDTO[]>([]);
+  const [proposalBusSegments, setProposalBusSegments] = useState<BusSegmentDTO[]>([]);
   const [proposalCruises, setProposalCruises] = useState<CruiseDTO[]>([]);
   const [proposalTours, setProposalTours] = useState<TourOptionDTO[]>([]);
+  const [proposalTickets, setProposalTickets] = useState<TicketOptionDTO[]>([]);
+  const [proposalInsurances, setProposalInsurances] = useState<InsuranceOptionDTO[]>([]);
+  const [proposalCarRentals, setProposalCarRentals] = useState<CarRentalOptionDTO[]>([]);
+  const [taxesCents, setTaxesCents] = useState<number>(0);
+  const [feesCents, setFeesCents] = useState<number>(0);
+  const [exchangeRate, setExchangeRate] = useState<number | null>(null);
+  const [exchangeRateDate, setExchangeRateDate] = useState<string>("");
   const [proposalPets, setProposalPets] = useState<TravelPetDTO[]>(() =>
     normalizeTravelPetsList(lead?.pets || (lead?.customFields as any)?.pets),
   );
@@ -485,6 +536,11 @@ export function UnifiedProposalWorkspace({
   const [selectedInclusions, setSelectedInclusions] = useState<string[]>([]);
   const [selectedExclusions, setSelectedExclusions] = useState<string[]>([]);
   const [newExclusionInput, setNewExclusionInput] = useState("");
+  const [showRegulatoryNotices, setShowRegulatoryNotices] = useState<boolean>(true);
+  const [regulatoryOverrides, setRegulatoryOverrides] = useState<
+    Record<string, { courtesyByAgency?: boolean }>
+  >({});
+  const [regulatoryCustomNote, setRegulatoryCustomNote] = useState<string>("");
   const [proposalItinerary, setProposalItinerary] = useState<
     Array<{
       day: number;
@@ -599,8 +655,12 @@ export function UnifiedProposalWorkspace({
         const incomingHotels = Array.isArray(cf.quote_hotels) && cf.quote_hotels.length > 0 ? cf.quote_hotels : (Array.isArray(ocr.hotels) ? ocr.hotels : []);
         const incomingFlights = Array.isArray(cf.quote_flights) && cf.quote_flights.length > 0 ? cf.quote_flights : (Array.isArray(ocr.flights) ? ocr.flights : []);
         const incomingTransfers = Array.isArray(cf.quote_transfers) && cf.quote_transfers.length > 0 ? cf.quote_transfers : (Array.isArray(ocr.transfers) ? ocr.transfers : []);
-        const incomingCruises = Array.isArray(cf.quote_cruises) && cf.quote_cruises.length > 0 ? cf.quote_cruises : Array.isArray((lead as any).cruises) ? (lead as any).cruises : [];
+        const incomingCruises = Array.isArray(cf.quote_cruises) && cf.quote_cruises.length > 0 ? cf.quote_cruises : Array.isArray((lead as any).cruises) ? (lead as any).cruises : (Array.isArray(ocr.cruises) ? ocr.cruises : []);
         const incomingTours = Array.isArray(cf.quote_tours) && cf.quote_tours.length > 0 ? cf.quote_tours : (Array.isArray(ocr.tours) ? ocr.tours : []);
+        const incomingTickets = Array.isArray(cf.quote_tickets) && cf.quote_tickets.length > 0 ? cf.quote_tickets : (Array.isArray(ocr.tickets) ? ocr.tickets : []);
+        const incomingInsurances = Array.isArray(cf.quote_insurances) && cf.quote_insurances.length > 0 ? cf.quote_insurances : (Array.isArray(ocr.insurances) ? ocr.insurances : []);
+        const incomingCarRentals = Array.isArray(cf.quote_car_rentals) && cf.quote_car_rentals.length > 0 ? cf.quote_car_rentals : (Array.isArray(ocr.car_rentals) ? ocr.car_rentals : []);
+        const incomingBusSegments = Array.isArray(cf.quote_bus_segments) && cf.quote_bus_segments.length > 0 ? cf.quote_bus_segments : (Array.isArray(ocr.bus_segments) ? ocr.bus_segments : []);
 
         if (incomingHotels.length > 0) {
           const normH = normalizeHotelsList(incomingHotels) as HotelDTO[];
@@ -634,6 +694,16 @@ export function UnifiedProposalWorkspace({
         if (incomingTours.length > 0) {
           setProposalTours(normalizeToursList(incomingTours) as TourOptionDTO[]);
         }
+
+        if (incomingTickets.length > 0) setProposalTickets(incomingTickets);
+        if (incomingInsurances.length > 0) setProposalInsurances(incomingInsurances);
+        if (incomingCarRentals.length > 0) setProposalCarRentals(incomingCarRentals);
+        if (incomingBusSegments.length > 0) setProposalBusSegments(incomingBusSegments);
+        if (ocr.currency && typeof ocr.currency === "string") setCurrency(ocr.currency.toUpperCase());
+        if (typeof ocr.taxes_cents === "number" && ocr.taxes_cents > 0) setTaxesCents(ocr.taxes_cents);
+        if (typeof ocr.fees_cents === "number" && ocr.fees_cents > 0) setFeesCents(ocr.fees_cents);
+        if (typeof ocr.exchange_rate === "number" && ocr.exchange_rate > 0) setExchangeRate(ocr.exchange_rate);
+        if (typeof ocr.exchange_rate_date === "string" && ocr.exchange_rate_date) setExchangeRateDate(ocr.exchange_rate_date);
 
         const incomingPets = normalizeTravelPetsList(lead.pets || cf.pets);
         setProposalPets(incomingPets);
@@ -726,6 +796,7 @@ export function UnifiedProposalWorkspace({
   // Operadora & Condições de Pagamento Flexíveis (100% Livres & Configuráveis pela Agência)
   const [operatorName, setOperatorName] = useState<string>("");
   const [agencyCommissionPct, setAgencyCommissionPct] = useState<number>(0);
+  const [internalPricing, setInternalPricing] = useState<ProposalInternalPricingBreakdown | null>(null);
   const [enableBoleto, setEnableBoleto] = useState<boolean>(false);
   const [boletoInstallments, setBoletoInstallments] = useState<number>(1);
   const [hasBoletoDownpayment, setHasBoletoDownpayment] = useState<boolean>(false); // Zero entrada por padrão!
@@ -1021,6 +1092,12 @@ export function UnifiedProposalWorkspace({
     enabled: open,
   });
 
+  const { data: commercialPolicy } = useQuery({
+    queryKey: ["travel-commercial-policy-proposal"],
+    queryFn: () => getTravelCommercialPolicyFn({ data: {} }),
+    enabled: open,
+  });
+
   const isManagerOrOwner = Boolean(
     erpCommissionConfig?.isManagerOrOwner || myCommissionSummary?.canEditRules,
   );
@@ -1206,6 +1283,31 @@ export function UnifiedProposalWorkspace({
   }, [proposalTransfers, proposalTours]);
 
   const effectiveGrandTotalCents = calculation.grandTotalCents + extraGroundChargedCents;
+
+  const resolvedInternalPricing: ProposalInternalPricingBreakdown = useMemo(() => {
+    if (internalPricing) return internalPricing;
+    return calculateInternalProposalPricing({
+      pricingSource: agencyCommissionPct > 0 ? "manual_gross" : "manual_net",
+      farePricingMode: agencyCommissionPct > 0 ? "gross" : "net",
+      operatorTablePriceCents: effectiveGrandTotalCents,
+      supplierNetCents: 0,
+      taxesAndFeesCents: taxesCents + feesCents,
+      embeddedCommissionPct: agencyCommissionPct,
+      agencyMarkupOverPct: 0,
+      agencyServiceFeeCents: 0,
+      discounts: [],
+      policy: commercialPolicy,
+      actorRole: isManagerOrOwner ? "manager" : "consultant",
+    });
+  }, [
+    internalPricing,
+    agencyCommissionPct,
+    effectiveGrandTotalCents,
+    taxesCents,
+    feesCents,
+    commercialPolicy,
+    isManagerOrOwner,
+  ]);
 
   const handleGenerateWorkspaceItinerary = async () => {
     if (!destinationQuery.trim()) {
@@ -1731,15 +1833,15 @@ export function UnifiedProposalWorkspace({
       setEnableCard(true);
       setCardInstallments(extracted.cardInstallments);
       fieldsUpdated++;
+    } else if (extracted.maxInstallments && extracted.maxInstallments > 0) {
+      setEnableCard(true);
+      setCardInstallments(extracted.maxInstallments);
+      fieldsUpdated++;
     }
 
     if (extracted.boletoInstallments && extracted.boletoInstallments > 0) {
       setEnableBoleto(true);
       setBoletoInstallments(extracted.boletoInstallments);
-      fieldsUpdated++;
-    } else if (extracted.maxInstallments && extracted.maxInstallments > 0) {
-      setCardInstallments(extracted.maxInstallments);
-      setBoletoInstallments(extracted.maxInstallments);
       fieldsUpdated++;
     }
 
@@ -1821,10 +1923,39 @@ export function UnifiedProposalWorkspace({
               );
             }
             if (Array.isArray(q.transfers) && q.transfers.length > 0) {
-              setProposalTransfers(normalizeTransfersList(q.transfers) as TransferDTO[]);
+              const normalizedTr = normalizeTransfersList(q.transfers) as TransferDTO[];
+              const enrichedTr = normalizedTr.map((tr) =>
+                !tr.notes && q.transfer_tour_policies
+                  ? { ...tr, notes: q.transfer_tour_policies }
+                  : tr,
+              );
+              setProposalTransfers(enrichedTr);
             }
             if (Array.isArray(q.tours) && q.tours.length > 0) {
               setProposalTours(normalizeToursList(q.tours) as TourOptionDTO[]);
+            }
+            if (Array.isArray((q as any).tickets) && (q as any).tickets.length > 0) {
+              setProposalTickets((q as any).tickets);
+            }
+            if (Array.isArray((q as any).insurances) && (q as any).insurances.length > 0) {
+              setProposalInsurances((q as any).insurances);
+            }
+            if (Array.isArray((q as any).car_rentals) && (q as any).car_rentals.length > 0) {
+              setProposalCarRentals((q as any).car_rentals);
+            }
+            if (Array.isArray((q as any).bus_segments) && (q as any).bus_segments.length > 0) {
+              setProposalBusSegments((q as any).bus_segments);
+            }
+            if (Array.isArray((q as any).cruises) && (q as any).cruises.length > 0) {
+              setProposalCruises((q as any).cruises);
+            }
+            if (q.currency && typeof q.currency === "string") setCurrency(q.currency.toUpperCase());
+            if (typeof q.taxes_cents === "number" && q.taxes_cents > 0) setTaxesCents(q.taxes_cents);
+            if (typeof (q as any).fees_cents === "number" && (q as any).fees_cents > 0) setFeesCents((q as any).fees_cents);
+            if (typeof (q as any).exchange_rate === "number" && (q as any).exchange_rate > 0) setExchangeRate((q as any).exchange_rate);
+            if (typeof (q as any).exchange_rate_date === "string" && (q as any).exchange_rate_date) setExchangeRateDate((q as any).exchange_rate_date);
+            if (typeof q.notes === "string" && q.notes.trim()) {
+              setNotes((prev) => (prev ? (prev.includes(q.notes!.trim()) ? prev : `${prev}\n${q.notes!.trim()}`) : q.notes!.trim()));
             }
             const detectedDest = (q.destination && q.destination !== "Destino a definir")
               ? q.destination
@@ -2003,10 +2134,39 @@ export function UnifiedProposalWorkspace({
           );
         }
         if (Array.isArray(q.transfers) && q.transfers.length > 0) {
-          setProposalTransfers(normalizeTransfersList(q.transfers) as TransferDTO[]);
+          const normalizedTr = normalizeTransfersList(q.transfers) as TransferDTO[];
+          const enrichedTr = normalizedTr.map((tr) =>
+            !tr.notes && q.transfer_tour_policies
+              ? { ...tr, notes: q.transfer_tour_policies }
+              : tr,
+          );
+          setProposalTransfers(enrichedTr);
         }
         if (Array.isArray(q.tours) && q.tours.length > 0) {
           setProposalTours(normalizeToursList(q.tours) as TourOptionDTO[]);
+        }
+        if (Array.isArray((q as any).tickets) && (q as any).tickets.length > 0) {
+          setProposalTickets((q as any).tickets);
+        }
+        if (Array.isArray((q as any).insurances) && (q as any).insurances.length > 0) {
+          setProposalInsurances((q as any).insurances);
+        }
+        if (Array.isArray((q as any).car_rentals) && (q as any).car_rentals.length > 0) {
+          setProposalCarRentals((q as any).car_rentals);
+        }
+        if (Array.isArray((q as any).bus_segments) && (q as any).bus_segments.length > 0) {
+          setProposalBusSegments((q as any).bus_segments);
+        }
+        if (Array.isArray((q as any).cruises) && (q as any).cruises.length > 0) {
+          setProposalCruises((q as any).cruises);
+        }
+        if (q.currency && typeof q.currency === "string") setCurrency(q.currency.toUpperCase());
+        if (typeof q.taxes_cents === "number" && q.taxes_cents > 0) setTaxesCents(q.taxes_cents);
+        if (typeof (q as any).fees_cents === "number" && (q as any).fees_cents > 0) setFeesCents((q as any).fees_cents);
+        if (typeof (q as any).exchange_rate === "number" && (q as any).exchange_rate > 0) setExchangeRate((q as any).exchange_rate);
+        if (typeof (q as any).exchange_rate_date === "string" && (q as any).exchange_rate_date) setExchangeRateDate((q as any).exchange_rate_date);
+        if (typeof q.notes === "string" && q.notes.trim()) {
+          setNotes((prev) => (prev ? (prev.includes(q.notes!.trim()) ? prev : `${prev}\n${q.notes!.trim()}`) : q.notes!.trim()));
         }
         const detectedDest = (q.destination && q.destination !== "Destino a definir")
           ? q.destination
@@ -2278,7 +2438,7 @@ export function UnifiedProposalWorkspace({
               : {}),
             ...sanitizeLeadCustomFieldsForProposal(lead?.customFields || {}),
             ...(() => {
-              const ocrQ = (lead?.customFields as any)?.ocr_extracted_quote;
+              const ocrQ: any = lastOcrExtraction || (lead?.customFields as any)?.ocr_extracted_quote;
               if (!ocrQ || typeof ocrQ !== "object") return {};
               const hasPolicies = Boolean(
                 ocrQ.hotel_policies ||
@@ -2287,20 +2447,36 @@ export function UnifiedProposalWorkspace({
                   ocrQ.car_rental_policies ||
                   ocrQ.general_policies ||
                   ocrQ.cancellation_rules ||
+                  ocrQ.local_hotel_fees ||
+                  ocrQ.minor_travel_policy ||
+                  ocrQ.booking_emission_deadline ||
                   (Array.isArray(ocrQ.penalty_tiers) && ocrQ.penalty_tiers.length > 0),
               );
-              if (!hasPolicies) return {};
+              const faqPayload =
+                Array.isArray(ocrQ.faq_items) && ocrQ.faq_items.length > 0
+                  ? { faq_items: ocrQ.faq_items }
+                  : {};
+              if (!hasPolicies && Object.keys(faqPayload).length === 0) return {};
               return {
-                policies_config: {
-                  ...((lead?.customFields as any)?.policies_config || {}),
-                  ...(ocrQ.hotel_policies ? { hotel_policies: ocrQ.hotel_policies } : {}),
-                  ...(ocrQ.air_policies ? { air_policies: ocrQ.air_policies } : {}),
-                  ...(ocrQ.transfer_tour_policies ? { transfer_tour_policies: ocrQ.transfer_tour_policies } : {}),
-                  ...(ocrQ.general_policies ? { general_policies: ocrQ.general_policies } : {}),
-                  ...(ocrQ.cancellation_rules ? { cancellation_rules: ocrQ.cancellation_rules } : {}),
-                  ...(Array.isArray(ocrQ.penalty_tiers) ? { penalty_tiers: ocrQ.penalty_tiers } : {}),
-                  ...(typeof ocrQ.agency_penalty_pct === "number" ? { agency_penalty_pct: ocrQ.agency_penalty_pct } : {}),
-                },
+                ...faqPayload,
+                ...(hasPolicies
+                  ? {
+                      policies_config: {
+                        ...((lead?.customFields as any)?.policies_config || {}),
+                        ...(ocrQ.hotel_policies ? { hotel_policies: ocrQ.hotel_policies } : {}),
+                        ...(ocrQ.air_policies ? { air_policies: ocrQ.air_policies } : {}),
+                        ...(ocrQ.transfer_tour_policies ? { transfer_tour_policies: ocrQ.transfer_tour_policies } : {}),
+                        ...(ocrQ.car_rental_policies ? { car_rental_policies: ocrQ.car_rental_policies } : {}),
+                        ...(ocrQ.general_policies ? { general_policies: ocrQ.general_policies } : {}),
+                        ...(ocrQ.cancellation_rules ? { cancellation_rules: ocrQ.cancellation_rules } : {}),
+                        ...(ocrQ.local_hotel_fees ? { local_hotel_fees: ocrQ.local_hotel_fees } : {}),
+                        ...(ocrQ.minor_travel_policy ? { minor_travel_policy: ocrQ.minor_travel_policy } : {}),
+                        ...(ocrQ.booking_emission_deadline ? { booking_emission_deadline: ocrQ.booking_emission_deadline } : {}),
+                        ...(Array.isArray(ocrQ.penalty_tiers) ? { penalty_tiers: ocrQ.penalty_tiers } : {}),
+                        ...(typeof ocrQ.agency_penalty_pct === "number" ? { agency_penalty_pct: ocrQ.agency_penalty_pct } : {}),
+                      },
+                    }
+                  : {}),
               };
             })(),
             ...(gatewayResolution
@@ -2386,10 +2562,14 @@ export function UnifiedProposalWorkspace({
             proposalCruises.length > 0
               ? proposalCruises
               : ((matchedPkgTemplate as any)?.cruises || []),
+          bus_segments: proposalBusSegments.length > 0 ? proposalBusSegments : [],
           tours:
             proposalTours.length > 0
               ? normalizeToursList(proposalTours)
               : (matchedPkgTemplate?.tours || []),
+          tickets: proposalTickets.length > 0 ? proposalTickets : [],
+          insurances: proposalInsurances.length > 0 ? proposalInsurances : [],
+          car_rentals: proposalCarRentals.length > 0 ? proposalCarRentals : [],
           createWebPage: createWebPageToo,
           webPageConfig: selectedSourceCatalogItem?.webPageConfig || undefined,
           options:
@@ -2445,12 +2625,28 @@ export function UnifiedProposalWorkspace({
           })),
           pricing: {
             currency,
-            base_price_cents: calculation.grandBaseCents + extraGroundChargedCents,
-            boarding_tax_cents: calculation.grandAddonsCents,
-            other_taxes_cents: 0,
-            discount_cents: 0,
+            base_price_cents:
+              taxesCents + feesCents > 0 && effectiveGrandTotalCents > taxesCents + feesCents
+                ? effectiveGrandTotalCents - taxesCents - feesCents
+                : calculation.grandBaseCents + extraGroundChargedCents,
+            boarding_tax_cents: taxesCents > 0 ? taxesCents : calculation.grandAddonsCents,
+            other_taxes_cents: feesCents,
+            taxes_cents: taxesCents,
+            fees_cents: feesCents,
+            ...(exchangeRate ? { exchange_rate: exchangeRate } : {}),
+            ...(exchangeRateDate ? { exchange_rate_date: exchangeRateDate } : {}),
+            ...(Array.isArray((lastOcrExtraction as any)?.payment_options)
+              ? { payment_options: (lastOcrExtraction as any).payment_options }
+              : {}),
+            discount_cents: resolvedInternalPricing.total_discount_cents || 0,
             total_price_cents: effectiveGrandTotalCents,
             total_cents: effectiveGrandTotalCents,
+            custom_fields: {
+              internal_pricing: resolvedInternalPricing,
+              hide_regulatory_notices: !showRegulatoryNotices,
+              regulatory_overrides: regulatoryOverrides,
+              regulatory_custom_note: regulatoryCustomNote.trim() || null,
+            },
             installments_options: [
               {
                 installments_count: 1,
@@ -2560,7 +2756,7 @@ export function UnifiedProposalWorkspace({
           base_price_cents: calculation.grandBaseCents + extraGroundChargedCents,
           boarding_tax_cents: calculation.grandAddonsCents,
           other_taxes_cents: 0,
-          discount_cents: 0,
+          discount_cents: resolvedInternalPricing.total_discount_cents || 0,
           total_price_cents: effectiveGrandTotalCents,
           installments_options: [
             ...(enableCard ? [{
@@ -2598,6 +2794,7 @@ export function UnifiedProposalWorkspace({
     },
     onSuccess: (res) => {
       toast.success("Proposta criada com sucesso!");
+      void notifyOnboardingProgressUpdated();
       setCreatedMatchedLeads(res.matchedLeads || []);
       if ((res.matchedLeadsCount || 0) > 0) {
         toast.info(
@@ -2855,83 +3052,47 @@ export function UnifiedProposalWorkspace({
                 contentClassName="gap-1"
                 ariaLabel="Etapas da proposta"
               >
-                <button
-                  type="button"
-                  onClick={() => setStepTab("destino")}
-                  className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    stepTab === "destino"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                  }`}
-                >
-                  <MapPin className="size-3.5" />
-                  <span>1. Destino & Pacote</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStepTab("aereo")}
-                  className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    stepTab === "aereo"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                  }`}
-                >
-                  <Plane className="size-3.5" />
-                  <span>2. Voos & Aéreo ({proposalFlights.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStepTab("quartos")}
-                  className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    stepTab === "quartos"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                  }`}
-                >
-                  <Building2 className="size-3.5" />
-                  <span>3. Hospedagem & Quartos ({rooms.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStepTab("opcoes")}
-                  className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    stepTab === "opcoes"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                  }`}
-                >
-                  <Tag className="size-3.5" />
-                  <span>4. Inclusões & Serviços</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStepTab("rodoviario")}
-                  className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    stepTab === "rodoviario"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                  }`}
-                >
-                  <Bus className="size-3.5" />
-                  <span>5. Rodoviário & Ônibus</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStepTab("pagamento")}
-                  className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    stepTab === "pagamento"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                  }`}
-                >
-                  <CreditCard className="size-3.5" />
-                  <span>6. Condições & Operadora</span>
-                </button>
+                {[
+                  { id: "destino" as WorkspaceStepTab, label: "Destino", icon: MapPin, count: 0, always: true },
+                  { id: "aereo" as WorkspaceStepTab, label: "Aéreo", icon: Plane, count: proposalFlights.length },
+                  { id: "quartos" as WorkspaceStepTab, label: "Hospedagem", icon: Building2, count: proposalHotels.length || rooms.length },
+                  { id: "traslados" as WorkspaceStepTab, label: "Traslados", icon: ArrowLeftRight, count: proposalTransfers.length },
+                  { id: "passeios" as WorkspaceStepTab, label: "Passeios", icon: Compass, count: proposalTours.length },
+                  { id: "ingressos" as WorkspaceStepTab, label: "Ingressos", icon: Ticket, count: proposalTickets.length },
+                  { id: "seguros" as WorkspaceStepTab, label: "Seguros", icon: ShieldCheck, count: proposalInsurances.length },
+                  { id: "rodoviario" as WorkspaceStepTab, label: "Rodoviário", icon: Bus, count: proposalBusSegments.length },
+                  { id: "cruzeiros" as WorkspaceStepTab, label: "Cruzeiros", icon: Ship, count: proposalCruises.length },
+                  { id: "carros" as WorkspaceStepTab, label: "Carros", icon: Car, count: proposalCarRentals.length },
+                  { id: "roteiro" as WorkspaceStepTab, label: "Roteiro", icon: Calendar, count: proposalItinerary.length },
+                  { id: "opcoes" as WorkspaceStepTab, label: "Inclusões", icon: Tag, count: selectedInclusions.length, always: true },
+                  { id: "pagamento" as WorkspaceStepTab, label: "Valores & Políticas", icon: CreditCard, count: 0, always: true },
+                ]
+                  .filter(
+                    (tab) =>
+                      tab.always ||
+                      tab.count > 0 ||
+                      tab.id === stepTab ||
+                      enabledServiceTabs.includes(tab.id),
+                  )
+                  .map((tab) => {
+                  const Icon = tab.icon;
+                  const active = stepTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setStepTab(tab.id)}
+                      className={`h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        active
+                          ? "bg-primary text-primary-foreground font-bold shadow-xs"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                      }`}
+                    >
+                      <Icon className="size-3.5 shrink-0" />
+                      <span>{tab.label}{tab.count > 0 ? ` (${tab.count})` : ""}</span>
+                    </button>
+                  );
+                })}
               </HorizontalScrollStrip>
             )}
           </SheetHeader>
@@ -3006,6 +3167,47 @@ export function UnifiedProposalWorkspace({
                     </Badge>
                   </div>
                 )}
+
+                {/* Seletor explícito de serviços da proposta */}
+                <div className="p-3 rounded-xl bg-muted/30 border border-border/50 space-y-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    Serviços ativos nesta proposta
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: "aereo" as WorkspaceStepTab, label: "Aéreo", count: proposalFlights.length },
+                      { id: "quartos" as WorkspaceStepTab, label: "Hospedagem", count: proposalHotels.length },
+                      { id: "traslados" as WorkspaceStepTab, label: "Traslados", count: proposalTransfers.length },
+                      { id: "passeios" as WorkspaceStepTab, label: "Passeios", count: proposalTours.length },
+                      { id: "ingressos" as WorkspaceStepTab, label: "Ingressos", count: proposalTickets.length },
+                      { id: "seguros" as WorkspaceStepTab, label: "Seguros", count: proposalInsurances.length },
+                      { id: "rodoviario" as WorkspaceStepTab, label: "Rodoviário", count: proposalBusSegments.length },
+                      { id: "cruzeiros" as WorkspaceStepTab, label: "Cruzeiros", count: proposalCruises.length },
+                      { id: "carros" as WorkspaceStepTab, label: "Carros", count: proposalCarRentals.length },
+                      { id: "roteiro" as WorkspaceStepTab, label: "Roteiro", count: proposalItinerary.length },
+                    ].map((svc) => {
+                      const isOn = svc.count > 0 || enabledServiceTabs.includes(svc.id);
+                      return (
+                        <button
+                          key={svc.id}
+                          type="button"
+                          onClick={() =>
+                            setEnabledServiceTabs((prev) =>
+                              prev.includes(svc.id) ? prev.filter((x) => x !== svc.id) : [...prev, svc.id],
+                            )
+                          }
+                          className={`h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            isOn
+                              ? "bg-primary/10 border-primary/40 text-primary"
+                              : "bg-background border-border text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {svc.label}{svc.count > 0 ? ` (${svc.count})` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 {/* Vínculo Inteligente com CRM + Criação Inline de Cliente */}
                 <div className="p-3 rounded-lg bg-muted/30 border border-border/60 space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -3237,10 +3439,12 @@ export function UnifiedProposalWorkspace({
                     <PassHubLiveQuoterPanel
                       compact
                       initialOriginIata={
+                        proposalFlights[0]?.origin_iata ||
                         originCity.match(/\(([A-Z]{3})\)/)?.[1] ||
                         (/^[A-Za-z]{3}$/.test(originCity.trim()) ? originCity.trim().toUpperCase() : "")
                       }
                       initialDestinationIata={
+                        proposalFlights[0]?.destination_iata ||
                         destinationQuery.match(/\(([A-Z]{3})\)/)?.[1] ||
                         gatewayResolution?.primaryAirportIata ||
                         ""
@@ -3364,19 +3568,23 @@ export function UnifiedProposalWorkspace({
                         toast.success(`Passeio "${tour.title}" adicionado à proposta!`);
                       }}
                       onAddCar={(car, meta) => {
-                        setProposalTransfers((prev) => [
+                        setProposalCarRentals((prev) => [
                           ...prev,
                           {
-                            id: car.id,
-                            type: "Locação de Veículo",
-                            vehicle: `${car.vehicleModelExample || car.vehicleCategory} (${car.rentalCompany})`,
-                            route: car.pickupLocation,
-                            price_cents: car.totalPriceCents,
-                            notes: `${car.vehicleCategory} · ${car.transmission}`,
+                            id: car.id || `car-${Date.now()}`,
+                            company: car.rentalCompany || "Locadora",
+                            category: car.vehicleCategory || "Econômico",
+                            vehicle_model: car.vehicleModelExample || "",
+                            pickup_location: car.pickupLocation || "",
+                            pickup_date: departureDate || "",
+                            dropoff_date: returnDate || "",
+                            price_cents: car.totalPriceCents || 0,
+                            included: true,
+                            notes: `${car.vehicleCategory || ""} · ${car.transmission || ""}`.trim(),
                           },
                         ]);
                         if (meta.quoteSessionId) setPassHubQuoteSessionId(meta.quoteSessionId);
-                        toast.success(`Locação "${car.vehicleModelExample || car.vehicleCategory}" adicionada ao terrestre!`);
+                        toast.success(`Locação "${car.vehicleModelExample || car.vehicleCategory}" adicionada em Carros!`);
                       }}
                       onImportPackage={(pkg, meta) => {
                         if (pkg.destination) setDestinationQuery(pkg.destination);
@@ -3746,6 +3954,105 @@ export function UnifiedProposalWorkspace({
                           />
                         </div>
                       </div>
+
+                      {/* Pernas individuais / Conexões detalhadas (legs[]) */}
+                      {Array.isArray(flight.legs) && flight.legs.length > 0 && (
+                        <div className="pt-2 border-t border-border/40 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-2xs font-bold uppercase tracking-wide text-muted-foreground">
+                              Pernas do Trecho ({flight.legs.length})
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                handleUpdateFlight(fIdx, {
+                                  legs: [
+                                    ...(flight.legs || []),
+                                    { from_iata: "", to_iata: "", departure_time: "", arrival_time: "", airline: flight.airline || "", flight_number: "" },
+                                  ],
+                                })
+                              }
+                              className="h-11 min-h-11 px-3 text-2xs font-semibold gap-1"
+                            >
+                              <Plus className="size-3" /> Perna
+                            </Button>
+                          </div>
+                          <div className="space-y-2">
+                            {flight.legs.map((lg: any, lIdx: number) => (
+                              <div key={lIdx} className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-2 rounded-md bg-muted/40 border border-border/40 text-xs">
+                                <Input
+                                  value={lg.from_iata || ""}
+                                  onChange={(e) => {
+                                    const nextLegs = (flight.legs || []).map((item: any, idx: number) =>
+                                      idx === lIdx ? { ...item, from_iata: e.target.value.toUpperCase() } : item,
+                                    );
+                                    handleUpdateFlight(fIdx, { legs: nextLegs });
+                                  }}
+                                  placeholder="Orig IATA"
+                                  className="h-9 text-2xs font-mono uppercase"
+                                />
+                                <Input
+                                  value={lg.to_iata || ""}
+                                  onChange={(e) => {
+                                    const nextLegs = (flight.legs || []).map((item: any, idx: number) =>
+                                      idx === lIdx ? { ...item, to_iata: e.target.value.toUpperCase() } : item,
+                                    );
+                                    handleUpdateFlight(fIdx, { legs: nextLegs });
+                                  }}
+                                  placeholder="Dest IATA"
+                                  className="h-9 text-2xs font-mono uppercase"
+                                />
+                                <Input
+                                  value={lg.flight_number || ""}
+                                  onChange={(e) => {
+                                    const nextLegs = (flight.legs || []).map((item: any, idx: number) =>
+                                      idx === lIdx ? { ...item, flight_number: e.target.value } : item,
+                                    );
+                                    handleUpdateFlight(fIdx, { legs: nextLegs });
+                                  }}
+                                  placeholder="Voo"
+                                  className="h-9 text-2xs font-mono"
+                                />
+                                <Input
+                                  type="date"
+                                  value={lg.departure_date || ""}
+                                  onChange={(e) => {
+                                    const nextLegs = (flight.legs || []).map((item: any, idx: number) =>
+                                      idx === lIdx ? { ...item, departure_date: e.target.value } : item,
+                                    );
+                                    handleUpdateFlight(fIdx, { legs: nextLegs });
+                                  }}
+                                  className="h-9 text-2xs"
+                                />
+                                <Input
+                                  value={lg.departure_time || ""}
+                                  onChange={(e) => {
+                                    const nextLegs = (flight.legs || []).map((item: any, idx: number) =>
+                                      idx === lIdx ? { ...item, departure_time: e.target.value } : item,
+                                    );
+                                    handleUpdateFlight(fIdx, { legs: nextLegs });
+                                  }}
+                                  placeholder="Saída HH:MM"
+                                  className="h-9 text-2xs font-mono"
+                                />
+                                <Input
+                                  value={lg.arrival_time || ""}
+                                  onChange={(e) => {
+                                    const nextLegs = (flight.legs || []).map((item: any, idx: number) =>
+                                      idx === lIdx ? { ...item, arrival_time: e.target.value } : item,
+                                    );
+                                    handleUpdateFlight(fIdx, { legs: nextLegs });
+                                  }}
+                                  placeholder="Chegada HH:MM"
+                                  className="h-9 text-2xs font-mono"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -3929,7 +4236,33 @@ export function UnifiedProposalWorkspace({
                                   ),
                                 )
                               }
-                              placeholder="Regime (ex: Café da Manhã)"
+                              placeholder="Regime (ex: All Inclusive, Café da Manhã)"
+                              className="h-11 min-h-11 text-xs"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <Input
+                              value={hotelItem.room_type || ""}
+                              onChange={(e) =>
+                                setProposalHotels((prev) =>
+                                  prev.map((h, idx) =>
+                                    idx === hIdx ? { ...h, room_type: e.target.value } : h,
+                                  ),
+                                )
+                              }
+                              placeholder="Categoria do quarto (ex: Junior Suite Pool View)"
+                              className="h-11 min-h-11 text-xs"
+                            />
+                            <Input
+                              value={hotelItem.address || ""}
+                              onChange={(e) =>
+                                setProposalHotels((prev) =>
+                                  prev.map((h, idx) =>
+                                    idx === hIdx ? { ...h, address: e.target.value } : h,
+                                  ),
+                                )
+                              }
+                              placeholder="Endereço completo do hotel"
                               className="h-11 min-h-11 text-xs"
                             />
                           </div>
@@ -4544,17 +4877,73 @@ export function UnifiedProposalWorkspace({
                     </div>
                   )}
                 </div>
+
+                {/* Controle & Preview: Preparação, Documentos & Taxas Locais (não somadas ao pacote) */}
+                <div className="space-y-3 pt-4 border-t border-border/20">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-foreground">
+                        Avisos de Taxas Locais, Escalas &amp; Vistos na Proposta
+                      </Label>
+                      <p className="text-2xs text-muted-foreground">
+                        Exibe seção informativa separada do preço do pacote (não altera o valor da venda).
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={showRegulatoryNotices ? "secondary" : "outline"}
+                      onClick={() => setShowRegulatoryNotices((prev) => !prev)}
+                      className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {showRegulatoryNotices ? "Visível na Proposta" : "Oculto na Proposta"}
+                    </Button>
+                  </div>
+
+                  {showRegulatoryNotices && (
+                    <div className="space-y-3">
+                      <ProposalRegulatoryNoticesSection
+                        destination={[destinationQuery, sourcePackageTitle].filter(Boolean).join(" ") || null}
+                        flights={proposalFlights}
+                        paxCount={Math.max(1, Number(lead?.adultsCount ?? (lead as any)?.paxAdults ?? 2) + Number(lead?.childrenCount ?? (lead as any)?.paxChildren ?? 0))}
+                        departureDate={departureDate || null}
+                        overrides={regulatoryOverrides}
+                        customNote={regulatoryCustomNote}
+                        onToggleCourtesy={(reqId) =>
+                          setRegulatoryOverrides((prev) => ({
+                            ...prev,
+                            [reqId]: {
+                              ...prev[reqId],
+                              courtesyByAgency: !prev[reqId]?.courtesyByAgency,
+                            },
+                          }))
+                        }
+                        printMode
+                      />
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground">
+                          Observação do Consultor para Taxas / Vistos (opcional)
+                        </Label>
+                        <Input
+                          value={regulatoryCustomNote}
+                          onChange={(e) => setRegulatoryCustomNote(e.target.value)}
+                          placeholder="Ex: Nossa equipe auxilia no preenchimento do E-Ticket 72h antes do embarque."
+                          className="h-11 min-h-11 text-xs rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            {/* ETAPA 5: RODOVIÁRIO, TRASLADOS, PASSEIOS & ROTEIRO */}
-            {(builderViewMode === "quick_canvas" || stepTab === "rodoviario") && (
-              <div id="sec-rodoviario" className={`space-y-4 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+            {/* ETAPA: TRASLADOS & RECEPTIVO */}
+            {(builderViewMode === "quick_canvas" || stepTab === "traslados") && (
+              <div id="sec-traslados" className={`space-y-4 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
-                      <Bus className="size-4 text-primary" />
-                      <span>Traslados e Transporte ({proposalTransfers.length})</span>
+                      <ArrowLeftRight className="size-4 text-primary" />
+                      <span>Traslados e Receptivo ({proposalTransfers.length})</span>
                       {lastOcrExtraction?.confidence_by_field &&
                         lastOcrExtraction.confidence_by_field.transfers < 0.6 && (
                           <Badge variant="outline" className="text-2xs bg-warning/10 text-warning-strong border-warning/30">
@@ -4563,7 +4952,7 @@ export function UnifiedProposalWorkspace({
                         )}
                     </h3>
                     <p className="text-2xs text-muted-foreground">
-                      Todos os trechos terrestres e serviços nomeados com valores individuais
+                      Traslados aeroporto/hotel e serviços de receptivo com observações e regras completas
                     </p>
                   </div>
                   <Button
@@ -4575,12 +4964,12 @@ export function UnifiedProposalWorkspace({
                         ...prev,
                         {
                           id: `tr-${Date.now()}`,
-                          name: "Transfer Aeroporto ↔ Hotel",
-                          route_name: "Transfer Aeroporto ↔ Hotel",
+                          name: "",
+                          route_name: "",
                           kind: "round_trip",
                           type: "Ida e Volta",
-                          vehicle: "Transfer Regular",
-                          vehicle_type: "Transfer Regular",
+                          vehicle: "",
+                          vehicle_type: "",
                           date: departureDate || "",
                           is_private: false,
                           price_cents: 0,
@@ -4591,7 +4980,7 @@ export function UnifiedProposalWorkspace({
                     className="min-h-11 h-11 px-3 text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Plus className="size-3.5" />
-                    <span>Adicionar Transfer</span>
+                    <span>Adicionar Traslado</span>
                   </Button>
                 </div>
 
@@ -4691,6 +5080,61 @@ export function UnifiedProposalWorkspace({
                             </div>
                           </div>
 
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <Input
+                              placeholder="Fornecedor / Receptivo (ex: Otium)"
+                              value={(trItem as any).supplier || ""}
+                              onChange={(e) =>
+                                setProposalTransfers((prev) =>
+                                  prev.map((item, idx) => (idx === tIdx ? { ...item, supplier: e.target.value } : item)),
+                                )
+                              }
+                              className="h-11 min-h-11 text-xs rounded-lg"
+                            />
+                            <Input
+                              placeholder="WhatsApp / Emergência local"
+                              value={(trItem as any).emergency_phone || ""}
+                              onChange={(e) =>
+                                setProposalTransfers((prev) =>
+                                  prev.map((item, idx) => (idx === tIdx ? { ...item, emergency_phone: e.target.value } : item)),
+                                )
+                              }
+                              className="h-11 min-h-11 text-xs rounded-lg"
+                            />
+                            <Input
+                              placeholder="Duração / Idioma (ex: 1h · Espanhol)"
+                              value={(trItem as any).duration || ""}
+                              onChange={(e) =>
+                                setProposalTransfers((prev) =>
+                                  prev.map((item, idx) => (idx === tIdx ? { ...item, duration: e.target.value } : item)),
+                                )
+                              }
+                              className="h-11 min-h-11 text-xs rounded-lg"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <Input
+                              placeholder="Franquia de bagagem no transfer"
+                              value={trItem.luggage_notes || ""}
+                              onChange={(e) =>
+                                setProposalTransfers((prev) =>
+                                  prev.map((item, idx) => (idx === tIdx ? { ...item, luggage_notes: e.target.value } : item)),
+                                )
+                              }
+                              className="h-11 min-h-11 text-xs rounded-lg"
+                            />
+                            <Input
+                              placeholder="O que não inclui (ex: gorjetas, manejo de malas)"
+                              value={(trItem as any).exclusions || ""}
+                              onChange={(e) =>
+                                setProposalTransfers((prev) =>
+                                  prev.map((item, idx) => (idx === tIdx ? { ...item, exclusions: e.target.value } : item)),
+                                )
+                              }
+                              className="h-11 min-h-11 text-xs rounded-lg"
+                            />
+                          </div>
+
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <label className="inline-flex items-center gap-2 cursor-pointer min-h-11">
                               <input
@@ -4739,19 +5183,132 @@ export function UnifiedProposalWorkspace({
                     })}
                   </div>
                 )}
+              </div>
+            )}
 
-                {/* Cruzeiros Marítimos & Itinerário Náutico */}
-                <div className="space-y-3 pt-4 border-t border-border/40">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
-                        <Ship className="size-4 text-primary" />
-                        <span>Cruzeiros Marítimos ({proposalCruises.length})</span>
-                      </h4>
-                      <p className="text-2xs text-muted-foreground">
-                        Navios, cabines e itinerários com mapa da costa marítima (MSC, Costa)
-                      </p>
-                    </div>
+            {/* ETAPA: RODOVIÁRIO & ÔNIBUS */}
+            {(builderViewMode === "quick_canvas" || stepTab === "rodoviario") && (
+              <div id="sec-rodoviario" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <Bus className="size-4 text-primary" />
+                      <span>Rodoviário e Ônibus ({proposalBusSegments.length})</span>
+                    </h3>
+                    <p className="text-2xs text-muted-foreground">
+                      Trechos rodoviários, fretamentos e ônibus de linha com pontos de embarque
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setProposalBusSegments((prev) => [
+                        ...prev,
+                        {
+                          id: `bus-${Date.now()}`,
+                          company: "",
+                          seat_class: "",
+                          origin: "",
+                          destination: "",
+                          departure_date: departureDate || "",
+                          departure_time: "",
+                          arrival_time: "",
+                          boarding_point: "",
+                          price_cents: 0,
+                          included: true,
+                          notes: "",
+                        },
+                      ])
+                    }
+                    className="h-11 min-h-11 px-3 text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Adicionar Trecho Ônibus</span>
+                  </Button>
+                </div>
+                {proposalBusSegments.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhum trecho rodoviário adicionado.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {proposalBusSegments.map((bus, bIdx) => (
+                      <div key={bus.id || bIdx} className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={bus.company || ""}
+                            onChange={(e) => setProposalBusSegments((prev) => prev.map((it, i) => (i === bIdx ? { ...it, company: e.target.value } : it)))}
+                            placeholder="Viação / Frota"
+                            className="h-11 min-h-11 text-xs flex-1"
+                          />
+                          <Input
+                            value={bus.seat_class || ""}
+                            onChange={(e) => setProposalBusSegments((prev) => prev.map((it, i) => (i === bIdx ? { ...it, seat_class: e.target.value } : it)))}
+                            placeholder="Categoria (ex: Leito DD)"
+                            className="h-11 min-h-11 text-xs flex-1"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Remover trecho rodoviário"
+                            onClick={() => setProposalBusSegments((prev) => prev.filter((_, i) => i !== bIdx))}
+                            className="h-11 min-h-11 w-11 p-0 text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <Input
+                            value={bus.origin || ""}
+                            onChange={(e) => setProposalBusSegments((prev) => prev.map((it, i) => (i === bIdx ? { ...it, origin: e.target.value } : it)))}
+                            placeholder="Origem"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                          <Input
+                            value={bus.destination || ""}
+                            onChange={(e) => setProposalBusSegments((prev) => prev.map((it, i) => (i === bIdx ? { ...it, destination: e.target.value } : it)))}
+                            placeholder="Destino"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                          <Input
+                            type="date"
+                            value={bus.departure_date || ""}
+                            onChange={(e) => setProposalBusSegments((prev) => prev.map((it, i) => (i === bIdx ? { ...it, departure_date: e.target.value } : it)))}
+                            className="h-11 min-h-11 text-xs"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ETAPA: CRUZEIROS MARÍTIMOS (SEM PRÉ-CONFIGURADOS) */}
+            {(builderViewMode === "quick_canvas" || stepTab === "cruzeiros") && (
+              <div id="sec-cruzeiros" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <Ship className="size-4 text-primary" />
+                      <span>Cruzeiros Marítimos ({proposalCruises.length})</span>
+                    </h4>
+                    <p className="text-2xs text-muted-foreground">
+                      Navios, cabines e itinerários marítimos sob demanda
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowCatalogModal(true)}
+                      className="h-11 min-h-11 px-3 text-xs font-medium gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Package className="size-3.5" />
+                      <span>Importar do Catálogo</span>
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -4761,21 +5318,16 @@ export function UnifiedProposalWorkspace({
                           ...prev,
                           {
                             id: `cruise_${Date.now()}`,
-                            ship_name: "MSC Grandiosa",
-                            company: "MSC Cruzeiros",
-                            cabin_category: "Cabine com Varanda",
-                            board_basis: "Pensão Completa",
-                            departure_port: "Santos (São Paulo), Brasil",
-                            arrival_port: "Santos (São Paulo), Brasil",
-                            duration_nights: 3,
+                            ship_name: "",
+                            company: "",
+                            cabin_category: "",
+                            board_basis: "",
+                            departure_port: "",
+                            arrival_port: "",
+                            duration_nights: 0,
                             departure_date: departureDate || "",
                             return_date: returnDate || "",
-                            itinerary: [
-                              { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "18:00", notes: "Embarque no Concais e saída ao pôr do sol", activity_type: "boarding" },
-                              { day: 2, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", notes: "Dia livre curtindo o navio e piscinas", activity_type: "sea" },
-                              { day: 3, port: "Búzios, Brasil", arrival_time: "07:00", departure_time: "16:00", notes: "Escala em Búzios", activity_type: "dock" },
-                              { day: 4, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", notes: "Desembarque matutino", activity_type: "disembark" },
-                            ],
+                            itinerary: [],
                           },
                         ])
                       }
@@ -4785,78 +5337,7 @@ export function UnifiedProposalWorkspace({
                       <span>Adicionar Cruzeiro</span>
                     </Button>
                   </div>
-
-                  {/* Presets de 1 Clique */}
-                  <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 space-y-2">
-                    <span className="text-2xs font-bold text-primary uppercase tracking-wider block">
-                      Roteiros Rápidos Pré-configurados (1 Clique)
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setProposalCruises((prev) => [
-                            ...prev,
-                            {
-                              id: `cruise_${Date.now()}`,
-                              ship_name: "MSC Grandiosa",
-                              company: "MSC Cruzeiros",
-                              cabin_category: "Cabine com Varanda Vista Mar",
-                              departure_port: "Santos (São Paulo), Brasil",
-                              arrival_port: "Santos (São Paulo), Brasil",
-                              duration_nights: 3,
-                              board_basis: "Pensão Completa",
-                              notes: "Taxas portuárias e gorjetas inclusas. Experiência Fantastica.",
-                              itinerary: [
-                                { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "18:00", notes: "Embarque no Concais e saída ao pôr do sol", activity_type: "boarding" },
-                                { day: 2, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", notes: "Dia livre curtindo o navio", activity_type: "sea" },
-                                { day: 3, port: "Búzios, Brasil", arrival_time: "07:00", departure_time: "16:00", notes: "Escala em Búzios", activity_type: "dock" },
-                                { day: 4, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", notes: "Desembarque matutino", activity_type: "disembark" },
-                              ],
-                            },
-                          ])
-                        }
-                        className="h-11 min-h-11 text-2xs justify-start rounded-lg text-left font-medium hover:bg-primary/10"
-                      >
-                        <Anchor className="size-3.5 text-primary mr-2 shrink-0" />
-                        <span className="truncate">MSC 4D/3N: Santos &gt; Búzios &gt; Santos</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setProposalCruises((prev) => [
-                            ...prev,
-                            {
-                              id: `cruise_${Date.now()}`,
-                              ship_name: "Costa Diadema",
-                              company: "Costa Cruzeiros",
-                              cabin_category: "Cabine Externa com Janela",
-                              departure_port: "Santos (São Paulo), Brasil",
-                              arrival_port: "Santos (São Paulo), Brasil",
-                              duration_nights: 4,
-                              board_basis: "Pensão Completa",
-                              notes: "Estilo italiano autêntico no mar com gastronomia temática.",
-                              itinerary: [
-                                { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "17:00", notes: "Embarque e partida de Santos", activity_type: "boarding" },
-                                { day: 2, port: "Ilhabela, Brasil", arrival_time: "08:00", departure_time: "17:00", notes: "Escala em Ilhabela", activity_type: "dock" },
-                                { day: 3, port: "Rio de Janeiro, Brasil", arrival_time: "07:00", departure_time: "18:00", notes: "Parada no Pier Mauá", activity_type: "dock" },
-                                { day: 4, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", notes: "Navegação em alto mar", activity_type: "sea" },
-                                { day: 5, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", notes: "Desembarque matutino", activity_type: "disembark" },
-                              ],
-                            },
-                          ])
-                        }
-                        className="h-11 min-h-11 text-2xs justify-start rounded-lg text-left font-medium hover:bg-primary/10"
-                      >
-                        <Anchor className="size-3.5 text-primary mr-2 shrink-0" />
-                        <span className="truncate">Costa 5D/4N: Santos &gt; Ilhabela &gt; Rio &gt; Santos</span>
-                      </Button>
-                    </div>
-                  </div>
+                </div>
 
                   {proposalCruises.length > 0 && (
                     <div className="space-y-3">
@@ -4956,26 +5437,28 @@ export function UnifiedProposalWorkspace({
                       ))}
                     </div>
                   )}
-                </div>
+              </div>
+            )}
 
-                {/* Passeios e Experiências */}
-                <div className="space-y-3 pt-4 border-t border-border/40">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
-                        <Compass className="size-4 text-primary" />
-                        <span>Passeios e Ingressos ({proposalTours.length})</span>
-                        {lastOcrExtraction?.confidence_by_field &&
-                          lastOcrExtraction.confidence_by_field.tours < 0.6 && (
-                            <Badge variant="outline" className="text-2xs bg-warning/10 text-warning-strong border-warning/30">
-                              Revisar
-                            </Badge>
-                          )}
-                      </h4>
-                      <p className="text-2xs text-muted-foreground">
-                        Extraídos da cotação ou adicionados manualmente para compor o roteiro
-                      </p>
-                    </div>
+            {/* ETAPA: PASSEIOS & EXPERIÊNCIAS (SEPARADO DE INGRESSOS) */}
+            {(builderViewMode === "quick_canvas" || stepTab === "passeios") && (
+              <div id="sec-passeios" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <Compass className="size-4 text-primary" />
+                      <span>Passeios e Experiências ({proposalTours.length})</span>
+                      {lastOcrExtraction?.confidence_by_field &&
+                        lastOcrExtraction.confidence_by_field.tours < 0.6 && (
+                          <Badge variant="outline" className="text-2xs bg-warning/10 text-warning-strong border-warning/30">
+                            Revisar
+                          </Badge>
+                        )}
+                    </h4>
+                    <p className="text-2xs text-muted-foreground">
+                      Tours, passeios guiados e excursões (separados de ingressos de atrações)
+                    </p>
+                  </div>
                     <Button
                       type="button"
                       variant="outline"
@@ -5102,10 +5585,288 @@ export function UnifiedProposalWorkspace({
                       ))}
                     </div>
                   )}
-                </div>
+              </div>
+            )}
 
-                {/* Roteiro Dia a Dia Completo (Paridade 100% com Criador de Pacotes e Studio) */}
-                <div className="space-y-3 pt-4 border-t border-border/40">
+            {/* ETAPA: INGRESSOS & ATRAÇÕES (SEPARADO DE PASSEIOS) */}
+            {(builderViewMode === "quick_canvas" || stepTab === "ingressos") && (
+              <div id="sec-ingressos" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <Ticket className="size-4 text-primary" />
+                      <span>Ingressos e Atrações ({proposalTickets.length})</span>
+                    </h4>
+                    <p className="text-2xs text-muted-foreground">
+                      Entradas de parques temáticos, museus, shows e atrações
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setProposalTickets((prev) => [
+                        ...prev,
+                        {
+                          id: `tkt-${Date.now()}`,
+                          title: "",
+                          venue: "",
+                          ticket_type: "",
+                          date: departureDate || "",
+                          quantity: 1,
+                          price_cents: 0,
+                          included: true,
+                          notes: "",
+                        },
+                      ])
+                    }
+                    className="h-11 min-h-11 px-3 text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Adicionar Ingresso</span>
+                  </Button>
+                </div>
+                {proposalTickets.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhum ingresso adicionado.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {proposalTickets.map((tkt, idx) => (
+                      <div key={tkt.id || idx} className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={tkt.title || ""}
+                            onChange={(e) => setProposalTickets((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)))}
+                            placeholder="Nome do ingresso (ex: Parque Universal 2 Dias)"
+                            className="h-11 min-h-11 text-xs flex-1 font-semibold"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Remover ingresso"
+                            onClick={() => setProposalTickets((prev) => prev.filter((_, i) => i !== idx))}
+                            className="h-11 min-h-11 w-11 p-0 text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <Input
+                            value={tkt.venue || ""}
+                            onChange={(e) => setProposalTickets((prev) => prev.map((it, i) => (i === idx ? { ...it, venue: e.target.value } : it)))}
+                            placeholder="Local / Parque"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                          <Input
+                            value={tkt.ticket_type || ""}
+                            onChange={(e) => setProposalTickets((prev) => prev.map((it, i) => (i === idx ? { ...it, ticket_type: e.target.value } : it)))}
+                            placeholder="Tipo (ex: Park-to-Park)"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                          <Input
+                            type="date"
+                            value={tkt.date || ""}
+                            onChange={(e) => setProposalTickets((prev) => prev.map((it, i) => (i === idx ? { ...it, date: e.target.value } : it)))}
+                            className="h-11 min-h-11 text-xs"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ETAPA: SEGUROS VIAGEM */}
+            {(builderViewMode === "quick_canvas" || stepTab === "seguros") && (
+              <div id="sec-seguros" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <ShieldCheck className="size-4 text-primary" />
+                      <span>Seguros Viagem ({proposalInsurances.length})</span>
+                    </h4>
+                    <p className="text-2xs text-muted-foreground">
+                      Seguradora, plano, coberturas médicas/bagagem e vigência
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setProposalInsurances((prev) => [
+                        ...prev,
+                        {
+                          id: `ins-${Date.now()}`,
+                          provider: "",
+                          plan_name: "",
+                          coverage_medical: "",
+                          coverage_baggage: "",
+                          start_date: departureDate || "",
+                          end_date: returnDate || "",
+                          travelers_count: calculation.totalPassengers,
+                          price_cents: 0,
+                          included: true,
+                          notes: "",
+                        },
+                      ])
+                    }
+                    className="h-11 min-h-11 px-3 text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Adicionar Seguro</span>
+                  </Button>
+                </div>
+                {proposalInsurances.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhum seguro viagem adicionado.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {proposalInsurances.map((ins, idx) => (
+                      <div key={ins.id || idx} className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={ins.provider || ""}
+                            onChange={(e) => setProposalInsurances((prev) => prev.map((it, i) => (i === idx ? { ...it, provider: e.target.value } : it)))}
+                            placeholder="Seguradora (ex: Assist Card, Coris, GTA)"
+                            className="h-11 min-h-11 text-xs flex-1 font-semibold"
+                          />
+                          <Input
+                            value={ins.plan_name || ""}
+                            onChange={(e) => setProposalInsurances((prev) => prev.map((it, i) => (i === idx ? { ...it, plan_name: e.target.value } : it)))}
+                            placeholder="Plano (ex: AC 60)"
+                            className="h-11 min-h-11 text-xs flex-1"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Remover seguro"
+                            onClick={() => setProposalInsurances((prev) => prev.filter((_, i) => i !== idx))}
+                            className="h-11 min-h-11 w-11 p-0 text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <Input
+                            value={ins.coverage_medical || ""}
+                            onChange={(e) => setProposalInsurances((prev) => prev.map((it, i) => (i === idx ? { ...it, coverage_medical: e.target.value } : it)))}
+                            placeholder="Cobertura Médica (ex: USD 60.000)"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                          <Input
+                            value={ins.coverage_baggage || ""}
+                            onChange={(e) => setProposalInsurances((prev) => prev.map((it, i) => (i === idx ? { ...it, coverage_baggage: e.target.value } : it)))}
+                            placeholder="Cobertura Bagagem (ex: USD 1.200)"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ETAPA: LOCAÇÃO DE CARROS */}
+            {(builderViewMode === "quick_canvas" || stepTab === "carros") && (
+              <div id="sec-carros" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <Car className="size-4 text-primary" />
+                      <span>Locação de Veículos ({proposalCarRentals.length})</span>
+                    </h4>
+                    <p className="text-2xs text-muted-foreground">
+                      Locadora, categoria do veículo, retirada, devolução e proteções
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setProposalCarRentals((prev) => [
+                        ...prev,
+                        {
+                          id: `car-${Date.now()}`,
+                          company: "",
+                          category: "",
+                          vehicle_model: "",
+                          pickup_location: "",
+                          dropoff_location: "",
+                          pickup_date: departureDate || "",
+                          dropoff_date: returnDate || "",
+                          protection_included: "",
+                          price_cents: 0,
+                          included: true,
+                          notes: "",
+                        },
+                      ])
+                    }
+                    className="h-11 min-h-11 px-3 text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Adicionar Carro</span>
+                  </Button>
+                </div>
+                {proposalCarRentals.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhuma locação de veículo adicionada.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {proposalCarRentals.map((car, idx) => (
+                      <div key={car.id || idx} className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={car.company || ""}
+                            onChange={(e) => setProposalCarRentals((prev) => prev.map((it, i) => (i === idx ? { ...it, company: e.target.value } : it)))}
+                            placeholder="Locadora (ex: Alamo, Localiza, Hertz)"
+                            className="h-11 min-h-11 text-xs flex-1 font-semibold"
+                          />
+                          <Input
+                            value={car.category || ""}
+                            onChange={(e) => setProposalCarRentals((prev) => prev.map((it, i) => (i === idx ? { ...it, category: e.target.value } : it)))}
+                            placeholder="Categoria / Modelo (ex: SUV Automático)"
+                            className="h-11 min-h-11 text-xs flex-1"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Remover carro"
+                            onClick={() => setProposalCarRentals((prev) => prev.filter((_, i) => i !== idx))}
+                            className="h-11 min-h-11 w-11 p-0 text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <Input
+                            value={car.pickup_location || ""}
+                            onChange={(e) => setProposalCarRentals((prev) => prev.map((it, i) => (i === idx ? { ...it, pickup_location: e.target.value } : it)))}
+                            placeholder="Local de retirada"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                          <Input
+                            value={car.protection_included || ""}
+                            onChange={(e) => setProposalCarRentals((prev) => prev.map((it, i) => (i === idx ? { ...it, protection_included: e.target.value } : it)))}
+                            placeholder="Proteções (ex: LDW + SLI)"
+                            className="h-11 min-h-11 text-xs"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ETAPA: ROTEIRO DIA A DIA */}
+            {(builderViewMode === "quick_canvas" || stepTab === "roteiro") && (
+              <div id="sec-roteiro" className={`space-y-3 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
+                <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wide text-foreground">
@@ -5592,6 +6353,35 @@ export function UnifiedProposalWorkspace({
                   </div>
                 </div>
 
+                <ProposalInternalPricingPanel
+                  value={resolvedInternalPricing}
+                  onChange={(next) => {
+                    setInternalPricing(next);
+                    if (isManagerOrOwner && next.embedded_commission_pct !== agencyCommissionPct) {
+                      setAgencyCommissionPct(next.embedded_commission_pct);
+                    }
+                  }}
+                  commercialPolicy={commercialPolicy}
+                  isManagerOrOwner={Boolean(isManagerOrOwner)}
+                  hideAgencyNetFromSeller={Boolean(
+                    (myCommissionSummary?.agent as any)?.hideAgencyNetFromSeller,
+                  )}
+                  onApplyTotalToProposal={(finalCents) => {
+                    if (rooms.length > 0 && finalCents > 0) {
+                      const pax = Math.max(1, calculation.totalAdults);
+                      const perAdult = Math.round(finalCents / pax);
+                      setRooms((prev) =>
+                        prev.map((r, idx) =>
+                          idx === 0
+                            ? { ...r, baseAdultPriceCents: perAdult, baseChildPriceCents: 0, addons: [] }
+                            : r,
+                        ),
+                      );
+                      toast.success("Preço final e descontos sincronizados com a proposta!");
+                    }
+                  }}
+                />
+
                 {/* Personalização de Design, Moeda e Validade */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/30 border border-border/60">
                   <div className="space-y-1">
@@ -5809,16 +6599,33 @@ export function UnifiedProposalWorkspace({
                     <span className="text-muted-foreground font-normal">{proposalFlights[0].airline}</span>
                   </div>
                   {proposalFlights.map((fl, fIdx) => (
-                    <div key={fl.id || fIdx} className="text-xs pt-1 border-t border-border/30 flex items-center justify-between">
-                      <div>
-                        <span className="font-mono font-bold">{fl.origin_iata || fl.origin || "Origem"}</span>
-                        <span className="text-muted-foreground mx-1">→</span>
-                        <span className="font-mono font-bold">{fl.destination_iata || fl.destination || "Destino"}</span>
-                        <span className="text-2xs text-muted-foreground block">
-                          {[fl.departure_date ? fl.departure_date.slice(0, 10).split("-").reverse().join("/") : null, fl.departure_time, fl.arrival_time ? `→ ${fl.arrival_date && fl.arrival_date !== fl.departure_date ? `${fl.arrival_date.slice(0, 10).split("-").reverse().join("/")} ` : ""}${fl.arrival_time}` : null].filter(Boolean).join(" ")}
-                        </span>
+                    <div key={fl.id || fIdx} className="text-xs pt-1 border-t border-border/30 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold">{fl.origin_iata || fl.origin || "Origem"}</span>
+                          <span className="text-muted-foreground mx-1">→</span>
+                          <span className="font-mono font-bold">{fl.destination_iata || fl.destination || "Destino"}</span>
+                          {Array.isArray(fl.connection_airports) && fl.connection_airports.length > 0 && (
+                            <span className="text-2xs text-primary font-mono ml-2">
+                              via {fl.connection_airports.join(", ")}
+                            </span>
+                          )}
+                          <span className="text-2xs text-muted-foreground block">
+                            {[fl.departure_date ? fl.departure_date.slice(0, 10).split("-").reverse().join("/") : null, fl.departure_time, fl.arrival_time ? `→ ${fl.arrival_date && fl.arrival_date !== fl.departure_date ? `${fl.arrival_date.slice(0, 10).split("-").reverse().join("/")} ` : ""}${fl.arrival_time}` : null].filter(Boolean).join(" ")}
+                          </span>
+                        </div>
+                        <Badge variant="secondary" className="text-2xs shrink-0">{fl.baggage_included || "10kg"}</Badge>
                       </div>
-                      <Badge variant="secondary" className="text-2xs">{fl.baggage_included || "10kg"}</Badge>
+                      {Array.isArray(fl.legs) && fl.legs.length > 1 && (
+                        <div className="pl-2 border-l border-border/60 space-y-1 text-2xs text-muted-foreground">
+                          {fl.legs.map((lg: any, lIdx: number) => (
+                            <div key={lIdx} className="flex items-center justify-between gap-1 font-mono">
+                              <span>{lg.from_iata} → {lg.to_iata}{lg.flight_number ? ` (${lg.flight_number})` : ""}</span>
+                              <span>{lg.departure_time || ""}–{lg.arrival_time || ""}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -5838,13 +6645,21 @@ export function UnifiedProposalWorkspace({
                   </div>
                   {(proposalHotels.length > 0
                     ? proposalHotels
-                    : [{ hotel_name: bundleOptions[0].hotelName }]
+                    : [{ hotel_name: bundleOptions[0].hotelName } as HotelDTO]
                   ).map((h, i) => (
-                    <p key={i} className="font-bold text-foreground truncate">
-                      {h.hotel_name}
-                    </p>
+                    <div key={i} className="space-y-1">
+                      <p className="font-bold text-foreground truncate">{h.hotel_name}</p>
+                      <p className="text-2xs text-muted-foreground">
+                        {[
+                          h.room_type || rooms[0]?.roomLabel,
+                          h.board_basis,
+                          (h.checkin_date || departureDate)
+                            ? `${(h.checkin_date || departureDate).slice(0, 10).split("-").reverse().join("/")} a ${(h.checkout_date || returnDate || "").slice(0, 10).split("-").reverse().join("/")}`
+                            : null,
+                        ].filter(Boolean).join(" • ")}
+                      </p>
+                    </div>
                   ))}
-                  <p className="text-2xs text-muted-foreground">{rooms[0]?.roomLabel || "Quarto Casal"} • {departureDate ? `${departureDate} a ${returnDate}` : "Datas flexíveis"}</p>
                 </div>
               ) : (
                 <div className="p-3 rounded-lg border border-dashed border-border/60 text-2xs text-muted-foreground flex items-center gap-2">
@@ -5902,6 +6717,48 @@ export function UnifiedProposalWorkspace({
                 </div>
               ) : null}
 
+              {/* Card Ingressos */}
+              {proposalTickets.length > 0 ? (
+                <div className="p-3 rounded-lg bg-card border border-border space-y-1 text-xs">
+                  <div className="flex items-center justify-between text-2xs font-bold text-primary">
+                    <span className="flex items-center gap-2"><Ticket className="size-3" /> Ingressos ({proposalTickets.length})</span>
+                  </div>
+                  {proposalTickets.map((tkt, idx) => (
+                    <div key={tkt.id || idx} className="flex items-center justify-between gap-2 text-2xs">
+                      <span className="font-semibold text-foreground truncate">{tkt.title || "Ingresso"}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* Card Seguros */}
+              {proposalInsurances.length > 0 ? (
+                <div className="p-3 rounded-lg bg-card border border-border space-y-1 text-xs">
+                  <div className="flex items-center justify-between text-2xs font-bold text-primary">
+                    <span className="flex items-center gap-2"><ShieldCheck className="size-3" /> Seguros ({proposalInsurances.length})</span>
+                  </div>
+                  {proposalInsurances.map((ins, idx) => (
+                    <div key={ins.id || idx} className="flex items-center justify-between gap-2 text-2xs">
+                      <span className="font-semibold text-foreground truncate">{ins.provider} {ins.plan_name}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* Card Carros */}
+              {proposalCarRentals.length > 0 ? (
+                <div className="p-3 rounded-lg bg-card border border-border space-y-1 text-xs">
+                  <div className="flex items-center justify-between text-2xs font-bold text-primary">
+                    <span className="flex items-center gap-2"><Car className="size-3" /> Carros ({proposalCarRentals.length})</span>
+                  </div>
+                  {proposalCarRentals.map((car, idx) => (
+                    <div key={car.id || idx} className="flex items-center justify-between gap-2 text-2xs">
+                      <span className="font-semibold text-foreground truncate">{car.company} · {car.category}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
               {/* Card Inclusões */}
               {selectedInclusions.length > 0 && (
                 <div className="p-3 rounded-lg bg-card border border-border space-y-2">
@@ -5935,25 +6792,53 @@ export function UnifiedProposalWorkspace({
                   <span className="font-mono font-semibold">{formatMoney(Math.round(effectiveGrandTotalCents / Math.max(1, calculation.totalAdults)))}</span>
                 </div>
 
-                {/* Condições de Pagamento */}
-                <div className="p-3 rounded-lg bg-muted border border-border space-y-1 text-2xs text-muted-foreground">
-                  <div className="flex justify-between">
-                    <span>Cartão de Crédito</span>
-                    <span className="font-bold text-foreground">Até {cardInstallments}x</span>
+                {/* Breakdown Financeiro (Taxas / Impostos / Câmbio quando presentes) */}
+                {(taxesCents > 0 || feesCents > 0 || exchangeRate) && (
+                  <div className="p-3 rounded-lg bg-card border border-border/60 space-y-1 text-2xs text-muted-foreground">
+                    {taxesCents > 0 && (
+                      <div className="flex justify-between">
+                        <span>Taxas</span>
+                        <span className="font-mono text-foreground">{formatMoney(taxesCents)}</span>
+                      </div>
+                    )}
+                    {feesCents > 0 && (
+                      <div className="flex justify-between">
+                        <span>Impostos</span>
+                        <span className="font-mono text-foreground">{formatMoney(feesCents)}</span>
+                      </div>
+                    )}
+                    {exchangeRate && (
+                      <div className="flex justify-between">
+                        <span>Câmbio referência</span>
+                        <span className="font-mono text-foreground">R$ {exchangeRate.toFixed(2).replace(".", ",")}</span>
+                      </div>
+                    )}
                   </div>
-                  {enableBoleto && (
-                    <div className="flex justify-between">
-                      <span>Boleto Bancário</span>
-                      <span className="font-bold text-foreground">Até {boletoInstallments}x</span>
-                    </div>
-                  )}
-                  {enablePixDiscount && (
-                    <div className="flex justify-between font-bold text-foreground">
-                      <span>À vista no PIX ({pixDiscountPct}% off)</span>
-                      <span>{formatMoney(Math.round(effectiveGrandTotalCents * (1 - pixDiscountPct / 100)))}</span>
-                    </div>
-                  )}
-                </div>
+                )}
+
+                {/* Condições de Pagamento */}
+                {(enableCard || enableBoleto || enablePixDiscount) && (
+                  <div className="p-3 rounded-lg bg-muted border border-border space-y-1 text-2xs text-muted-foreground">
+                    {enableCard && (
+                      <div className="flex justify-between">
+                        <span>Cartão de Crédito</span>
+                        <span className="font-bold text-foreground">Até {cardInstallments}x</span>
+                      </div>
+                    )}
+                    {enableBoleto && (
+                      <div className="flex justify-between">
+                        <span>Boleto Bancário</span>
+                        <span className="font-bold text-foreground">Até {boletoInstallments}x</span>
+                      </div>
+                    )}
+                    {enablePixDiscount && (
+                      <div className="flex justify-between font-bold text-foreground">
+                        <span>À vista no PIX ({pixDiscountPct}% off)</span>
+                        <span>{formatMoney(Math.round(effectiveGrandTotalCents * (1 - pixDiscountPct / 100)))}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Opção de Criação Conjunta da Página Web Editorial */}
                 <label className="flex items-center justify-between gap-2 p-3 rounded-lg border border-border bg-card cursor-pointer min-h-11">
@@ -6004,11 +6889,8 @@ export function UnifiedProposalWorkspace({
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    if (stepTab === "pagamento") setStepTab("rodoviario");
-                    else if (stepTab === "rodoviario") setStepTab("opcoes");
-                    else if (stepTab === "opcoes") setStepTab("quartos");
-                    else if (stepTab === "quartos") setStepTab("aereo");
-                    else if (stepTab === "aereo") setStepTab("destino");
+                    const idx = WIZARD_STEP_ORDER.indexOf(stepTab);
+                    if (idx > 0) setStepTab(WIZARD_STEP_ORDER[idx - 1]);
                   }}
                   className="h-11 min-h-11 px-4 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -6020,11 +6902,8 @@ export function UnifiedProposalWorkspace({
                 <Button
                   type="button"
                   onClick={() => {
-                    if (stepTab === "destino") setStepTab("aereo");
-                    else if (stepTab === "aereo") setStepTab("quartos");
-                    else if (stepTab === "quartos") setStepTab("opcoes");
-                    else if (stepTab === "opcoes") setStepTab("rodoviario");
-                    else if (stepTab === "rodoviario") setStepTab("pagamento");
+                    const idx = WIZARD_STEP_ORDER.indexOf(stepTab);
+                    if (idx >= 0 && idx < WIZARD_STEP_ORDER.length - 1) setStepTab(WIZARD_STEP_ORDER[idx + 1]);
                   }}
                   className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >

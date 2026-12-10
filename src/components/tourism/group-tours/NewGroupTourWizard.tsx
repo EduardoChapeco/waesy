@@ -190,9 +190,9 @@ export function NewGroupTourWizard({
       isPublic: false,
       status: "draft",
       hotelName: "",
-      hotelStars: 3,
-      hotelCheckIn: "14:00",
-      hotelCheckOut: "12:00",
+      hotelStars: 0,
+      hotelCheckIn: "",
+      hotelCheckOut: "",
       hotelAmenities: [],
       hotelDescription: "",
       hotelGallery: [],
@@ -338,14 +338,14 @@ export function NewGroupTourWizard({
       }
       if (data.maxInstallments) {
         payParts.push(
-          `Até ${data.maxInstallments}x no cartão${(data.feeFreeInstallments || 12) >= data.maxInstallments ? " sem juros" : ""}`,
+          `Até ${data.maxInstallments}x no cartão${data.feeFreeInstallments && data.feeFreeInstallments >= data.maxInstallments ? " sem juros" : ""}`,
         );
       }
       if (data.pixDiscountPercent && data.pixDiscountPercent > 0) {
         payParts.push(`${data.pixDiscountPercent}% de desconto à vista via PIX`);
       }
-      if (data.acceptsBoleto) {
-        payParts.push(`Boleto bancário em até ${data.boletoInstallments || 10}x`);
+      if (data.acceptsBoleto && data.boletoInstallments) {
+        payParts.push(`Boleto bancário em até ${data.boletoInstallments}x`);
       }
       if (data.applyDepositRule && data.depositPercent && data.depositPercent > 0) {
         payParts.push(`Entrada mínima de ${data.depositPercent}%`);

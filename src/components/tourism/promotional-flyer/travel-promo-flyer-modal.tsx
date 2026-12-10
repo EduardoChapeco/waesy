@@ -149,11 +149,11 @@ export function TravelPromoFlyerModal({
 
   // Auto-binding prioritário dos dados do anúncio aberto
   const resolvedInitialTitle =
-    destinationTitle || initialData?.title || "PUNTA CANA";
+    destinationTitle || initialData?.title || "";
   const resolvedInitialCity =
     destinationCity || initialData?.destination || resolvedInitialTitle;
   const resolvedInitialDates =
-    propDatesText !== undefined ? propDatesText : (initialData?.datesText || "19 a 24 de agosto");
+    propDatesText !== undefined ? propDatesText : (initialData?.datesText || "");
   const resolvedInitialInclusions =
     propInclusions || initialData?.inclusions || [];
   const resolvedInitialPrice =
@@ -161,11 +161,11 @@ export function TravelPromoFlyerModal({
       ? propPriceCents
       : (initialData?.priceCents ?? null);
   const resolvedInitialInstallments =
-    propInstallments || initialData?.maxInstallments || 15;
+    propInstallments || initialData?.maxInstallments || 1;
   const resolvedInitialBg =
     propBackgroundImageUrl || initialData?.backgroundImageUrl || "";
   const resolvedStoreName =
-    propStoreName || initialData?.storeName || "Agência Oficial";
+    propStoreName || initialData?.storeName || "";
 
   // Estados de edição do Flyer / StoryDocument
   const [templateId, setTemplateId] = useState<string>(

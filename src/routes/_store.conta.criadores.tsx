@@ -229,7 +229,7 @@ function CreatorProfilesManagementPage() {
                           </Badge>
                         </div>
                         {cp.bio && (
-                          <p className="text-xs text-muted-foreground line-clamp-1">{cp.bio}</p>
+                          <p className="text-xs text-muted-foreground whitespace-pre-line break-words">{cp.bio}</p>
                         )}
                       </div>
                     </div>

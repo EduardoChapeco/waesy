@@ -1974,13 +1974,9 @@ export async function handleUnofficialWhatsAppWebhook(request: Request, provider
     String(val || "").trim().replace(/[^a-zA-Z0-9._:@-]/g, "").slice(0, 128);
   const safeInstanceKey = sanitizeInstanceToken(instanceKey);
   if (!safeInstanceKey) return json({ error: "Invalid WhatsApp instance key" }, 400);
-  const bodyInstanceName = sanitizeInstanceToken(firstString(body.instance, body.data?.instance, body.instanceName));
   const lookupClauses = [
     `instance_key.eq.${safeInstanceKey}`,
     `external_instance_id.eq.${safeInstanceKey}`,
-    ...(bodyInstanceName && bodyInstanceName !== safeInstanceKey
-      ? [`instance_key.eq.${bodyInstanceName}`, `external_instance_id.eq.${bodyInstanceName}`]
-      : []),
   ];
   const { data: instance, error: instanceError } = await db
     .from("whatsapp_channel_instances")

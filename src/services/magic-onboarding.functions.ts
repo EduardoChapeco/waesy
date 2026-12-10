@@ -253,7 +253,7 @@ async function runOnboardingPipelineForJob(params: {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const timeoutPromise = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`${label} excedeu 18s`)), 18000);
+          timer = setTimeout(() => reject(new Error(`${label} excedeu 12s`)), 12000);
         });
         return await Promise.race([task(), timeoutPromise]);
       } catch (err: any) {
@@ -504,17 +504,7 @@ async function runOnboardingPipelineForJob(params: {
       createdProductsCount = persistRes.createdProductsCount;
     }
 
-    // F. Finalização do Job
-    await updateJobProgress(jobId, 100, "completed", undefined, {
-      company_name: consolidated.company_name,
-      category: consolidated.category,
-      products_created_count: createdProductsCount,
-      archetype: consolidated.brand_dna.archetype,
-      consolidated,
-      live_state: liveState,
-    });
-
-    return {
+    const magicResult: MagicOnboardingResult = {
       job_id: jobId,
       company_name: consolidated.company_name,
       category: consolidated.category,
@@ -553,6 +543,19 @@ async function runOnboardingPipelineForJob(params: {
       },
       products_created_count: createdProductsCount,
     };
+
+    // F. Finalização do Job
+    await updateJobProgress(jobId, 100, "completed", undefined, {
+      company_name: consolidated.company_name,
+      category: consolidated.category,
+      products_created_count: createdProductsCount,
+      archetype: consolidated.brand_dna.archetype,
+      consolidated,
+      magic_result: magicResult,
+      live_state: liveState,
+    });
+
+    return magicResult;
   } catch (pipelineErr: any) {
     liveState.logs.push({
       id: `log-err-${Date.now()}`,
@@ -642,55 +645,63 @@ export const runMagicOnboardingJob = createServerFn({ method: "POST" })
       jobId: z.string().uuid("ID de job inválido"),
     })
   )
-  .handler(async ({ data: input }): Promise<{ success: boolean; result: MagicOnboardingResult; message: string }> => {
-    const identity = await getServerIdentity();
-    if (!identity.id) throw new Error("Autenticação necessária para executar onboarding.");
-    const storeId = input.store_id || identity.store_id || null;
-    if (storeId) assertStoreAccess(identity, ["owner", "store_owner", "proprietario", "admin", "manager", "gerente"], storeId);
+  .handler(async ({ data: input }): Promise<{ success: boolean; result: MagicOnboardingResult | null; message: string }> => {
+    try {
+      const identity = await getServerIdentity();
+      if (!identity.id) throw new Error("Autenticação necessária para executar onboarding.");
+      const storeId = input.store_id || identity.store_id || null;
+      if (storeId) assertStoreAccess(identity, ["owner", "store_owner", "proprietario", "admin", "manager", "gerente"], storeId);
 
-    const safeUrl = assertSafeUrl(input.url);
-    const domain = safeUrl.hostname.replace(/^www\./, "");
+      const safeUrl = assertSafeUrl(input.url);
+      const domain = safeUrl.hostname.replace(/^www\./, "");
 
-    await assertAiAvailableOrThrow(identity.id, storeId);
+      await assertAiAvailableOrThrow(identity.id, storeId);
 
-    const executePipeline = () =>
-      runOnboardingPipelineForJob({
-        jobId: input.jobId,
-        url: input.url,
-        domain,
-        storeId,
-        ownerId: identity.id || undefined,
-        companyNameHint: input.company_name_hint,
-        cityHint: input.city_hint,
-        stateHint: input.state_hint,
-        instagramHint: input.instagram_hint,
-      });
+      const executePipeline = () =>
+        runOnboardingPipelineForJob({
+          jobId: input.jobId,
+          url: input.url,
+          domain,
+          storeId,
+          ownerId: identity.id || undefined,
+          companyNameHint: input.company_name_hint,
+          cityHint: input.city_hint,
+          stateHint: input.state_hint,
+          instagramHint: input.instagram_hint,
+        });
 
-    if (storeId) {
-      const { result, tollboothReceipt } = await requireTokensOrTollbooth({
-        storeId,
-        tokens: ONBOARDING_AI_COST,
-        actionType: "burn_magic_onboarding",
-        serviceCategory: "magic_onboarding",
-        description: `Onboarding Guiado por IA: ${domain}`,
-        timeSavedMinutes: ONBOARDING_AI_TIME_SAVED_MINUTES,
-        metadata: { target_url: input.url, domain, job_id: input.jobId },
-        executeAction: executePipeline,
-      });
+      if (storeId) {
+        const { result, tollboothReceipt } = await requireTokensOrTollbooth({
+          storeId,
+          tokens: ONBOARDING_AI_COST,
+          actionType: "burn_magic_onboarding",
+          serviceCategory: "magic_onboarding",
+          description: `Onboarding Guiado por IA: ${domain}`,
+          timeSavedMinutes: ONBOARDING_AI_TIME_SAVED_MINUTES,
+          metadata: { target_url: input.url, domain, job_id: input.jobId },
+          executeAction: executePipeline,
+        });
 
+        return {
+          success: true,
+          result,
+          message: `Onboarding concluído com sucesso (${tollboothReceipt.tokensDeducted.toLocaleString("pt-BR")} Tokens debitados).`,
+        };
+      }
+
+      const result = await executePipeline();
       return {
         success: true,
         result,
-        message: `Onboarding concluído com sucesso (${tollboothReceipt.tokensDeducted.toLocaleString("pt-BR")} Tokens debitados).`,
+        message: "Dados da empresa minerados e estruturados com sucesso pela IA.",
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        result: null,
+        message: err?.message || "Falha ao executar onboarding por URL.",
       };
     }
-
-    const result = await executePipeline();
-    return {
-      success: true,
-      result,
-      message: "Dados da empresa minerados e estruturados com sucesso pela IA.",
-    };
   });
 
 /**

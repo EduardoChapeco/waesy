@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -31,8 +31,12 @@ import {
   Redo2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { EmptyState, ErrorState } from "@/components/state/states";
-import { BrandedAppDeviceStage } from "@/components/branded-app/branded-app-device-stage";
+import {
+  BrandedAppDeviceStage,
+  type StageSectionQuickAction,
+} from "@/components/branded-app/branded-app-device-stage";
 import {
   BRANDED_APP_VERTICAL_PRESETS,
   TemplateLiveTokenPreview,
@@ -44,45 +48,21 @@ import { BrandedAppIdentityDomainPanel } from "@/components/branded-app/studio/b
 import { BrandedAppMediaLibraryPanel } from "@/components/branded-app/studio/branded-app-media-library-panel";
 import { BrandedAppSeoPanel } from "@/components/branded-app/studio/branded-app-seo-panel";
 import { BrandedAppCmsThemeSection } from "@/components/branded-app/studio/branded-app-cms-theme-section";
-import { BrandedAppOmniBlockPicker } from "@/components/branded-app/studio/branded-app-omni-block-picker";
+import { BrandedAppSectionPicker } from "@/components/branded-app/studio/branded-app-section-picker";
 import {
   BrandedAppTemplateGallery,
   type TemplateApplyMode,
 } from "@/components/branded-app/studio/branded-app-template-gallery";
 import { BrandedAppSectionInspector } from "@/components/branded-app/studio/branded-app-section-inspector";
-import {
-  convertBlockTypeToBrandedAppSection,
-  convertOmniBlockInstanceToBrandedAppSection,
-  convertSectionTemplateToBrandedAppSection,
-  convertStudioTemplateToBrandedAppSections,
-} from "@/components/branded-app/studio/branded-app-section-template-adapter";
-import { StudioTemplateFactory } from "@/components/builder/StudioTemplateFactory";
-import { UniversalBlockInspector } from "@/components/builder/universal-block-inspector";
-import { BlockContentFields } from "@/components/builder/OmniEditor";
+import { BrandedAppAiPanel } from "@/components/branded-app/studio/BrandedAppAiPanel";
+import { BrandedAppStudioRail } from "@/components/branded-app/studio/BrandedAppStudioRail";
 import { QuickStoreEditorDialog } from "@/components/workspace/quick-store-editor-dialog";
-import { getSiteBlockByIdStrict } from "@/components/builder/registry";
-import type { SiteBuilderBlockDefinition } from "@/components/builder/types";
-import type { SectionTemplate } from "@/lib/builder/builder-types";
-import type { StudioTemplateDefinition } from "@/lib/builder/studio-catalog";
-import type { StudioTemplateManifest } from "@/lib/builder/studio-manifest";
-import type { OmniBlockInstance, OmniPageDocument } from "@/types/omni-builder";
-
-const BuilderAddPanel3Col = React.lazy(() =>
-  import("@/components/admin/builder/builder-add-panel-3col").then((m) => ({
-    default: m.BuilderAddPanel3Col,
-  })),
-);
-const VitrineBlockInspector = React.lazy(() =>
-  import("@/components/builder/vitrine-block-inspector").then((m) => ({
-    default: m.VitrineBlockInspector,
-  })),
-);
-const LovableAiSquadSplitPanel = React.lazy(() =>
-  import("@/components/admin/builder/BuilderWixStudioPanels").then((m) => ({
-    default: m.LovableAiSquadSplitPanel,
-  })),
-);
-import { sanitizeOmniBlockPropsForBrandedApp } from "@/lib/branded-app-links";
+import {
+  createNativeAppSection,
+  getAllBrandedAppSections,
+  getBrandedAppSectionMeta,
+} from "@/lib/branded-app-sections-registry";
+import { materializeTemplateSectionsForApp } from "@/lib/branded-app-templates-library";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -127,9 +107,11 @@ import type {
   AppSectionLayoutMode,
   AppSectionSourceType,
   BrandedAppNicheFeatures,
+  BrandedAppReusableVitrineTemplateDTO,
   BrandedAppRuntimeBundleDTO,
   BrandedAppSectionDTO,
   BrandedAppSectionType,
+  BrandedAppSelectedTarget,
   BrandedAppTemplateId,
 } from "@/types/branded-app";
 
@@ -151,44 +133,15 @@ const TAB_KIND_LABELS: Record<AppNavTabConfig["kind"], string> = {
   external_url: "Link Externo",
 };
 
-const SECTION_TYPE_OPTIONS: Array<{ value: BrandedAppSectionType; label: string }> = [
-  { value: "product_rail", label: "Vitrine de Produtos / Itens" },
-  { value: "featured_services", label: "Serviços & Agendamentos" },
-  { value: "category_items", label: "Itens de uma Categoria" },
-  { value: "collection_items", label: "Itens de uma Coleção" },
-  { value: "infinite_feed", label: "Catálogo com Scroll Infinito" },
-  { value: "banner_carousel", label: "Carrossel de Banners" },
-  { value: "highlight_cards", label: "Cards Editoriais / Destaques" },
-  { value: "custom_text_block", label: "Bloco de Texto & CTA" },
-  { value: "lead_form", label: "Formulário de Captura (Lead)" },
-  { value: "survey_form", label: "Pesquisa / Enquete no App" },
-  { value: "tourism_cvc_dock", label: "Barra Rápida de Viagens" },
-  { value: "travel_api_quoter", label: "Cotador Direto na API (Turismo)" },
-  { value: "corporate_travel_cta", label: "Botão Viagens Corporativas" },
-  { value: "events_rail", label: "Agenda de Eventos" },
-  { value: "delivery_menu", label: "Cardápio Completo (Delivery)" },
-  { value: "promotional_flyers", label: "Encartes e Tabloides" },
-  { value: "coupons_grid", label: "Cupons de Desconto" },
-  { value: "gift_cards", label: "Vales-Presente (Gift Cards)" },
-  { value: "contact_hours", label: "Sobre, Horários & Como Chegar" },
-  { value: "brand_story", label: "História da Marca & Contato" },
-  { value: "omni_block", label: "Bloco Avançado do Omni Builder" },
-  { value: "omni_document", label: "Página Completa do Omni Builder" },
-  { value: "jobs_board", label: "Mural de Vagas da Empresa" },
-  { value: "news_feed", label: "Notícias & Blogposts" },
-  { value: "magazine_issues_rail", label: "Revista Digital Mensal (Banca)" },
-  { value: "magazine_next_issue_promo", label: "Prévia / Propaganda Próxima Edição" },
-  { value: "magazine_subscription_cta", label: "Assinatura da Revista & Clube" },
-  { value: "editorial_ad_banner", label: "Publicidade / Banner Patrocinado (Ad Server)" },
-  { value: "reviews_showcase", label: "Avaliações Verificadas" },
-  { value: "custom_domain_cta", label: "Banner/CTA de Acesso Oficial" },
-];
+const SECTION_TYPE_OPTIONS: Array<{ value: BrandedAppSectionType; label: string }> =
+  getAllBrandedAppSections().map((s) => ({ value: s.id, label: s.label }));
 
 const LAYOUT_MODE_OPTIONS: Array<{ value: AppSectionLayoutMode; label: string }> = [
   { value: "carousel", label: "Carrossel Horizontal" },
   { value: "grid", label: "Grade (Grid)" },
   { value: "list", label: "Lista Compacta" },
   { value: "bento", label: "Mosaico Destaque (Bento)" },
+  { value: "dock", label: "Dock de Atalhos" },
   { value: "infinite", label: "Scroll Infinito" },
 ];
 
@@ -196,45 +149,7 @@ function resolveDefaultSourceForSectionType(
   sectionType: BrandedAppSectionType,
   fallback: AppSectionSourceType,
 ): AppSectionSourceType {
-  switch (sectionType) {
-    case "featured_services":
-      return "services";
-    case "category_items":
-      return "category";
-    case "collection_items":
-      return "collection";
-    case "lead_form":
-    case "survey_form":
-      return "form";
-    case "travel_api_quoter":
-      return "api_quoter";
-    case "corporate_travel_cta":
-      return "corporate_cta";
-    case "tourism_cvc_dock":
-      return "tourism";
-    case "events_rail":
-      return "events";
-    case "omni_block":
-    case "omni_document":
-      return "omni";
-    case "jobs_board":
-      return "jobs";
-    case "news_feed":
-    case "editorial_ad_banner":
-      return "news";
-    case "magazine_issues_rail":
-    case "magazine_next_issue_promo":
-    case "magazine_subscription_cta":
-      return "magazine";
-    case "reviews_showcase":
-      return "reviews";
-    case "highlight_cards":
-    case "custom_text_block":
-    case "custom_domain_cta":
-      return "custom";
-    default:
-      return fallback;
-  }
+  return getBrandedAppSectionMeta(sectionType)?.defaultSourceType || fallback;
 }
 
 type WixStudioToolId = "design" | "sections" | "tabs" | "media" | "seo" | "ai" | "domain";
@@ -292,8 +207,8 @@ export function BrandedAppWorkspaceEditor({
   const [sectionTabFilter, setSectionTabFilter] = useState<string>("all");
   const [syncBrandKit, setSyncBrandKit] = useState(false);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
-  const [showOmniBlockPicker, setShowOmniBlockPicker] = useState(false);
-  const [showVisualAddPanel, setShowVisualAddPanel] = useState(false);
+  const [selectedTarget, setSelectedTarget] = useState<BrandedAppSelectedTarget>(null);
+  const [showSectionPicker, setShowSectionPicker] = useState(false);
   const [appliedStudioTemplateId, setAppliedStudioTemplateId] = useState<string | null>(null);
   const [historyPast, setHistoryPast] = useState<StudioHistorySnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<StudioHistorySnapshot[]>([]);
@@ -536,6 +451,7 @@ export function BrandedAppWorkspaceEditor({
         `App Oficial publicado e sincronizado (versão ${res.cacheVersion})! Os clientes recebem as mudanças automaticamente.`,
       );
       queryClient.invalidateQueries({ queryKey: ["workspace-branded-app-setup"] });
+      void notifyOnboardingProgressUpdated(setup?.store?.id);
       if (setup?.store?.slug) {
         queryClient.invalidateQueries({ queryKey: ["branded-app", setup.store.slug] });
       }
@@ -610,10 +526,7 @@ export function BrandedAppWorkspaceEditor({
           tab_id: s.tab_id || "home",
           city_filter: s.city_filter ?? null,
           items_limit: s.items_limit || 12,
-          config:
-            s.section_type === "omni_block"
-              ? sanitizeOmniBlockPropsForBrandedApp(s.config || {}, setup?.store?.slug)
-              : s.config || {},
+          config: s.config || {},
         })),
       },
     });
@@ -726,201 +639,148 @@ export function BrandedAppWorkspaceEditor({
         ? buildDefaultSectionsForTemplate(setup.store.id, resolvedBase, nicheFeatures)
         : buildDefaultSectionsForVerticalPreset(setup.store.id, preset.id, nicheFeatures);
     setNavigationTabs(defaultTabs);
-    setSections(
-      defaultSections.map((sec) =>
-        sec.section_type === "omni_block"
-          ? {
-              ...sec,
-              config: sanitizeOmniBlockPropsForBrandedApp(sec.config, setup.store.slug),
-            }
-          : sec,
-      ),
-    );
+    setSections(defaultSections);
     toast.success(`Modelo "${preset.label}" aplicado. Clique em Salvar para publicar.`);
   };
 
-  const handleApplyStudioCatalogTemplate = (
-    tpl: StudioTemplateDefinition,
+  const handleApplyNativeTemplate = (
+    tpl: BrandedAppReusableVitrineTemplateDTO,
     mode: TemplateApplyMode,
   ) => {
     if (!setup?.store?.id) return;
     const targetTabId =
       (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
-    const converted = convertStudioTemplateToBrandedAppSections(tpl, {
+    const materialized = materializeTemplateSectionsForApp(tpl, {
       storeId: setup.store.id,
-      storeSlug: setup.store.slug,
       tabId: targetTabId,
+      startingOrder: mode === "replace_tab" ? 0 : sections.length,
     });
-    if (converted.sections.length === 0) {
-      toast.error("Nenhum bloco compatível com o App Oficial encontrado neste modelo.");
+    if (materialized.length === 0) {
+      toast.error("Este template não possui seções configuradas.");
       return;
     }
     pushHistorySnapshot();
     setSections((prev) => {
       if (mode === "replace_tab") {
         const otherTabSections = prev.filter((s) => (s.tab_id || "home") !== targetTabId);
-        return [...otherTabSections, ...converted.sections].map((s, idx) => ({
+        return [...otherTabSections, ...materialized].map((s, idx) => ({
           ...s,
           section_order: idx,
         }));
       }
-      return [...prev, ...converted.sections].map((s, idx) => ({
+      return [...prev, ...materialized].map((s, idx) => ({
         ...s,
         section_order: idx,
       }));
     });
-    if (converted.theme) {
-      if (converted.theme.primaryColor) setThemeColor(converted.theme.primaryColor);
-      if (converted.theme.backgroundColor) setBackgroundColor(converted.theme.backgroundColor);
-      if (converted.theme.textColor) setTextColor(converted.theme.textColor);
-      if (converted.theme.fontFamily) {
-        setThemeHeadingFont(converted.theme.fontFamily);
-        setThemeBodyFont(converted.theme.fontFamily);
+    if (tpl.theme) {
+      if (tpl.theme.primaryColor) setThemeColor(tpl.theme.primaryColor);
+      if (tpl.theme.backgroundColor) setBackgroundColor(tpl.theme.backgroundColor);
+      if (tpl.theme.textColor) setTextColor(tpl.theme.textColor);
+      if (tpl.theme.fontFamily) {
+        setThemeHeadingFont(tpl.theme.fontFamily);
+        setThemeBodyFont(tpl.theme.fontFamily);
       }
       setThemeId("custom");
     }
     setAppliedStudioTemplateId(tpl.id);
-    setSelectedSectionId(converted.sections[0].id);
+    setSelectedSectionId(materialized[0].id);
+    setSelectedTarget({ kind: "section", id: materialized[0].id });
     setActiveTool("sections");
     setActivePreviewTabId(targetTabId);
     setPreviewMode("app");
     toast.success(
-      `${converted.sections.length} seções de "${tpl.name}" ${mode === "replace_tab" ? "substituíram a aba" : "adicionadas ao App"}.`,
+      `${materialized.length} seções de "${tpl.title}" ${mode === "replace_tab" ? "aplicadas na aba" : "adicionadas ao App"}.`,
     );
   };
 
-  const handleAddOmniBlockSection = (blk: SiteBuilderBlockDefinition) => {
+  const handleInsertNativeSectionType = (type: BrandedAppSectionType) => {
     if (!setup?.store?.id) return;
     const targetTabId =
       (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
-    const adapted = convertBlockTypeToBrandedAppSection(blk.id, {
+    const newSec = createNativeAppSection(type, {
       storeId: setup.store.id,
-      storeSlug: setup.store.slug,
       tabId: targetTabId,
       sectionOrder: sections.length,
     });
-    if (!adapted.ok) {
-      toast.error("Este bloco é restrito ao portal global e não pode ser usado no App Próprio.");
-      return;
-    }
     pushHistorySnapshot();
-    const newSecId = adapted.section.id;
-    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
-    setSelectedSectionId(newSecId);
-    setShowOmniBlockPicker(false);
+    setSections((prev) => [...prev, { ...newSec, section_order: prev.length }]);
+    setSelectedSectionId(newSec.id);
+    setSelectedTarget({ kind: "section", id: newSec.id });
+    setShowSectionPicker(false);
+    setActiveTool("sections");
     setActivePreviewTabId(targetTabId);
     setPreviewMode("app");
-    toast.success(`Bloco "${blk.name}" adicionado ao App.`);
+    setMobilePane("inspector");
+    toast.success(`Seção "${newSec.title}" adicionada ao App.`);
     setTimeout(() => {
-      sectionCardRefs.current[newSecId]?.scrollIntoView({
+      sectionCardRefs.current[newSec.id]?.scrollIntoView({
         behavior: "smooth",
         block: "nearest",
       });
     }, 60);
   };
 
-  const handleSelectSectionTemplate3Col = (tpl: SectionTemplate) => {
-    if (!setup?.store?.id) return;
-    const targetTabId =
-      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
-    const adapted = convertSectionTemplateToBrandedAppSection(tpl, {
-      storeId: setup.store.id,
-      storeSlug: setup.store.slug,
-      tabId: targetTabId,
-      sectionOrder: sections.length,
-    });
-    if (!adapted.ok) {
-      toast.error("Esta seção não é compatível com o domínio isolado do App Próprio.");
+  const handleStageTargetSelected = (target: BrandedAppSelectedTarget) => {
+    setSelectedTarget(target);
+    if (!target) {
+      setSelectedSectionId(null);
       return;
     }
-    pushHistorySnapshot();
-    const newSecId = adapted.section.id;
-    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
-    setSelectedSectionId(newSecId);
-    setActiveTool("sections");
-    setActivePreviewTabId(targetTabId);
-    setPreviewMode("app");
-    setShowVisualAddPanel(false);
-    toast.success(`Seção "${adapted.section.title}" adicionada ao App.`);
-    setTimeout(() => {
-      sectionCardRefs.current[newSecId]?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
-    }, 60);
+    if (target.kind === "header") {
+      setSelectedSectionId(null);
+      setActiveTool("domain");
+      setDomainSubTab("identity");
+      setDrawerCollapsed(false);
+      setMobilePane("editor");
+      toast.info("Editando Cabeçalho e Identidade do App");
+      return;
+    }
+    if (target.kind === "bottom_nav") {
+      setSelectedSectionId(null);
+      setActiveTool("tabs");
+      setDrawerCollapsed(false);
+      setMobilePane("editor");
+      toast.info("Editando Barra Inferior e Abas de Navegação");
+      return;
+    }
+    handlePreviewSectionSelected(target.id);
   };
 
-  const handleInsertSingleBlock3Col = (blockType: string) => {
-    if (!setup?.store?.id) return;
-    const targetTabId =
-      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
-    const adapted = convertBlockTypeToBrandedAppSection(blockType, {
-      storeId: setup.store.id,
-      storeSlug: setup.store.slug,
-      tabId: targetTabId,
-      sectionOrder: sections.length,
-    });
-    if (!adapted.ok) {
-      toast.error("Este bloco não está habilitado para o App Próprio.");
+  const handleStageSectionQuickAction = (
+    secId: string,
+    action: StageSectionQuickAction,
+  ) => {
+    const idx = sections.findIndex((s) => s.id === secId);
+    if (idx < 0) return;
+    if (action === "move_up") {
+      moveSection(idx, -1);
       return;
     }
-    pushHistorySnapshot();
-    const newSecId = adapted.section.id;
-    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
-    setSelectedSectionId(newSecId);
-    setActiveTool("sections");
-    setActivePreviewTabId(targetTabId);
-    setPreviewMode("app");
-    setShowVisualAddPanel(false);
-    toast.success(`Bloco "${adapted.section.title}" inserido no App.`);
-  };
-
-  const handleAppendAiBlock = (block: OmniBlockInstance) => {
-    if (!setup?.store?.id) return;
-    const targetTabId =
-      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
-    const adapted = convertOmniBlockInstanceToBrandedAppSection(block, {
-      storeId: setup.store.id,
-      storeSlug: setup.store.slug,
-      tabId: targetTabId,
-      sectionOrder: sections.length,
-      idPrefix: "ai-sec",
-    });
-    if (!adapted.ok) {
-      toast.error("A IA gerou um bloco restrito ao portal global. Tente outra descrição.");
+    if (action === "move_down") {
+      moveSection(idx, 1);
       return;
     }
-    pushHistorySnapshot();
-    const newSecId = adapted.section.id;
-    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
-    setSelectedSectionId(newSecId);
-    setActivePreviewTabId(targetTabId);
-    setPreviewMode("app");
-    toast.success(`Seção IA "${adapted.section.title}" inserida no App!`);
-  };
-
-  const handleApplyStudioManifest = (manifest: StudioTemplateManifest) => {
-    if (!setup?.store?.id) return;
-    const targetTabId =
-      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
-    const converted = convertStudioTemplateToBrandedAppSections(manifest, {
-      storeId: setup.store.id,
-      storeSlug: setup.store.slug,
-      tabId: targetTabId,
-    });
-    if (converted.sections.length === 0) {
-      toast.error("Nenhum bloco compatível com o App Oficial encontrado neste modelo.");
+    if (action === "duplicate") {
+      handleDuplicateSection(secId);
       return;
     }
-    pushHistorySnapshot();
-    setSections((prev) => [...prev, ...converted.sections]);
-    setSelectedSectionId(converted.sections[0].id);
-    setActiveTool("sections");
-    setActivePreviewTabId(targetTabId);
-    setPreviewMode("app");
-    toast.success(
-      `${converted.sections.length} seções de "${manifest.name}" adicionadas ao App.`,
-    );
+    if (action === "toggle_active") {
+      pushHistorySnapshot();
+      setSections((prev) =>
+        prev.map((s) => (s.id === secId ? { ...s, is_active: !s.is_active } : s)),
+      );
+      return;
+    }
+    if (action === "delete") {
+      pushHistorySnapshot();
+      setSections((prev) => prev.filter((s) => s.id !== secId));
+      if (selectedSectionId === secId) {
+        setSelectedSectionId(null);
+        setSelectedTarget(null);
+      }
+      toast.success("Seção removida.");
+    }
   };
 
   const handleDuplicateSection = (secId: string) => {
@@ -951,25 +811,14 @@ export function BrandedAppWorkspaceEditor({
     setSections((prev) =>
       prev.map((s) => {
         if (s.id !== selectedSectionId) return s;
-        if (s.section_type === "omni_block") {
-          const prevProps = (s.config?.omni_props || {}) as Record<string, any>;
-          return {
-            ...s,
-            config: {
-              ...(s.config || {}),
-              omni_props: {
-                ...prevProps,
-                imageUrl: url,
-              },
-            },
-          };
-        }
         const prevCards = Array.isArray(s.config?.cards) ? s.config.cards : [];
         if (prevCards.length > 0) {
           return {
             ...s,
             config: {
               ...(s.config || {}),
+              coverUrl: url,
+              imageUrl: url,
               cards: prevCards.map((c: any, idx: number) =>
                 idx === 0 ? { ...c, imageUrl: url } : c,
               ),
@@ -980,6 +829,7 @@ export function BrandedAppWorkspaceEditor({
           ...s,
           config: {
             ...(s.config || {}),
+            coverUrl: url,
             imageUrl: url,
           },
         };
@@ -1258,7 +1108,6 @@ export function BrandedAppWorkspaceEditor({
       coupons: setup.previewData?.coupons || [],
       giftCardProducts: setup.previewData?.giftCardProducts || [],
       leadForms: setup.forms || [],
-      omniDocuments: setup.omniDocuments || [],
     };
   }, [
     setup,
@@ -1293,45 +1142,6 @@ export function BrandedAppWorkspaceEditor({
     navigationTabs,
     nicheFeatures,
     sections,
-  ]);
-
-  const syntheticOmniDoc = useMemo<OmniPageDocument>(() => {
-    const mappedBlocks: OmniBlockInstance[] = sections
-      .filter((s) => s.section_type === "omni_block")
-      .map((s) => ({
-        id: `blk-${s.id}`,
-        type: String(s.config?.omni_block_id || s.source_id || "hero_minimal_split"),
-        config: (s.config?.omni_props || {}) as Record<string, any>,
-        styling: (s.config?.omni_styling || {}) as Record<string, any>,
-        isHidden: !s.is_active,
-      }));
-    return {
-      page_id: setup?.store?.id || "app-studio-doc",
-      slug: setup?.store?.slug || "app",
-      title: appName || "App Oficial",
-      niche: setup?.store?.primary_niche_id || templateId || "general",
-      schemaVersion: 1,
-      blocks: mappedBlocks,
-      theme: {
-        primaryColor: themeColor,
-        backgroundColor,
-        textColor,
-        fontFamily: themeHeadingFont || "Inter, sans-serif",
-        borderRadius: themeBorderRadius || "xl",
-      },
-    };
-  }, [
-    setup?.store?.id,
-    setup?.store?.slug,
-    setup?.store?.primary_niche_id,
-    appName,
-    templateId,
-    sections,
-    themeColor,
-    backgroundColor,
-    textColor,
-    themeHeadingFont,
-    themeBorderRadius,
   ]);
 
   if (isLoading) {
@@ -1567,110 +1377,28 @@ export function BrandedAppWorkspaceEditor({
         data-drawer-collapsed={drawerCollapsed ? "true" : "false"}
         data-inspector-open={selectedSection ? "true" : "false"}
       >
-        {/* 1. Rail Acoplada Esquerda (Padrão OmniBuilder Docked Rail) */}
-        <nav
-          aria-label="Ferramentas do Studio do App"
-          className="waesy-app-studio-rail bg-rail border-b lg:border-b-0 lg:border-r border-sidebar-border px-2 py-2 lg:px-1 lg:py-3 items-center lg:justify-between shrink-0 select-none z-20"
-        >
-          <div className="flex flex-row lg:flex-col items-center gap-1 lg:w-full">
-            <Button
-              type="button"
-              variant={showVisualAddPanel ? "secondary" : "ghost"}
-              aria-label="Adicionar Seções e Blocos"
-              title="Biblioteca Visual (51 Seções + Blocos)"
-              onClick={() => setShowVisualAddPanel((prev) => !prev)}
-              className={cn(
-                "h-auto min-h-12 px-3 py-2 lg:w-full lg:px-1 rounded-xl flex flex-row lg:flex-col items-center justify-center gap-2 lg:gap-1 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                showVisualAddPanel
-                  ? "bg-primary/10 text-primary border border-primary/40 hover:bg-primary/15"
-                  : "text-primary hover:bg-rail-hover",
-              )}
-            >
-              <Plus className="size-5 shrink-0" />
-              <span className="text-xs font-bold leading-tight text-center">
-                <span className="lg:hidden">Adicionar</span>
-                <span className="hidden lg:inline">Blocos</span>
-              </span>
-            </Button>
-            {(
-              [
-                { id: "design", label: "Design & Tema", shortLabel: "Design", icon: Palette },
-                { id: "sections", label: "Seções", shortLabel: "Seções", icon: Layers },
-                { id: "tabs", label: "Abas", shortLabel: "Abas", icon: LayoutGrid },
-                { id: "media", label: "Banco de Mídias", shortLabel: "Mídias", icon: ImageIcon },
-                { id: "seo", label: "SEO & Buscas", shortLabel: "SEO", icon: SearchIcon },
-                { id: "ai", label: "Assistente IA", shortLabel: "IA", icon: Bot },
-                { id: "domain", label: "Domínio & Config", shortLabel: "Domínio", icon: Globe },
-              ] as const
-            ).map((tool) => {
-              const Icon = tool.icon;
-              const isSelected = activeTool === tool.id && !drawerCollapsed;
-              return (
-                <Button
-                  key={tool.id}
-                  type="button"
-                  variant={isSelected ? "secondary" : "ghost"}
-                  aria-label={tool.label}
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    if (activeTool === tool.id && drawerCollapsed) {
-                      setDrawerCollapsed(false);
-                    } else {
-                      setActiveTool(tool.id);
-                      setDrawerCollapsed(false);
-                    }
-                    setMobilePane("editor");
-                  }}
-                  className={cn(
-                    "h-auto min-h-12 px-3 py-2 lg:w-full lg:px-1 rounded-xl flex flex-row lg:flex-col items-center justify-center gap-2 lg:gap-1 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected
-                      ? "bg-rail-active text-foreground border border-border/80 hover:bg-rail-active"
-                      : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
-                  )}
-                >
-                  <Icon className="size-5 shrink-0" />
-                  <span className="text-xs font-semibold leading-tight text-center">
-                    <span className="lg:hidden">{tool.label}</span>
-                    <span className="hidden lg:inline">{tool.shortLabel}</span>
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
-
-          <div className="hidden lg:flex flex-col items-center gap-1 pt-2 border-t border-sidebar-border w-full shrink-0">
-            <button
-              type="button"
-              onClick={() => setDrawerCollapsed((prev) => !prev)}
-              aria-label={drawerCollapsed ? "Expandir painel lateral" : "Recolher painel lateral"}
-              title={drawerCollapsed ? "Expandir painel lateral" : "Recolher painel lateral"}
-              className="size-11 min-h-11 min-w-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {drawerCollapsed ? (
-                <PanelLeftOpen className="size-5" />
-              ) : (
-                <PanelLeftClose className="size-5" />
-              )}
-            </button>
-            <Link
-              to="/workspace/builder"
-              search={{ doc: undefined }}
-              aria-label="Abrir Omni Builder"
-              title="Abrir Omni Builder"
-              className="size-11 min-h-11 min-w-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <LayoutTemplate className="size-5" />
-            </Link>
-            <Link
-              to="/workspace"
-              aria-label="Painel Workspace"
-              title="Painel Workspace"
-              className="size-11 min-h-11 min-w-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Home className="size-5" />
-            </Link>
-          </div>
-        </nav>
+        {/* 1. Rail Acoplada Esquerda Nativa */}
+        <BrandedAppStudioRail
+          activeTool={activeTool}
+          drawerCollapsed={drawerCollapsed}
+          showSectionPicker={showSectionPicker}
+          onOpenSectionPicker={() => {
+            setActiveTool("sections");
+            setDrawerCollapsed(false);
+            setShowSectionPicker(true);
+            setMobilePane("editor");
+          }}
+          onSelectTool={(toolId) => {
+            if (activeTool === toolId && drawerCollapsed) {
+              setDrawerCollapsed(false);
+            } else {
+              setActiveTool(toolId);
+              setDrawerCollapsed(false);
+            }
+            setMobilePane("editor");
+          }}
+          onToggleCollapse={() => setDrawerCollapsed((prev) => !prev)}
+        />
 
         {/* 2. Painel Contextual de Edição (Espaçoso, zero compressão) */}
         <aside
@@ -1699,7 +1427,14 @@ export function BrandedAppWorkspaceEditor({
           <div className="p-4 lg:p-6 space-y-6 pb-12">
           {activeTool === "design" && (
             <div className="space-y-6">
-              {/* Seletor Visual de Temas (Padrão Wix Studio) */}
+              {/* 1. Biblioteca de Templates & Vitrines Reutilizáveis no Topo */}
+              <BrandedAppTemplateGallery
+                storeId={setup.store.id}
+                activeTemplateId={appliedStudioTemplateId}
+                onApplyTemplate={handleApplyNativeTemplate}
+              />
+
+              {/* 2. Seletor Visual de Temas */}
               <section className="space-y-3 pb-5 border-b border-border/60">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-foreground">Design &amp; Tema</h2>
@@ -1915,17 +1650,7 @@ export function BrandedAppWorkspaceEditor({
                     );
                   })}
                 </div>
-
-                <div className="pt-2">
-                  <StudioTemplateFactory onApply={handleApplyStudioManifest} />
-                </div>
               </section>
-
-              {/* Galeria Completa de Templates Studio (19+ modelos reais com Prévia LiveTemplatePreviewModal) */}
-              <BrandedAppTemplateGallery
-                activeTemplateId={appliedStudioTemplateId}
-                onApplyStudioTemplate={handleApplyStudioCatalogTemplate}
-              />
 
               {/* Recursos de Turismo OTA (Switch Único de Buscador OTA) */}
               {templateId === "tourism_cvc" && (
@@ -2078,33 +1803,12 @@ export function BrandedAppWorkspaceEditor({
                   </h2>
                   <Button
                     type="button"
-                    variant="secondary"
-                    onClick={() => setShowVisualAddPanel(true)}
+                    variant={showSectionPicker ? "secondary" : "default"}
+                    onClick={() => setShowSectionPicker((prev) => !prev)}
                     className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Plus className="size-4" />
-                    <span>Catálogo Visual</span>
-                  </Button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant={showOmniBlockPicker ? "secondary" : "outline"}
-                    onClick={() => setShowOmniBlockPicker((prev) => !prev)}
-                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <LayoutTemplate className="size-4" />
-                    <span>Bloco Omni</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleAddSection}
-                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Layers className="size-4" />
-                    <span>Seção Nativa</span>
+                    <span>Adicionar Seção</span>
                   </Button>
                 </div>
               </div>
@@ -2153,10 +1857,10 @@ export function BrandedAppWorkspaceEditor({
                   })}
               </div>
 
-              {showOmniBlockPicker && (
-                <BrandedAppOmniBlockPicker
-                  onSelectBlock={handleAddOmniBlockSection}
-                  onClose={() => setShowOmniBlockPicker(false)}
+              {showSectionPicker && (
+                <BrandedAppSectionPicker
+                  onSelectSectionType={handleInsertNativeSectionType}
+                  onClose={() => setShowSectionPicker(false)}
                 />
               )}
 
@@ -2164,19 +1868,14 @@ export function BrandedAppWorkspaceEditor({
                 {filteredLayerSections.length === 0 && (
                   <EmptyState
                     title="Nenhuma seção nesta aba"
-                    description="Abra o Catálogo Visual ou adicione um Bloco Omni para compor esta página."
+                    description="Clique em Adicionar Seção ou escolha um Template / Vitrine na aba Design."
                   />
                 )}
                 {filteredLayerSections.map((sec) => {
                   const globalIdx = sections.findIndex((s) => s.id === sec.id);
                   const isFocused = selectedSectionId === sec.id;
                   const typeLabel =
-                    sec.section_type === "omni_block"
-                      ? getSiteBlockByIdStrict(
-                          String(sec.config?.omni_block_id || sec.source_id || ""),
-                        )?.name || "Bloco Omni"
-                      : SECTION_TYPE_OPTIONS.find((opt) => opt.value === sec.section_type)
-                          ?.label || sec.section_type;
+                    getBrandedAppSectionMeta(sec.section_type)?.label || sec.section_type;
                   const tabLabel =
                     navigationTabs.find((t) => t.id === (sec.tab_id || "home"))?.label ||
                     sec.tab_id ||
@@ -2678,15 +2377,15 @@ export function BrandedAppWorkspaceEditor({
             />
           )}
 
-          {/* FERRAMENTA 6: ASSISTENTE IA DE SEÇÕES (LovableAiSquadSplitPanel) */}
+          {/* FERRAMENTA 6: COMPOSIÇÃO RÁPIDA DE SEÇÕES */}
           {activeTool === "ai" && (
-            <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
-              <LovableAiSquadSplitPanel
-                document={syntheticOmniDoc}
-                onAppendBlock={handleAppendAiBlock}
-                onOpenCodeModal={() => setActiveTool("sections")}
-              />
-            </Suspense>
+            <BrandedAppAiPanel
+              onOpenSectionPicker={() => {
+                setActiveTool("sections");
+                setShowSectionPicker(true);
+              }}
+              onOpenTemplates={() => setActiveTool("design")}
+            />
           )}
 
           {/* FERRAMENTA 7: DOMÍNIO & CONFIG (Identidade, Telemetria PWA & Termos) */}
@@ -2760,9 +2459,6 @@ export function BrandedAppWorkspaceEditor({
                     onCustomDomainChange={setCustomDomain}
                     customDomainStatus={customDomainStatus}
                     onCustomDomainStatusChange={setCustomDomainStatus}
-                    omniPageId={omniPageId}
-                    onOmniPageIdChange={setOmniPageId}
-                    omniDocuments={setup.omniDocuments || []}
                     allowCustomerSelfSignup={allowCustomerSelfSignup}
                     onAllowCustomerSelfSignupChange={setAllowCustomerSelfSignup}
                     cityTargetingEnabled={cityTargetingEnabled}
@@ -2816,6 +2512,7 @@ export function BrandedAppWorkspaceEditor({
             onPreviewDeviceChange={setPreviewDevice}
             activeTabId={activePreviewTabId}
             selectedSectionId={selectedSectionId}
+            selectedTarget={selectedTarget}
             appUrl={
               customDomain.trim() && customDomainStatus === "active"
                 ? `https://${customDomain.trim()}`
@@ -2824,10 +2521,12 @@ export function BrandedAppWorkspaceEditor({
             customDomainStatus={customDomainStatus}
             cityTargetingEnabled={cityTargetingEnabled}
             onSelectSection={handlePreviewSectionSelected}
+            onSelectTarget={handleStageTargetSelected}
+            onSectionQuickAction={handleStageSectionQuickAction}
           />
         </section>
 
-        {/* 4. Inspetor Dedicado à Direita (Estilo OmniEditor: 3ª Zona Completa com Universal + VitrineBlockInspector) */}
+        {/* 4. Inspetor Avançado Dedicado à Direita (100% Nativo: Conteúdo | Estilo | Regras) */}
         {selectedSection && (
           <aside
             aria-label="Inspetor da seção selecionada"
@@ -2848,7 +2547,6 @@ export function BrandedAppWorkspaceEditor({
               categories={setup?.categories || []}
               collections={setup?.collections || []}
               forms={setup?.forms || []}
-              omniDocuments={setup?.omniDocuments || []}
               resolveDefaultSourceForSectionType={resolveDefaultSourceForSectionType}
               onUpdateSection={(updater) =>
                 setSections((prev) =>
@@ -2859,91 +2557,29 @@ export function BrandedAppWorkspaceEditor({
                 setActivePreviewTabId(tabId);
                 setPreviewMode("app");
               }}
+              onOpenMediaLibrary={() => {
+                setActiveTool("media");
+                setDrawerCollapsed(false);
+                setMobilePane("editor");
+              }}
               onMove={(delta) => moveSection(selectedSectionIndex, delta)}
               onDuplicate={() => handleDuplicateSection(selectedSection.id)}
               onRemove={() => {
                 pushHistorySnapshot();
                 setSections((prev) => prev.filter((s) => s.id !== selectedSection.id));
                 setSelectedSectionId(null);
+                setSelectedTarget(null);
                 setMobilePane("editor");
               }}
               onClose={() => {
                 setSelectedSectionId(null);
+                setSelectedTarget(null);
                 setMobilePane("editor");
               }}
-              renderOmniInspector={({
-                blockDef,
-                omniBlockInstance,
-                isVitrine,
-                onUpdateProps,
-                onUpdateStyling,
-                onUpdateBinding,
-                onUpdateAnchorId,
-                onUpdateSubstate,
-              }) => (
-                <UniversalBlockInspector
-                  embedded
-                  selectedBlock={omniBlockInstance}
-                  blockDef={blockDef}
-                  onUpdateConfig={(partial) => onUpdateProps(partial)}
-                  onUpdateStyling={onUpdateStyling}
-                  onUpdateBinding={onUpdateBinding}
-                  onUpdateSectionAnchorId={onUpdateAnchorId}
-                  onUpdateSubstate={onUpdateSubstate}
-                  products={setup?.previewData?.products || []}
-                  categories={setup?.categories || []}
-                  collections={setup?.collections || []}
-                  stores={setup?.store ? [setup.store] : []}
-                  contentSlot={
-                    isVitrine ? (
-                      <Suspense fallback={<Skeleton className="h-40 w-full rounded-xl" />}>
-                        <VitrineBlockInspector
-                          selectedBlock={omniBlockInstance}
-                          onUpdateConfig={(key, value) => onUpdateProps(key, value)}
-                          products={setup?.previewData?.products || []}
-                          categories={setup?.categories || []}
-                          classifieds={setup?.previewData?.classifieds || []}
-                          posts={setup?.previewData?.posts || []}
-                          flyers={setup?.previewData?.flyers || []}
-                          events={setup?.previewData?.events || []}
-                          jobs={setup?.previewData?.jobs || []}
-                          banners={setup?.previewData?.banners || []}
-                          stores={setup?.store ? [setup.store] : []}
-                        />
-                      </Suspense>
-                    ) : (
-                      <BlockContentFields
-                        selectedBlock={omniBlockInstance}
-                        onUpdateConfig={onUpdateProps}
-                        products={setup?.previewData?.products || []}
-                        categories={setup?.categories || []}
-                        collections={setup?.collections || []}
-                        classifieds={setup?.previewData?.classifieds || []}
-                        events={setup?.previewData?.events || []}
-                        banners={setup?.previewData?.banners || []}
-                        stores={setup?.store ? [setup.store] : []}
-                      />
-                    )
-                  }
-                />
-              )}
             />
           </aside>
         )}
       </div>
-
-      {/* Biblioteca Visual 3 Colunas (51 Seções Compostas + Blocos Individuais estilo OmniEditor) */}
-      {showVisualAddPanel && (
-        <Suspense fallback={null}>
-          <BuilderAddPanel3Col
-            isOpen={showVisualAddPanel}
-            onClose={() => setShowVisualAddPanel(false)}
-            onSelectTemplate={handleSelectSectionTemplate3Col}
-            onInsertSingleBlock={handleInsertSingleBlock3Col}
-            storeNiche={setup?.store?.primary_niche_id || templateId}
-          />
-        </Suspense>
-      )}
 
       {/* Gaveta de Edição Rápida da Loja (REG-32: QuickStoreEditorDialog) */}
       <QuickStoreEditorDialog

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertCircle,
@@ -128,15 +128,28 @@ export function PassHubLiveQuoterPanel({
   const [originIata, setOriginIata] = useState(initialOriginIata);
   const [destinationIata, setDestinationIata] = useState(initialDestinationIata);
   const [destinationCity, setDestinationCity] = useState(initialDestinationCity);
-  const [departureDate, setDepartureDate] = useState(
-    initialDepartureDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-  );
-  const [returnDate, setReturnDate] = useState(
-    initialReturnDate || new Date(Date.now() + 37 * 86400000).toISOString().slice(0, 10),
-  );
+  const [departureDate, setDepartureDate] = useState(initialDepartureDate || "");
+  const [returnDate, setReturnDate] = useState(initialReturnDate || "");
   const [rooms, setRooms] = useState<Array<{ adults: number; childrenAges: number[] }>>(
     initialRooms.length > 0 ? initialRooms : [{ adults: 2, childrenAges: [] }],
   );
+
+  // Sincroniza props vindas do OCR / formulário pai após o mount
+  useEffect(() => {
+    if (initialOriginIata) setOriginIata(initialOriginIata);
+  }, [initialOriginIata]);
+  useEffect(() => {
+    if (initialDestinationIata) setDestinationIata(initialDestinationIata);
+  }, [initialDestinationIata]);
+  useEffect(() => {
+    if (initialDestinationCity) setDestinationCity(initialDestinationCity);
+  }, [initialDestinationCity]);
+  useEffect(() => {
+    if (initialDepartureDate) setDepartureDate(initialDepartureDate);
+  }, [initialDepartureDate]);
+  useEffect(() => {
+    if (initialReturnDate) setReturnDate(initialReturnDate);
+  }, [initialReturnDate]);
   const [categories, setCategories] = useState<PassHubSearchCategory[]>(defaultCategories);
   const [includeOwnDbCatalog, setIncludeOwnDbCatalog] = useState(true);
   const [cabinClass, setCabinClass] = useState<"economy" | "premium_economy" | "business" | "first">("economy");

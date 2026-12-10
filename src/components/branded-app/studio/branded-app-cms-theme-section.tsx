@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -269,15 +269,12 @@ export function BrandedAppCmsThemeSection({
       </div>
 
       <div className="space-y-1">
-        <Label htmlFor="studio-cms-favicon" className="text-xs font-semibold">
-          Favicon (URL)
-        </Label>
-        <Input
-          id="studio-cms-favicon"
+        <ImageUpload
           value={faviconUrl}
-          onChange={(e) => onFaviconUrlChange(e.target.value)}
-          placeholder="https://.../favicon.png"
-          className="h-11 min-h-11 rounded-xl text-xs bg-background"
+          onChange={(url) => onFaviconUrlChange(url || "")}
+          bucket="store-assets"
+          aspectPreset="square"
+          label="Favicon do Aplicativo"
         />
       </div>
 

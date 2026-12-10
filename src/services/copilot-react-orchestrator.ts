@@ -11,6 +11,10 @@ import { normalizeArtifactType } from "@/lib/ai/artifact-contract";
 import { INTERNAL_ROUTE_MARKDOWN_REGEX, normalizeInternalRoute, validateInternalRoute } from "@/lib/ai/route-validator";
 import { inspectPromptSecurity } from "@/lib/ai/prompt-shield";
 import {
+  buildVisualBlocksFromMcpTool,
+  buildVisualBlocksFromPlatformCards,
+} from "@/lib/ai/visual-blocks";
+import {
   renderExecutionPlanMarkdown,
   vfsWriteFile,
   type WorkspaceVfsMap,
@@ -1031,35 +1035,64 @@ async function generateStructuredAsset(params: {
         .replace(/\b(onde\s+fica|onde\s+tem|perto\s+de\s+mim|buscar|procurar|mapa|lojas?|empresas?)\b/gi, " ")
         .trim()
         .slice(0, 60);
-      let q = db
+      let dirQ = db
         .from("directory_listings")
-        .select("id, store_id, business_name, category, description, address, latitude, longitude, contact_phone, contact_whatsapp, is_verified, avatar_url, banner_url, status")
+        .select("id, store_id, business_name, category, description, address, city, state, latitude, longitude, contact_phone, contact_whatsapp, is_verified, avatar_url, banner_url, status")
         .eq("status", "active")
         .limit(8);
+      let storeQ = db
+        .from("stores")
+        .select("id, slug, name, description, address, city, state, latitude, longitude, phone, whatsapp, is_verified, logo_url, cover_url, is_active")
+        .eq("is_active", true)
+        .limit(8);
       if (searchClean.length >= 2) {
-        q = q.or(`business_name.ilike.%${searchClean}%,category.ilike.%${searchClean}%,description.ilike.%${searchClean}%`);
+        dirQ = dirQ.or(`business_name.ilike.%${searchClean}%,category.ilike.%${searchClean}%,description.ilike.%${searchClean}%`);
+        storeQ = storeQ.or(`name.ilike.%${searchClean}%,description.ilike.%${searchClean}%,city.ilike.%${searchClean}%`);
       }
-      const { data: rows } = await q;
-      if (Array.isArray(rows)) {
-        places = rows.map((r: any) => ({
+      const [{ data: dirRows }, { data: storeRows }] = await Promise.all([dirQ, storeQ]);
+      const seenNames = new Set<string>();
+      const merged: Array<Record<string, any>> = [];
+      for (const r of [...(Array.isArray(storeRows) ? storeRows : []), ...(Array.isArray(dirRows) ? dirRows : [])]) {
+        const name = String((r as any).business_name || (r as any).name || "").trim();
+        if (!name) continue;
+        const dedupeKey = `${name.toLowerCase()}::${String((r as any).address || "").toLowerCase()}`;
+        if (seenNames.has(dedupeKey)) continue;
+        seenNames.add(dedupeKey);
+        const isDir = Boolean((r as any).business_name);
+        const storeSlug = !isDir && (r as any).slug ? String((r as any).slug) : null;
+        const href = storeSlug
+          ? `/loja/${encodeURIComponent(storeSlug)}`
+          : isDir
+            ? `/places/${r.id}`
+            : `/loja/${r.id}`;
+        merged.push({
           id: r.id,
-          name: r.business_name,
-          category: r.category,
-          description: r.description,
-          address: r.address,
-          lat: typeof r.latitude === "number" ? r.latitude : null,
-          lng: typeof r.longitude === "number" ? r.longitude : null,
-          phone: r.contact_phone || r.contact_whatsapp || null,
-          isVerified: Boolean(r.is_verified),
-          imageUrl: r.banner_url || r.avatar_url || null,
-        }));
+          store_id: (r as any).store_id || (!isDir ? r.id : null),
+          slug: storeSlug,
+          name,
+          category: (r as any).category || "Empresa Local",
+          description: (r as any).description || undefined,
+          address: (r as any).address || undefined,
+          city: (r as any).city || params.context.city || undefined,
+          state: (r as any).state || undefined,
+          lat: typeof (r as any).latitude === "number" ? (r as any).latitude : null,
+          lng: typeof (r as any).longitude === "number" ? (r as any).longitude : null,
+          phone: (r as any).contact_phone || (r as any).phone || null,
+          whatsapp: (r as any).contact_whatsapp || (r as any).whatsapp || null,
+          verified: Boolean((r as any).is_verified),
+          image_url: (r as any).banner_url || (r as any).cover_url || (r as any).avatar_url || (r as any).logo_url || null,
+          href,
+        });
       }
+      places = merged.slice(0, 10);
     } catch {
       /* mantém lista vazia honesta */
     }
     const payload = {
       title: params.title,
-      city: params.context.city || null,
+      city: params.context.city || undefined,
+      userLat: params.context.userLat,
+      userLng: params.context.userLng,
       places,
     };
     return {
@@ -1071,7 +1104,7 @@ async function generateStructuredAsset(params: {
         totalVersions: 1,
         data: payload,
       },
-      structuredBlock: places.length > 0 ? { type: "places_carousel", data: { title: "Estabelecimentos Encontrados", places } } : undefined,
+      structuredBlock: places.length > 0 ? { type: "interactive_map", data: payload } : undefined,
       observation:
         places.length > 0
           ? `Localizados ${places.length} estabelecimento(s) ativo(s) no guia local.`
@@ -1181,6 +1214,7 @@ async function generateStructuredAsset(params: {
         totalVersions: 1,
         data: payload,
       },
+      structuredBlock: { type: "kpi_dashboard", data: payload },
       observation:
         ordersCount > 0
           ? `Dashboard real montado: ${fmt(totalRevenueCents)} em ${ordersCount} pedido(s).`
@@ -1550,17 +1584,14 @@ export async function runCopilotReactOrchestrator(
     }));
     const preloadedBlocks: Array<Record<string, any>> =
       preloadedCards.length > 0
-        ? [
-            {
-              type: "card_carousel",
-              data: {
-                title: "Resultados no Waesy",
-                source: "platform",
-                query: input.precomputedStage1?.platformSearch?.query || input.userPrompt,
-                items: preloadedCards,
-              },
-            },
-          ]
+        ? buildVisualBlocksFromPlatformCards(preloadedCards, {
+            title: "Resultados no Waesy",
+            query: input.precomputedStage1?.platformSearch?.query || input.userPrompt,
+            city: context.city,
+            state: context.state,
+            userLat: context.userLat,
+            userLng: context.userLng,
+          })
         : [];
 
     const initialPlanSteps: ExecutionPlanStep[] = restoredPlan || [
@@ -2037,6 +2068,11 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
                 data: verdictPayload,
               };
               await emit({ type: "artifact_ready", artifact: state.artifact as any });
+            } else {
+              const richBlocks = buildVisualBlocksFromMcpTool(action.toolName, jsonContent);
+              for (const blk of richBlocks) {
+                state.structuredBlocks.push(blk);
+              }
             }
           }
 

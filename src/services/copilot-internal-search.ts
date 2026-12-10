@@ -8,9 +8,19 @@ export interface InternalSearchCard {
   title: string;
   subtitle?: string;
   description?: string;
+  category?: string;
   image_url?: string | null;
+  gallery_urls?: string[];
   price_cents?: number | null;
   location?: string | null;
+  city?: string | null;
+  state?: string | null;
+  neighborhood?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  phone?: string | null;
+  whatsapp?: string | null;
+  verified?: boolean;
   source_table: string;
   source_id: string;
   slug?: string | null;
@@ -89,6 +99,18 @@ function firstText(row: Record<string, any>, keys: string[]): string | undefined
   return undefined;
 }
 
+function collectGallery(row: Record<string, any>): string[] {
+  const images = row.images ?? row.image_urls ?? row.gallery;
+  if (!Array.isArray(images)) return [];
+  return images
+    .map((x) => (typeof x === "string" ? x : x?.url))
+    .filter((u): u is string => typeof u === "string" && u.trim().length > 0);
+}
+
+function numericCoord(val: unknown): number | null {
+  return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
 function productCard(row: Record<string, any>): InternalSearchCard | null {
   if (!row.id || !row.title) return null;
   return {
@@ -96,9 +118,16 @@ function productCard(row: Record<string, any>): InternalSearchCard | null {
     kind: "product",
     title: row.title,
     subtitle: firstText(row, ["category", "selling_unit"]),
+    category: firstText(row, ["category"]),
     description: firstText(row, ["description"]),
     image_url: firstImage(row),
+    gallery_urls: collectGallery(row),
     price_cents: typeof row.price_cents === "number" ? row.price_cents : null,
+    location: firstText(row, ["city", "address"]),
+    city: firstText(row, ["city"]) || null,
+    state: firstText(row, ["state"]) || null,
+    lat: numericCoord(row.latitude ?? row.lat),
+    lng: numericCoord(row.longitude ?? row.lng),
     source_table: "products",
     source_id: row.id,
     slug: row.slug ?? null,
@@ -114,22 +143,39 @@ function productCard(row: Record<string, any>): InternalSearchCard | null {
 function storeCard(row: Record<string, any>): InternalSearchCard | null {
   const title = firstText(row, ["business_name", "name", "store_name", "title"]);
   if (!row.id || !title) return null;
+  const isDirectory = Boolean(row.business_name);
+  const href = row.slug
+    ? isDirectory
+      ? `/places/${encodeURIComponent(row.slug)}`
+      : `/loja/${encodeURIComponent(row.slug)}`
+    : isDirectory
+      ? `/places/${row.id}`
+      : `/loja/${row.id}`;
   return {
     id: `store:${row.id}`,
     kind: "store",
     title,
     subtitle: firstText(row, ["category", "segment", "business_type"]),
+    category: firstText(row, ["category", "segment", "business_type"]),
     description: firstText(row, ["description", "short_description"]),
-    image_url: firstImage(row),
+    image_url: firstImage(row) || row.cover_url || null,
     location: firstText(row, ["address", "formatted_address", "city"]),
-    source_table: row.business_name ? "directory_listings" : "stores",
+    city: firstText(row, ["city"]) || null,
+    state: firstText(row, ["state"]) || null,
+    neighborhood: firstText(row, ["neighborhood"]) || null,
+    lat: numericCoord(row.latitude ?? row.lat),
+    lng: numericCoord(row.longitude ?? row.lng),
+    phone: firstText(row, ["phone", "contact_phone"]) || null,
+    whatsapp: firstText(row, ["whatsapp", "contact_whatsapp"]) || null,
+    verified: Boolean(row.is_verified || row.verified),
+    source_table: isDirectory ? "directory_listings" : "stores",
     source_id: row.id,
     slug: row.slug ?? null,
     action: {
       id: `open-store:${row.id}`,
       label: "Ver loja",
       action_type: "navigate",
-      payload: { href: row.slug ? `/loja/${encodeURIComponent(row.slug)}` : `/loja/${row.id}`, store_id: row.store_id ?? row.id },
+      payload: { href, store_id: row.store_id ?? row.id },
     },
   };
 }
@@ -142,9 +188,15 @@ function eventCard(row: Record<string, any>): InternalSearchCard | null {
     kind: "event",
     title,
     subtitle: firstText(row, ["category", "event_type"]),
+    category: firstText(row, ["category", "event_type"]),
     description: firstText(row, ["description", "summary"]),
     image_url: firstImage(row),
+    price_cents: typeof row.price_cents === "number" ? row.price_cents : null,
     location: firstText(row, ["venue", "location", "address", "city"]),
+    city: firstText(row, ["city"]) || null,
+    state: firstText(row, ["state"]) || null,
+    lat: numericCoord(row.latitude ?? row.lat),
+    lng: numericCoord(row.longitude ?? row.lng),
     source_table: "events",
     source_id: row.id,
     slug: row.slug ?? null,
@@ -165,10 +217,18 @@ function classifiedCard(row: Record<string, any>): InternalSearchCard | null {
     kind: "classified",
     title,
     subtitle: firstText(row, ["category", "subcategory"]),
-    description: firstText(row, ["description"]),
+    category: firstText(row, ["category", "subcategory"]),
+    description: firstText(row, ["description", "content"]),
     image_url: firstImage(row),
+    gallery_urls: collectGallery(row),
     price_cents: typeof row.price_cents === "number" ? row.price_cents : null,
-    location: firstText(row, ["address", "city", "neighborhood"]),
+    location: firstText(row, ["location_text", "location_name", "address", "city", "neighborhood"]),
+    city: firstText(row, ["city"]) || null,
+    state: firstText(row, ["state"]) || null,
+    neighborhood: firstText(row, ["neighborhood"]) || null,
+    lat: numericCoord(row.location_lat ?? row.latitude ?? row.lat),
+    lng: numericCoord(row.location_lng ?? row.longitude ?? row.lng),
+    whatsapp: firstText(row, ["contact_whatsapp"]) || null,
     source_table: "classifieds",
     source_id: row.id,
     slug: row.slug ?? null,
@@ -188,11 +248,17 @@ function travelCard(row: Record<string, any>): InternalSearchCard | null {
     id: `travel:${row.id}`,
     kind: "travel",
     title,
-    subtitle: firstText(row, ["state", "country", "category", "region"]),
+    subtitle: firstText(row, ["state", "country", "category", "region", "destination"]),
+    category: firstText(row, ["category", "region"]),
     description: firstText(row, ["description", "short_description", "summary"]),
-    image_url: firstImage(row),
+    image_url: firstImage(row) || row.cover_image_url || null,
+    gallery_urls: collectGallery(row),
     price_cents: typeof row.price_cents === "number" ? row.price_cents : (typeof row.base_price_cents === "number" ? row.base_price_cents : null),
     location: firstText(row, ["city", "destination", "location", "address"]),
+    city: firstText(row, ["city"]) || null,
+    state: firstText(row, ["state"]) || null,
+    lat: numericCoord(row.latitude ?? row.lat),
+    lng: numericCoord(row.longitude ?? row.lng),
     source_table: row.destination_name || row.state ? "destinations" : "tourism_trips",
     source_id: row.id,
     slug: row.slug ?? null,
@@ -213,9 +279,12 @@ function newsCard(row: Record<string, any>): InternalSearchCard | null {
     kind: "news",
     title,
     subtitle: firstText(row, ["kicker", "category"]),
+    category: firstText(row, ["category", "kicker"]),
     description: firstText(row, ["subtitle", "ai_summary", "lead"]),
     image_url: firstImage(row) || row.cover_media_url,
     location: firstText(row, ["city", "state"]),
+    city: firstText(row, ["city"]) || null,
+    state: firstText(row, ["state"]) || null,
     source_table: "news_articles",
     source_id: row.id,
     slug: row.slug ?? null,
@@ -339,14 +408,14 @@ export async function searchPlatformForCopilot(
     : uniqueKinds(prompt);
   const tableByKind: Record<InternalSearchKind, string[]> = {
     product: ["products"],
-    store: ["stores"],
+    store: ["stores", "directory_listings"],
     event: ["events"],
     classified: ["classifieds"],
-    travel: ["destinations", "tourism_trips"],
+    travel: ["destinations", "tourism_trips", "tourism_experiences"],
     news: ["news_articles"],
   };
   const selectedTables = kinds.flatMap((kind) => (tableByKind[kind] || []).map((table) => ({ kind, table })));
-  const cappedTables = selectedTables.slice(0, 4);
+  const cappedTables = selectedTables.slice(0, 6);
   const searches = await Promise.all(cappedTables.map(async ({ kind, table }) => ({ kind, table, result: await searchTable(db, table, combinedQuery, kind) })));
   const cards = searches.flatMap(({ result }) => result.cards);
   const deduped = [...new Map(cards.map((card) => [card.id, card])).values()].slice(0, 12);

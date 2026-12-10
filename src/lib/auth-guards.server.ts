@@ -55,8 +55,11 @@ export async function requireRole(allowedRoles: Role[]): Promise<AuthorizedStaff
 
   if ((allowedRoles as readonly string[]).includes(identity.role)) {
     if (!identity.store_id) {
-      if (identity.memberships && identity.memberships.length > 0 && identity.memberships[0]?.store_id) {
-        identity.store_id = identity.memberships[0].store_id;
+      const eligibleMembership = (identity.memberships || []).find(
+        (m) => m?.store_id && (allowedRoles as readonly string[]).includes(m.role || "owner"),
+      );
+      if (eligibleMembership?.store_id) {
+        identity.store_id = eligibleMembership.store_id;
       } else {
         throw new Error("Forbidden: No active store context associated with this identity.");
       }

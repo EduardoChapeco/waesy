@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
@@ -105,6 +106,8 @@ function WorkspaceTripDetailPage() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isImportVoucherOpen, setIsImportVoucherOpen] = useState(false);
   const [isInfotravelBusy, setIsInfotravelBusy] = useState(false);
+  const [isInfotravelDialogOpen, setIsInfotravelDialogOpen] = useState(false);
+  const [infotravelBookingInput, setInfotravelBookingInput] = useState("");
   const [isPenaltyCalculatorOpen, setIsPenaltyCalculatorOpen] = useState(false);
 
   // ── Estados Financeiros & Boletos 3-em-1 ──
@@ -327,15 +330,24 @@ function WorkspaceTripDetailPage() {
     },
   });
 
-  const handleImportInfotravel = async () => {
+  const handleImportInfotravel = () => {
     if (!aggregate?.trip) return;
-    const bookingId = typeof window !== "undefined" ? window.prompt("Informe o código/localizador da reserva InfoTravel:")?.trim() : "";
+    setInfotravelBookingInput("");
+    setIsInfotravelDialogOpen(true);
+  };
+
+  const handleConfirmImportInfotravel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aggregate?.trip) return;
+    const bookingId = infotravelBookingInput.trim();
     if (!bookingId) return;
     setIsInfotravelBusy(true);
     try {
       await importInfotravelBookingToTrip({ data: { agencyId: aggregate.trip.store_id, bookingId, tripId: aggregate.trip.id } });
       const updated = await getTripAggregate({ data: { tripId: aggregate.trip.id } });
       setAggregate(updated);
+      setIsInfotravelDialogOpen(false);
+      setInfotravelBookingInput("");
       toast.success("Reserva InfoTravel importada e aplicada à viagem.");
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível importar a reserva InfoTravel.");
@@ -2902,6 +2914,52 @@ function WorkspaceTripDetailPage() {
         defaultTripTotalCents={trip.total_cents || 0}
         departureDate={trip.travel_start_date || undefined}
       />
+
+      {/* ── DIÁLOGO NATIVO DE IMPORTAÇÃO INFOTRAVEL ── */}
+      <Dialog open={isInfotravelDialogOpen} onOpenChange={(open) => { if (!open && !isInfotravelBusy) setIsInfotravelDialogOpen(false); }}>
+        <DialogContent className="sm:max-w-md rounded-lg p-6 border-border">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Importar reserva InfoTravel</DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Informe o código ou localizador oficial da reserva no InfoTravel para vincular a esta viagem.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleConfirmImportInfotravel} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="infotravel-booking-code" className="text-xs font-semibold">
+                Código / Localizador *
+              </Label>
+              <Input
+                id="infotravel-booking-code"
+                value={infotravelBookingInput}
+                onChange={(e) => setInfotravelBookingInput(e.target.value)}
+                placeholder="Ex: IT-984210"
+                className="h-11 rounded-lg text-sm font-mono uppercase"
+                autoFocus
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsInfotravelDialogOpen(false)}
+                disabled={isInfotravelBusy}
+                className="h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={isInfotravelBusy || !infotravelBookingInput.trim()}
+                className="h-11 px-5 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {isInfotravelBusy ? <Loader2 className="size-4 animate-spin" /> : null}
+                <span>Importar Reserva</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -711,7 +711,7 @@ export const getMyEmployeeRecord = createServerFn({ method: "GET" }).handler(asy
     return {
       id: member.profile_id,
       store_id: member.store_id,
-      full_name: identity.fullName || "Colaborador",
+      full_name: identity.name || identity.fullName || "Colaborador",
       job_title: member.role || "Membro de Equipe",
       department: "Operações",
       stores: (member as any)?.stores || null,
@@ -1030,7 +1030,7 @@ export const analyzeLaborCompliance = createServerFn({ method: "GET" })
       }
     });
 
-    // 5. Check Unsettled Cash Advances & Informal Outflows (Vales por fora)
+    // 5. Check Unsettled Cash Advances & Informal Outflows (Vales e adiantamentos)
     const advances = (financialRecords || []).filter((r) => r.type === "advance" || r.type === "adjustment");
     const totalAdvanceExposureCents = advances.reduce((sum, r) => sum + Math.abs(r.amount_cents), 0);
 
@@ -1343,7 +1343,7 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
     }
 
     // 2. Bilateralidade com Financeiro CLT: Cria despesa e título exclusivamente da Folha Oficial
-    //    (Premiações/Comissões de Turismo pagas "por fora" NÃO entram aqui para preservar a separação contábil).
+    //    (Premiações/Comissões de Turismo apuradas por desempenho comercial NÃO entram aqui para preservar a separação contábil).
     if (totalNetCents > 0) {
       const today = new Date().toISOString().split("T")[0];
       const refDate = data.paymentDate || today;

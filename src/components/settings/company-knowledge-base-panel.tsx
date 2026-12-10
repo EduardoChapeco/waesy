@@ -53,76 +53,7 @@ import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import type { CompanyAiContextSummaryDTO } from "@/lib/ai/niche-strategic-scopes";
 import type { StoreKnowledgeHit } from "@/services/store-knowledge.server";
-
-interface NicheDirectivePreset {
-  label: string;
-  snippet: string;
-}
-
-function getDirectivePresetsForNiche(nicheId: string): {
-  placeholder: string;
-  presets: NicheDirectivePreset[];
-} {
-  if (nicheId === "tourism") {
-    return {
-      placeholder:
-        "Ex: Embarques saem de São Miguel do Oeste com 30 min de antecedência. Informar política de bagagem, documentos obrigatórios (RG/passaporte) e parcelamento em até 12x ou desconto no Pix. Cotações de grupos personalizados devem ser encaminhadas ao consultor humano.",
-      presets: [
-        {
-          label: "+ Embarques e Bagagem",
-          snippet:
-            "Embarques confirmados exigem documento oficial com foto (RG ou CNH). Bagagem: 1 mala despachada + 1 bagagem de mão por passageiro.",
-        },
-        {
-          label: "+ Crianças e Documentos",
-          snippet:
-            "Menores de 18 anos desacompanhados dos pais precisam de autorização judicial ou dos responsáveis reconhecida em cartório.",
-        },
-        {
-          label: "+ Pagamento e Reservas",
-          snippet:
-            "Vouchers e reservas são 100% digitais (sem cobrança de frete). Parcelamento disponível no cartão ou à vista no Pix conforme campanha vigente.",
-        },
-      ],
-    };
-  }
-
-  if (nicheId === "healthcare" || nicheId === "dental" || nicheId === "aesthetics_clinic" || nicheId === "psychology") {
-    return {
-      placeholder:
-        "Ex: Informar convênios aceitos, duração média das sessões, política de remarcação com 24h de antecedência e orientações de preparo antes do atendimento.",
-      presets: [
-        {
-          label: "+ Agendamento e Remarcação",
-          snippet:
-            "Remarcações sem custo devem ser solicitadas com no mínimo 24 horas de antecedência.",
-        },
-        {
-          label: "+ Convênios e Recibos",
-          snippet:
-            "Emitimos nota fiscal e recibo detalhado para reembolso junto aos planos de saúde.",
-        },
-      ],
-    };
-  }
-
-  return {
-    placeholder:
-      "Ex: Descreva regras de negociação, prazos de entrega ou retirada, garantias, política de trocas e diferenciais que todos os agentes de IA devem seguir.",
-    presets: [
-      {
-        label: "+ Garantia e Trocas",
-        snippet:
-          "Trocas e devoluções seguem o Código de Defesa do Consumidor com prazo de 7 dias para compras online.",
-      },
-      {
-        label: "+ Prazo e Retirada",
-        snippet:
-          "Pedidos confirmados até as 16h seguem no mesmo dia. Retirada na loja disponível após confirmação de separação.",
-      },
-    ],
-  };
-}
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 
 const SOURCE_TYPE_LABELS: Record<KnowledgeSourceType, string> = {
   manual: "Manual / Texto",
@@ -148,9 +79,16 @@ export function CompanyKnowledgeBasePanel({
     store?.primary_niche_id || store?.settings?.niche || store?.settings?.segment || "generic",
   );
   const semantics = getNicheSemantics(store);
-  const directiveConfig = useMemo(
-    () => getDirectivePresetsForNiche(resolvedNicheId),
+  const nicheChatProfile = useMemo(
+    () => getNicheChatProfile(resolvedNicheId),
     [resolvedNicheId],
+  );
+  const directiveConfig = useMemo(
+    () => ({
+      placeholder: nicheChatProfile.knowledgeDirectivesPlaceholder,
+      presets: nicheChatProfile.knowledgeDirectivePresets,
+    }),
+    [nicheChatProfile],
   );
 
   // Sinais automáticos
@@ -701,7 +639,7 @@ export function CompanyKnowledgeBasePanel({
                     <Input
                       value={docTitle}
                       onChange={(e) => setDocTitle(e.target.value)}
-                      placeholder="Ex: Manual de Bagagem e Embarque"
+                      placeholder={nicheChatProfile.knowledgeDocTitlePlaceholder}
                       className="h-11 min-h-11 text-xs"
                       required
                     />
@@ -720,7 +658,9 @@ export function CompanyKnowledgeBasePanel({
                         <SelectItem value="policy">Política</SelectItem>
                         <SelectItem value="faq">FAQ</SelectItem>
                         <SelectItem value="catalog">Catálogo</SelectItem>
-                        <SelectItem value="tourism">Turismo / Roteiros</SelectItem>
+                        {nicheChatProfile.showTourismSourceType && (
+                          <SelectItem value="tourism">Turismo / Roteiros</SelectItem>
+                        )}
                       </SelectContent>
                     </Select>
                   </div>

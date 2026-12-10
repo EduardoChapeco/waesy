@@ -46,7 +46,7 @@ import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { Plus, Minus, Trash, Copy, Plane, Building2, Calendar, DollarSign, Info, CheckCircle, MapPin, Clock, Compass, Zap, BedDouble, Car, Users, LayoutTemplate, LayoutGrid, Check, X, Bus, Moon, Briefcase, Monitor, FileText, Tag, Palette, Type, Eye, EyeOff, RotateCcw, Image as ImageIcon, Layers, Search, Globe, Loader2, Ship, Anchor, Camera } from "lucide-react";
+import { Plus, Minus, Trash, Trash2, Copy, Plane, Building2, Calendar, DollarSign, Info, CheckCircle, MapPin, Clock, Compass, Zap, BedDouble, Car, Users, LayoutTemplate, LayoutGrid, Check, X, Bus, Moon, Briefcase, Monitor, FileText, Tag, Palette, Type, Eye, EyeOff, RotateCcw, Image as ImageIcon, Layers, Search, Globe, Loader2, Ship, Anchor, Camera } from "lucide-react";
 import { searchGlobalAirports } from "@/services/tourism-airports.functions";
 import { CruiseRouteSvgMap } from "@/components/tourism/shared/CruiseRouteSvgMap";
 import { CURATED_AIRPORT_COORDINATES, normalizeIataCode, resolveCruisePortCoordinates } from "@/lib/tourism/flight-route-geometry";
@@ -540,8 +540,8 @@ export function StudioSidebarEditor({
  global_hotel_id: hotel.global_hotel_id || null,
  hotel_slug: hotelSlug,
  hotel_name: hotel.name,
- stars: hotel.stars || 4,
- room_type: firstRoom?.name || "Apartamento Superior",
+ stars: hotel.stars ?? undefined,
+ room_type: firstRoom?.name || "",
  room_snapshot: firstRoom
    ? {
        id: firstRoom.id,
@@ -554,11 +554,11 @@ export function StudioSidebarEditor({
        cover_photo_url: firstRoom.cover_photo_url || null,
      }
    : undefined,
- board_basis: (hotel.regime_options?.[0] as any) || "all_inclusive",
+ board_basis: (hotel.regime_options?.[0] as any) || "",
  checkin_date: proposal.travel_start_date || "",
  checkout_date: proposal.travel_end_date || "",
- nights_count: 5,
- amenities: (hotel.badges && hotel.badges.length > 0) ? hotel.badges : ["Piscina", "Wi-Fi", "Ar Condicionado"],
+ nights_count: 0,
+ amenities: Array.isArray(hotel.badges) ? hotel.badges : [],
  };
 
  const patch: Partial<TravelProposalDTO> = {
@@ -653,12 +653,12 @@ export function StudioSidebarEditor({
    const newHotel: HotelOptionDTO = {
      id: "ht_" + Math.random().toString(36).substring(2, 7),
      hotel_name: "",
-     stars: 3,
+     stars: undefined,
      room_type: "",
-     board_basis: "Café da Manhã",
+     board_basis: "",
      checkin_date: proposal.travel_start_date || "",
      checkout_date: proposal.travel_end_date || "",
-     nights_count: 1,
+     nights_count: 0,
      amenities: [],
    };
    onChange({ hotels: [...proposal.hotels, newHotel] });
@@ -951,11 +951,11 @@ export function StudioSidebarEditor({
    const nextTransfer = {
      type: "shared",
      is_private: false,
-     description: `Transfer Aeroporto ↔ Hotel (${proposal.destination_city || "Destino"})`,
-     vehicle: "Transfer Regular",
-     vehicle_type: "Transfer Regular",
+     description: "",
+     vehicle: "",
+     vehicle_type: "",
      date: proposal.travel_start_date || "",
-     notes: "Transfer regular compartilhado",
+     notes: "",
    };
    onChange({ transfers: [...currentTransfers, nextTransfer as any] });
  };
@@ -1144,23 +1144,18 @@ export function StudioSidebarEditor({
  const handleAddCruise = (preset?: Partial<CruiseDTO>) => {
    const newCruise: CruiseDTO = {
      id: `cruise_${Date.now()}`,
-     ship_name: preset?.ship_name || "MSC Grandiosa",
-     company: preset?.company || "MSC Cruzeiros",
-     cabin_category: preset?.cabin_category || "Cabine Externa com Varanda",
-     departure_port: preset?.departure_port || "Santos (São Paulo), Brasil",
-     arrival_port: preset?.arrival_port || "Santos (São Paulo), Brasil",
+     ship_name: preset?.ship_name || "",
+     company: preset?.company || "",
+     cabin_category: preset?.cabin_category || "",
+     departure_port: preset?.departure_port || "",
+     arrival_port: preset?.arrival_port || "",
      departure_date: preset?.departure_date || proposal.travel_start_date || "",
      return_date: preset?.return_date || proposal.travel_end_date || "",
-     duration_nights: preset?.duration_nights ?? 4,
-     board_basis: preset?.board_basis || "Pensão Completa (All Inclusive disponível)",
+     duration_nights: preset?.duration_nights ?? 0,
+     board_basis: preset?.board_basis || "",
      image_url: preset?.image_url || "",
-     notes: preset?.notes || "Taxas portuárias e gorjetas inclusas. Experiência Fantastica.",
-     itinerary: preset?.itinerary || [
-       { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "18:00", activity_type: "boarding" },
-       { day: 2, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", activity_type: "sea" },
-       { day: 3, port: "Búzios, Brasil", arrival_time: "07:00", departure_time: "16:00", activity_type: "dock" },
-       { day: 4, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", activity_type: "disembark" },
-     ],
+     notes: preset?.notes || "",
+     itinerary: preset?.itinerary || [],
    };
    onChange({ cruises: [...currentCruises, newCruise] });
    toast.success("Cruzeiro adicionado à cotação.");
@@ -3049,107 +3044,12 @@ export function StudioSidebarEditor({
             </Button>
           </div>
 
-          {/* Presets Rápidos com 1 Clique */}
-          <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-2">
-            <span className="text-2xs font-bold text-primary uppercase tracking-wider block">
-              Roteiros Rápidos Pré-configurados (1 Clique)
-            </span>
-            <div className="grid grid-cols-1 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  handleAddCruise({
-                    ship_name: "MSC Grandiosa",
-                    company: "MSC Cruzeiros",
-                    cabin_category: "Cabine com Varanda Vista Mar",
-                    departure_port: "Santos (São Paulo), Brasil",
-                    arrival_port: "Santos (São Paulo), Brasil",
-                    duration_nights: 3,
-                    board_basis: "Pensão Completa",
-                    notes: "Taxas portuárias, de serviço e gorjetas inclusas. Experiência Fantastica.",
-                    itinerary: [
-                      { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "18:00", notes: "Embarque no Concais e saída ao pôr do sol", activity_type: "boarding" },
-                      { day: 2, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", notes: "Dia livre curtindo as piscinas e shows a bordo", activity_type: "sea" },
-                      { day: 3, port: "Búzios, Brasil", arrival_time: "07:00", departure_time: "16:00", notes: "Desembarque de lancha na Praia dos Ossos / Rua das Pedras", activity_type: "dock" },
-                      { day: 4, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", notes: "Desembarque final pela manhã", activity_type: "disembark" },
-                    ],
-                  })
-                }
-                className="h-11 min-h-11 text-2xs justify-start rounded-lg text-left font-medium hover:bg-primary/10"
-              >
-                <Anchor className="size-3.5 text-primary mr-2 shrink-0" />
-                <span>MSC 4D/3N: Santos -&gt; Búzios -&gt; Santos</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  handleAddCruise({
-                    ship_name: "Costa Diadema",
-                    company: "Costa Cruzeiros",
-                    cabin_category: "Cabine Externa com Janela",
-                    departure_port: "Santos (São Paulo), Brasil",
-                    arrival_port: "Santos (São Paulo), Brasil",
-                    duration_nights: 4,
-                    board_basis: "Pensão Completa (All Inclusive disponível)",
-                    notes: "Estilo italiano autêntico no mar. Festas temáticas inclusas.",
-                    itinerary: [
-                      { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "17:00", notes: "Embarque e saída de Santos", activity_type: "boarding" },
-                      { day: 2, port: "Ilhabela, Brasil", arrival_time: "08:00", departure_time: "17:00", notes: "Escala em Ilhabela com praias e cachoeiras", activity_type: "dock" },
-                      { day: 3, port: "Rio de Janeiro, Brasil", arrival_time: "07:00", departure_time: "18:00", notes: "Parada no Pier Mauá, próximo ao Boulevard Olímpico", activity_type: "dock" },
-                      { day: 4, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", notes: "Navegação e relaxamento nos spas e restaurantes", activity_type: "sea" },
-                      { day: 5, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", notes: "Desembarque matutino", activity_type: "disembark" },
-                    ],
-                  })
-                }
-                className="h-11 min-h-11 text-2xs justify-start rounded-lg text-left font-medium hover:bg-primary/10"
-              >
-                <Anchor className="size-3.5 text-primary mr-2 shrink-0" />
-                <span>Costa 5D/4N: Santos -&gt; Ilhabela -&gt; Rio -&gt; Santos</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  handleAddCruise({
-                    ship_name: "MSC Seaview",
-                    company: "MSC Cruzeiros",
-                    cabin_category: "Suíte Aurea com Varanda",
-                    departure_port: "Santos (São Paulo), Brasil",
-                    arrival_port: "Santos (São Paulo), Brasil",
-                    duration_nights: 7,
-                    board_basis: "All Inclusive Premium Extra",
-                    notes: "Design inovador voltado para o mar. Pacote de bebidas e internet inclusos.",
-                    itinerary: [
-                      { day: 1, port: "Santos (São Paulo), Brasil", arrival_time: "-", departure_time: "18:00", activity_type: "boarding" },
-                      { day: 2, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", activity_type: "sea" },
-                      { day: 3, port: "Salvador, Brasil", arrival_time: "09:00", departure_time: "22:00", notes: "Passeio pelo Pelourinho e Mercado Modelo", activity_type: "dock" },
-                      { day: 4, port: "Ilhéus, Brasil", arrival_time: "08:00", departure_time: "17:00", notes: "Fazendas de cacau e centro histórico", activity_type: "dock" },
-                      { day: 5, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", activity_type: "sea" },
-                      { day: 6, port: "Búzios, Brasil", arrival_time: "08:00", departure_time: "17:00", activity_type: "dock" },
-                      { day: 7, port: "Em navegação", is_sea_day: true, arrival_time: "-", departure_time: "-", activity_type: "sea" },
-                      { day: 8, port: "Santos (São Paulo), Brasil", arrival_time: "08:00", departure_time: "-", activity_type: "disembark" },
-                    ],
-                  })
-                }
-                className="h-11 min-h-11 text-2xs justify-start rounded-lg text-left font-medium hover:bg-primary/10"
-              >
-                <Anchor className="size-3.5 text-primary mr-2 shrink-0" />
-                <span>MSC 8D/7N: Santos -&gt; Salvador -&gt; Ilhéus -&gt; Santos</span>
-              </Button>
-            </div>
-          </div>
-
           {currentCruises.length === 0 ? (
             <div className="p-4 text-center rounded-xl bg-muted/30 border border-dashed border-border/60 text-xs text-muted-foreground space-y-2">
               <Ship className="size-8 mx-auto text-muted-foreground/60" />
               <p>Nenhum cruzeiro marítimo adicionado nesta proposta.</p>
               <p className="text-2xs text-muted-foreground/80">
-                Selecione um dos modelos pré-configurados acima ou clique em &quot;Adicionar Cruzeiro&quot; para montar o itinerário na costa.
+                Clique em &quot;Adicionar Cruzeiro&quot; acima para informar navio, armadora, cabine e escalas.
               </p>
             </div>
           ) : (
@@ -3949,7 +3849,185 @@ export function StudioSidebarEditor({
          </div>
        )})
      )}
-   </div>
+    {/* Bloco 3: Ingressos, Seguros Viagem & Locação de Carros (Separados) */}
+    <div className="space-y-4 pt-3 border-t border-border/50">
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-foreground">
+            Ingressos ({Array.isArray(proposal.tickets) ? proposal.tickets.length : 0})
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              onChange({
+                tickets: [
+                  ...(Array.isArray(proposal.tickets) ? proposal.tickets : []),
+                  { id: `tkt-${Date.now()}`, title: "", venue: "", ticket_type: "", date: proposal.travel_start_date || "", included: true },
+                ],
+              })
+            }
+            className="h-11 text-xs rounded-lg gap-1"
+          >
+            <Plus className="size-3.5" /> Ingresso
+          </Button>
+        </div>
+        {(Array.isArray(proposal.tickets) ? proposal.tickets : []).map((tkt: any, idx: number) => (
+          <div key={tkt.id || idx} className="p-3 rounded-lg bg-muted/40 border border-border/40 space-y-2">
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="Nome do ingresso"
+                value={tkt.title || ""}
+                onChange={(e) =>
+                  onChange({
+                    tickets: (proposal.tickets || []).map((it: any, i: number) => (i === idx ? { ...it, title: e.target.value } : it)),
+                  })
+                }
+                className="h-11 text-xs flex-1"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Remover ingresso"
+                onClick={() =>
+                  onChange({ tickets: (proposal.tickets || []).filter((_: any, i: number) => i !== idx) })
+                }
+                className="h-11 w-11 p-0 text-destructive"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-foreground">
+            Seguros Viagem ({Array.isArray(proposal.insurances) ? proposal.insurances.length : 0})
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              onChange({
+                insurances: [
+                  ...(Array.isArray(proposal.insurances) ? proposal.insurances : []),
+                  { id: `ins-${Date.now()}`, provider: "", plan_name: "", coverage_medical: "", coverage_baggage: "", included: true },
+                ],
+              })
+            }
+            className="h-11 text-xs rounded-lg gap-1"
+          >
+            <Plus className="size-3.5" /> Seguro
+          </Button>
+        </div>
+        {(Array.isArray(proposal.insurances) ? proposal.insurances : []).map((ins: any, idx: number) => (
+          <div key={ins.id || idx} className="p-3 rounded-lg bg-muted/40 border border-border/40 space-y-2">
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="Seguradora"
+                value={ins.provider || ""}
+                onChange={(e) =>
+                  onChange({
+                    insurances: (proposal.insurances || []).map((it: any, i: number) => (i === idx ? { ...it, provider: e.target.value } : it)),
+                  })
+                }
+                className="h-11 text-xs flex-1"
+              />
+              <Input
+                placeholder="Plano"
+                value={ins.plan_name || ""}
+                onChange={(e) =>
+                  onChange({
+                    insurances: (proposal.insurances || []).map((it: any, i: number) => (i === idx ? { ...it, plan_name: e.target.value } : it)),
+                  })
+                }
+                className="h-11 text-xs flex-1"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Remover seguro"
+                onClick={() =>
+                  onChange({ insurances: (proposal.insurances || []).filter((_: any, i: number) => i !== idx) })
+                }
+                className="h-11 w-11 p-0 text-destructive"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-foreground">
+            Locação de Carros ({Array.isArray(proposal.car_rentals) ? proposal.car_rentals.length : 0})
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              onChange({
+                car_rentals: [
+                  ...(Array.isArray(proposal.car_rentals) ? proposal.car_rentals : []),
+                  { id: `car-${Date.now()}`, company: "", category: "", pickup_location: "", included: true },
+                ],
+              })
+            }
+            className="h-11 text-xs rounded-lg gap-1"
+          >
+            <Plus className="size-3.5" /> Carro
+          </Button>
+        </div>
+        {(Array.isArray(proposal.car_rentals) ? proposal.car_rentals : []).map((car: any, idx: number) => (
+          <div key={car.id || idx} className="p-3 rounded-lg bg-muted/40 border border-border/40 space-y-2">
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="Locadora"
+                value={car.company || ""}
+                onChange={(e) =>
+                  onChange({
+                    car_rentals: (proposal.car_rentals || []).map((it: any, i: number) => (i === idx ? { ...it, company: e.target.value } : it)),
+                  })
+                }
+                className="h-11 text-xs flex-1"
+              />
+              <Input
+                placeholder="Categoria / Modelo"
+                value={car.category || ""}
+                onChange={(e) =>
+                  onChange({
+                    car_rentals: (proposal.car_rentals || []).map((it: any, i: number) => (i === idx ? { ...it, category: e.target.value } : it)),
+                  })
+                }
+                className="h-11 text-xs flex-1"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Remover carro"
+                onClick={() =>
+                  onChange({ car_rentals: (proposal.car_rentals || []).filter((_: any, i: number) => i !== idx) })
+                }
+                className="h-11 w-11 p-0 text-destructive"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
  </TabsContent>
 
  {/* ── ABA 6: INCLUSÕES, EXCLUSÕES & OBSERVAÇÕES ── */}

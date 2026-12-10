@@ -62,8 +62,12 @@ export type ProposalWebPageBlockType =
   | "hotels"
   | "itinerary"
   | "transfers"
+  | "bus_segments"
   | "cruises"
   | "tours"
+  | "tickets"
+  | "insurances"
+  | "car_rentals"
   | "includes"
   | "conditions"
   | "policies"
@@ -115,6 +119,10 @@ export interface ProposalWebPolicyConfig {
   hotel_policies?: string | null;
   air_policies?: string | null;
   transfer_tour_policies?: string | null;
+  car_rental_policies?: string | null;
+  local_hotel_fees?: string | null;
+  minor_travel_policy?: string | null;
+  booking_emission_deadline?: string | null;
   agency_penalty_pct?: number | null;
   penalty_tiers?: Array<{
     label: string;
@@ -674,6 +682,11 @@ export function normalizeTransferItem<T extends Record<string, any>>(
         ? Math.round(obj.quantity)
         : 1,
     ...(typeof obj.notes === "string" && obj.notes.trim() ? { notes: obj.notes.trim() } : {}),
+    ...(typeof obj.supplier === "string" && obj.supplier.trim() ? { supplier: obj.supplier.trim() } : {}),
+    ...(typeof obj.emergency_phone === "string" && obj.emergency_phone.trim() ? { emergency_phone: obj.emergency_phone.trim() } : {}),
+    ...(typeof obj.duration === "string" && obj.duration.trim() ? { duration: obj.duration.trim() } : {}),
+    ...(typeof obj.exclusions === "string" && obj.exclusions.trim() ? { exclusions: obj.exclusions.trim() } : {}),
+    ...(typeof obj.driver_language === "string" && obj.driver_language.trim() ? { driver_language: obj.driver_language.trim() } : {}),
     image_url: typeof obj.image_url === "string" && obj.image_url.trim() ? obj.image_url.trim() : null,
     meeting_point: typeof obj.meeting_point === "string" && obj.meeting_point.trim() ? obj.meeting_point.trim() : null,
     luggage_notes: typeof obj.luggage_notes === "string" && obj.luggage_notes.trim() ? obj.luggage_notes.trim() : null,
@@ -1138,9 +1151,17 @@ export function buildDefaultWebPageConfig(proposal: {
   hotels?: any[];
   itinerary?: any[];
   transfers?: any[];
+  bus_segments?: any[];
+  cruises?: any[];
   tours?: any[];
+  tickets?: any[];
+  insurances?: any[];
+  car_rentals?: any[];
   includes?: string[];
   excludes?: string[];
+  pricing?: any;
+  policies_config?: ProposalWebPolicyConfig | null;
+  faq_items?: ProposalWebPageFaqItem[] | null;
   custom_fields?: Record<string, any>;
   options?: any[];
 }): ProposalWebPageDTO {
@@ -1150,6 +1171,25 @@ export function buildDefaultWebPageConfig(proposal: {
       ? String(proposal.custom_fields.destination_gallery_urls).split(/[\n,|]+/)
       : [],
   });
+
+  const resolvedPolicies: ProposalWebPolicyConfig | null =
+    proposal.policies_config ||
+    (proposal.custom_fields?.policies_config && typeof proposal.custom_fields.policies_config === "object"
+      ? (proposal.custom_fields.policies_config as ProposalWebPolicyConfig)
+      : null);
+
+  const hasAnyPolicy = Boolean(
+    resolvedPolicies &&
+      Object.values(resolvedPolicies).some((v) =>
+        Array.isArray(v) ? v.length > 0 : typeof v === "string" ? v.trim().length > 0 : v !== null && v !== undefined,
+      ),
+  );
+
+  const resolvedFaqItems: ProposalWebPageFaqItem[] = Array.isArray(proposal.faq_items)
+    ? proposal.faq_items.filter((f) => f && f.question && f.answer)
+    : Array.isArray(proposal.custom_fields?.faq_items)
+      ? (proposal.custom_fields.faq_items as ProposalWebPageFaqItem[]).filter((f) => f && f.question && f.answer)
+      : [];
 
   const blocks: ProposalWebPageBlock[] = [
     {
@@ -1192,10 +1232,17 @@ export function buildDefaultWebPageConfig(proposal: {
       order: 4,
     },
     {
+      id: "blk-bus-segments",
+      type: "bus_segments",
+      title: "Transporte Rodoviário",
+      visible: Array.isArray(proposal.bus_segments) && proposal.bus_segments.length > 0,
+      order: 4.2,
+    },
+    {
       id: "blk-cruises",
       type: "cruises",
       title: "Cruzeiro Marítimo & Itinerário Náutico",
-      visible: true,
+      visible: Array.isArray(proposal.cruises) && proposal.cruises.length > 0,
       order: 4.5,
     },
     {
@@ -1205,6 +1252,28 @@ export function buildDefaultWebPageConfig(proposal: {
       visible: true,
       order: 5,
       layout: "grid",
+    },
+    {
+      id: "blk-tickets",
+      type: "tickets",
+      title: "Ingressos e Atrações",
+      visible: Array.isArray(proposal.tickets) && proposal.tickets.length > 0,
+      order: 5.3,
+      layout: "grid",
+    },
+    {
+      id: "blk-insurances",
+      type: "insurances",
+      title: "Seguro Viagem",
+      visible: Array.isArray(proposal.insurances) && proposal.insurances.length > 0,
+      order: 5.6,
+    },
+    {
+      id: "blk-car-rentals",
+      type: "car_rentals",
+      title: "Locação de Veículos",
+      visible: Array.isArray(proposal.car_rentals) && proposal.car_rentals.length > 0,
+      order: 5.8,
     },
     {
       id: "blk-itinerary",
@@ -1234,6 +1303,29 @@ export function buildDefaultWebPageConfig(proposal: {
       visible: true,
       order: 9,
     },
+    ...(hasAnyPolicy
+      ? [
+          {
+            id: "blk-policies",
+            type: "policies" as ProposalWebPageBlockType,
+            title: "Políticas, Regras e Cancelamento",
+            visible: true,
+            order: 9.5,
+          },
+        ]
+      : []),
+    ...(resolvedFaqItems.length > 0
+      ? [
+          {
+            id: "blk-faq",
+            type: "faq" as ProposalWebPageBlockType,
+            title: "Perguntas Frequentes",
+            visible: true,
+            order: 9.8,
+            faq_items: resolvedFaqItems,
+          },
+        ]
+      : []),
     {
       id: "blk-simulation-disclaimer",
       type: "simulation_disclaimer",
@@ -1249,6 +1341,18 @@ export function buildDefaultWebPageConfig(proposal: {
       order: 11,
     },
   ];
+
+  const installmentsOpts: any[] = Array.isArray(proposal.pricing?.installments_options)
+    ? proposal.pricing.installments_options
+    : [];
+  const hasBoletoOpt = installmentsOpts.some((opt) => String(opt?.method || "").toLowerCase().includes("boleto"));
+  const hasCardOpt = installmentsOpts.some((opt) => {
+    const m = String(opt?.method || "").toLowerCase();
+    return m.includes("card") || m.includes("cart") || m.includes("credit");
+  });
+  const hasPixOpt =
+    Number(proposal.pricing?.pix_discount_percent || 0) > 0 ||
+    installmentsOpts.some((opt) => String(opt?.method || "").toLowerCase().includes("pix"));
 
   const cleanSubtitle = sanitizeRichTextToPlain(proposal.subtitle) || null;
   return {
@@ -1268,9 +1372,9 @@ export function buildDefaultWebPageConfig(proposal: {
     countdown_config: { enabled: false, mode: "proposal_valid_until" },
     availability_config: { enabled: false, spots_remaining: null },
     payment_display_config: {
-      show_pix: true,
-      show_card: true,
-      show_boleto: false,
+      show_pix: hasPixOpt || installmentsOpts.length === 0,
+      show_card: hasCardOpt || installmentsOpts.length === 0,
+      show_boleto: hasBoletoOpt,
       show_financing: false,
       show_installment_simulator: true,
     },
@@ -1282,6 +1386,7 @@ export function buildDefaultWebPageConfig(proposal: {
       cadastur_badge: false,
       custom_items: [],
     },
+    ...(resolvedPolicies ? { policies_config: resolvedPolicies } : {}),
     show_flight_route_map: true,
     sticky_card_enabled: true,
     ai_advisor_enabled: true,

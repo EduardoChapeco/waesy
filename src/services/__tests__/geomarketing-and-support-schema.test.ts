@@ -107,6 +107,7 @@ vi.mock("@/lib/supabase", () => ({
 }));
 
 import {
+  askViabilityAdvisor,
   buildDeterministicSwotAndBmc,
   classifyOsmPoiIsAnchor,
   deleteViabilityStudy,
@@ -235,6 +236,8 @@ describe("Schema Sync & Anti-Fake — support-tickets e geomarketing-cortex", ()
     expect(classifyOsmPoiIsAnchor("pharmacy", "turismo")).toBe(true);
     expect(classifyOsmPoiIsAnchor("bank", "varejo")).toBe(true);
     expect(classifyOsmPoiIsAnchor("school", "servicos")).toBe(true);
+    expect(classifyOsmPoiIsAnchor("school", "educacao")).toBe(false);
+    expect(classifyOsmPoiIsAnchor("pharmacy", "farmacia")).toBe(false);
   });
 
   it("filtra estudos por storeId e rehidrata blocos estratégicos salvos em simlab_synthesis", async () => {
@@ -327,9 +330,12 @@ describe("Schema Sync & Anti-Fake — support-tickets e geomarketing-cortex", ()
 
     expect(ibgeSrc).toContain("agregados/4714/periodos/2022/variaveis/93|614|6318");
     expect(ibgeSrc).toContain("agregados/5938/periodos/-1/variaveis/37");
+    expect(ibgeSrc).toContain("agregados/9509/periodos/-1/variaveis/706|367|708");
     expect(ibgeSrc).not.toContain("agregados/6579/periodos/2022/variaveis/9324");
     expect(geoSrc).not.toContain("ibge_schooling_rate_pct: 98.4");
     expect(geoSrc).not.toContain("Number(sim.ibge_population || 254785)");
+    expect(geoSrc).toContain("viability_poi_catalog");
+    expect(geoSrc).toContain("persistAdvisorTurn");
     expect(floatingSrc).not.toContain("Sparkles");
   });
 
@@ -525,4 +531,83 @@ describe("Schema Sync & Anti-Fake — support-tickets e geomarketing-cortex", ()
     expect(dedup.alreadyTracked).toBe(true);
     expect(dedup.competitorId).toBe("existing-radar-1");
   });
+
+  it("exige autenticacao em askViabilityAdvisor e gera resposta deterministica com numeros reais no fallback", async () => {
+    const payload = {
+      studyId: "study-advisor-1",
+      storeId: STORE_ID,
+      question: "Como melhorar minha conversão no ponto atual?",
+      contextSnapshot: {
+        businessName: "Excelência Tour",
+        nicheSlug: "turismo",
+        city: "São Miguel do Oeste",
+        state: "SC",
+        viabilityScore: 78,
+        verdict: "GO",
+        baseTicketCents: 45000,
+        dynamicPriceCents: 48500,
+        estimatedRentCents: 350000,
+        somMonthlyCents: 4200000,
+        breakevenOrdersPerMonth: 12,
+        ibgePopulation: 44333,
+        competitors: ["CVC Centro"],
+        anchorsCount: 5,
+      },
+    };
+
+    mockState.identity = { id: null, role: "guest" };
+    await expect((askViabilityAdvisor as any)({ data: payload })).rejects.toThrow(
+      "Autenticação obrigatória",
+    );
+
+    mockState.identity = {
+      id: USER_ID,
+      role: "owner",
+      store_id: STORE_ID,
+      memberships: [{ store_id: STORE_ID, role: "owner" }],
+    };
+
+    const res = await (askViabilityAdvisor as any)({ data: payload });
+    expect(typeof res.answer).toBe("string");
+    expect(res.answer).toContain("Excelência Tour");
+    expect(res.answer).toContain("São Miguel do Oeste/SC");
+    expect(res.answer).toContain("12 vendas/mês");
+    expect(res.answer).toContain("R$ 485.00");
+  });
+
+  it("leitura de viability_geo_cache respeita TTL expirado e retorna payload quando valido", async () => {
+    const { readGeoIntelligenceCache } = await import(
+      "@/services/mining/viability-real-miner.server"
+    );
+
+    const makeFakeSb = (row: any) => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: row, error: null }),
+          }),
+        }),
+      }),
+    });
+
+    const expired = await readGeoIntelligenceCache<{ population: number }>(
+      makeFakeSb({
+        payload: { population: 44333 },
+        fetched_at: "2025-01-01T00:00:00Z",
+        expires_at: "2025-02-01T00:00:00Z",
+      }),
+      "ibge:sc:sao_miguel_do_oeste",
+    );
+    expect(expired).toBeNull();
+
+    const valid = await readGeoIntelligenceCache<{ population: number }>(
+      makeFakeSb({
+        payload: { population: 44333 },
+        fetched_at: "2026-12-09T00:00:00Z",
+        expires_at: "2028-12-09T00:00:00Z",
+      }),
+      "ibge:sc:sao_miguel_do_oeste",
+    );
+    expect(valid?.data.population).toBe(44333);
+  }, 15000);
 });

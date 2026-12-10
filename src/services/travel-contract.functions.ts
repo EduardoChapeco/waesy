@@ -11,6 +11,7 @@ import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff } from "@/lib/server-access";
 import { generatePixBrCode } from "@/lib/pix-payload";
 import { formatMoney } from "@/lib/money";
+import { buildUnifiedTripIntelligence } from "@/lib/travel/destination-regulatory-intelligence";
 
 // ─── Tipagens Canônicas do Contrato Turístico ──────────────────────────────────
 
@@ -372,6 +373,64 @@ export const createTravelContract = createServerFn({ method: "POST" })
 	 if (!result?.success || !result.contract_id || !result.public_token) {
 	 throw new Error("A emissão do contrato não foi confirmada pelo servidor.");
 	 }
+
+	 // Injeta anexo informativo de taxas locais, escalas e vistos da proposta no contrato emitido (não-bloqueante)
+	 try {
+	   const { data: propData } = await supabase
+	     .from("travel_proposals")
+	     .select("destination, destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")
+	     .eq("id", input.proposalId)
+	     .eq("store_id", identity.store_id)
+	     .maybeSingle();
+
+	   if (propData) {
+	     const pAny = propData as any;
+	     const unified = buildUnifiedTripIntelligence({
+	       destination: [pAny.destination, pAny.destination_city, pAny.title].filter(Boolean).join(" "),
+	       flights: Array.isArray(pAny.flights) ? pAny.flights : [],
+	       paxCount: Math.max(1, (Number(pAny.adults_count) || 1) + (Number(pAny.children_count) || 0)),
+	       departureDate: pAny.travel_start_date || null,
+	       returnDate: pAny.travel_end_date || null,
+	       overrides: pAny.custom_fields?.regulatory_overrides || null,
+	       customNote: pAny.custom_fields?.regulatory_custom_note || null,
+	     });
+
+	     if (unified.contractClauseText) {
+	       const { data: contractRow } = await supabase
+	         .from("travel_contracts")
+	         .select("id, clauses")
+	         .eq("id", result.contract_id)
+	         .eq("store_id", identity.store_id)
+	         .maybeSingle();
+	       if (contractRow) {
+	         const existingClauses: ContractClauseDTO[] = Array.isArray((contractRow as any).clauses)
+	           ? (contractRow as any).clauses
+	           : [];
+	         const alreadyHasAnnex = existingClauses.some((c) => c.section === "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO");
+	         if (!alreadyHasAnnex) {
+	           const nextClauses: ContractClauseDTO[] = [
+	             ...existingClauses,
+	             {
+	               number: existingClauses.length + 1,
+	               section: "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
+	               clause_text: unified.contractClauseText,
+	               is_mandatory: true,
+	               legal_basis: "Lei nº 11.771/2008 e Dever de Informação (CDC Art. 6º, III)",
+	             },
+	           ];
+	           await supabase
+	             .from("travel_contracts")
+	             .update({ clauses: nextClauses as any })
+	             .eq("id", result.contract_id)
+	             .eq("store_id", identity.store_id);
+	         }
+	       }
+	     }
+	   }
+	 } catch (clauseErr: any) {
+	   console.warn("[createContractFromProposal] Anexo regulatório não-bloqueante:", clauseErr?.message || clauseErr);
+	 }
+
 	 return { success: true, id: result.contract_id, publicToken: result.public_token };
 	 });
 
@@ -422,6 +481,64 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 if (!result?.success || !result.contract_id || !result.public_token) {
 	 throw new Error("A emissão do contrato não foi confirmada pelo servidor.");
 	 }
+
+	 // Injeta anexo informativo de taxas locais, escalas e vistos da proposta no contrato emitido (não-bloqueante)
+	 try {
+	   const { data: propData } = await supabase
+	     .from("travel_proposals")
+	     .select("destination, destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")
+	     .eq("id", input.proposalId)
+	     .eq("store_id", identity.store_id)
+	     .maybeSingle();
+
+	   if (propData) {
+	     const pAny = propData as any;
+	     const unified = buildUnifiedTripIntelligence({
+	       destination: [pAny.destination, pAny.destination_city, pAny.title].filter(Boolean).join(" "),
+	       flights: Array.isArray(pAny.flights) ? pAny.flights : [],
+	       paxCount: Math.max(1, (Number(pAny.adults_count) || 1) + (Number(pAny.children_count) || 0)),
+	       departureDate: pAny.travel_start_date || null,
+	       returnDate: pAny.travel_end_date || null,
+	       overrides: pAny.custom_fields?.regulatory_overrides || null,
+	       customNote: pAny.custom_fields?.regulatory_custom_note || null,
+	     });
+
+	     if (unified.contractClauseText) {
+	       const { data: contractRow } = await supabase
+	         .from("travel_contracts")
+	         .select("id, clauses")
+	         .eq("id", result.contract_id)
+	         .eq("store_id", identity.store_id)
+	         .maybeSingle();
+	       if (contractRow) {
+	         const existingClauses: ContractClauseDTO[] = Array.isArray((contractRow as any).clauses)
+	           ? (contractRow as any).clauses
+	           : [];
+	         const alreadyHasAnnex = existingClauses.some((c) => c.section === "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO");
+	         if (!alreadyHasAnnex) {
+	           const nextClauses: ContractClauseDTO[] = [
+	             ...existingClauses,
+	             {
+	               number: existingClauses.length + 1,
+	               section: "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
+	               clause_text: unified.contractClauseText,
+	               is_mandatory: true,
+	               legal_basis: "Lei nº 11.771/2008 e Dever de Informação (CDC Art. 6º, III)",
+	             },
+	           ];
+	           await supabase
+	             .from("travel_contracts")
+	             .update({ clauses: nextClauses as any })
+	             .eq("id", result.contract_id)
+	             .eq("store_id", identity.store_id);
+	         }
+	       }
+	     }
+	   }
+	 } catch (clauseErr: any) {
+	   console.warn("[createContractFromProposal] Anexo regulatório não-bloqueante:", clauseErr?.message || clauseErr);
+	 }
+
 	 return { success: true, id: result.contract_id, publicToken: result.public_token };
 	 });
 

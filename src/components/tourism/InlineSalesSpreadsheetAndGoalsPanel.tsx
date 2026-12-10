@@ -302,7 +302,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
               Planilha Direta de Vendas, Over por Operadora e Regras da Agência
             </h2>
             <p className="text-xs text-muted-foreground">
-              Metas mensais somam o Faturamento Bruto confirmado no servidor. As faixas progressivas e percentuais de Over configurados por gestor calculam a premiação variável por fora da folha CLT.
+              Metas mensais somam o Faturamento Bruto confirmado no servidor. As faixas progressivas e percentuais de Over configurados por gestor calculam a premiação variável por desempenho comercial.
             </p>
           </div>
 

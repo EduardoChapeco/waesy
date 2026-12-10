@@ -62,27 +62,75 @@ CREATE POLICY "viability_reports_public_read"
   ON storage.objects
   FOR SELECT
   TO authenticated
-  USING (bucket_id = 'viability-reports');
+  USING (
+    bucket_id = 'viability-reports'
+    AND (
+      (storage.foldername(name))[1] = 'user-' || auth.uid()::text
+      OR (storage.foldername(name))[1] IN (
+        SELECT s.id::text FROM public.stores s WHERE s.owner_id = auth.uid()
+      )
+      OR (storage.foldername(name))[1] IN (
+        SELECT wm.store_id::text FROM public.workspace_members wm
+        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      )
+    )
+  );
 
 DROP POLICY IF EXISTS "viability_reports_auth_insert" ON storage.objects;
 CREATE POLICY "viability_reports_auth_insert"
   ON storage.objects
   FOR INSERT
   TO authenticated
-  WITH CHECK (bucket_id = 'viability-reports');
+  WITH CHECK (
+    bucket_id = 'viability-reports'
+    AND (
+      (storage.foldername(name))[1] = 'user-' || auth.uid()::text
+      OR (storage.foldername(name))[1] IN (
+        SELECT s.id::text FROM public.stores s WHERE s.owner_id = auth.uid()
+      )
+      OR (storage.foldername(name))[1] IN (
+        SELECT wm.store_id::text FROM public.workspace_members wm
+        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      )
+    )
+  );
 
 DROP POLICY IF EXISTS "viability_reports_auth_update" ON storage.objects;
 CREATE POLICY "viability_reports_auth_update"
   ON storage.objects
   FOR UPDATE
   TO authenticated
-  USING (bucket_id = 'viability-reports');
+  USING (
+    bucket_id = 'viability-reports'
+    AND (
+      (storage.foldername(name))[1] = 'user-' || auth.uid()::text
+      OR (storage.foldername(name))[1] IN (
+        SELECT s.id::text FROM public.stores s WHERE s.owner_id = auth.uid()
+      )
+      OR (storage.foldername(name))[1] IN (
+        SELECT wm.store_id::text FROM public.workspace_members wm
+        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      )
+    )
+  );
 
 DROP POLICY IF EXISTS "viability_reports_auth_delete" ON storage.objects;
 CREATE POLICY "viability_reports_auth_delete"
   ON storage.objects
   FOR DELETE
   TO authenticated
-  USING (bucket_id = 'viability-reports');
+  USING (
+    bucket_id = 'viability-reports'
+    AND (
+      (storage.foldername(name))[1] = 'user-' || auth.uid()::text
+      OR (storage.foldername(name))[1] IN (
+        SELECT s.id::text FROM public.stores s WHERE s.owner_id = auth.uid()
+      )
+      OR (storage.foldername(name))[1] IN (
+        SELECT wm.store_id::text FROM public.workspace_members wm
+        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      )
+    )
+  );
 
 COMMIT;

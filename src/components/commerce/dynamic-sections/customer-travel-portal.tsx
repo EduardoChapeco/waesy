@@ -35,6 +35,10 @@ export interface TravelVoucherItem {
   statusText: string;
   voucherPdfUrl?: string;
   voucherToken?: string;
+  ticketsCount?: number;
+  insurancesSummary?: string;
+  carRentalsSummary?: string;
+  busSummary?: string;
 }
 
 export interface CustomerTravelPortalProps {
@@ -206,6 +210,34 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
                         <Users className="size-4 text-primary shrink-0" />
                         <span className="truncate">{voucher.travelersText}</span>
                       </div>
+
+                      {voucher.ticketsCount && voucher.ticketsCount > 0 ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Ticket className="size-4 text-primary shrink-0" />
+                          <span>{voucher.ticketsCount} ingresso(s) vinculado(s)</span>
+                        </div>
+                      ) : null}
+
+                      {voucher.insurancesSummary ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <FileText className="size-4 text-primary shrink-0" />
+                          <span className="truncate">Seguro: {voucher.insurancesSummary}</span>
+                        </div>
+                      ) : null}
+
+                      {voucher.carRentalsSummary ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Clock className="size-4 text-primary shrink-0" />
+                          <span className="truncate">Locação: {voucher.carRentalsSummary}</span>
+                        </div>
+                      ) : null}
+
+                      {voucher.busSummary ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <ArrowRight className="size-4 text-primary shrink-0" />
+                          <span className="truncate">Rodoviário: {voucher.busSummary}</span>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
 

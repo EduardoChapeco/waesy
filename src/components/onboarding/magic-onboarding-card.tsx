@@ -56,14 +56,30 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
     setCompletedResult(null);
 
     let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let resolvedByPoll = false;
 
     try {
-      const { jobId } = await startMagicOnboardingJob({
+      const startRes = await startMagicOnboardingJob({
         data: { url: targetUrl, store_id: storeId },
       });
+      if (!startRes?.jobId) {
+        throw new Error("Não foi possível iniciar o job de importação.");
+      }
+      const { jobId } = startRes;
 
       setProgressPercent(5);
       setCurrentStageText("Conectando fontes reais e capturando prints...");
+
+      const applyCompleted = (resultData: MagicOnboardingResult, message?: string) => {
+        if (resolvedByPoll) return;
+        resolvedByPoll = true;
+        if (pollInterval) clearInterval(pollInterval);
+        setCompletedResult(resultData);
+        setProgressPercent(100);
+        setCurrentStageText("Identidade visual e catálogo prontos.");
+        toast.success(message || "Identidade visual e catálogo importados com sucesso.");
+        if (onSuccess) onSuccess(resultData);
+      };
 
       pollInterval = setInterval(async () => {
         try {
@@ -75,6 +91,15 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
           const lastLog = liveState?.logs?.[liveState.logs.length - 1];
           if (lastLog?.text) {
             setCurrentStageText(lastLog.text);
+          }
+          if (job?.status === "completed" && (job?.result as any)?.magic_result) {
+            applyCompleted((job.result as any).magic_result as MagicOnboardingResult);
+          } else if (job?.status === "failed" && !resolvedByPoll) {
+            resolvedByPoll = true;
+            if (pollInterval) clearInterval(pollInterval);
+            const failMsg = job.error_message || "Falha ao importar informações da URL.";
+            setErrorMessage(failMsg);
+            toast.error(failMsg);
           }
         } catch {
           // Ignora falha transitória de polling
@@ -89,17 +114,28 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
         },
       });
 
-      if (res.success && res.result) {
-        setCompletedResult(res.result);
-        setProgressPercent(100);
-        setCurrentStageText("Identidade visual e catálogo prontos.");
-        toast.success(res.message);
-        if (onSuccess) onSuccess(res.result);
+      if (res?.success && res.result) {
+        applyCompleted(res.result, res.message);
+      } else if (res && res.success === false) {
+        throw new Error(res.message || "Falha ao configurar as informações da loja.");
+      } else if (!resolvedByPoll) {
+        const finalJob = await getOnboardingJobStatus({ data: { jobId } }).catch(() => null);
+        if (finalJob?.status === "completed" && (finalJob?.result as any)?.magic_result) {
+          applyCompleted((finalJob.result as any).magic_result as MagicOnboardingResult);
+        } else if (finalJob?.status === "failed") {
+          throw new Error(finalJob.error_message || "Falha ao importar informações da URL.");
+        } else {
+          throw new Error(
+            "A resposta do servidor expirou durante a extração. Tente novamente ou informe a URL do site oficial."
+          );
+        }
       }
     } catch (err: any) {
-      const msg = err?.message || "Falha ao configurar as informações da loja.";
-      setErrorMessage(msg);
-      toast.error(msg);
+      if (!resolvedByPoll) {
+        const msg = err?.message || "Falha ao configurar as informações da loja.";
+        setErrorMessage(msg);
+        toast.error(msg);
+      }
     } finally {
       if (pollInterval) clearInterval(pollInterval);
       setIsProcessing(false);
@@ -222,7 +258,7 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
             </div>
             <div className="sm:col-span-2">
               <span className="font-medium text-foreground block">Bio</span>
-              <p className="line-clamp-2">{completedResult.bio}</p>
+              <p className="whitespace-pre-line break-words">{completedResult.bio}</p>
             </div>
           </div>
 

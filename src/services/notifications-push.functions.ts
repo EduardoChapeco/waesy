@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
+import { assertStoreAccess, STAFF_ROLES } from "@/lib/identity-core";
 import { getIdentity } from "./identity.functions";
 
 // ---------------------------------------------------------------------------
@@ -24,12 +25,25 @@ export const savePushSubscription = createServerFn({ method: "POST" })
       throw new Error("Não autenticado para registrar notificações.");
     }
 
+    let resolvedStoreId: string | null = null;
+    if (data.storeId) {
+      assertStoreAccess(identity as any, STAFF_ROLES, data.storeId);
+      resolvedStoreId = data.storeId;
+    } else if (identity.store_id) {
+      try {
+        assertStoreAccess(identity as any, STAFF_ROLES, identity.store_id);
+        resolvedStoreId = identity.store_id;
+      } catch {
+        resolvedStoreId = null;
+      }
+    }
+
     const { data: record, error } = await supabase
       .from("push_subscriptions")
       .upsert(
         {
           profile_id: identity.id,
-          store_id: data.storeId || identity.store_id || null,
+          store_id: resolvedStoreId,
           endpoint: data.endpoint,
           p256dh: data.p256dh,
           auth: data.auth,

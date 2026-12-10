@@ -4,6 +4,7 @@ import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { resolveVoucherThemeTokens } from "@/lib/tourism/proposal-theme-palettes";
 import type { VoucherPdfTemplateId } from "@/types/travel-vouchers";
 import { cn } from "@/lib/utils";
+import { formatBrDate as formatDateBr } from "@/lib/datetime";
 
 export interface VoucherCanvasRendererProps {
   voucher: any;
@@ -15,13 +16,6 @@ export interface VoucherCanvasRendererProps {
     brand_color?: string | null;
   } | null;
   canvasId?: string;
-}
-
-function formatDateBr(raw?: string | null): string {
-  if (!raw) return "";
-  const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
-  return String(raw).trim();
 }
 
 export function VoucherCanvasRenderer({

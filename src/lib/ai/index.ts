@@ -1,7 +1,7 @@
 /**
  * @fileoverview Canônico do domínio ai (Waesy BigTech Architecture S07).
  */
-export * from "./openrouter";
+export * from "./prompt-sanitizer";
 export * from "./prompt-shield";
 export * from "./prd-decomposer";
 export * from "./ears-validator";

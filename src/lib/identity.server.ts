@@ -558,6 +558,11 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
       null;
     const resolvedUsername = userProfile?.username || user.user_metadata?.username || null;
 
+    const resolvedDisplayName =
+      userProfile?.full_name ||
+      user.user_metadata?.full_name ||
+      user.email?.split("@")[0] ||
+      "Membro Waesy";
     const resolvedIdentity: ServerIdentity = {
       id: user.id,
       userId: user.id,
@@ -570,11 +575,8 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
       activeContext: activeContext || (activeStoreId ? "store" : "civil"),
       memberships,
       email: user.email,
-      fullName:
-        userProfile?.full_name ||
-        user.user_metadata?.full_name ||
-        user.email?.split("@")[0] ||
-        "Membro Waesy",
+      name: resolvedDisplayName,
+      fullName: resolvedDisplayName,
       avatar_url: resolvedAvatarUrl,
       avatarUrl: resolvedAvatarUrl,
       username: resolvedUsername,

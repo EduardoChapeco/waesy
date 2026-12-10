@@ -56,6 +56,16 @@ import {
   ChatQuoteCard,
 } from "./chat-commerce-card";
 import { CopilotHotOfferWorkflowCard } from "./copilot-hot-offer-workflow-card";
+import { MapLibreCanvas } from "@/components/mobility/maplibre-canvas";
+import { ArtifactChart } from "@/components/chat/artifacts/ArtifactChart";
+import {
+  InlineInteractiveMapBlock,
+  VisualBentoGridBlock,
+  PlaceSpotlightBlock,
+  InlineKpiDashboardBlock,
+  ComparisonMatrixBlock,
+  MediaGalleryBlock,
+} from "./visual-blocks";
 
 // ============================================================
 // Tipos Canônicos de Mensagem Estruturada (ia/09-chat.md & ia/13-design-conversa.md)
@@ -90,6 +100,13 @@ export type AIChatBlockType =
   | "creative_ad_preview"
   | "in_chat_simlab_verdict"
   | "hot_offer_workflow"
+  | "interactive_map"
+  | "visual_bento_grid"
+  | "place_spotlight"
+  | "kpi_dashboard"
+  | "inline_chart"
+  | "comparison_matrix"
+  | "media_gallery"
   | "widget";
 
 export interface AIChatBlock {
@@ -285,21 +302,24 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
                   </Badge>
                 )}
               </div>
+              <div className="h-44 w-full rounded-md overflow-hidden border border-border bg-muted">
+                <MapLibreCanvas
+                  markers={[
+                    {
+                      id: String(data.order_id || "order-gps"),
+                      lat,
+                      lng,
+                      title: String(data.store_name || "Entrega em rota"),
+                      category: "Entrega",
+                    },
+                  ]}
+                  selectedMarkerId={String(data.order_id || "order-gps")}
+                  center={{ lat, lng }}
+                  zoom={14}
+                />
+              </div>
               <div className="rounded-md border border-border/60 bg-background/80 p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    <Store className="size-3.5 text-primary" />
-                    <span>{data.store_name || "Loja"}</span>
-                  </span>
-                  <div className="flex-1 mx-2 h-1 rounded-full bg-primary/20 overflow-hidden">
-                    <div className="w-2/3 h-full bg-primary rounded-full" />
-                  </div>
-                  <span className="flex items-center gap-2 text-foreground font-semibold">
-                    <MapPin className="size-3.5 text-emerald-600" />
-                    <span>Você</span>
-                  </span>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-border/40 font-mono text-muted-foreground">
+                <div className="flex items-center justify-between pt-1 font-mono text-muted-foreground">
                   <span>
                     {lat.toFixed(4)}, {lng.toFixed(4)}
                   </span>
@@ -620,7 +640,7 @@ function CardCarouselBlock({
   const items: any[] = data.items || [];
 
   return (
-    <div className="w-full max-w-md space-y-2">
+    <div className="w-full space-y-2">
       {data.title && (
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           {data.title}
@@ -1128,7 +1148,7 @@ function PlacesCarouselBlock({
   }
 
   return (
-    <div className="w-full max-w-md space-y-2">
+    <div className="w-full space-y-2">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
           <Building2 className="size-3.5 text-primary" />
@@ -1139,7 +1159,7 @@ function PlacesCarouselBlock({
 
       <div className="carousel flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2">
         {items.map((place, idx) => {
-          const isOpen = place.is_open ?? true;
+          const isOpen = typeof place.is_open === "boolean" ? place.is_open : null;
           const distanceKm = typeof place.distance_km === "number" ? `${place.distance_km.toFixed(1)} km` : place.distance || null;
 
           return (
@@ -1178,17 +1198,19 @@ function PlacesCarouselBlock({
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap text-2xs">
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      "text-2xs font-semibold px-2 py-1 border",
-                      isOpen
-                        ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400"
-                        : "border-border/60 text-muted-foreground bg-muted/40"
-                    )}
-                  >
-                    {isOpen ? "Aberto Agora" : "Fechado"}
-                  </Badge>
+                  {isOpen !== null && (
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "text-2xs font-semibold px-2 py-1 border",
+                        isOpen
+                          ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400"
+                          : "border-border/60 text-muted-foreground bg-muted/40"
+                      )}
+                    >
+                      {isOpen ? "Aberto Agora" : "Fechado"}
+                    </Badge>
+                  )}
 
                   {distanceKm && (
                     <span className="flex items-center gap-1 text-muted-foreground font-mono">
@@ -2138,6 +2160,61 @@ export function StructuredMessageView({
                 }}
               />
             );
+
+          case "interactive_map":
+            return (
+              <InlineInteractiveMapBlock
+                key={index}
+                data={block.data as any}
+                onAction={handleAction as any}
+              />
+            );
+
+          case "visual_bento_grid":
+            return (
+              <VisualBentoGridBlock
+                key={index}
+                data={block.data as any}
+                onAction={handleAction as any}
+              />
+            );
+
+          case "place_spotlight":
+            return (
+              <PlaceSpotlightBlock
+                key={index}
+                data={block.data as any}
+                onAction={handleAction as any}
+              />
+            );
+
+          case "kpi_dashboard":
+            return <InlineKpiDashboardBlock key={index} data={block.data as any} />;
+
+          case "inline_chart":
+            return (
+              <ArtifactChart
+                key={index}
+                title={String(block.data?.title || "Grafico Analitico")}
+                subtitle={block.data?.subtitle ? String(block.data.subtitle) : undefined}
+                chartType={block.data?.chartType || "bar"}
+                data={Array.isArray(block.data?.data) ? block.data.data : []}
+                xKey={block.data?.xKey}
+                yKey={block.data?.yKey}
+              />
+            );
+
+          case "comparison_matrix":
+            return (
+              <ComparisonMatrixBlock
+                key={index}
+                data={block.data as any}
+                onAction={handleAction as any}
+              />
+            );
+
+          case "media_gallery":
+            return <MediaGalleryBlock key={index} data={block.data as any} />;
 
           case "widget": {
             const widgetName = String(block.data?.widget || block.data?.widgetType || "");

@@ -1,5 +1,5 @@
 // motion-reduce: safe
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   MagnifyingGlass,
@@ -39,6 +39,14 @@ import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-
 import { AppCompanyInfoTab } from "@/components/branded-app/app-company-info-tab";
 import { NewsPaywallCard } from "@/components/news/news-paywall-card";
 import { EditorialAdSlot } from "@/components/news/editorial-ad-slot";
+import { LandingHeroImmersive } from "@/components/builder/blocks/LandingHeroImmersive";
+import { LandingSplitHighlightStack } from "@/components/builder/blocks/LandingSplitHighlightStack";
+import { LandingWaveDualCards } from "@/components/builder/blocks/LandingWaveDualCards";
+import { LandingProcessTimeline } from "@/components/builder/blocks/LandingProcessTimeline";
+import { LandingPlatformTabsShowcase } from "@/components/builder/blocks/LandingPlatformTabsShowcase";
+import { LandingIntroCarouselSplit } from "@/components/builder/blocks/LandingIntroCarouselSplit";
+import { LandingChecklistIllustration } from "@/components/builder/blocks/LandingChecklistIllustration";
+import { LandingConversionBanner } from "@/components/builder/blocks/LandingConversionBanner";
 import { getBrandedAppInfiniteCatalogFn } from "@/services/branded-app.functions";
 import {
   resolveBrandedAppNicheTaxonomy,
@@ -46,20 +54,16 @@ import {
 } from "@/lib/branded-app-niche-taxonomy";
 import {
   isBlockedGlobalWaesyUrl,
-  isBrandedAppSafeOmniBlock,
+  isVideoMediaUrl,
   sanitizeBrandedAppHref,
 } from "@/lib/branded-app-links";
 import { BrandedAppScopeProvider } from "@/lib/branded-app-scope-context";
 import {
-  getSiteBlockByIdStrict,
-  resolveCanonicalBlockId,
-} from "@/components/builder/registry";
-
-const OmniPageRenderer = lazy(() =>
-  import("@/components/builder/OmniPageRenderer").then((m) => ({
-    default: m.OmniPageRenderer,
-  })),
-);
+  getBrandedAppSectionMeta,
+  isBrandedAppSectionVisibleNow,
+} from "@/lib/branded-app-sections-registry";
+import { renderNativeAppSectionView } from "@/components/branded-app/native-section-views";
+import { BlocksLayoutWrapper } from "@/components/branded-app/renderers/BlocksLayoutWrapper";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { formatMoney } from "@/lib/money";
@@ -77,6 +81,7 @@ export interface AppSectionsRendererProps {
   isHomeTab?: boolean;
   activeCity?: string | null;
   isPreview?: boolean;
+  builderMode?: boolean;
   selectedSectionId?: string | null;
   activeTourismChannel?: string;
   onTourismChannelChange?: (ch: string) => void;
@@ -100,11 +105,6 @@ export interface AppSectionsRendererProps {
   isFieldRep?: boolean;
   onOpenDirectChat?: () => void;
   onEscalateToStoreChat?: () => void;
-}
-
-function isVideoMediaUrl(url?: string | null): boolean {
-  if (!url) return false;
-  return /\.(mp4|webm|mov)(\?|$)/i.test(url.trim());
 }
 
 function resolveSectionProducts(
@@ -1375,6 +1375,7 @@ export function AppSectionsRenderer({
   isHomeTab = false,
   activeCity,
   isPreview = false,
+  builderMode = false,
   selectedSectionId = null,
   activeTourismChannel = "pacotes",
   onTourismChannelChange,
@@ -1422,27 +1423,12 @@ export function AppSectionsRenderer({
           if (!s.is_active) return false;
           const tabMatch = s.tab_id === activeTabId || (effectiveHomeTab && !s.tab_id);
           if (!tabMatch) return false;
+          if (!isPreview && !isBrandedAppSectionVisibleNow(s)) return false;
           return doesSectionMatchCity(s.city_filter, activeCity);
         })
         .sort((a, b) => a.section_order - b.section_order),
-    [sections, activeTabId, effectiveHomeTab, activeCity],
+    [sections, activeTabId, effectiveHomeTab, activeCity, isPreview],
   );
-
-  const attachedHomeOmniDoc = useMemo(() => {
-    if (!effectiveHomeTab || !bundle.appConfig?.omni_page_id) return null;
-    const alreadyInSections = visibleSections.some(
-      (s) =>
-        s.section_type === "omni_document" &&
-        (s.source_id === bundle.appConfig.omni_page_id ||
-          s.config?.omni_document_id === bundle.appConfig.omni_page_id),
-    );
-    if (alreadyInSections) return null;
-    return (
-      (bundle.omniDocuments || []).find(
-        (doc) => doc.id === bundle.appConfig.omni_page_id && Boolean(doc.snapshot),
-      ) || null
-    );
-  }, [effectiveHomeTab, bundle.appConfig?.omni_page_id, bundle.omniDocuments, visibleSections]);
 
   const scopeValue = useMemo(
     () => ({
@@ -1495,12 +1481,12 @@ export function AppSectionsRenderer({
     ],
   );
 
-  if (visibleSections.length === 0 && !attachedHomeOmniDoc) {
+  if (visibleSections.length === 0) {
     return (
       <BrandedAppScopeProvider value={scopeValue}>
         <EmptyState
           title="Nenhuma seção ativa nesta aba"
-          description="As seções configuradas para esta página aparecerão aqui automaticamente."
+          description="Adicione seções ou aplique um template na biblioteca para montar esta tela."
         />
       </BrandedAppScopeProvider>
     );
@@ -1508,34 +1494,22 @@ export function AppSectionsRenderer({
 
   return (
     <BrandedAppScopeProvider value={scopeValue}>
-      <div className="space-y-8">
-        {attachedHomeOmniDoc?.snapshot && (
-          <section aria-label={attachedHomeOmniDoc.title} className="space-y-3">
-            <Suspense fallback={<Skeleton className="h-48 w-full rounded-2xl" />}>
-              <OmniPageRenderer
-                document={attachedHomeOmniDoc.snapshot as any}
-                isBrandedApp
-                embedded
-                storeData={bundle.store}
-                stores={[bundle.store]}
-                products={bundle.products}
-                categories={bundle.categories}
-                collections={bundle.collections}
-                classifieds={bundle.classifieds}
-                posts={bundle.posts}
-                flyers={bundle.flyers}
-                events={bundle.events}
-                jobs={bundle.jobs}
-                banners={bundle.banners}
-                reviews={bundle.reviews}
-                activeCity={activeCity}
-              />
-            </Suspense>
-          </section>
-        )}
-
+      <div className="space-y-6">
       {visibleSections.map((section) => {
         const renderedSection = (() => {
+        // 0. Seções 100% nativas do catálogo expandido (Heros, Dock, Bento, Turismo, Serviços, FAQ, Social)
+        const nativeView = renderNativeAppSectionView({
+          section,
+          bundle,
+          onOpenQuote,
+          onNavigateTab,
+          onOpenDirectChat,
+          onBookService,
+        });
+        if (nativeView !== null) {
+          return nativeView;
+        }
+
         // 1. Turismo: Dock Estilo CVC
         if (section.section_type === "tourism_cvc_dock") {
           return (
@@ -2180,133 +2154,6 @@ export function AppSectionsRenderer({
           );
         }
 
-        // 10.5 Bloco ou Página Completa do Omni-Builder Híbrido
-        if (section.section_type === "omni_document") {
-          const targetDocId = String(
-            section.source_id || section.config?.omni_document_id || bundle.appConfig?.omni_page_id || "",
-          ).trim();
-          const matchedDoc = (bundle.omniDocuments || []).find(
-            (doc) => (targetDocId ? doc.id === targetDocId || doc.slug === targetDocId : true) && doc.snapshot,
-          );
-          if (!matchedDoc?.snapshot) return null;
-          return (
-            <section key={section.id} aria-label={section.title || matchedDoc.title} className="space-y-3">
-              {section.title && (
-                <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                  {section.title}
-                </h2>
-              )}
-              <Suspense fallback={<Skeleton className="h-48 w-full rounded-2xl" />}>
-                <OmniPageRenderer
-                  document={matchedDoc.snapshot as any}
-                  isBrandedApp
-                  embedded
-                  storeData={bundle.store}
-                  stores={[bundle.store]}
-                  products={bundle.products}
-                  categories={bundle.categories}
-                  collections={bundle.collections}
-                  classifieds={bundle.classifieds}
-                  posts={bundle.posts}
-                  flyers={bundle.flyers}
-                  events={bundle.events}
-                  jobs={bundle.jobs}
-                  banners={bundle.banners}
-                  reviews={bundle.reviews}
-                  activeCity={activeCity}
-                />
-              </Suspense>
-            </section>
-          );
-        }
-
-        if (section.section_type === "omni_block") {
-          const blockType = String(section.config?.omni_block_id || section.source_id || "").trim();
-          if (!blockType) return null;
-          const canonicalBlockId = resolveCanonicalBlockId(blockType);
-          const omniConfig =
-            section.config?.omni_props && typeof section.config.omni_props === "object"
-              ? (section.config.omni_props as Record<string, any>)
-              : {};
-          if (!isBrandedAppSafeOmniBlock(canonicalBlockId, omniConfig)) {
-            return null;
-          }
-          const blockDef = getSiteBlockByIdStrict(canonicalBlockId);
-          if (!blockDef) {
-            return null;
-          }
-          const omniStyling =
-            section.config?.omni_styling && typeof section.config.omni_styling === "object"
-              ? (section.config.omni_styling as Record<string, any>)
-              : {};
-          const omniDataBinding =
-            section.config?.omni_data_binding && typeof section.config.omni_data_binding === "object"
-              ? (section.config.omni_data_binding as Record<string, any>)
-              : undefined;
-          const omniAnchorId =
-            typeof section.config?.omni_anchor_id === "string" && section.config.omni_anchor_id.trim()
-              ? section.config.omni_anchor_id.trim()
-              : undefined;
-          const omniSubstate =
-            typeof section.config?.omni_substate === "string" && section.config.omni_substate.trim()
-              ? section.config.omni_substate.trim()
-              : undefined;
-          const singleBlockDoc = {
-            id: `section-omni-${section.id}`,
-            store_id: bundle.store.id,
-            slug: `section-${section.id}`,
-            title: section.title || blockDef.name || bundle.store.name,
-            document_type: "general",
-            blocks: [
-              {
-                id: `block-${section.id}`,
-                type: canonicalBlockId,
-                config: omniConfig,
-                props: omniConfig,
-                styling: omniStyling,
-                ...(omniDataBinding ? { dataBinding: omniDataBinding } : {}),
-                ...(omniAnchorId ? { sectionAnchorId: omniAnchorId } : {}),
-                ...(omniSubstate ? { activeSubstate: omniSubstate } : {}),
-              },
-            ],
-          };
-          return (
-            <section
-              key={section.id}
-              id={omniAnchorId}
-              data-omni-block-type={canonicalBlockId}
-              aria-label={section.title || blockDef.name || "Bloco interativo"}
-              className="space-y-3"
-            >
-              {section.title && section.config?.showSectionTitle !== false && (
-                <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                  {section.title}
-                </h2>
-              )}
-              <Suspense fallback={<Skeleton className="h-40 w-full rounded-2xl" />}>
-                <OmniPageRenderer
-                  document={singleBlockDoc as any}
-                  isBrandedApp
-                  embedded
-                  storeData={bundle.store}
-                  stores={[bundle.store]}
-                  products={bundle.products}
-                  categories={bundle.categories}
-                  collections={bundle.collections}
-                  classifieds={bundle.classifieds}
-                  posts={bundle.posts}
-                  flyers={bundle.flyers}
-                  events={bundle.events}
-                  jobs={bundle.jobs}
-                  banners={bundle.banners}
-                  reviews={bundle.reviews}
-                  activeCity={activeCity}
-                />
-              </Suspense>
-            </section>
-          );
-        }
-
         // 10.6 Mural de Vagas da Empresa dentro do App
         if (section.section_type === "jobs_board") {
           const jobs = (bundle.jobs || []).slice(0, section.items_limit || 12);
@@ -2679,8 +2526,180 @@ export function AppSectionsRenderer({
           );
         }
 
+        // 10.8B Blocos Canônicos de Landing Page (ML + Weasy Clean, 100% Bidirecionais)
+        if (section.section_type === "landing_hero_immersive") {
+          return (
+            <LandingHeroImmersive
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                variant: section.config?.variant === "rounded_card" ? "rounded_card" : "full_bleed_wave",
+                logoUrl: section.config?.logoUrl || bundle.store.logo_url || "",
+                brandName: section.config?.brandName || bundle.store.name,
+                badgeText: section.config?.badgeText || "",
+                title: section.config?.title || section.title || bundle.store.name,
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                desktopImageUrl: section.config?.desktopImageUrl || "",
+                mobileImageUrl: section.config?.mobileImageUrl || "",
+                videoUrl: section.config?.videoUrl || "",
+                primaryCtaLabel: section.config?.primaryCtaLabel || "Explorar",
+                primaryCtaHref: section.config?.primaryCtaHref || "#catalogo",
+                secondaryCtaLabel: section.config?.secondaryCtaLabel || "",
+                secondaryCtaHref: section.config?.secondaryCtaHref || "",
+                topActionLabel: section.config?.topActionLabel || "",
+                topActionHref: section.config?.topActionHref || "",
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_split_highlight_stack") {
+          return (
+            <LandingSplitHighlightStack
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                title: section.config?.title || section.title || "Como funciona?",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                highlightTitle: section.config?.highlightTitle || section.title || "Destaque",
+                highlightImageUrl: section.config?.highlightImageUrl || "",
+                highlightTone: section.config?.highlightTone || "accent",
+                items: Array.isArray(section.config?.items) ? section.config.items : [],
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_wave_dual_cards") {
+          return (
+            <LandingWaveDualCards
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                surfaceTone: section.config?.surfaceTone || "dark",
+                waveEnabled: section.config?.waveEnabled !== false,
+                title: section.config?.title || section.title || "",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                cards: Array.isArray(section.config?.cards) ? section.config.cards : [],
+                ctaLabel: section.config?.ctaLabel || "",
+                ctaHref: section.config?.ctaHref || "",
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_process_timeline") {
+          return (
+            <LandingProcessTimeline
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                title: section.config?.title || section.title || "Como funciona",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                steps: Array.isArray(section.config?.steps) ? section.config.steps : [],
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_platform_tabs") {
+          return (
+            <LandingPlatformTabsShowcase
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                surfaceTone: section.config?.surfaceTone || "dark",
+                title: section.config?.title || section.title || "Recursos",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                tabs: Array.isArray(section.config?.tabs) ? section.config.tabs : [],
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_intro_carousel") {
+          return (
+            <LandingIntroCarouselSplit
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                layout: section.config?.layout || "sticky_left",
+                title: section.config?.title || section.title || "",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                ctaLabel: section.config?.ctaLabel || "",
+                ctaHref: section.config?.ctaHref || "",
+                slides: Array.isArray(section.config?.slides) ? section.config.slides : [],
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_checklist_illustration") {
+          return (
+            <LandingChecklistIllustration
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                title: section.config?.title || section.title || "Requisitos",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                items: Array.isArray(section.config?.items) ? section.config.items : [],
+                ctaLabel: section.config?.ctaLabel || "",
+                ctaHref: section.config?.ctaHref || "",
+                disclaimerText: section.config?.disclaimerText || "",
+                illustrationUrl: section.config?.illustrationUrl || "",
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "landing_conversion_banner") {
+          return (
+            <LandingConversionBanner
+              key={section.id}
+              id={`app-section-${section.id}`}
+              data={{
+                variant: section.config?.variant || "brand_notch",
+                badgeText: section.config?.badgeText || "",
+                title: section.config?.title || section.title || "Comece agora",
+                subtitle: section.config?.subtitle || section.subtitle || "",
+                primaryCtaLabel: section.config?.primaryCtaLabel || "Começar agora",
+                primaryCtaHref: section.config?.primaryCtaHref || "#contato",
+                secondaryCtaLabel: section.config?.secondaryCtaLabel || "",
+                secondaryCtaHref: section.config?.secondaryCtaHref || "",
+              }}
+            />
+          );
+        }
+
+        // 10.9 Vitrine de Classificados / Imóveis / Veículos da Loja
+        if (section.section_type === "classifieds_rail") {
+          const classifiedsList = (bundle.classifieds || []).slice(0, section.items_limit || 12);
+          if (classifiedsList.length === 0) return null;
+          return (
+            <section key={section.id} aria-label={section.title || "Classificados"} className="space-y-3">
+              {section.layout_mode !== "carousel" && section.title && (
+                <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                  {section.title}
+                </h2>
+              )}
+              {renderItemsCollection(
+                classifiedsList,
+                section.layout_mode,
+                (item) => (
+                  <ClassifiedPortfolioCard
+                    item={item}
+                    onInspect={onInspectClassifiedItem}
+                  />
+                ),
+                section.layout_mode === "carousel" ? section.title : null,
+              )}
+            </section>
+          );
+        }
+
         // 11. Trilhos e Grades de Pacotes Turísticos, Cardápio Delivery ou Produtos por Categoria/Coleção
         const isTourismSource =
+          section.section_type === "tourism_destinations_carousel" ||
           section.source_type === "tourism" ||
           taxonomy.templateId === "tourism_cvc";
 
@@ -2716,7 +2735,11 @@ export function AppSectionsRenderer({
         }
 
         const sectionProducts = resolveSectionProducts(section, bundle);
-        if (section.section_type === "delivery_menu") {
+        if (
+          section.section_type === "delivery_menu" ||
+          section.section_type === "food_menu_tabs" ||
+          section.section_type === "food_menu_streamlined"
+        ) {
           if (sectionProducts.length === 0) {
             return (
               <section key={section.id} className="space-y-3">
@@ -2779,64 +2802,19 @@ export function AppSectionsRenderer({
           </section>
         );
         })();
-        const isBlockedOrUnknownOmniBlock = (() => {
-          if (section.section_type !== "omni_block") return false;
-          const rawBlockType = String(section.config?.omni_block_id || section.source_id || "").trim();
-          if (!rawBlockType) return false;
-          const canonicalId = resolveCanonicalBlockId(rawBlockType);
-          const omniCfg =
-            section.config?.omni_props && typeof section.config.omni_props === "object"
-              ? (section.config.omni_props as Record<string, any>)
-              : {};
-          return !isBrandedAppSafeOmniBlock(canonicalId, omniCfg) || !getSiteBlockByIdStrict(canonicalId);
-        })();
-
-        const resolvedPreviewSection =
-          renderedSection ||
-          (isPreview && !isBlockedOrUnknownOmniBlock ? (
-            <section
-              data-preview-empty-section="true"
-              data-section-type={section.section_type}
-              aria-label={section.title || "Seção configurada"}
-              className="rounded-xl border border-dashed border-border bg-muted/30 p-4 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h2 className="text-sm font-bold text-foreground break-words">
-                  {section.title || "Seção configurada"}
-                </h2>
-                <Badge variant="outline" className="text-xs">
-                  Aguardando dados
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Seção ativa no editor. No aplicativo público, ela aparece automaticamente assim que houver conteúdo cadastrado nesta categoria.
-              </p>
-            </section>
-          ) : null);
-
-        if (!resolvedPreviewSection) return null;
-        const isSelectedInPreview = isPreview && selectedSectionId === section.id;
+        const sectionMeta = getBrandedAppSectionMeta(section.section_type);
+        const isSelectedInPreview = isPreview && builderMode && selectedSectionId === section.id;
         return (
-          <div
+          <BlocksLayoutWrapper
             key={section.id}
-            data-section-id={section.id}
-            data-preview-selected={isSelectedInPreview ? "true" : undefined}
-            className={cn(
-              isPreview && "relative cursor-pointer transition-colors",
-              isSelectedInPreview
-                ? "outline-2 outline-offset-4 outline-primary rounded-xl"
-                : isPreview
-                  ? "hover:outline-1 hover:outline-offset-2 hover:outline-primary/40 rounded-xl"
-                  : undefined,
-            )}
+            section={section}
+            sectionMeta={sectionMeta}
+            isPreview={isPreview}
+            builderMode={builderMode}
+            isSelectedInPreview={isSelectedInPreview}
           >
-            {isSelectedInPreview && (
-              <span className="pointer-events-none absolute -top-3 right-3 z-10 px-2 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold">
-                Editando
-              </span>
-            )}
-            {resolvedPreviewSection}
-          </div>
+            {renderedSection}
+          </BlocksLayoutWrapper>
         );
       })}
       </div>

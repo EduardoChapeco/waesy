@@ -216,7 +216,7 @@ export function BookingDossierModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl max-h-screen overflow-y-auto p-4 sm:p-6 rounded-lg bg-card border border-border">
+      <DialogContent className="max-w-2xl max-h-dvh overflow-y-auto p-4 sm:p-6 rounded-lg bg-card border border-border">
         <DialogHeader className="space-y-1 text-left pb-3 border-b border-border/40">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-mono text-muted-foreground">

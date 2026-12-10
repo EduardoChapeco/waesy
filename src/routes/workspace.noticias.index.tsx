@@ -424,7 +424,7 @@ function WorkspaceNoticiasIndexPage() {
 
       {/* Abas Principais */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-6 h-auto sm:h-11 w-full max-w-4xl p-1 bg-muted/40 rounded-lg gap-1">
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start h-auto min-h-11 w-full max-w-4xl p-1 bg-muted/40 rounded-lg gap-1">
           <TabsTrigger value="materias" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Newspaper className="size-4 shrink-0" />
             <span className="truncate">Matérias ({articles.length})</span>

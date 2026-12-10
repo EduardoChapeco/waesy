@@ -107,7 +107,7 @@ export function SocialStudioModal({
             <Tabs value={aspectRatio} onValueChange={(v) => {
               if (v === "9:16" || v === "1:1" || v === "16:9") setAspectRatio(v);
             }} className="w-full mb-4">
-              <TabsList className="grid grid-cols-1 sm:grid-cols-3 w-full max-w-xs mx-auto h-11">
+              <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full max-w-xs mx-auto h-auto min-h-11 p-1 gap-1">
                 <TabsTrigger value="9:16" className="text-xs h-9">Story (9:16)</TabsTrigger>
                 <TabsTrigger value="1:1" className="text-xs h-9">Feed (1:1)</TabsTrigger>
                 <TabsTrigger value="16:9" className="text-xs h-9">Banner (16:9)</TabsTrigger>

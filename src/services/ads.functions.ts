@@ -149,9 +149,36 @@ export const getStoreAdTargets = createServerFn({ method: "GET" }).handler(async
    throw new Error("Não foi possível carregar o catálogo ou os dados da loja para anúncios.");
  }
 
+ const { buildCompanyAiContext } = await import("./company-ai-context.server");
+ const unifiedCtx = await buildCompanyAiContext({
+   storeId: identity.store_id!,
+   includeIbge: false,
+   includeRegionalCompetitors: false,
+   includeStrategicMemory: false,
+   includeCatalog: true,
+ }).catch(() => null);
+
+ const offerings =
+   unifiedCtx && unifiedCtx.offerings.length > 0
+     ? unifiedCtx.offerings.map((o) => ({
+         id: o.id,
+         title: o.title,
+         price_cents: o.priceCents ?? 0,
+         item_type: o.entityType,
+         entity_label: o.entityLabel,
+       }))
+     : (products || []).map((p: any) => ({
+         id: p.id,
+         title: p.title,
+         price_cents: p.price_cents ?? 0,
+         item_type: "product" as const,
+         entity_label: "Produto",
+       }));
+
  return {
     storeId: identity.store_id,
     products: products || [],
+    offerings,
     storePhone: store?.phone || null,
     storeSlug: store?.slug || "",
     storeName: store?.name || "",
@@ -1859,7 +1886,9 @@ export function parseAiAdCreative(rawText: string) {
 export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      itemType: z.enum(["product", "classified"]).default("product"),
+      itemType: z
+        .enum(["product", "classified", "booking_service", "tourism_experience", "event"])
+        .default("product"),
       itemId: z.string().uuid(),
       platform: z.enum(["meta_instagram", "meta_facebook", "google_search", "waesy_vitrine"]).default("meta_instagram"),
     })
@@ -1906,6 +1935,51 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
       const mediaArr = (prod as any).product_media || [];
       imageUrl = mediaArr[0]?.url || "";
       destinationUrl = `https://usewaesy.pages.dev/loja/${storeSlug}/produto/${prod.id}?utm_source=${data.platform}&utm_medium=cpc`;
+    } else if (data.itemType === "booking_service") {
+      const { data: srv, error: srvError } = await supabase
+        .from("booking_services")
+        .select("id, title, description, price_cents, image_url")
+        .eq("id", data.itemId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (srvError || !srv) {
+        throw new Error("O serviço não existe ou não pertence a esta loja.");
+      }
+      title = srv.title;
+      description = srv.description || "";
+      priceCents = Number(srv.price_cents || 0);
+      imageUrl = srv.image_url || "";
+      destinationUrl = `https://usewaesy.pages.dev/loja/${storeSlug}?utm_source=${data.platform}&utm_medium=cpc`;
+    } else if (data.itemType === "tourism_experience") {
+      const { data: exp, error: expError } = await supabase
+        .from("tourism_experiences")
+        .select("id, title, description, destination, price_cents, cover_image_url, image_url")
+        .eq("id", data.itemId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (expError || !exp) {
+        throw new Error("O pacote/roteiro não existe ou não pertence a esta loja.");
+      }
+      title = exp.title;
+      description = exp.description || (exp.destination ? `Destino: ${exp.destination}` : "");
+      priceCents = Number(exp.price_cents || 0);
+      imageUrl = exp.cover_image_url || exp.image_url || "";
+      destinationUrl = `https://usewaesy.pages.dev/turismo/${exp.id}?utm_source=${data.platform}&utm_medium=cpc`;
+    } else if (data.itemType === "event") {
+      const { data: ev, error: evError } = await supabase
+        .from("events")
+        .select("id, title, description, cover_image_url")
+        .eq("id", data.itemId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (evError || !ev) {
+        throw new Error("O evento não existe ou não pertence a esta loja.");
+      }
+      title = ev.title;
+      description = ev.description || "";
+      priceCents = 0;
+      imageUrl = (ev as any).cover_image_url || "";
+      destinationUrl = `https://usewaesy.pages.dev/eventos/${ev.id}?utm_source=${data.platform}&utm_medium=cpc`;
     } else {
       const { data: classified, error: classifiedError } = await supabase
         .from("classifieds")

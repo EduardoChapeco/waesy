@@ -442,8 +442,8 @@ export interface AiQualityDashboardDTO {
 }
 
 export async function getAiQualityDashboardLogic(): Promise<AiQualityDashboardDTO> {
+  await requireAdmin();
   try {
-    await requireAdmin();
     const supabase = getServerClient();
 
     const { data: dbMetrics, error } = await supabase

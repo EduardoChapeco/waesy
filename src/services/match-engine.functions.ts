@@ -3,12 +3,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireRole } from "@/lib/auth-guards.server";
 import { getServerIdentity } from "@/lib/identity.server";
-
-function throwIfQueryFailed(error: { message?: string } | null, message: string): void {
-  if (error) {
-    throw new Error(error.message ? `${message}: ${error.message}` : message);
-  }
-}
+import { throwIfQueryFailed } from "@/lib/supabase-errors";
 
 // ==============================================================================
 // TIPOS E SCHEMAS CANÔNICOS DE OMNIMATCH / MATCHTRAVEL

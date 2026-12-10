@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { FileAttachmentUpload } from '@/components/ui/file-attachment-upload';
 import { toast } from 'sonner';
 import { getDepartureWithChecklist, updateDepartureDetails, toggleChecklistItem, addChecklistItem, deleteChecklistItem, uploadBoardingDocument, deleteBoardingDocument, deleteDepartureCard, AIRLINE_CHECKIN_LINKS, type DepartureWithChecklist, type ChecklistItem, type BoardingDocument, type ChecklistCategory, type DocumentType } from '@/services/travel-departures.functions';
@@ -80,6 +81,11 @@ export function CardDetailPanel({
   const [flightNumber, setFlightNumber] = useState('');
   const [hotelName, setHotelName] = useState('');
   const [notes, setNotes] = useState('');
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'departure'; label: string }
+    | { kind: 'document'; docId: string }
+    | null
+  >(null);
 
   const { data: departure, isLoading } = useQuery<DepartureWithChecklist | null>({
     queryKey: ['departure-detail', departureId],
@@ -260,6 +266,7 @@ export function CardDetailPanel({
   };
 
   return (
+    <>
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         side="right"
@@ -348,11 +355,9 @@ export function CardDetailPanel({
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => {
-                      if (window.confirm(`Tem certeza que deseja excluir o cartão de embarque de ${departure.client_name}?`)) {
-                        deleteDepartureMutation.mutate();
-                      }
-                    }}
+                    onClick={() =>
+                      setConfirmAction({ kind: 'departure', label: departure.client_name || 'este passageiro' })
+                    }
                     disabled={deleteDepartureMutation.isPending}
                     className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                     title="Excluir embarque"
@@ -515,11 +520,7 @@ export function CardDetailPanel({
                           <Button
                             size="icon"
                             variant="ghost"
-                            onClick={() => {
-                              if (window.confirm('Deseja excluir este documento?')) {
-                                deleteDocMutation.mutate(doc.id);
-                              }
-                            }}
+                            onClick={() => setConfirmAction({ kind: 'document', docId: doc.id })}
                             disabled={deleteDocMutation.isPending}
                             className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
                             title="Excluir documento"
@@ -724,5 +725,45 @@ export function CardDetailPanel({
         )}
       </SheetContent>
     </Sheet>
+
+    <AlertDialog open={Boolean(confirmAction)} onOpenChange={(isOpen) => { if (!isOpen) setConfirmAction(null); }}>
+      <AlertDialogContent className="max-w-md rounded-lg p-6 border-border">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="text-base font-bold">
+            {confirmAction?.kind === 'departure' ? 'Excluir cartão de embarque?' : 'Excluir documento?'}
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+            {confirmAction?.kind === 'departure'
+              ? `Tem certeza que deseja excluir o cartão de embarque de ${confirmAction.label}?`
+              : 'Este arquivo será removido permanentemente do dossiê de embarque.'}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-4 gap-2">
+          <AlertDialogCancel
+            disabled={deleteDepartureMutation.isPending || deleteDocMutation.isPending}
+            className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold"
+          >
+            Cancelar
+          </AlertDialogCancel>
+          <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com anel de foco teclado nativo" expiry:"2027-12-31" */
+            onClick={(e) => {
+              e.preventDefault();
+              if (!confirmAction) return;
+              if (confirmAction.kind === 'departure') {
+                deleteDepartureMutation.mutate();
+              } else {
+                deleteDocMutation.mutate(confirmAction.docId);
+              }
+              setConfirmAction(null);
+            }}
+            disabled={deleteDepartureMutation.isPending || deleteDocMutation.isPending}
+            className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          >
+            {(deleteDepartureMutation.isPending || deleteDocMutation.isPending) ? 'Excluindo...' : 'Confirmar Exclusão'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }

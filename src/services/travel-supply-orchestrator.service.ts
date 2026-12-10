@@ -5,7 +5,12 @@
  */
 
 import { getServerClient } from "@/lib/supabase";
-import { calculateNormalizedPricing, resolveSupplierChannelMarkup, type TravelSalesChannel } from "@/lib/travel-pricing";
+import {
+  calculateNormalizedPricing,
+  detectApiOfferPricingMode,
+  resolveSupplierChannelMarkup,
+  type TravelSalesChannel,
+} from "@/lib/travel-pricing";
 import { loadSupplierMarkupPolicyForStore } from "./travel-suppliers.functions";
 import {
   searchWoobaFlights,
@@ -212,10 +217,20 @@ export async function executeMultiProviderSearch(
             }
             const dailyCents = Math.round(dailyAmountBrl * 100);
             const totalCents = Math.round(totalAmountBrl * 100);
+            const detectedCar = detectApiOfferPricingMode({
+              grossTotalCents: totalCents,
+              commissionPercent: Number((car as any).commissionPercent || 0),
+              supplierPolicy,
+              channel: pricingChannel,
+              fallbackMarkupPercent: Number(provider.default_markup_percent ?? 0),
+            });
             const pricing = calculateNormalizedPricing({
-              netAmountCents: totalCents,
-              agencyMarkupPercent: markupPct,
-              farePricingMode,
+              netAmountCents: detectedCar.netAmountCents,
+              agencyMarkupPercent: detectedCar.effectiveMarkupPercent,
+              farePricingMode: detectedCar.farePricingMode,
+              embeddedCommissionPct: detectedCar.embeddedCommissionPct,
+              embeddedCommissionCents: detectedCar.embeddedCommissionCents,
+              pricingSource: detectedCar.pricingSource,
             });
             offers.push({
               offer_id: `${providerTag}_car_${car.id}`,
@@ -259,10 +274,20 @@ export async function executeMultiProviderSearch(
               continue;
             }
             const netCents = Math.round(netAmount * 100);
+            const detectedFlt = detectApiOfferPricingMode({
+              grossTotalCents: netCents,
+              commissionPercent: Number((f as any).commissionPercent || 0),
+              supplierPolicy,
+              channel: pricingChannel,
+              fallbackMarkupPercent: Number(provider.default_markup_percent ?? 0),
+            });
             const pricing = calculateNormalizedPricing({
-              netAmountCents: netCents,
-              agencyMarkupPercent: markupPct,
-              farePricingMode,
+              netAmountCents: detectedFlt.netAmountCents,
+              agencyMarkupPercent: detectedFlt.effectiveMarkupPercent,
+              farePricingMode: detectedFlt.farePricingMode,
+              embeddedCommissionPct: detectedFlt.embeddedCommissionPct,
+              embeddedCommissionCents: detectedFlt.embeddedCommissionCents,
+              pricingSource: detectedFlt.pricingSource,
             });
             offers.push({
               offer_id: `${providerTag}_flt_${flightNumber}`,
@@ -305,10 +330,20 @@ export async function executeMultiProviderSearch(
               continue;
             }
             const netCents = Math.round(netAmount * 100);
+            const detectedHtl = detectApiOfferPricingMode({
+              grossTotalCents: netCents,
+              commissionPercent: Number((h as any).commissionPercent || 0),
+              supplierPolicy,
+              channel: pricingChannel,
+              fallbackMarkupPercent: Number(provider.default_markup_percent ?? 0),
+            });
             const pricing = calculateNormalizedPricing({
-              netAmountCents: netCents,
-              agencyMarkupPercent: markupPct,
-              farePricingMode,
+              netAmountCents: detectedHtl.netAmountCents,
+              agencyMarkupPercent: detectedHtl.effectiveMarkupPercent,
+              farePricingMode: detectedHtl.farePricingMode,
+              embeddedCommissionPct: detectedHtl.embeddedCommissionPct,
+              embeddedCommissionCents: detectedHtl.embeddedCommissionCents,
+              pricingSource: detectedHtl.pricingSource,
             });
             offers.push({
               offer_id: `${providerTag}_htl_${hotelName}`,
@@ -369,12 +404,27 @@ export async function executeMultiProviderSearch(
               continue;
             }
             const taxesBrl = Math.max(0, Number(pkg?.taxes?.amount) || 0);
-            const netBrl = Math.max(0, priceTotalBrl - taxesBrl);
+            const supplierNetBrl = Number(pkg?.supplierNet?.amount ?? pkg?.netAmount ?? 0);
+            const apiCommPct = Number(pkg?.commissionPercent ?? 0);
+            const apiCommBrl = Number(pkg?.agencyCommission?.amount ?? pkg?.commissionAmount ?? 0);
+            const detectedPkg = detectApiOfferPricingMode({
+              grossTotalCents: Math.round(priceTotalBrl * 100),
+              supplierNetCents: supplierNetBrl > 0 ? Math.round(supplierNetBrl * 100) : null,
+              taxesCents: Math.round(taxesBrl * 100),
+              commissionPercent: apiCommPct,
+              agencyCommissionCents: apiCommBrl > 0 ? Math.round(apiCommBrl * 100) : null,
+              supplierPolicy,
+              channel: pricingChannel,
+              fallbackMarkupPercent: Number(provider.default_markup_percent ?? 0),
+            });
             const pricing = calculateNormalizedPricing({
-              netAmountCents: Math.round(netBrl * 100),
+              netAmountCents: detectedPkg.netAmountCents,
               taxAmountCents: Math.round(taxesBrl * 100),
-              agencyMarkupPercent: markupPct,
-              farePricingMode,
+              agencyMarkupPercent: detectedPkg.effectiveMarkupPercent,
+              farePricingMode: detectedPkg.farePricingMode,
+              embeddedCommissionPct: detectedPkg.embeddedCommissionPct,
+              embeddedCommissionCents: detectedPkg.embeddedCommissionCents,
+              pricingSource: detectedPkg.pricingSource,
             });
             offers.push({
               offer_id: `${providerTag}_pkg_${pkgId}`,

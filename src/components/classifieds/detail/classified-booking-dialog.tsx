@@ -101,7 +101,7 @@ export function ClassifiedBookingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg rounded-lg max-h-screen overflow-y-auto">
+      <DialogContent className="sm:max-w-lg rounded-lg max-h-dvh overflow-y-auto">
         {isTravelPackage ? (
           <>
             <DialogHeader>

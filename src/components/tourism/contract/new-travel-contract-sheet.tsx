@@ -154,7 +154,7 @@ export function NewTravelContractSheet({
               onValueChange={(v) => setActiveTab(v as "proposal" | "crm" | "ocr" | "blank")}
               className="w-full"
             >
-              <TabsList className="grid grid-cols-2 sm:grid-cols-4 h-auto sm:h-10 rounded-lg bg-muted/60 p-1 gap-1 text-xs">
+              <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 rounded-lg bg-muted/60 p-1 gap-1 text-xs">
                 <TabsTrigger
                   value="proposal"
                   className="h-11 sm:h-8 rounded-md text-xs font-semibold gap-2 data-[state=active]:bg-card data-[state=active]:text-foreground"

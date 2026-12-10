@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import { listGroupTourCosts, createGroupTourCost, deleteGroupTourCost, getGroupTourBudgetSummary, type GroupTourCostItem } from "@/services/group-tours.functions";
@@ -41,6 +42,8 @@ export function GroupTourBudgetManager({
  const [amountStr, setAmountStr] = useState("");
  const [isFixed, setIsFixed] = useState(true);
  const [submitting, setSubmitting] = useState(false);
+ const [costToDeleteId, setCostToDeleteId] = useState<string | null>(null);
+ const [deletingCost, setDeletingCost] = useState(false);
 
  const loadBudget = async () => {
  try {
@@ -102,15 +105,22 @@ export function GroupTourBudgetManager({
  }
  };
 
- const handleDeleteCost = async (id: string) => {
- if (!window.confirm("Deseja realmente remover este custo?")) return;
+ const handleDeleteCost = (id: string) => {
+ setCostToDeleteId(id);
+ };
 
+ const confirmDeleteCost = async () => {
+ if (!costToDeleteId) return;
  try {
- await deleteGroupTourCost({ data: { cost_id: id } });
+ setDeletingCost(true);
+ await deleteGroupTourCost({ data: { cost_id: costToDeleteId } });
  toast.success("Custo removido");
+ setCostToDeleteId(null);
  loadBudget();
  } catch (err: any) {
  toast.error(err?.message || "Erro ao remover custo");
+ } finally {
+ setDeletingCost(false);
  }
  };
 
@@ -350,6 +360,34 @@ export function GroupTourBudgetManager({
  </form>
  </DialogContent>
  </Dialog>
+
+ <AlertDialog open={Boolean(costToDeleteId)} onOpenChange={(open) => { if (!open && !deletingCost) setCostToDeleteId(null); }}>
+ <AlertDialogContent className="max-w-md rounded-lg p-6 border-border">
+ <AlertDialogHeader>
+ <AlertDialogTitle className="text-base font-bold">
+ Remover custo operacional?
+ </AlertDialogTitle>
+ <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+ Esta ação removerá o lançamento financeiro do orçamento do grupo.
+ </AlertDialogDescription>
+ </AlertDialogHeader>
+ <AlertDialogFooter className="mt-4 gap-2">
+ <AlertDialogCancel disabled={deletingCost} className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold">
+ Cancelar
+ </AlertDialogCancel>
+ <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com anel de foco teclado nativo" expiry:"2027-12-31" */
+ onClick={(e) => {
+ e.preventDefault();
+ void confirmDeleteCost();
+ }}
+ disabled={deletingCost}
+ className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+ >
+ {deletingCost ? "Removendo..." : "Remover Custo"}
+ </AlertDialogAction>
+ </AlertDialogFooter>
+ </AlertDialogContent>
+ </AlertDialog>
  </div>
  );
 }

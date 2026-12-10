@@ -13,10 +13,12 @@ import { LandingPlatformTabsShowcase } from "./LandingPlatformTabsShowcase";
 import { LandingIntroCarouselSplit } from "./LandingIntroCarouselSplit";
 import { LandingChecklistIllustration } from "./LandingChecklistIllustration";
 import { LandingConversionBanner } from "./LandingConversionBanner";
+import { LandingInlineStatement } from "./LandingInlineStatement";
+import { LandingAlertModal } from "./LandingAlertModal";
 import { VerticalLandingSections } from "@/components/landing/vertical-landing-sections";
 
 describe("Blocos Canônicos de Landing (ML + Weasy Clean, Bidirecionais & Zero Hardcode)", () => {
-  it("registra todos os 8 novos blocos no Omni-Builder e resolve os 2 templates clonáveis", () => {
+  it("registra todos os 10 novos blocos no Omni-Builder e resolve os 2 templates clonáveis", () => {
     const newIds = [
       "landing_hero_immersive",
       "landing_split_highlight_stack",
@@ -26,6 +28,8 @@ describe("Blocos Canônicos de Landing (ML + Weasy Clean, Bidirecionais & Zero H
       "landing_intro_carousel",
       "landing_checklist_illustration",
       "landing_conversion_banner",
+      "landing_inline_statement",
+      "landing_alert_modal",
     ] as const;
 
     for (const id of newIds) {
@@ -105,6 +109,21 @@ describe("Blocos Canônicos de Landing (ML + Weasy Clean, Bidirecionais & Zero H
               title: "Pronto?",
               primaryCtaLabel: "Ir",
               primaryCtaHref: "#contato",
+            }}
+          />
+          <LandingInlineStatement
+            data={{
+              segments: [{ text: "Para vender mais", imageUrl: "" }],
+              ctaLabel: "Conhecer",
+              ctaHref: "#contato",
+            }}
+          />
+          <LandingAlertModal
+            isEditing
+            data={{
+              enabled: true,
+              title: "Aviso Importante",
+              items: [{ title: "Canal oficial", imageUrl: "" }],
             }}
           />
         </BuilderViewportProvider>,

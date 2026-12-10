@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { upsertClassified } from "@/services/classifieds.functions";
+import { CANONICAL_BUSINESS_SEGMENTS } from "@/lib/classifieds/canonical-taxonomy";
 
 interface WorkspaceClassifiedEditorDialogProps {
   open: boolean;
@@ -32,16 +33,7 @@ interface WorkspaceClassifiedEditorDialogProps {
   onSaved?: () => void;
 }
 
-const BUSINESS_SEGMENTS = [
-  "Restaurante & Gastronomia",
-  "Varejo & Moda",
-  "Mercado & Conveniência",
-  "Agência de Turismo",
-  "Saúde & Estética",
-  "Serviços Automotivos",
-  "Tecnologia & SaaS",
-  "Outro Segmento",
-];
+const BUSINESS_SEGMENTS = CANONICAL_BUSINESS_SEGMENTS;
 
 function centsToInput(cents: number | null | undefined): string {
   if (!cents || Number(cents) <= 0) return "";

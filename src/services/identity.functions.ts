@@ -4,6 +4,7 @@ import { getServerIdentity, clearIdentityCache, getSSRClient } from "@/lib/serve
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { getServerClient } from "@/lib/supabase";
 import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
+import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 
 export const getIdentity = createServerFn({ method: "GET" }).handler(async () => {
   return await getServerIdentity();
@@ -213,13 +214,16 @@ export const createStore = createServerFn({ method: "POST" })
       throw new Error("Não foi possível criar a organização do negócio: " + orgError.message);
     }
 
-    // 3. Montar settings estruturado
+    // 3. Montar settings estruturado com SSOT de nichos
     const resolvedSegment = data.segment || data.type || data.category || "retail";
+    const nicheSpec = getUnifiedNicheSpec(resolvedSegment);
     const settings = {
-      type: resolvedSegment,
-      segment: resolvedSegment,
-      category: data.category || resolvedSegment,
-      niche: resolvedSegment,
+      type: nicheSpec.id,
+      segment: nicheSpec.id,
+      category: data.category || nicheSpec.id,
+      niche: nicheSpec.id,
+      primary_niche_id: nicheSpec.id,
+      macro_vertical: nicheSpec.macroVertical,
       logoUrl: data.logoUrl || null,
       bannerUrl: data.bannerUrl || null,
       created_by: userId,
@@ -252,6 +256,8 @@ export const createStore = createServerFn({ method: "POST" })
       email: data.email || null,
       logo_url: data.logoUrl || null,
       banner_url: data.bannerUrl || null,
+      primary_niche_id: nicheSpec.id,
+      enabled_niches: [nicheSpec.id],
       settings,
       context_profile_id: userId,
       is_active: !requiresApproval,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { resolveAiPipelineSteps } from "@/services/ai-conversations.functions";
+import { resolveAiPipelineSteps } from "@/lib/ai/legacy-pipeline";
 import {
   executeChatOrderPaymentCore,
   executeChatBookingPaymentCore,

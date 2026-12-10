@@ -1396,6 +1396,10 @@ export default function TripPortalPage() {
               <TravelerOperationalPreBoardingSection
                 tripId={trip.id}
                 portalContent={trip.portal_content}
+                destination={tripContext.destination || trip.title || null}
+                flights={Array.isArray(trip.flights) ? trip.flights : []}
+                departureDate={trip.travel_start_date || null}
+                paxCount={Math.max(1, Array.isArray(passengers) ? passengers.length : 1)}
               />
               <SmartPackingChecklist tripId={trip.id} destination={tripContext.destination} />
               <PreBoardingPresentationStudio

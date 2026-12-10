@@ -21,6 +21,8 @@ import {
   ProposalHotelMediaGallery,
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalPricingBreakdownBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
@@ -198,7 +200,7 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
                       </span>
                     </div>
                     <span className="p-surface-card px-3 py-1 rounded-full text-xs font-mono font-bold p-text-ink border p-border-main">
-                      {f.flight_number || "Voo Confirmado"}
+                      {f.flight_number || "Trecho aéreo"}
                     </span>
                   </div>
                   <div className="p-6 flex items-center justify-between gap-4">
@@ -231,8 +233,32 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
                       <div className="text-sm font-semibold p-text-muted mt-2">
                         {f.arrival_time || "--:--"}
                       </div>
+                      {(f as any).arrival_date && (
+                        <div className="text-xs p-text-faint mt-1">
+                          {formatDate((f as any).arrival_date)}
+                        </div>
+                      )}
                     </div>
                   </div>
+                  {Array.isArray((f as any).legs) && (f as any).legs.length > 1 && (
+                    <div className="px-6 pb-4 pt-3 border-t p-border-subtle space-y-2">
+                      <div className="text-2xs font-bold uppercase tracking-wider p-text-faint">
+                        Conexões e Pernas do Voo
+                      </div>
+                      {(f as any).legs.map((lg: any, lIdx: number) => (
+                        <div key={lIdx} className="flex flex-wrap items-center justify-between gap-2 text-xs p-text-muted font-mono">
+                          <span>
+                            {lg.from_iata} → {lg.to_iata}
+                            {lg.flight_number ? ` · Voo ${lg.flight_number}` : ""}
+                            {lg.airline ? ` (${lg.airline})` : ""}
+                          </span>
+                          <span>
+                            {lg.departure_date ? formatDate(lg.departure_date) : ""} {lg.departure_time || ""} → {lg.arrival_date && lg.arrival_date !== lg.departure_date ? `${formatDate(lg.arrival_date)} ` : ""}{lg.arrival_time || ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -588,6 +614,11 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
               theme={theme}
               formatCurrency={formatCurrency}
               currency={p.currency}
+              raw={raw}
+            />
+            <ProposalExtraServicesCanvasBlock raw={raw} />
+            <ProposalPoliciesCanvasBlock
+              policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
             />
           </section>
         )}

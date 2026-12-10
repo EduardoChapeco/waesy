@@ -22,6 +22,9 @@ import {
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
   ProposalPricingBreakdownBlock,
+  ProposalFlightLegsList,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
 import {
@@ -181,7 +184,7 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
                       {f.airline_name || f.airline || "Companhia Aérea"}
                     </span>
                     <span className="text-xs font-mono font-bold p-text-ink p-surface-card px-3 py-1 rounded-full border p-border-main">
-                      {f.flight_number || "Voo Confirmado"}
+                      {f.flight_number || "Trecho aéreo"}
                     </span>
                   </div>
                   <div className="p-6 flex flex-col sm:flex-row items-center justify-between gap-6">
@@ -217,6 +220,7 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
                       </div>
                     </div>
                   </div>
+                  <ProposalFlightLegsList legs={(f as any).legs} formatDateFn={formatDate} />
                 </div>
               ))}
             </div>
@@ -577,6 +581,11 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
                 theme={theme}
                 formatCurrency={formatCurrency}
                 currency={p.currency}
+                raw={raw}
+              />
+              <ProposalExtraServicesCanvasBlock raw={raw} />
+              <ProposalPoliciesCanvasBlock
+                policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
               />
             </div>
           </section>

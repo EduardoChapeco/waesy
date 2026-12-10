@@ -11,6 +11,7 @@ import { z } from "zod";
 import { withDataPayload } from "@/services/cart-helpers";
 import { classifiedSchema } from "@/types/community";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
+import { buildOperationalStoreAiBrief } from "./store-knowledge.server";
 import { applyServerFnEdgeCache, CACHE_TAGS } from "@/lib/cache/edge-cache";
 import { microCache } from "@/lib/cache/micro-cache";
 
@@ -3009,6 +3010,28 @@ export async function internalRefineClassifiedWithAI(options: {
       ? context.factualSummaryLines.join("\n")
       : "Nenhum atributo técnico adicional informado.";
 
+  let storeVoiceBlock = "";
+  if (storeId) {
+    try {
+      const db = await getServerClient();
+      const brief = await buildOperationalStoreAiBrief({
+        db,
+        storeId,
+        queryText: title || description || context.nicheLabel,
+        includeRag: false,
+      });
+      if (brief.brandVoiceText || brief.forbiddenTerms.length > 0) {
+        const termsLine =
+          brief.forbiddenTerms.length > 0
+            ? `\nTermos proibidos pela marca: ${brief.forbiddenTerms.join(", ")}`
+            : "";
+        storeVoiceBlock = `\nBRAND VOICE & RESTRIÇÕES DA EMPRESA:\n${brief.brandVoiceText}${termsLine}\n`;
+      }
+    } catch {
+      storeVoiceBlock = "";
+    }
+  }
+
   const writingHintsBlock = context.writingHints.map((h) => `- ${h}`).join("\n");
   const forbiddenTermsBlock =
     context.nicheForbiddenTerms.length > 0
@@ -3034,6 +3057,7 @@ REGRAS INEGOCIÁVEIS DE INTEGRIDADE FACTUAL (FACT LOCK):
 
 DIRETRIZES DO NICHO (${context.nicheLabel}):
 ${writingHintsBlock}
+${storeVoiceBlock}
 
 PARÂMETROS EDITORIAIS SOLICITADOS:
 - Escopo alvo: ${scope}

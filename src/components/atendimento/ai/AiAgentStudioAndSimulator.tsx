@@ -5,10 +5,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CopilotMessageRenderer } from "@/components/chat/copilot-message-renderer";
+import { StructuredMessageView } from "@/components/chat/structured-message-view";
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 
 export interface AiAgentStudioAndSimulatorProps {
   storeId: string;
   nicheLabel?: string;
+  nicheId?: string;
   loading?: boolean;
   error?: string | null;
   templates?: Array<{
@@ -41,12 +45,14 @@ export interface AiAgentStudioAndSimulatorProps {
     intent: string;
     confidence: number;
     handoffTriggered: boolean;
+    structuredPayload?: Record<string, any>;
   }>;
   onRetry?: () => void;
 }
 
 export function AiAgentStudioAndSimulator({
   nicheLabel = "Atendimento",
+  nicheId,
   loading = false,
   error = null,
   templates = [],
@@ -57,12 +63,14 @@ export function AiAgentStudioAndSimulator({
 }: AiAgentStudioAndSimulatorProps) {
   const [simInput, setSimInput] = useState("");
   const [simRunning, setSimRunning] = useState(false);
+  const nicheChatProfile = getNicheChatProfile(nicheId || nicheLabel);
   const [simResult, setSimResult] = useState<{
     replyText: string;
     fsmState: string;
     intent: string;
     confidence: number;
     handoffTriggered: boolean;
+    structuredPayload?: Record<string, any>;
   } | null>(null);
 
   const handleSimulate = async (e: React.FormEvent) => {
@@ -119,7 +127,7 @@ export function AiAgentStudioAndSimulator({
       </div>
 
       <Tabs defaultValue="simulator" className="space-y-4">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-4 w-full h-auto gap-1">
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto gap-1 p-1">
           <TabsTrigger value="simulator" className="min-h-11 gap-2 text-xs">
             <Play className="size-4" />
             <span>Simulador</span>
@@ -143,7 +151,7 @@ export function AiAgentStudioAndSimulator({
             <Textarea
               value={simInput}
               onChange={(e) => setSimInput(e.target.value)}
-              placeholder="Simule uma mensagem do cliente (ex: Quero pacote para Gramado em julho para 2 adultos)..."
+              placeholder={nicheChatProfile.simulatorPlaceholder}
               rows={3}
               aria-label="Mensagem para simulação"
             />
@@ -169,9 +177,12 @@ export function AiAgentStudioAndSimulator({
                   <Badge variant="destructive" className="text-xs">Handoff Humano</Badge>
                 )}
               </div>
-              <p className="text-sm text-foreground whitespace-pre-line break-words">
-                {simResult.replyText}
-              </p>
+              <CopilotMessageRenderer content={simResult.replyText} />
+              {simResult.structuredPayload && (
+                <div className="pt-2">
+                  <StructuredMessageView payload={simResult.structuredPayload as any} />
+                </div>
+              )}
             </div>
           )}
         </TabsContent>

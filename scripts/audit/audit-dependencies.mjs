@@ -38,17 +38,19 @@ const allowlistedFindings = [];
 
 for (const [pkgName, vulnData] of Object.entries(vulnerabilities)) {
   const viaList = Array.isArray(vulnData.via) ? vulnData.via : [];
-  
-  for (const via of viaList) {
-    if (typeof via === "object" && via !== null) {
+  const vulnSeverity = String(vulnData.severity || "").toLowerCase();
+  const objectVias = viaList.filter((v) => typeof v === "object" && v !== null);
+
+  if (objectVias.length > 0) {
+    for (const via of objectVias) {
       const severity = via.severity || vulnData.severity;
       const url = via.url || "";
       const title = via.title || "";
-      
+
       const matchedAllowlist = ALLOWLIST.find(
         (entry) =>
           url.includes(entry.id) ||
-          pkgName === entry.package && (url.includes(entry.id) || title.includes("Zod can exhaust memory"))
+          (pkgName === entry.package && (url.includes(entry.id) || title.includes("Zod can exhaust memory")))
       );
 
       if (matchedAllowlist) {
@@ -67,6 +69,16 @@ for (const [pkgName, vulnData] of Object.entries(vulnerabilities)) {
           url,
         });
       }
+    }
+  } else if (blockingSeverities.has(vulnSeverity)) {
+    const matchedPkgAllowlist = ALLOWLIST.find((entry) => entry.package === pkgName);
+    if (!matchedPkgAllowlist) {
+      blockingFindings.push({
+        package: pkgName,
+        severity: vulnSeverity,
+        title: `Transitive high/critical vulnerability via: ${viaList.join(", ") || "unknown"}`,
+        url: "",
+      });
     }
   }
 }

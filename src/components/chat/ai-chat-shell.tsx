@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import { Link } from "@tanstack/react-router";
 import { SidebarSimple } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import {
@@ -79,7 +80,7 @@ import { AIActivityTrail, type AIActivityStep } from "./ai-activity-trail";
 import { ChatArtifactCard, type ChatArtifactData } from "./chat-artifact-card";
 import { ChatComposer, type QuotedMessage } from "./chat-composer";
 import { StructuredMessageView, type AIChatAction } from "./structured-message-view";
-import { CopilotMessageRenderer } from "./copilot-message-renderer";
+import { CopilotMessageRenderer, isValidWaesyInternalRoute } from "./copilot-message-renderer";
 import { COPILOT_ARTIFACT_TYPE_LABELS, CopilotArtifactPanel } from "./copilot-artifact-panel";
 import type { CopilotFsmPhase, CopilotFsmExecutionState } from "@/types/copilot-fsm";
 import type {
@@ -2371,7 +2372,7 @@ export function AIChatShell({
                           )}
 
                           {msg.structuredPayload && (
-                            <div className="w-full max-w-2xl mt-2 mb-1">
+                            <div className="w-full max-w-3xl mt-2 mb-1">
                               <StructuredMessageView
                                 payload={msg.structuredPayload as any}
                                 isStaff={msg.isStaffOrAI}
@@ -2381,7 +2382,7 @@ export function AIChatShell({
                           )}
 
                           {msg.artifact && (
-                            <div className="w-full max-w-2xl mt-3 mb-1">
+                            <div className="w-full max-w-3xl mt-3 mb-1">
                               <ChatArtifactCard
                                 artifact={msg.artifact}
                                 onOpenBuilder={(art) => {
@@ -2393,22 +2394,54 @@ export function AIChatShell({
                           )}
 
                           {(msg.fsmPhase === "WAITING_APPROVAL" || msg.structuredPayload?.status === "needs_approval") && (
-                            <div className="w-full max-w-2xl mt-2 mb-1">
+                            <div className="w-full max-w-3xl mt-2 mb-1">
                               <CopilotApprovalPanel currentUserId={_currentUserProfileId || undefined} />
                             </div>
                           )}
 
                           {Array.isArray(msg.sources) && msg.sources.length > 0 && (
                             <div className="flex flex-wrap items-center gap-2 mt-2">
-                              {msg.sources.slice(0, 4).map((src) => (
-                                <span
-                                  key={src.id}
-                                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-card border border-border/50 text-2xs text-muted-foreground"
-                                >
-                                  <FileText className="size-3 shrink-0" />
-                                  <span className="truncate max-w-44">{src.title}</span>
-                                </span>
-                              ))}
+                              {msg.sources.slice(0, 6).map((src) => {
+                                const internalRoute = isValidWaesyInternalRoute(src.url);
+                                const isExternalHttps =
+                                  typeof src.url === "string" && /^https?:\/\//i.test(src.url);
+                                const chipCls =
+                                  "inline-flex items-center gap-2 px-3 py-1 min-h-11 sm:min-h-0 rounded-lg bg-card border border-border/60 text-2xs text-foreground hover:border-primary/50 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+                                if (internalRoute) {
+                                  return (
+                                    <Link key={src.id} to={internalRoute as any} className={chipCls}>
+                                      <FileText className="size-3 shrink-0 text-primary" />
+                                      <span className="truncate max-w-48">{src.title}</span>
+                                      <ExternalLink className="size-3 shrink-0 opacity-60" />
+                                    </Link>
+                                  );
+                                }
+                                if (isExternalHttps) {
+                                  return (
+                                    <a
+                                      key={src.id}
+                                      href={src.url}
+                                      target="_blank"
+                                      rel="noreferrer noopener"
+                                      className={chipCls}
+                                    >
+                                      <Globe className="size-3 shrink-0 text-primary" />
+                                      <span className="truncate max-w-48">{src.title}</span>
+                                      <ExternalLink className="size-3 shrink-0 opacity-60" />
+                                    </a>
+                                  );
+                                }
+                                return (
+                                  <span
+                                    key={src.id}
+                                    className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-card border border-border/50 text-2xs text-muted-foreground"
+                                  >
+                                    <FileText className="size-3 shrink-0" />
+                                    <span className="truncate max-w-44">{src.title}</span>
+                                  </span>
+                                );
+                              })}
                             </div>
                           )}
 

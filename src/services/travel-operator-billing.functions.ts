@@ -178,7 +178,7 @@ export const ReconcileOperatorReceivableSchema = z.object({
 
 /**
  * Baixa REAL e persistente do recebimento da Operadora (substitui o estado local fake),
- * atualizando Tax Shield, Financial Transactions (DRE) e liberando premiações por fora
+ * atualizando Tax Shield, Financial Transactions (DRE) e liberando premiações comerciais
  * quando o gatilho da agência é `no_recebimento_operadora`.
  */
 export const reconcileOperatorReceivableFn = createServerFn({ method: "POST" })
@@ -258,7 +258,7 @@ export const reconcileOperatorReceivableFn = createServerFn({ method: "POST" })
     await supabase.from("travel_financial_audit_logs").insert({
       sheet_id: sheet.id,
       actor_profile_id: identity.id,
-      actor_name: identity.fullName || identity.name || "Financeiro",
+      actor_name: identity.name || identity.fullName || "Financeiro",
       action_type: "CONCILIACAO_OPERADORA",
       field_changed: "receivable_status",
       previous_value: `${sheet.receivable_status} (${sheet.received_cents})`,

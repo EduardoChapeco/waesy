@@ -1449,7 +1449,7 @@ export const triggerSyncConnector = createServerFn({ method: "POST" })
         metadata: {
           sync_type: data.syncType,
           platform: data.platform,
-          triggered_by: identity.userId,
+          triggered_by: identity.id,
           dispatch_status: dispatchResult.status,
         },
       })

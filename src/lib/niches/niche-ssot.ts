@@ -2025,13 +2025,13 @@ function buildOnboardingStepsForNiche(nicheId: UnifiedNicheId): NicheOnboardingS
       {
         id: "policies",
         category: "operacao",
-        label: "Contratos & Políticas de Viagem",
-        description: "Regras de cancelamento, reembolso e embarque ANAC.",
+        label: "Políticas de Viagem & Embarque ANAC",
+        description: "Regras de cancelamento, validade de cotações, embarque ANAC e LGPD.",
         iconKey: "FileText",
         checkKey: "store_policies",
         targetRoute: "/workspace/configuracoes?tab=politicas",
         completedLabel: "Políticas de viagem ativas",
-        pendingLabel: "Defina regras de cancelamento e embarque",
+        pendingLabel: "Defina políticas de viagem e embarque",
       },
       {
         id: "first_sale",
@@ -2878,6 +2878,35 @@ for (const spec of Object.values(UNIFIED_NICHE_SPECS)) {
 
 export function listSellableNicheSystems(): UnifiedNicheSpec[] {
   return Object.values(UNIFIED_NICHE_SPECS).filter((s) => s.id !== "generic");
+}
+
+export interface CanonicalSegmentOption {
+  id: UnifiedNicheId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  macroVertical: CanonicalVerticalId;
+}
+
+export function listCanonicalSegmentOptions(): CanonicalSegmentOption[] {
+  const sellable = listSellableNicheSystems().map((s) => ({
+    id: s.id,
+    label: s.label,
+    shortLabel: s.shortLabel,
+    description: s.description,
+    macroVertical: s.macroVertical,
+  }));
+  const generic = UNIFIED_NICHE_SPECS.generic;
+  return [
+    ...sellable,
+    {
+      id: generic.id,
+      label: `${generic.label} (Outros)`,
+      shortLabel: generic.shortLabel,
+      description: generic.description,
+      macroVertical: generic.macroVertical,
+    },
+  ];
 }
 
 export function getBookingCategoryLabelFromSsot(categorySlug?: string | null): string {

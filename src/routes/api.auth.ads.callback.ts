@@ -1,17 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { encryptSecret, decryptSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
+import { sanitizeReturnToPath } from "@/lib/auth-return-path";
 
 import type {} from "@tanstack/react-start";
-
-function sanitizeReturnToPath(raw: unknown): string {
-  if (typeof raw !== "string") return "/workspace/marketing/anuncios";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\") || trimmed.includes("://")) {
-    return "/workspace/marketing/anuncios";
-  }
-  return trimmed;
-}
 
 /**
  * Rota Oficial de Callback OAuth 2.0 One-Click para Meta Ads (Facebook/Instagram) e Google Ads

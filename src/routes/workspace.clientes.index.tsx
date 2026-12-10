@@ -67,10 +67,7 @@ function CarteiraClientesPage() {
   const router = useRouter();
   const { t, nicheId } = useNicheTranslation(store);
 
- const isTourism =
- store?.settings?.niche === "tourism" ||
- store?.segment === "tourism" ||
- store?.category === "tourism";
+ const isTourism = nicheId === "tourism";
 
  const [isWizardOpen, setIsWizardOpen] = useState(false);
  const [isImporterOpen, setIsImporterOpen] = useState(false);

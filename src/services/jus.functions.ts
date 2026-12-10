@@ -127,7 +127,7 @@ export const listMarketplaceDemands = createServerFn({ method: "GET" })
  .optional(),
  )
  .handler(async ({ data }) => {
- const supabase = getAnonServerClient();
+ const supabase = getServerClient();
  let query = supabase
  .from("jus_demands")
  .select("id, title, legal_area, description, urgency, city, state, created_at, status")

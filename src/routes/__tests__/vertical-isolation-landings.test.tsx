@@ -181,4 +181,24 @@ describe("Isolamento de Sistemas Verticais, Landings Editáveis & Conexão Auth 
     );
     expect(bffSrc).toContain("requirePlatformAdmin()");
   });
+
+  it("5. Propaga nova landing (Hero + Bento + Timeline + Tabs + DualCards) para todas as verticais sem caixa preta ou placeholder CMS quando mídia é nula", () => {
+    const publicOrSaas = CANONICAL_VERTICAL_SUBSYSTEMS.filter((s) => s.id !== "admin");
+    for (const sub of publicOrSaas) {
+      const landing = buildDefaultVerticalLanding(sub.id);
+      expect(landing.sections.length).toBeGreaterThanOrEqual(4);
+    }
+    for (const slug of ["pro", "turis", "wider", "store", "mercado", "explorer"]) {
+      const sub = resolveSubsystemBySlug(slug)!;
+      const landing = buildDefaultVerticalLanding(sub.id);
+      const html = renderToStaticMarkup(
+        React.createElement(VerticalLandingView, {
+          landing,
+          subsystem: sub,
+        }),
+      );
+      expect(html).not.toContain("bg-foreground/65");
+      expect(html).not.toContain("Envie uma imagem ou vídeo desta aba no painel CMS.");
+    }
+  });
 });

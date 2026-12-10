@@ -18,8 +18,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { chatWithSDR, escalateSdrToHuman } from "@/services/ai-sdr.functions";
-import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 import { toast } from "sonner";
+import { CopilotMessageRenderer } from "@/components/chat/copilot-message-renderer";
+import { StructuredMessageView, type AIChatAction } from "@/components/chat/structured-message-view";
+import { dispatchCopilotClientAction } from "@/lib/copilot-action-dispatcher";
 
 export interface ProductAiSdrChatProps {
   productId?: string;
@@ -37,6 +40,7 @@ interface ChatMessage {
   id: string;
   role: "assistant" | "user";
   content: string;
+  structuredPayload?: Record<string, any>;
 }
 
 export function ProductAiSdrChat({
@@ -71,34 +75,10 @@ export function ProductAiSdrChat({
     return sid;
   };
 
-  const resolvedNiche = resolveUnifiedNicheId(niche || "generic");
-  const isTourism =
-    resolvedNiche === "tourism" ||
-    itemTitle.toLowerCase().includes("resort") ||
-    itemTitle.toLowerCase().includes("viagem");
-
-  const initialAssistantGreeting = isTourism
-    ? `Olá! Sou o especialista virtual da ${storeName}. Posso esclarecer dúvidas sobre o pacote ${itemTitle}, incluindo datas, passageiros, políticas e formas de pagamento. Como posso ajudar você?`
-    : ["gastronomy", "market_perishables"].includes(resolvedNiche)
-      ? `Olá! Sou o assistente da ${storeName}. Posso tirar dúvidas sobre ${itemTitle}, ingredientes, entrega ou retirada e pagamento. Como posso ajudar?`
-      : [
-            "healthcare",
-            "dental",
-            "aesthetics_clinic",
-            "psychology",
-            "beauty_salon",
-            "barbershop",
-            "vet_petshop",
-            "services",
-            "law_firm",
-            "accounting",
-          ].includes(resolvedNiche)
-        ? `Olá! Sou o assistente de agendamento da ${storeName}. Posso explicar detalhes sobre ${itemTitle}, disponibilidade de horários e condições. Como posso ajudar?`
-        : resolvedNiche === "real_estate"
-          ? `Olá! Sou o consultor virtual da ${storeName}. Posso informar detalhes de localização, metragem, financiamento e visitas para ${itemTitle}. Como posso ajudar?`
-          : resolvedNiche === "automotive"
-            ? `Olá! Sou o consultor automotivo da ${storeName}. Posso esclarecer opcionais, histórico, troca, financiamento e visita para ${itemTitle}. Como posso ajudar?`
-            : `Olá! Sou o assistente virtual da ${storeName}. Posso esclarecer dúvidas sobre ${itemTitle}, disponibilidade em estoque e formas de pagamento. Como posso ajudar?`;
+  const isTourismByTitle =
+    itemTitle.toLowerCase().includes("resort") || itemTitle.toLowerCase().includes("viagem");
+  const nicheChatProfile = getNicheChatProfile(isTourismByTitle ? "tourism" : niche || "generic");
+  const initialAssistantGreeting = nicheChatProfile.buildSdrGreeting(storeName, itemTitle);
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -114,58 +94,7 @@ export function ProductAiSdrChat({
     }
   }, [messages, isOpen]);
 
-  const quickChips = isTourism
-    ? [
-        "Como funciona a reserva?",
-        "Quais as formas de pagamento?",
-        "Tem desconto via Pix?",
-        "Como emitir o voucher?",
-      ]
-    : ["gastronomy", "market_perishables"].includes(resolvedNiche)
-      ? [
-          "Faz entrega no meu bairro?",
-          "Posso retirar no local?",
-          "Quais as formas de pagamento?",
-          "Quais os acompanhamentos?",
-        ]
-      : [
-            "healthcare",
-            "dental",
-            "aesthetics_clinic",
-            "psychology",
-            "beauty_salon",
-            "barbershop",
-            "vet_petshop",
-            "services",
-            "law_firm",
-            "accounting",
-          ].includes(resolvedNiche)
-        ? [
-            "Quais horários disponíveis?",
-            "Como funciona o atendimento?",
-            "Quais formas de pagamento?",
-            "Qual a duração?",
-          ]
-        : resolvedNiche === "real_estate"
-          ? [
-              "Aceita financiamento?",
-              "Como agendar visita?",
-              "Qual valor de condomínio/IPTU?",
-              "Aceita permuta?",
-            ]
-          : resolvedNiche === "automotive"
-            ? [
-                "Aceita veículo na troca?",
-                "Faz simulação de financiamento?",
-                "Como agendar test-drive?",
-                "Tem revisão em dia?",
-              ]
-            : [
-                "Tem pronta entrega?",
-                "Quais as formas de pagamento?",
-                "Qual o prazo de envio?",
-                "Tem desconto no Pix?",
-              ];
+  const quickChips = nicheChatProfile.sdrQuickChips;
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputMessage).trim();
@@ -205,6 +134,7 @@ export function ProductAiSdrChat({
             id: `ast-${Date.now()}`,
             role: "assistant",
             content: res.reply,
+            structuredPayload: (res as any).structuredPayload,
           },
         ]);
       }
@@ -301,7 +231,7 @@ export function ProductAiSdrChat({
         )}
       </DialogTrigger>
 
-      <DialogContent className="sm:max-w-md w-full h-vh-85 max-h-155 p-0 flex flex-col bg-card border-border rounded-lg overflow-hidden">
+      <DialogContent className="sm:max-w-lg w-full h-vh-85 max-h-155 p-0 flex flex-col bg-card border-border rounded-lg overflow-hidden">
         {/* Cabecalho da Conversa */}
         <DialogHeader className="p-4 border-b border-border bg-muted/30 flex flex-row items-center justify-between space-y-0">
           <div className="flex items-center gap-3">
@@ -357,14 +287,35 @@ export function ProductAiSdrChat({
                 </div>
               )}
 
-              <div
-                className={`max-w-4/5 rounded-lg px-4 py-3 text-xs leading-relaxed ${
-                  m.role === "user"
-                    ? "bg-primary text-primary-foreground font-medium"
-                    : "bg-muted text-foreground border border-border/60"
-                }`}
-              >
-                {m.content}
+              <div className="flex-1 min-w-0 space-y-2 flex flex-col">
+                <div
+                  className={`max-w-4/5 rounded-lg px-4 py-3 text-xs leading-relaxed ${
+                    m.role === "user"
+                      ? "bg-primary text-primary-foreground font-medium self-end"
+                      : "bg-muted text-foreground border border-border/60"
+                  }`}
+                >
+                  <CopilotMessageRenderer content={m.content} isUser={m.role === "user"} />
+                </div>
+                {m.role === "assistant" && m.structuredPayload && (
+                  <StructuredMessageView
+                    payload={m.structuredPayload as any}
+                    onActionClick={(action: AIChatAction) =>
+                      dispatchCopilotClientAction(action, {
+                        navigate: (opts) => {
+                          setIsOpen(false);
+                          navigate({ to: opts.to as any, search: opts.search as any });
+                        },
+                        notify: {
+                          success: (msg) => toast.success(msg),
+                          info: (msg) => toast.info(msg),
+                          error: (msg) => toast.error(msg),
+                        },
+                        mode: "concierge",
+                      })
+                    }
+                  />
+                )}
               </div>
 
               {m.role === "user" && (

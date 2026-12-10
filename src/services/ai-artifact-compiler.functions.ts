@@ -74,7 +74,7 @@ export const compileAndSaveAiArtifact = createServerFn({ method: "POST" })
         metadata: {
           ...data.metadata,
           compiledAt: new Date().toISOString(),
-          authorName: identity.fullName || "Waesy Copilot",
+          authorName: identity.name || identity.fullName || "Waesy Copilot",
         },
       })
       .select()

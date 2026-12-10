@@ -179,7 +179,7 @@ export function QuickStoreEditorDialog({
  >
  <form onSubmit={handleSave} className="space-y-6 pt-2">
  <Tabs defaultValue="visual" className="w-full">
- <TabsList className="grid grid-cols-1 sm:grid-cols-3 w-full bg-muted/60 p-1 rounded-lg mb-4">
+ <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 bg-muted/60 p-1 rounded-lg mb-4 gap-1">
  <TabsTrigger value="visual" className="rounded-lg text-xs font-semibold">
  Identidade Visual
  </TabsTrigger>

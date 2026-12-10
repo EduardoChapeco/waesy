@@ -7,6 +7,10 @@ import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { searchMasterCatalog, importMasterCatalogProduct, importProductsTraditional, approveOnboardingProducts, getOnboardingSession } from "@/services/multimodal-onboarding.functions";
+import { getStoreSettings } from "@/services/store.functions";
+import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import type { GlobalMasterCatalogItemDTO } from "@/types/squads-and-onboarding";
 
 export const Route = createFileRoute("/workspace/onboarding/revisao")({
@@ -17,6 +21,14 @@ export const Route = createFileRoute("/workspace/onboarding/revisao")({
       },
     ],
   }),
+  loader: async () => {
+    try {
+      const store = await getStoreSettings().catch(() => null);
+      return { store };
+    } catch {
+      return { store: null };
+    }
+  },
   component: OnboardingReviewPage,
 });
 
@@ -32,6 +44,11 @@ interface ExtractedItem {
 
 export function OnboardingReviewPage() {
   const navigate = useNavigate();
+  const { store = null } = ((Route.useLoaderData?.() as any) || {});
+  const nicheSpec = getUnifiedNicheSpec(store);
+  const nicheSemantics = getNicheSemantics(store);
+  const isTourism = nicheSpec.id === "tourism";
+  const isGastronomy = nicheSpec.id === "gastronomy";
   const [activeTab, setActiveTab] = useState<"multimodal" | "master_catalog" | "traditional">("multimodal");
 
   // Estado Multimodal (dados reais obtidos da sessão de visão)
@@ -139,7 +156,8 @@ export function OnboardingReviewPage() {
         },
       });
 
-      toast.success(`${items.length} produtos aprovados e cadastrados com sucesso!`);
+      toast.success(`${items.length} item(ns) aprovado(s) e cadastrado(s) com sucesso!`);
+      void notifyOnboardingProgressUpdated(store?.id);
       navigate({ to: "/workspace/catalogo/produtos/novo" as any });
     } catch {
       toast.error("Erro ao aprovar produtos.");
@@ -156,7 +174,8 @@ export function OnboardingReviewPage() {
           catalog_id: sku.id,
         },
       });
-      toast.success(`"${sku.name}" adicionado à sua loja em 1 clique!`);
+      toast.success(`"${sku.name}" adicionado em 1 clique!`);
+      void notifyOnboardingProgressUpdated(store?.id);
     } catch (e: any) {
       toast.error(e?.message || "Erro ao importar produto.");
     } finally {
@@ -185,7 +204,8 @@ export function OnboardingReviewPage() {
           ],
         },
       });
-      toast.success("Produto cadastrado manualmente com sucesso!");
+      toast.success(`${nicheSemantics.itemSingular} cadastrado manualmente com sucesso!`);
+      void notifyOnboardingProgressUpdated(store?.id);
       setManualName("");
       setManualPrice("");
       setManualDescription("");
@@ -206,10 +226,14 @@ export function OnboardingReviewPage() {
           </div>
           <div>
             <h1 className="text-base font-semibold text-foreground tracking-tight">
-              Revisão e Cadastro de Catálogo
+              {isTourism
+                ? "Revisão de Tarifários e Roteiros"
+                : "Revisão e Cadastro de Catálogo"}
             </h1>
             <p className="text-xs text-muted-foreground">
-              Leitura Automática de Fotos · Catálogo de Produtos · Cadastro Rápido
+              {isTourism
+                ? "Leitura de Orçamentos e PDFs · Cadastro Rápido de Pacotes"
+                : "Leitura Automática de Fotos · Catálogo de Produtos · Cadastro Rápido"}
             </p>
           </div>
         </div>
@@ -240,7 +264,13 @@ export function OnboardingReviewPage() {
                 <div className="p-4 border-b border-border/40 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Camera className="size-4 text-muted-foreground" />
-                    <span className="text-xs font-semibold text-foreground">Cardápio Capturado (OCR Visual)</span>
+                    <span className="text-xs font-semibold text-foreground">
+                      {isTourism
+                        ? "Tarifário ou Orçamento (OCR)"
+                        : isGastronomy
+                          ? "Cardápio Capturado (OCR Visual)"
+                          : "Documento Capturado (OCR)"}
+                    </span>
                   </div>
                   <Badge variant="outline" className="text-xs">
                     Gemini 2.5 Flash
@@ -320,7 +350,13 @@ export function OnboardingReviewPage() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="sm:col-span-2 space-y-1">
-                          <label className="text-xs font-medium text-muted-foreground">Nome do Prato/Produto</label>
+                          <label className="text-xs font-medium text-muted-foreground">
+                            {isTourism
+                              ? "Nome do Pacote ou Roteiro"
+                              : isGastronomy
+                                ? "Nome do Prato"
+                                : "Nome do Item"}
+                          </label>
                           <Input
                             value={item.name}
                             onChange={(e) => handleUpdateItem(item.id, "name", e.target.value)}
@@ -341,7 +377,13 @@ export function OnboardingReviewPage() {
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-xs font-medium text-muted-foreground">Descrição e Ingredientes</label>
+                        <label className="text-xs font-medium text-muted-foreground">
+                          {isTourism
+                            ? "Descrição e Itens Inclusos"
+                            : isGastronomy
+                              ? "Descrição e Ingredientes"
+                              : "Descrição"}
+                        </label>
                         <Input
                           value={item.description}
                           onChange={(e) => handleUpdateItem(item.id, "description", e.target.value)}
@@ -483,9 +525,11 @@ export function OnboardingReviewPage() {
 
               <form onSubmit={handleAddManualProduct} className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-foreground">Nome do Produto *</label>
+                  <label className="text-xs font-medium text-foreground">
+                    {isTourism ? "Nome do Pacote ou Roteiro *" : `Nome do ${nicheSemantics.itemSingular} *`}
+                  </label>
                   <Input
-                    placeholder="Ex: Suco Natural de Laranja 500ml"
+                    placeholder={isTourism ? "Ex: Pacote Gramado 4 Noites" : "Ex: Suco Natural de Laranja 500ml"}
                     value={manualName}
                     onChange={(e) => setManualName(e.target.value)}
                     className="h-11 rounded-lg text-xs"
@@ -497,7 +541,7 @@ export function OnboardingReviewPage() {
                   <div className="space-y-2">
                     <label className="text-xs font-medium text-foreground">Categoria</label>
                     <Input
-                      placeholder="Ex: Bebidas"
+                      placeholder={isTourism ? "Ex: Pacotes Nacionais" : "Ex: Bebidas"}
                       value={manualCategory}
                       onChange={(e) => setManualCategory(e.target.value)}
                       className="h-11 rounded-lg text-xs"
@@ -506,7 +550,7 @@ export function OnboardingReviewPage() {
                   <div className="space-y-2">
                     <label className="text-xs font-medium text-foreground">Preço de Venda (R$) *</label>
                     <Input
-                      placeholder="Ex: 12,50"
+                      placeholder={isTourism ? "Ex: 2490,00" : "Ex: 12,50"}
                       value={manualPrice}
                       onChange={(e) => setManualPrice(e.target.value)}
                       className="h-11 rounded-lg text-xs font-semibold"
@@ -516,9 +560,15 @@ export function OnboardingReviewPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-foreground">Descrição do Produto</label>
+                  <label className="text-xs font-medium text-foreground">
+                    {isTourism ? "Descrição e Itens Inclusos" : "Descrição do Produto"}
+                  </label>
                   <Input
-                    placeholder="Ex: Suco 100% fruta espremido na hora sem adição de açúcar."
+                    placeholder={
+                      isTourism
+                        ? "Ex: Aéreo ida e volta, 4 diárias com café e transfer."
+                        : "Ex: Suco 100% fruta espremido na hora sem adição de açúcar."
+                    }
                     value={manualDescription}
                     onChange={(e) => setManualDescription(e.target.value)}
                     className="h-11 rounded-lg text-xs"
@@ -531,7 +581,9 @@ export function OnboardingReviewPage() {
                   className="w-full h-11 rounded-lg font-semibold text-xs bg-foreground text-background hover:opacity-90 gap-2"
                 >
                   {isSavingManual ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Plus className="size-4" />}
-                  <span>Cadastrar Produto Manualmente</span>
+                  <span>
+                    {isTourism ? "Cadastrar Pacote Manualmente" : `Cadastrar ${nicheSemantics.itemSingular} Manualmente`}
+                  </span>
                 </Button>
               </form>
             </div>

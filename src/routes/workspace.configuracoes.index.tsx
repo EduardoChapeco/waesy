@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { z } from "zod";
 import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw } from 'lucide-react';
 import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, executeHardRefresh, getHardRefreshPreview } from "@/services/store.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { getAuditLog } from "@/services/audit.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
 import { listManualPaymentMethods, saveManualPaymentMethod, deleteManualPaymentMethod } from "@/services/payment.functions";
@@ -27,6 +28,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
 import { getStoreBrandKit } from "@/services/brand-kit.functions";
 import { getCompanyAiContextSummary } from "@/services/company-ai-context.functions";
@@ -189,17 +191,18 @@ export function getDefaultModulesForNiche(nicheId: string): string[] {
     "rh_dp",
   ];
 
-  const lower = (nicheId || "").toLowerCase();
+  const lower = (nicheId || "").toLowerCase().trim();
+  const unified = resolveUnifiedNicheId(lower);
 
-  if (lower.includes("event") || lower.includes("show") || lower.includes("ingresso")) {
+  if (unified === "events" || lower.includes("ingresso") || lower.includes("show")) {
     return [...baseCorporate, "events"];
   }
 
-  if (lower.includes("job") || lower.includes("empreg") || lower.includes("recrut") || lower.includes("vaga")) {
+  if (lower === "jobs" || lower.includes("empreg") || lower.includes("recrut") || lower.includes("vaga")) {
     return [...baseCorporate, "jobs"];
   }
 
-  if (lower.includes("tour") || lower.includes("viag") || lower.includes("travel")) {
+  if (unified === "tourism") {
     return [
       "tourism",
       ...baseCorporate,
@@ -209,7 +212,7 @@ export function getDefaultModulesForNiche(nicheId: string): string[] {
     ];
   }
 
-  if (lower.includes("gastro") || lower.includes("restauran") || lower.includes("food")) {
+  if (unified === "gastronomy" || unified === "market_perishables") {
     return [
       ...baseCorporate,
       "delivery",
@@ -217,7 +220,20 @@ export function getDefaultModulesForNiche(nicheId: string): string[] {
     ];
   }
 
-  if (lower.includes("servi") || lower.includes("belez") || lower.includes("clinic")) {
+  if (
+    [
+      "services",
+      "beauty_salon",
+      "barbershop",
+      "aesthetics_clinic",
+      "healthcare",
+      "dental",
+      "psychology",
+      "law_firm",
+      "accounting",
+      "education",
+    ].includes(unified)
+  ) {
     return [
       ...baseCorporate,
       "stock",
@@ -446,6 +462,7 @@ function WorkspaceConfiguracoesContent({
         },
       });
       toast.success("Regras de Pix e parcelamento salvas!");
+      void notifyOnboardingProgressUpdated(store?.id);
       router.invalidate();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar regras de pagamento.");
@@ -699,7 +716,17 @@ function WorkspaceConfiguracoesContent({
 
  // Políticas
  const [privacyPolicy, setPrivacyPolicy] = useState(initialPolicies?.privacy_policy || "");
- const [returnPolicy, setReturnPolicy] = useState(initialPolicies?.return_policy || "");
+ const [returnPolicy, setReturnPolicy] = useState(
+   initialPolicies?.return_policy || initialPolicies?.cancellation_policy || "",
+ );
+ const [cancellationPolicy, setCancellationPolicy] = useState(
+   initialPolicies?.cancellation_policy || initialPolicies?.return_policy || "",
+ );
+ const [quotationPolicy, setQuotationPolicy] = useState(initialPolicies?.quotation_policy || "");
+ const [sensitiveDataPolicy, setSensitiveDataPolicy] = useState(
+   initialPolicies?.sensitive_data_policy || "",
+ );
+ const [boardingRules, setBoardingRules] = useState(initialPolicies?.boarding_rules || "");
  const [terms, setTerms] = useState(initialPolicies?.terms || "");
 
  // Bairros & Taxas de Entrega
@@ -922,13 +949,34 @@ function WorkspaceConfiguracoesContent({
         data: {
           privacy_policy: privacyPolicy,
           return_policy: returnPolicy,
+          cancellation_policy: cancellationPolicy || returnPolicy,
+          quotation_policy: quotationPolicy,
+          sensitive_data_policy: sensitiveDataPolicy,
+          boarding_rules: boardingRules,
           terms,
+          custom_policies: initialPolicies?.custom_policies || {},
         },
       });
 
       // 3. Salva Horários se existirem
       if (hours && Object.keys(hours).length > 0) {
         await saveWorkingHours({ data: hours });
+      }
+
+      // 4. Sincroniza regras de parcelamento e desconto Pix caso modificadas na aba Checkout
+      try {
+        await savePaymentSettings({
+          data: {
+            pix_key: pixKey.trim(),
+            payment_instructions: paymentInstructions.trim(),
+            pix_discount_percentage: Number(pixDiscountPct) || 0,
+            max_installments: Math.max(1, Math.min(12, Number(maxInstallments) || 12)),
+            interest_free_installments: Math.max(1, Math.min(12, Number(interestFreeInstallments) || 3)),
+            installment_interest_rate: Number(installmentInterestRate) || 0,
+          },
+        });
+      } catch {
+        // Não bloqueia salvamento principal se regras de parcelamento não estiverem habilitadas
       }
 
       toast.success("Configurações salvas com sucesso!");
@@ -946,6 +994,7 @@ function WorkspaceConfiguracoesContent({
             },
           }),
         );
+        void notifyOnboardingProgressUpdated(store?.id);
       }
       await router.invalidate();
     } catch (err: any) {
@@ -956,19 +1005,26 @@ function WorkspaceConfiguracoesContent({
   };
 
  const currentNiche = getNicheSemantics({ ...(store || {}), segment });
- const isPhysicalDeliveryNiche = [
- "gastronomy",
- "gastronomia",
- "market",
- "mercado",
- "retail",
- "varejo",
- "moda",
- "fashion",
- "pharmacy",
- "farmacia",
- "pet",
- ].includes(segment?.toLowerCase());
+ const isPhysicalDeliveryNiche =
+   Boolean(currentNiche?.capabilities?.hasInventory) ||
+   [
+     "gastronomy",
+     "gastronomia",
+     "market",
+     "mercado",
+     "market_perishables",
+     "supermarket",
+     "retail",
+     "varejo",
+     "moda",
+     "fashion",
+     "pharmacy",
+     "farmacia",
+     "pet",
+     "petshop",
+     "vet_petshop",
+     "wholesale",
+   ].includes(segment?.toLowerCase());
   const isTourism =
     [
       "tourism",
@@ -1780,11 +1836,74 @@ function WorkspaceConfiguracoesContent({
  {/* ABA 4: Políticas da Loja */}
  <TabsContent value="politicas" className="space-y-6">
  <Card className="p-6 rounded-lg border-border bg-card space-y-5 ">
- <div className=" pb-4">
- <h2 className="text-base font-bold text-foreground">Políticas Comerciais</h2>
+ <div className="pb-4 border-b border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+ <div>
+ <h2 className="text-base font-bold text-foreground">
+   {isTourism ? "Políticas de Viagem & Embarque" : "Políticas Comerciais"}
+ </h2>
  <p className="text-xs text-muted-foreground">
- Exibidos no rodapé da vitrine e nas páginas de confirmação para garantir conformidade jurídica.
+   {isTourism
+     ? "Regras de cancelamento, validade de cotações, embarque ANAC e LGPD exibidas em propostas e vitrine."
+     : "Exibidos no rodapé da vitrine e nas páginas de confirmação para garantir conformidade jurídica."}
  </p>
+ </div>
+ <Button
+   type="button"
+   variant="outline"
+   className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+   onClick={() => {
+     if (isTourism) {
+       if (!terms.trim()) {
+         setTerms(
+           "Os serviços turísticos intermediados seguem as condições gerais da agência, operadoras parceiras e Código de Defesa do Consumidor.",
+         );
+       }
+       if (!returnPolicy.trim()) {
+         const defaultCancel =
+           "Cancelamentos e remarcações seguem as regras tarifárias da companhia aérea, hotel ou operadora contratada, podendo incidir multa e diferença tarifária.";
+         setReturnPolicy(defaultCancel);
+         setCancellationPolicy(defaultCancel);
+       }
+       if (!boardingRules.trim()) {
+         setBoardingRules(
+           "Apresentação com antecedência mínima de 2h para voos nacionais e 3h para internacionais. Documento oficial com foto ou passaporte válido obrigatório conforme resolução ANAC.",
+         );
+       }
+       if (!quotationPolicy.trim()) {
+         setQuotationPolicy(
+           "Valores e disponibilidade sujeitos a alteração sem aviso prévio até a emissão definitiva e confirmação do pagamento.",
+         );
+       }
+       if (!privacyPolicy.trim()) {
+         setPrivacyPolicy(
+           "Dados pessoais e documentos de passageiros são tratados exclusivamente para reservas, emissões e embarque em conformidade com a LGPD.",
+         );
+       }
+     } else {
+       if (!terms.trim()) {
+         setTerms(
+           "As compras e atendimentos realizados nesta loja seguem as condições comerciais vigentes e o Código de Defesa do Consumidor.",
+         );
+       }
+       if (!returnPolicy.trim()) {
+         const defaultReturn = isPhysicalDeliveryNiche
+           ? "Trocas e devoluções por arrependimento podem ser solicitadas em até 7 dias corridos após o recebimento, com produto sem uso."
+           : "Cancelamentos e reagendamentos devem ser solicitados com antecedência mínima combinada no agendamento.";
+         setReturnPolicy(defaultReturn);
+         setCancellationPolicy(defaultReturn);
+       }
+       if (!privacyPolicy.trim()) {
+         setPrivacyPolicy(
+           "Os dados cadastrais são utilizados exclusivamente para processamento de pedidos, entrega e atendimento conforme a LGPD.",
+         );
+       }
+     }
+     toast.success("Modelo padrão aplicado aos campos vazios. Clique em Salvar para confirmar.");
+   }}
+ >
+   <FileText className="size-4" />
+   <span>Aplicar modelo padrão</span>
+ </Button>
  </div>
 
  <div className="space-y-4">
@@ -1802,14 +1921,17 @@ function WorkspaceConfiguracoesContent({
  <div className="space-y-2">
  <Label className="text-xs font-bold text-foreground">
  {isTourism
- ? "Política de Cancelamento e Remarcação"
+ ? "Política de Cancelamento, Remarcação e Reembolso"
  : isPhysicalDeliveryNiche
  ? "Política de Trocas e Devoluções"
  : "Política de Cancelamento e Reagendamento"}
  </Label>
  <Textarea
  value={returnPolicy}
- onChange={(e) => setReturnPolicy(e.target.value)}
+ onChange={(e) => {
+   setReturnPolicy(e.target.value);
+   setCancellationPolicy(e.target.value);
+ }}
  placeholder={
  isTourism
  ? "Regras de cancelamento, multas de operadoras e companhias aéreas, remarcação e reembolso..."
@@ -1822,8 +1944,51 @@ function WorkspaceConfiguracoesContent({
  />
  </div>
 
+ {isTourism && (
+   <>
+     <div className="space-y-2">
+       <Label className="text-xs font-bold text-foreground">
+         Regras de Embarque & Documentação (ANAC / Cadastur)
+       </Label>
+       <Textarea
+         value={boardingRules}
+         onChange={(e) => setBoardingRules(e.target.value)}
+         placeholder="Antecedência de check-in, documentos aceitos para embarque nacional/internacional, autorização para menores..."
+         rows={3}
+         className="rounded-lg text-xs"
+       />
+     </div>
+
+     <div className="space-y-2">
+       <Label className="text-xs font-bold text-foreground">
+         Validade de Cotações & Tarifas
+       </Label>
+       <Textarea
+         value={quotationPolicy}
+         onChange={(e) => setQuotationPolicy(e.target.value)}
+         placeholder="Prazo de validade das cotações, variação cambial e garantia de tarifa somente após emissão..."
+         rows={3}
+         className="rounded-lg text-xs"
+       />
+     </div>
+
+     <div className="space-y-2">
+       <Label className="text-xs font-bold text-foreground">
+         Política de Dados Sensíveis (Passaporte, Saúde & Vistos)
+       </Label>
+       <Textarea
+         value={sensitiveDataPolicy}
+         onChange={(e) => setSensitiveDataPolicy(e.target.value)}
+         placeholder="Regras de proteção e descarte de documentos de viagem, passaportes, vacinas e autorizações..."
+         rows={3}
+         className="rounded-lg text-xs"
+       />
+     </div>
+   </>
+ )}
+
  <div className="space-y-2">
- <Label className="text-xs font-bold text-foreground">Política de Privacidade</Label>
+ <Label className="text-xs font-bold text-foreground">Política de Privacidade & LGPD</Label>
  <Textarea
  value={privacyPolicy}
  onChange={(e) => setPrivacyPolicy(e.target.value)}
@@ -1832,6 +1997,28 @@ function WorkspaceConfiguracoesContent({
  className="rounded-lg text-xs"
  />
  </div>
+ </div>
+
+ <div className="pt-4 border-t border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+   <div>
+     <h3 className="text-xs font-bold text-foreground">Contratos Digitais & Cláusulas</h3>
+     <p className="text-xs text-muted-foreground">
+       {isTourism
+         ? "Gerencie minutas de viagem, aditivos e assinatura eletrônica."
+         : "Gerencie minutas comerciais e assinatura eletrônica."}
+     </p>
+   </div>
+   <Button
+     asChild
+     variant="outline"
+     className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+   >
+     <Link to={(isTourism ? "/workspace/turismo/contratos" : "/workspace/contratos") as any}>
+       <FileText className="size-4" />
+       <span>Abrir Contratos</span>
+       <ChevronRight className="size-4" />
+     </Link>
+   </Button>
  </div>
  </Card>
  </TabsContent>
@@ -2603,7 +2790,7 @@ function WorkspaceConfiguracoesContent({
  <div className="space-y-2">
  <Label className="text-xs font-bold text-muted-foreground">Sugestões Rápidas para {currentNiche.name}:</Label>
  <div className="flex flex-wrap gap-2">
- {segment === "tourism" ? (
+ {isTourism ? (
  <>
  <Button
  type="button"

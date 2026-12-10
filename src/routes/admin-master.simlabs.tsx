@@ -1,27 +1,59 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useTransition } from "react";
 import { AlertTriangle, Brain, ChartBar, Play, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/state/states";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { getStoreSettings } from "@/services/store.functions";
 import { listSimLabPersonas, listResearchSessions, createSimLabPersona, runSimLabResearch } from "@/services/simlab.functions";
 
 export const Route = createFileRoute("/admin-master/simlabs")({
   head: () => ({ meta: [{ title: "SimLab — Personas Sintéticas e Experimentos | Waesy" }] }),
   loader: async () => {
-    const store = await getStoreSettings().catch(() => null);
-    const [personas, sessions] = await Promise.all([
-      listSimLabPersonas().catch(() => []),
-      listResearchSessions().catch(() => []),
-    ]);
-    return { personas, sessions, storeId: store?.id || "" };
+    try {
+      let loadError: string | null = null;
+      const store = await getStoreSettings().catch((err: unknown) => {
+        loadError = err instanceof Error ? err.message : "Erro ao identificar workspace.";
+        return null;
+      });
+      const [personas, sessions] = await Promise.all([
+        listSimLabPersonas().catch((err: unknown) => {
+          loadError = loadError || (err instanceof Error ? err.message : "Erro ao carregar perfis.");
+          return [];
+        }),
+        listResearchSessions().catch((err: unknown) => {
+          loadError = loadError || (err instanceof Error ? err.message : "Erro ao carregar sessões.");
+          return [];
+        }),
+      ]);
+      return { personas, sessions, storeId: store?.id || "", loadError };
+    } catch (err: unknown) {
+      console.error("[loader:/admin-master/simlabs]", err);
+      return {
+        personas: [],
+        sessions: [],
+        storeId: "",
+        loadError: err instanceof Error ? err.message : "Erro inesperado ao carregar SimLab.",
+      };
+    }
   },
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback
+      error={error}
+      reset={reset}
+      icon={Brain}
+      title="Falha ao carregar SimLab"
+      description="Não foi possível carregar os dados experimentais no momento."
+    />
+  ),
   component: AdminSimLabsPage,
 });
 
 function AdminSimLabsPage() {
-  const { personas = [], sessions = [], storeId = "" } = (Route.useLoaderData?.() as any) || {};
+  const router = useRouter();
+  const { personas = [], sessions = [], storeId = "", loadError = null } = (Route.useLoaderData?.() as any) || {};
   const [activeTab, setActiveTab] = useState<"sessions" | "personas" | "new_sim">("sessions");
   const [isPending, startTransition] = useTransition();
 
@@ -113,6 +145,14 @@ function AdminSimLabsPage() {
           </div>
           <p className="text-2xs text-muted-foreground">Workspace: {storeId ? "ativo" : "não identificado"}</p>
         </header>
+
+        {loadError && (
+          <ErrorState
+            title="Falha parcial ao carregar SimLab"
+            description={loadError}
+            onRetry={() => void router.invalidate()}
+          />
+        )}
 
         <nav className="flex gap-2 overflow-x-auto scroll-area-carousel border-b border-border/60 pb-3">
           {([

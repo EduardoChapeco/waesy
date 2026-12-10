@@ -74,12 +74,19 @@ export async function handleCronScheduledTasks(
     marketingTick = await processDueCadencesAndFollowUpsAndOutbox(db, { batchLimit: 25 });
   } catch {}
 
+  let regulatoryRemindersTick: Record<string, unknown> | null = null;
+  try {
+    const { processUpcomingRegulatoryDeadlinesTick } = await import("@/services/travel-regulatory-reminders.server");
+    regulatoryRemindersTick = (await processUpcomingRegulatoryDeadlinesTick(db)) as unknown as Record<string, unknown>;
+  } catch {}
+
   return Response.json({
     success: true,
     checkedAt: nowIso,
     executedCount: executed.length,
     executed,
     marketingTick,
+    regulatoryRemindersTick,
   });
 }
 

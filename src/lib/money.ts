@@ -5,7 +5,7 @@
  * calculation (price/discount/shipping/tax) — that happens server-side only.
  */
 
-export type CurrencyCode = "BRL";
+export type CurrencyCode = "BRL" | "USD" | "EUR";
 
 export interface Money {
  /** Integer amount in the currency's minor unit (centavos for BRL). */
@@ -13,14 +13,17 @@ export interface Money {
  currency: CurrencyCode;
 }
 
-const FORMATTERS: Record<CurrencyCode, Intl.NumberFormat> = {
+const FORMATTERS: Record<string, Intl.NumberFormat> = {
  BRL: new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }),
+ USD: new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }),
+ EUR: new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }),
 };
 
 /** Format integer cents as a localized currency string (e.g. "R$ 199,90"). */
-export function formatMoney(amountCents: number | null | undefined, currency: CurrencyCode = "BRL"): string {
+export function formatMoney(amountCents: number | null | undefined, currency: string = "BRL"): string {
  const cents = typeof amountCents === "number" && !isNaN(amountCents) ? Math.round(amountCents) : 0;
- return FORMATTERS[currency].format(cents / 100);
+ const formatter = FORMATTERS[String(currency || "BRL").toUpperCase()] || FORMATTERS.BRL;
+ return formatter.format(cents / 100);
 }
 
 export function formatMoneyObject(money: Money): string {

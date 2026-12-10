@@ -1,9 +1,13 @@
 import { GLOBAL_BRAZIL_CITIES_CATALOG } from "@/lib/data/cities-brazil-catalog";
 import {
   KNOWN_MUNICIPALITY_COORDINATES,
+  calculateHaversineDistanceKm,
+  computeNeighborhoodFlowProfile,
   findKnownCityCoordinates,
   normalizeCityKey,
   type GeoPointOfInterest,
+  type NeighborhoodFlowProfile,
+  type ViabilityOperatingModel,
 } from "@/lib/geo-analytics";
 import { enrichCnpj, fetchBrasilApiCnpj } from "@/lib/mining/cnpj-enrichment.engine";
 import { fetchAllMarketIndicators } from "@/lib/mining/market-data-miner.engine";
@@ -352,17 +356,44 @@ export function buildNicheSearchQueries(nicheSlug: string, city: string, state: 
       `agência de turismo excursões ${loc}`,
     ];
   }
-  if (slug.includes("imob")) {
+  if (slug.includes("farmac") || slug.includes("pharmac")) {
+    return [`farmácia drogaria ${loc}`, `farmácia de manipulação ${loc}`];
+  }
+  if (slug.includes("automot") || slug.includes("oficina")) {
+    return [`oficina mecânica auto center ${loc}`, `autopeças revenda veículos ${loc}`];
+  }
+  if (slug.includes("pet") || slug.includes("vet")) {
+    return [`pet shop banho e tosa ${loc}`, `clínica veterinária ${loc}`];
+  }
+  if (slug.includes("imob") || slug.includes("real_estate")) {
     return [`imobiliária ${loc}`, `corretora de imóveis ${loc}`];
   }
   if (slug.includes("fitness") || slug.includes("academ")) {
     return [`academia musculação ${loc}`, `studio pilates crossfit ${loc}`];
   }
-  if (slug.includes("servic") || slug.includes("saude")) {
-    return [`clínica estética saúde ${loc}`, `consultório serviços ${loc}`];
+  if (slug.includes("advoc") || slug.includes("law") || slug.includes("account")) {
+    return [`escritório de advocacia ${loc}`, `escritório de contabilidade ${loc}`];
   }
-  if (slug.includes("varej") || slug.includes("moda") || slug.includes("mercad")) {
-    return [`loja comércio ${loc}`, `supermercado varejo ${loc}`];
+  if (slug.includes("educac") || slug.includes("educat") || slug.includes("escol")) {
+    return [`escola de idiomas cursos ${loc}`, `escola particular ensino ${loc}`];
+  }
+  if (slug.includes("event")) {
+    return [`espaço para eventos buffet ${loc}`, `casa de festas eventos ${loc}`];
+  }
+  if (slug.includes("belez") || slug.includes("beauty") || slug.includes("barber")) {
+    return [`salão de beleza barbearia ${loc}`, `clínica de estética ${loc}`];
+  }
+  if (slug.includes("saude") || slug.includes("health") || slug.includes("dental") || slug.includes("psych")) {
+    return [`clínica médica odontologia ${loc}`, `consultório saúde ${loc}`];
+  }
+  if (slug.includes("mercad") || slug.includes("market_perish")) {
+    return [`supermercado minimercado ${loc}`, `padaria açougue ${loc}`];
+  }
+  if (slug.includes("servic")) {
+    return [`prestação de serviços ${loc}`, `assistência técnica empresa ${loc}`];
+  }
+  if (slug.includes("varej") || slug.includes("retail") || slug.includes("moda")) {
+    return [`loja comércio ${loc}`, `loja de roupas calçados varejo ${loc}`];
   }
   return [`restaurante cafeteria ${loc}`, `hamburgueria pizzaria ${loc}`];
 }
@@ -629,8 +660,12 @@ export async function mineRealWebCompetitorsForNiche(params: {
             .join(", ")
         : `${city}/${state}`;
 
+      const urlHash = Array.from(item.url)
+        .reduce((acc, ch) => ((acc * 31) ^ ch.charCodeAt(0)) >>> 0, 2166136261)
+        .toString(36);
+
       return {
-        id: `web-${idx}-${Buffer.from(item.url).toString("base64url").slice(0, 10)}`,
+        id: `web-${idx}-${urlHash}`,
         name: enrichedCnpj?.nome_fantasia || enrichedCnpj?.razao_social || item.title,
         kind: "competitor" as const,
         category: enrichedCnpj?.cnae_principal?.descricao || nicheSlug,
@@ -691,4 +726,306 @@ export async function fetchMacroEconomicContext(): Promise<MacroEconomicIndicato
   } catch {
     return [];
   }
+}
+
+/**
+ * Lakehouse Persistente (Supabase): leitura/gravação resiliente em `viability_geo_cache`
+ * para evitar chamadas repetidas às APIs gratuitas mantendo dados atualizados via TTL.
+ */
+export async function readGeoIntelligenceCache<T>(
+  supabase: any,
+  cacheKey: string,
+): Promise<{ data: T; fetchedAt: string } | null> {
+  if (!supabase || typeof supabase.from !== "function") return null;
+  try {
+    const { data, error } = await supabase
+      .from("viability_geo_cache")
+      .select("payload, fetched_at, expires_at, hit_count")
+      .eq("cache_key", cacheKey)
+      .maybeSingle();
+
+    if (error || !data?.payload) return null;
+    if (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) {
+      return null;
+    }
+    const tableRef = supabase.from("viability_geo_cache");
+    if (typeof tableRef?.update === "function") {
+      void Promise.resolve(
+        tableRef
+          .update({ hit_count: (Number(data.hit_count) || 1) + 1 })
+          .eq("cache_key", cacheKey),
+      ).catch(() => {});
+    }
+    return { data: data.payload as T, fetchedAt: data.fetched_at };
+  } catch {
+    return null;
+  }
+}
+
+export async function writeGeoIntelligenceCache(
+  supabase: any,
+  params: {
+    cacheKey: string;
+    sourceProvider: string;
+    city?: string | null;
+    state?: string | null;
+    nicheSlug?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    radiusKm?: number | null;
+    payload: unknown;
+    completenessScore?: number;
+    ttlHours?: number;
+  },
+): Promise<void> {
+  if (!supabase || typeof supabase.from !== "function") return;
+  try {
+    const now = new Date();
+    const ttlMs = (params.ttlHours ?? 24 * 7) * 3600 * 1000;
+    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+    await supabase.from("viability_geo_cache").upsert(
+      {
+        cache_key: params.cacheKey,
+        source_provider: params.sourceProvider,
+        city: params.city || null,
+        state: params.state || null,
+        niche_slug: params.nicheSlug || null,
+        latitude: params.latitude ?? null,
+        longitude: params.longitude ?? null,
+        radius_km: params.radiusKm ?? null,
+        payload: params.payload as any,
+        completeness_score: Math.round(params.completenessScore ?? 0),
+        fetched_at: now.toISOString(),
+        expires_at: expiresAt,
+      },
+      { onConflict: "cache_key" },
+    );
+  } catch {
+    // Nunca bloqueia o fluxo se o cache estiver indisponível
+  }
+}
+
+export async function queryCachedPoiCatalog(
+  supabase: any,
+  params: {
+    city: string;
+    state: string;
+    nicheSlug: string;
+    latitude: number;
+    longitude: number;
+    radiusKm: number;
+  },
+): Promise<GeoPointOfInterest[]> {
+  if (!supabase || typeof supabase.from !== "function") return [];
+  try {
+    const nowIso = new Date().toISOString();
+    const normalizedTargetCity = normalizeCityKey(params.city);
+    const { data, error } = await supabase
+      .from("viability_poi_catalog")
+      .select(
+        "id, name, kind, category, niche_slug, city, state, address, latitude, longitude, osm_id, cnpj, cnae, website, phone, whatsapp, instagram, opening_hours, brand, source_provider, source_url, source_label, expires_at",
+      )
+      .ilike("state", params.state.trim())
+      .gt("expires_at", nowIso)
+      .limit(180);
+
+    if (error || !Array.isArray(data)) return [];
+
+    return data
+      .filter((row: any) => {
+        if (normalizedTargetCity && row.city && normalizeCityKey(row.city) !== normalizedTargetCity) {
+          return false;
+        }
+        if (!Number.isFinite(Number(row.latitude)) || !Number.isFinite(Number(row.longitude))) {
+          return false;
+        }
+        const dist = calculateHaversineDistanceKm(
+          params.latitude,
+          params.longitude,
+          Number(row.latitude),
+          Number(row.longitude),
+        );
+        const matchesNiche =
+          row.kind === "anchor" ||
+          !row.niche_slug ||
+          row.niche_slug === params.nicheSlug;
+        return matchesNiche && dist <= Math.max(2, params.radiusKm * 1.25);
+      })
+      .map((row: any) => ({
+        id: row.osm_id || row.id,
+        name: row.name,
+        kind: (row.kind || "competitor") as GeoPointOfInterest["kind"],
+        category: row.category || params.nicheSlug,
+        latitude: Number(row.latitude),
+        longitude: Number(row.longitude),
+        weight: row.kind === "anchor" ? 1.5 : 1.0,
+        avgPriceCents: null,
+        rating: null,
+        reviewsCount: null,
+        source: (row.source_provider || "osm_overpass") as GeoPointOfInterest["source"],
+        address: row.address || null,
+        website: row.website || null,
+        phone: row.phone || null,
+        whatsapp: row.whatsapp || null,
+        instagram: row.instagram || null,
+        openingHours: row.opening_hours || null,
+        brand: row.brand || null,
+        cnpj: row.cnpj || null,
+        cnae: row.cnae || null,
+        sourceUrl: row.source_url || null,
+        sourceLabel: row.source_label
+          ? `${row.source_label} (Cache)`
+          : "Catálogo Regional (Cache)",
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertPoiCatalogObservations(
+  supabase: any,
+  params: {
+    city: string;
+    state: string;
+    nicheSlug: string;
+    pois: GeoPointOfInterest[];
+  },
+): Promise<void> {
+  if (!supabase || typeof supabase.from !== "function" || !params.pois.length) return;
+  try {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 1000 * 60 * 60 * 24 * 30).toISOString();
+    const rows = params.pois
+      .filter((p) => p.name && Number.isFinite(p.latitude) && Number.isFinite(p.longitude))
+      .slice(0, 60)
+      .map((p) => {
+        const fingerprint = p.id.startsWith("osm-")
+          ? p.id
+          : `${normalizeCityKey(p.name)}|${normalizeCityKey(params.city)}|${params.state.toUpperCase()}`;
+        return {
+          poi_fingerprint: fingerprint,
+          name: p.name.slice(0, 140),
+          kind: p.kind,
+          category: p.category || null,
+          niche_slug: p.kind === "competitor" ? params.nicheSlug : null,
+          city: params.city,
+          state: params.state,
+          address: p.address || null,
+          latitude: p.latitude,
+          longitude: p.longitude,
+          osm_id: p.id.startsWith("osm-") ? p.id : null,
+          cnpj: p.cnpj || null,
+          cnae: p.cnae || null,
+          website: p.website || null,
+          phone: p.phone || null,
+          whatsapp: p.whatsapp || null,
+          instagram: p.instagram || null,
+          opening_hours: p.openingHours || null,
+          brand: p.brand || null,
+          source_provider: p.source || "osm_overpass",
+          source_url: p.sourceUrl || null,
+          source_label: (p.sourceLabel || "").replace(/\s*\(Cache\)$/, "") || null,
+          verified_at: now.toISOString(),
+          expires_at: expiresAt,
+          updated_at: now.toISOString(),
+        };
+      });
+
+    if (rows.length > 0) {
+      await supabase
+        .from("viability_poi_catalog")
+        .upsert(rows, { onConflict: "poi_fingerprint" });
+    }
+  } catch {
+    // Cache nunca bloqueia análise
+  }
+}
+
+/**
+ * Mineração Gratuita de Fluxo de Bairro / Microzona via OpenStreetMap Overpass:
+ * Coleta pontos de ônibus, estacionamentos, calçadões, vias arteriais/residenciais e polos diurnos.
+ */
+export async function fetchOsmNeighborhoodFlowSignals(params: {
+  latitude: number;
+  longitude: number;
+  radiusKm: number;
+  neighborhoodName?: string | null;
+  operatingModel: ViabilityOperatingModel;
+}): Promise<NeighborhoodFlowProfile> {
+  const probeRadiusMeters = Math.round(Math.min(1200, Math.max(450, params.radiusKm * 500)));
+  const ql = `[out:json][timeout:4];(
+    node(around:${probeRadiusMeters},${params.latitude},${params.longitude})["highway"="bus_stop"];
+    node(around:${probeRadiusMeters},${params.latitude},${params.longitude})["amenity"="parking"];
+    way(around:${probeRadiusMeters},${params.latitude},${params.longitude})["highway"~"^(pedestrian|primary|secondary|tertiary|residential)$"];
+    node(around:${probeRadiusMeters},${params.latitude},${params.longitude})["office"];
+    node(around:${probeRadiusMeters},${params.latitude},${params.longitude})["shop"];
+    node(around:${probeRadiusMeters},${params.latitude},${params.longitude})["amenity"~"^(school|university|hospital|clinic|bank)$"];
+  );out tags 180;`;
+
+  const mirrors = [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+  ];
+
+  let elements: any[] = [];
+  for (const url of mirrors) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(ql)}`,
+        signal: AbortSignal.timeout(3200),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.elements)) {
+          elements = json.elements;
+          break;
+        }
+      }
+    } catch {
+      // tenta próximo mirror
+    }
+  }
+
+  let busStopsCount = 0;
+  let parkingCount = 0;
+  let pedestrianWaysCount = 0;
+  let arterialWaysCount = 0;
+  let residentialWaysCount = 0;
+  let commercialOrOfficeCount = 0;
+  let educationAndHealthCount = 0;
+
+  for (const el of elements) {
+    const t = el?.tags || {};
+    if (t.highway === "bus_stop") busStopsCount += 1;
+    if (t.amenity === "parking") parkingCount += 1;
+    if (t.highway === "pedestrian") pedestrianWaysCount += 1;
+    if (t.highway === "primary" || t.highway === "secondary" || t.highway === "tertiary") {
+      arterialWaysCount += 1;
+    }
+    if (t.highway === "residential") residentialWaysCount += 1;
+    if (t.office || t.shop) commercialOrOfficeCount += 1;
+    if (
+      t.amenity === "school" ||
+      t.amenity === "university" ||
+      t.amenity === "hospital" ||
+      t.amenity === "clinic" ||
+      t.amenity === "bank"
+    ) {
+      educationAndHealthCount += 1;
+    }
+  }
+
+  return computeNeighborhoodFlowProfile({
+    neighborhoodName: params.neighborhoodName,
+    busStopsCount,
+    parkingCount,
+    pedestrianWaysCount,
+    arterialWaysCount,
+    residentialWaysCount,
+    commercialOrOfficeCount,
+    educationAndHealthCount,
+    operatingModel: params.operatingModel,
+  });
 }

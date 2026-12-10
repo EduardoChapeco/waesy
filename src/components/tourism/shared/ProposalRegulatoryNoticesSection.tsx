@@ -1,0 +1,263 @@
+import * as React from "react";
+import { ExternalLink, FileCheck2, Globe, Plane, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { formatBrDate } from "@/lib/datetime";
+import {
+  buildUnifiedTripIntelligence,
+  type DestinationRegulatoryRequirement,
+  type PaymentTiming,
+  type RegulatoryOverrideMap,
+} from "@/lib/travel/destination-regulatory-intelligence";
+import { buildUnifiedDomainIntelligence } from "@/lib/compliance/domain-intelligence-engine";
+import { Button } from "@/components/ui/button";
+
+export interface ProposalRegulatoryNoticesSectionProps {
+  nicheId?: string | null;
+  destination: string | null | undefined;
+  flights?: Array<Record<string, any>> | null;
+  stayDays?: number;
+  paxCount?: number;
+  departureDate?: string | null;
+  overrides?: RegulatoryOverrideMap | null;
+  customNote?: string | null;
+  onToggleCourtesy?: (reqId: string) => void;
+  surfaceCardStyle?: React.CSSProperties;
+  surfaceCardClassName?: string;
+  printMode?: boolean;
+}
+
+const TIMING_LABELS: Record<PaymentTiming, string> = {
+  prior_online: "Online antes do embarque",
+  agency_voucher: "Incluso no voucher da agência",
+  on_arrival: "Pago na chegada ao destino",
+  airport_departure: "Pago no aeroporto / conexão",
+  hotel_checkin: "Pago no check-in do hotel",
+  airline_checkin: "Conferido no check-in aéreo",
+};
+
+function RequirementIcon({ req }: { req: DestinationRegulatoryRequirement }) {
+  if (req.sourceContext === "layover" || req.category === "airport_tax") {
+    return <Plane className="size-4 text-primary shrink-0" />;
+  }
+  if (req.category === "visa_and_passport" || req.category === "voucher_mandatory") {
+    return <FileCheck2 className="size-4 text-primary shrink-0" />;
+  }
+  if (req.category === "health_and_insurance" || req.category === "health_vaccine") {
+    return <ShieldCheck className="size-4 text-primary shrink-0" />;
+  }
+  return <Globe className="size-4 text-primary shrink-0" />;
+}
+
+export function ProposalRegulatoryNoticesSection({
+  nicheId = "tourism",
+  destination,
+  flights,
+  stayDays = 7,
+  paxCount = 2,
+  departureDate,
+  overrides,
+  customNote,
+  onToggleCourtesy,
+  surfaceCardStyle,
+  surfaceCardClassName,
+  printMode = false,
+}: ProposalRegulatoryNoticesSectionProps) {
+  const effectiveNiche = (nicheId || "tourism").trim().toLowerCase();
+  const unified = React.useMemo(
+    () =>
+      buildUnifiedTripIntelligence({
+        destination,
+        flights,
+        stayDays,
+        paxCount,
+        departureDate,
+        overrides,
+        customNote,
+      }),
+    [destination, flights, stayDays, paxCount, departureDate, overrides, customNote],
+  );
+
+  const nonTourismIntel = React.useMemo(() => {
+    if (effectiveNiche === "tourism") return null;
+    return buildUnifiedDomainIntelligence({
+      nicheId: effectiveNiche,
+      destination,
+      referenceDate: departureDate,
+      paxCount,
+      overrides,
+      customNote,
+    });
+  }, [effectiveNiche, destination, departureDate, paxCount, overrides, customNote]);
+
+  if (effectiveNiche !== "tourism" && nonTourismIntel && nonTourismIntel.obligations.length > 0) {
+    return (
+      <section
+        aria-label={nonTourismIntel.sectionTitle}
+        style={surfaceCardStyle}
+        className={cn(
+          surfaceCardClassName || "rounded-xl border border-border bg-card",
+          printMode ? "p-4 space-y-3" : "p-5 space-y-4",
+        )}
+      >
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+              <ShieldCheck className="size-5 text-primary shrink-0" />
+              <span>{nonTourismIntel.sectionTitle}</span>
+            </h2>
+            <Badge variant="outline" className="text-xs font-medium">
+              Orientações Oficiais
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {nonTourismIntel.sectionSubtitle}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {nonTourismIntel.obligations.map((ob) => (
+            <div key={ob.id} className="rounded-xl bg-muted/30 p-4 space-y-2 flex flex-col justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-foreground">{ob.title}</h3>
+                  {ob.regulatoryBody && (
+                    <Badge variant="outline" className="text-2xs font-medium">
+                      {ob.regulatoryBody}
+                    </Badge>
+                  )}
+                  {ob.courtesyByAgency && (
+                    <Badge variant="secondary" className="text-2xs font-medium">
+                      Cortesia
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">{ob.summary}</p>
+              </div>
+              <div className="pt-2 border-t border-border/40 text-xs font-semibold text-foreground">
+                {ob.estimateText}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (!unified.report.matchedDestination || unified.requirements.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-label="Preparação, Documentos e Taxas Locais"
+      style={surfaceCardStyle}
+      className={cn(
+        surfaceCardClassName || "rounded-xl border border-border bg-card",
+        printMode ? "p-4 space-y-3" : "p-5 space-y-4",
+      )}
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+            <ShieldCheck className="size-5 text-primary shrink-0" />
+            <span>Preparação, Documentos &amp; Taxas Locais</span>
+          </h2>
+          <Badge variant="outline" className="text-xs font-medium">
+            Não incluso no pacote
+          </Badge>
+        </div>
+        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+          Orientações oficiais para uma viagem tranquila. Quando aplicáveis, taxas locais e de conexão são pagas
+          diretamente às autoridades ou aeroportos, sem alterar o valor da sua proposta.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {unified.requirements.map((req) => (
+          <div
+            key={req.id}
+            className="rounded-xl bg-muted/30 p-4 space-y-2 flex flex-col justify-between"
+          >
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0">
+                  <div className="mt-1">
+                    <RequirementIcon req={req} />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="text-xs sm:text-sm font-bold text-foreground leading-snug break-words">
+                      {req.title}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {req.airportIata && (
+                        <Badge variant="outline" className="text-2xs font-medium">
+                          Escala {req.airportIata}
+                        </Badge>
+                      )}
+                      {req.courtesyByAgency ? (
+                        <Badge variant="secondary" className="text-2xs font-medium">
+                          Cortesia da Agência
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-2xs font-medium">
+                          {TIMING_LABELS[req.paymentTiming] || "Informativo"}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-muted-foreground leading-relaxed break-words">
+                {req.summary}
+              </p>
+            </div>
+
+            <div className="pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1 text-xs">
+                <p className="font-semibold text-foreground">{req.approximateEstimateText}</p>
+                {req.suggestedDeadlineDate && (
+                  <p className="text-muted-foreground">
+                    Prazo sugerido: {formatBrDate(req.suggestedDeadlineDate)}
+                  </p>
+                )}
+              </div>
+
+              {onToggleCourtesy ? (
+                <Button
+                  type="button"
+                  variant={req.courtesyByAgency ? "secondary" : "outline"}
+                  onClick={() => onToggleCourtesy(req.id)}
+                  className="h-11 min-h-11 px-3 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {req.courtesyByAgency ? "Cortesia Ativa" : "Marcar Cortesia"}
+                </Button>
+              ) : (
+                !printMode &&
+                req.externalUrl && (
+                  <a
+                    href={req.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-3 min-h-11 rounded-lg text-xs font-semibold text-primary hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Portal Oficial</span>
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {customNote?.trim() && (
+        <div className="rounded-xl bg-muted/30 p-3 text-xs text-foreground leading-relaxed whitespace-pre-line break-words">
+          <strong className="font-semibold">Orientação do Consultor: </strong>
+          {customNote.trim()}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -62,6 +62,9 @@ export interface TravelCommissionRowCalculationInput {
   agentCommissionPctOverride?: number | null;
   agentOverCommissionPctOverride?: number | null;
   agentCommissionCentsOverride?: number | null;
+  supplierFundedDiscountCents?: number | null;
+  agencyFundedDiscountCents?: number | null;
+  agentFundedDiscountCents?: number | null;
   cumulativeMonthlyGoalVolumeCents?: number;
   agentProfile?: TravelAgentCommissionRuleProfile | null;
 }
@@ -69,6 +72,10 @@ export interface TravelCommissionRowCalculationInput {
 export interface TravelCommissionRowCalculationResult {
   grossSaleCents: number;
   operatorTablePriceCents: number;
+  discountFromTableCents: number;
+  supplierFundedDiscountCents: number;
+  agencyFundedDiscountCents: number;
+  agentFundedDiscountCents: number;
   taxesAndFeesCents: number;
   netCommissionableBaseCents: number;
   baseCommissionGrossCents: number;
@@ -172,7 +179,15 @@ export function calculateTravelSaleCommissionBreakdown(
   const grossSaleCents = Math.max(0, Math.round(input.grossSaleCents || 0));
   const taxesAndFeesCents = Math.max(0, Math.min(grossSaleCents, Math.round(input.taxesAndFeesCents || 0)));
   const rawTable = Math.round(input.operatorTablePriceCents || 0);
-  const operatorTablePriceCents = rawTable > 0 ? Math.min(grossSaleCents, rawTable) : grossSaleCents;
+  // Preserva o preço de tabela integral para detectar descontos comerciais abaixo da tabela
+  const operatorTablePriceCents = rawTable > 0 ? rawTable : grossSaleCents;
+  const discountFromTableCents = Math.max(0, operatorTablePriceCents - grossSaleCents);
+  const supplierFundedDiscountCents = Math.max(0, Math.round(input.supplierFundedDiscountCents || 0));
+  const agentFundedDiscountCents = Math.max(0, Math.round(input.agentFundedDiscountCents || 0));
+  // Se houve desconto abaixo da tabela sem discriminação explícita, o saldo não subsidiado é absorvido pela agência
+  const explicitAgencyDiscount = input.agencyFundedDiscountCents != null
+    ? Math.max(0, Math.round(input.agencyFundedDiscountCents))
+    : Math.max(0, discountFromTableCents - supplierFundedDiscountCents - agentFundedDiscountCents);
 
   const overGrossCents = Math.max(0, grossSaleCents - operatorTablePriceCents);
   const netCommissionableBaseCents = Math.max(0, operatorTablePriceCents - taxesAndFeesCents);
@@ -191,8 +206,8 @@ export function calculateTravelSaleCommissionBreakdown(
   const extraOverDeductionsCents = Math.max(0, Math.round(input.extraOverDeductionsCents || 0));
   const overNetCents = Math.max(0, overGrossCents - overRetentionDeductionCents - extraOverDeductionsCents);
 
-  // Receita real da Agência (Take Rate = Base Tributável NFS-e)
-  const agencyRevenueCents = baseCommissionGrossCents + overNetCents;
+  // Receita real da Agência (Take Rate = Base Tributável NFS-e) descontando concessões bancadas pela agência
+  const agencyRevenueCents = Math.max(0, baseCommissionGrossCents + overNetCents - explicitAgencyDiscount);
 
   // Resolução de faixa a partir do volume mensal real apurado pelo servidor
   const resolvedTier = resolveTierForAccumulatedVolume(
@@ -238,7 +253,10 @@ export function calculateTravelSaleCommissionBreakdown(
       : grossAgentCommissionCents
     : 0;
 
-  const agentCommissionTotalCents = Math.max(0, grossAgentCommissionCents - appliedClawbackCents);
+  const agentCommissionTotalCents = Math.max(
+    0,
+    grossAgentCommissionCents - appliedClawbackCents - agentFundedDiscountCents,
+  );
   const otherInternalCostsCents = Math.max(0, Math.round(input.otherInternalCostsCents || 0));
   const agencyNetProfitCents = agencyRevenueCents - agentCommissionTotalCents - otherInternalCostsCents;
 
@@ -249,6 +267,10 @@ export function calculateTravelSaleCommissionBreakdown(
   return {
     grossSaleCents,
     operatorTablePriceCents,
+    discountFromTableCents,
+    supplierFundedDiscountCents,
+    agencyFundedDiscountCents: explicitAgencyDiscount,
+    agentFundedDiscountCents,
     taxesAndFeesCents,
     netCommissionableBaseCents,
     baseCommissionGrossCents,

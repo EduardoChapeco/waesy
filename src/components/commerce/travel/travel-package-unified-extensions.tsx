@@ -1027,7 +1027,7 @@ export function TravelPackageWebPageSection({
       />
 
       <Dialog open={pdfPreviewOpen} onOpenChange={setPdfPreviewOpen}>
-        <DialogContent className="max-w-4xl max-h-screen overflow-y-auto pt-safe-modal">
+        <DialogContent className="max-w-4xl max-h-dvh overflow-y-auto pt-safe-modal">
           <DialogHeader className="flex flex-row items-center justify-between gap-2">
             <DialogTitle className="text-sm font-bold">
               Lâmina PDF do Pacote — {productTitle || "Prévia"}

@@ -1,0 +1,33 @@
+# SPEC-20261209 — Remediação End-to-End: OCR de Turismo, Separação de Serviços, Eliminação de Pré-Configurados e Hidratação CMS/Web/PDF
+
+Data: 2026-12-09
+Status: Aprovada para execução
+Escopo: Pipeline de OCR de orçamentos/vouchers, persistência `travel_proposals` / `proposal_web_pages`, Wizard de Nova Proposta, Editor do Estúdio, Página Web Pública e Templates PDF.
+
+## 1. Requisitos em Sintaxe EARS
+
+### 1.1 Schema, Persistência e Whitelists Públicas (Onda 1)
+- **EARS-01**: QUANDO uma proposta for salva ou atualizada em `travel_proposals`, O SISTEMA DEVE persistir em colunas JSONB dedicadas as entidades de primeira classe: `tickets` (ingressos), `insurances` (seguros viagem), `car_rentals` (locação de veículos) e `bus_segments` (transporte rodoviário/ônibus), separadas de `tours` e `transfers`.
+- **EARS-02**: QUANDO uma página web de proposta for salva em `proposal_web_pages`, O SISTEMA DEVE persistir nativamente `policies_config`, `advisor_knowledge_docs` e `card_surface_style` sem schema drift.
+- **EARS-03**: QUANDO `toPublicTravelProposalDTO` projetar uma proposta para a rota pública `/proposta/$token`, O SISTEMA DEVE preservar `transfers[].notes`, `transfers[].meeting_point`, `transfers[].luggage_notes`, `transfers[].supplier`, `transfers[].emergency_phone`, `transfers[].duration`, `transfers[].exclusions`, `transfers[].image_url`, `hotels[].room_snapshot`, `hotels[].hotel_slug`, `pricing.taxes_cents`, `pricing.fees_cents`, `pricing.exchange_rate`, `pricing.currency`, `pricing.payment_options`, `special_notes`, `policies_config` completo (`hotel_policies`, `air_policies`, `transfer_tour_policies`, `car_rental_policies`, `penalty_tiers`, `agency_penalty_pct`, `local_hotel_fees`, `minor_travel_policy`, `faq_items`), além de `tickets`, `insurances`, `car_rentals` e `bus_segments`.
+
+### 1.2 Motor OCR & Normalização (Onda 2)
+- **EARS-04**: QUANDO `extractPdfTextPureNode` extrair texto de PDFs tabulares de operadoras, O SISTEMA DEVE ordenar blocos de texto por coordenadas espaciais `(Y desc, X asc)` preservando linhas e colunas, e acionar visão multimodal quando a densidade tabular ou extração mecânica indicar estrutura complexa.
+- **EARS-05**: QUANDO `processOperatorQuoteOcr` extrair voos com conexões (ex.: 3 pernas na ida `XAP->GRU->LIM->PUJ` e 3 na volta `PUJ->LIM->GRU->XAP`), O SISTEMA DEVE preservar 100% das pernas em `legs[]` com `departure_date`, `arrival_date`, `departure_time`, `arrival_time`, `flight_number`, `airline`, `from_iata`, `to_iata` e `cabin_class`, sem colapsar conexões da ida como volta e sem apagar `arrival_date` em `normalizeExtractedQuoteResult` ou `reconcileFlightDates`.
+- **EARS-06**: QUANDO `processOperatorQuoteOcr` extrair um orçamento completo (ex.: Orinter ID `14454850`), O SISTEMA DEVE extrair e retornar: `address` do hotel, `room_category`, `meal_plan`, `checkin_date`/`checkout_date` reais do hotel, `nights_count`, observações multi-linha completas do transfer (`notes`, `supplier`, `emergency_phone`, `duration`, `exclusions`, `luggage_notes`), `products_subtotal_cents` (tarifa), `taxes_cents` (taxas), `impostos_cents` / `fees_cents`, `exchange_rate` (câmbio), `consultant_name`, `agency_name`, `payment_options[]` (separando cartão vs boleto sem contaminar um pelo outro), além de `tickets[]`, `insurances[]`, `cruises[]`, `car_rentals[]` e `bus_segments[]`.
+- **EARS-07**: QUANDO `parseUniversalDocumentOCR` processar um documento de turismo, O SISTEMA DEVE preservar `hotels`, `transfers` e `itinerary_days` no retorno de `parseOcrResponse`.
+
+### 1.3 Hidratação OCR, Remoção de Pré-Configurados e Separação de Serviços (Ondas 3 e 4)
+- **EARS-08**: QUANDO o Wizard de Nova Proposta ou o Estúdio for aberto em modo limpo, O SISTEMA NÃO DEVE exibir roteiros pré-configurados expostos (`ROTEIROS RÁPIDOS PRÉ-CONFIGURADOS` MSC/Costa), NÃO DEVE pré-preencher datas fictícias (`today + 30d / + 37d`) nem criar cruzeiros/transfers/quartos com texto hardcoded fake. Modelos do banco central/catálogo só devem ser carregados mediante ação explícita do usuário ("Importar do Catálogo / Modelo") filtrada pelo tipo/modal escolhido.
+- **EARS-09**: QUANDO o OCR preencher o Wizard (`applyExtractedTravelData`), O SISTEMA DEVE hidratar datas reais da viagem e de cada hotel, sincronizar `PassHubLiveQuoterPanel` (incluindo IATAs de origem/destino derivados de `proposalFlights`), preservar todas as pernas/conexões (`legs[]`), ativar `enableCard = true` com `cardInstallments` real (ex.: 15x), preencher tarifa/taxas/impostos/câmbio, observações completas de transfers, endereço/categoria do hotel e propagar `lastOcrExtraction` para `policies_config` e `webPageConfig` no salvamento.
+- **EARS-10**: QUANDO o agente montar ou editar uma proposta no Wizard ou Estúdio, O SISTEMA DEVE separar claramente cada tipo de serviço em sua etapa/aba dedicada: Dados & Escopo (com seletor explícito de serviços ativos), Aéreo (com editor de `legs[]`), Hospedagem & Quartos (com endereço, categoria e regime), Traslados, Passeios, Ingressos, Seguros, Rodoviário & Ônibus, Cruzeiros, Carros, Roteiro Dia a Dia, e Condições/Valores/Políticas. O Resumo Lateral DEVE exibir cliente, destino, conexões de voo, detalhes do hotel, serviços ativos, breakdown financeiro e parcelamento real.
+
+### 1.4 Renderização Web CMS e Estúdio/PDF (Onda 5)
+- **EARS-11**: QUANDO `createTravelProposal` criar a página web CMS (`createWebPage = true`), O SISTEMA DEVE hidratar automaticamente `proposal_web_pages` com blocos dinâmicos apenas para serviços/dados existentes (`hotels`, `flights`, `transfers`, `bus_segments`, `tours`, `tickets`, `insurances`, `cruises`, `car_rentals`, `itinerary`, `includes`, `pricing`, `policies`, `faq`, `urgency_banner`), sincronizando `policies_config` e `payment_display_config` com os dados da proposta/OCR.
+- **EARS-12**: QUANDO a Página Web Pública (`ProposalWebShowcase`) ou os templates PDF (`ProposalCanvasRenderer`) renderizarem uma proposta, O SISTEMA DEVE usar a moeda real da proposta (`BRL`/`USD`/`EUR`), renderizar pernas/conexões de voo (`legs[]`), endereço/categoria/regime do hotel, observações completas de transfer, novos serviços (`tickets`, `insurances`, `car_rentals`, `bus_segments`), breakdown financeiro (tarifa, taxas, impostos, câmbio) e políticas comerciais, omitindo qualquer seção sem itens reais.
+
+## 2. Critérios de Aceite
+- Testes unitários e de integração cobrindo o orçamento real Orinter ID `14454850` (6 pernas de voo, hotel Live Aqua Punta Cana 13/02–18/02/2027, transfer Otium pág. 3, tarifa/taxas/impostos/câmbio, cartão 15x, políticas, separação de serviços e whitelist pública).
+- `npm run typecheck` com Exit Code 0.
+- `npm run build` com Exit Code 0.
+- `node scripts/design-lint.mjs --ratchet` aprovado sem novas violações P0/P1.

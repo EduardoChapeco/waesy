@@ -1,13 +1,13 @@
 {
   "C01": {
-    "count": 1253,
+    "count": 1246,
     "evaluated": true,
     "violations": [
-      "src/components/ad-engine/preview/canonical-listing-preview-frame.tsx:205",
-      "src/components/ad-engine/preview/canonical-listing-preview-frame.tsx:207",
       "src/components/admin/builder/builder-global-theme-panel.tsx:68",
       "src/components/admin/builder/builder-global-theme-panel.tsx:70",
-      "src/components/admin/builder/builder-global-theme-panel.tsx:72"
+      "src/components/admin/builder/builder-global-theme-panel.tsx:72",
+      "src/components/admin/builder/builder-global-theme-panel.tsx:74",
+      "src/components/admin/builder/builder-global-theme-panel.tsx:76"
     ]
   },
   "C02": {
@@ -31,7 +31,7 @@
     "violations": []
   },
   "C06": {
-    "count": 591,
+    "count": 566,
     "evaluated": true,
     "violations": [
       "src/components/admin/builder/builder-cms-panel.tsx:139",
@@ -115,14 +115,14 @@
     "violations": []
   },
   "C18": {
-    "count": 151,
+    "count": 133,
     "evaluated": true,
     "violations": [
-      "src/components/ad-engine/editor/unified-listing-editor.tsx:314",
-      "src/components/ad-engine/editor/unified-listing-editor.tsx:340",
-      "src/components/ad-engine/public/canonical-listing-view.tsx:204",
       "src/components/admin/builder/builder-canvas.tsx:166",
-      "src/components/admin/builder/BuilderWixStudioPanels.tsx:262"
+      "src/components/admin/builder/BuilderWixStudioPanels.tsx:262",
+      "src/components/admin/catalog/product-editor/product-preview-pane.tsx:175",
+      "src/components/admin/user-governance-modal.tsx:102",
+      "src/components/booking/booking-dossier-modal.tsx:219"
     ]
   },
   "C19": {
@@ -141,25 +141,25 @@
     "violations": []
   },
   "C22": {
-    "count": 32,
+    "count": 29,
     "evaluated": true,
     "violations": [
-      "src/components/ad-engine/preview/canonical-listing-preview-frame.tsx:212",
       "src/components/commerce/dynamic-sections/social-grid.tsx:22",
-      "src/components/notifications/lead-push-notification-prompt.tsx:37",
-      "src/components/notifications/lead-push-notification-prompt.tsx:38",
-      "src/lib/bigtech-lifecycle.ts:300"
+      "src/lib/bigtech-lifecycle.ts:300",
+      "src/lib/identity.server.ts:81",
+      "src/routes/admin-master.marca.tsx:1169",
+      "src/services/ads.functions.ts:1669"
     ]
   },
   "C23": {
-    "count": 13426,
+    "count": 13482,
     "evaluated": true,
     "violations": [
-      "src/components/ad-engine/editor/listing-full-editor.tsx:135",
-      "src/components/ad-engine/editor/listing-full-editor.tsx:234",
-      "src/components/ad-engine/editor/listing-full-editor.tsx:236",
-      "src/components/ad-engine/editor/listing-full-editor.tsx:245",
-      "src/components/ad-engine/editor/sections/listing-fiscal-section.tsx:151"
+      "src/components/ad-engine/editor/sections/listing-fiscal-section.tsx:151",
+      "src/components/address/canonical-address-form.tsx:133",
+      "src/components/address/canonical-address-form.tsx:135",
+      "src/components/address/canonical-address-form.tsx:136",
+      "src/components/address/canonical-address-form.tsx:171"
     ]
   },
   "C24": {
@@ -176,10 +176,10 @@
     "count": 5,
     "evaluated": true,
     "violations": [
-      "escapeHtml (2x em 2 arquivos)",
-      "@deprecated: src/lib/ai/openrouter.ts (3 callers)",
-      "@deprecated: src/lib/identity-core.ts (34 callers)",
-      "@deprecated: src/services/ai-conversations.functions.ts (10 callers)",
+      "@deprecated: src/lib/ai/legacy-pipeline.ts (0 callers)",
+      "@deprecated: src/lib/ai/openrouter.ts (1 callers)",
+      "@deprecated: src/lib/identity-core.ts (38 callers)",
+      "@deprecated: src/services/__tests__/w07-w09-push-cms-debt-ai-isolation.test.ts (0 callers)",
       "@deprecated: src/types/omni-builder.ts (43 callers)"
     ]
   },
@@ -194,7 +194,7 @@
     "violations": [
       "src/routes/api.auth.confirm.ts:6",
       "src/services/personal-finance.functions.ts:667",
-      "src/services/travel-proposal.functions.ts:5060"
+      "src/services/travel-proposal.functions.ts:5429"
     ]
   },
   "C29": {
@@ -238,14 +238,14 @@
     "violations": []
   },
   "C37": {
-    "count": 171,
+    "count": 172,
     "evaluated": true,
     "violations": [
-      "src/components/ad-engine/editor/unified-listing-editor.tsx:85",
       "src/components/admin/admin-shell.tsx:249",
       "src/components/admin/builder/BuilderCodeExplorerModal.tsx:58",
       "src/components/admin/catalog/master-catalog-search-dialog.tsx:49",
-      "src/components/admin/catalog/product-barcode-label-modal.tsx:277"
+      "src/components/admin/catalog/product-barcode-label-modal.tsx:277",
+      "src/components/admin/catalog/product-editor/use-product-edit.ts:32"
     ]
   },
   "C38": {
@@ -280,9 +280,11 @@
     "violations": []
   },
   "C42": {
-    "count": 0,
+    "count": 1,
     "evaluated": true,
-    "violations": []
+    "violations": [
+      "versao duplicada 20270703000100: 20270703000100_travel_circuits_vouchers_itinerary_e2e.sql vs 20270703000100_travel_proposals_services_and_web_policies.sql"
+    ]
   },
   "C43": {
     "count": 0,

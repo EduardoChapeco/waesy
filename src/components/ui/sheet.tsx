@@ -95,7 +95,9 @@ const SheetContent = React.forwardRef<
         ref={ref}
         className={cn(
           sheetVariants({ side: resolvedSide, size }),
-          resolvedSide === "bottom" && "pt-4 pb-6 pb-safe px-4 sm:px-6",
+          resolvedSide === "bottom"
+            ? "pt-4 pb-6 pb-safe px-4 sm:px-6"
+            : "pt-safe pb-safe",
           className
         )}
         {...props}

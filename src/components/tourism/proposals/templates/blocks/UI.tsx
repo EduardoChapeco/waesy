@@ -429,6 +429,7 @@ export function ProposalPricingBreakdownBlock({
   theme,
   formatCurrency,
   currency = "BRL",
+  raw,
   className = "",
 }: {
   totals: {
@@ -442,6 +443,7 @@ export function ProposalPricingBreakdownBlock({
   theme: ResolvedProposalCanvasTheme;
   formatCurrency: (val: number, currency?: string) => string;
   currency?: string;
+  raw?: Record<string, any> | null;
   className?: string;
 }) {
   const showPerPerson =
@@ -450,12 +452,48 @@ export function ProposalPricingBreakdownBlock({
     (totals.paxTotal > 1 || Boolean(theme.pricingDisplay.customPricePerPersonCents));
 
   const rooms = theme.pricingDisplay.showPerRoom ? totals.roomsBreakdown || [] : [];
-  if (!showPerPerson && rooms.length === 0) return null;
+  const pPricing = raw?.pricing || {};
+  const pBase = Number(pPricing.base_price_cents || 0);
+  const pTaxes = Number(pPricing.taxes_cents ?? pPricing.boarding_tax_cents ?? 0);
+  const pFees = Number(pPricing.fees_cents ?? pPricing.other_taxes_cents ?? 0);
+  const pExRate = pPricing.exchange_rate;
+  const hasFinancialParts = pTaxes > 0 || pFees > 0 || Boolean(pExRate);
+  if (!showPerPerson && rooms.length === 0 && !hasFinancialParts) return null;
 
   const isTourism = theme.nicheId === "tourism";
 
   return (
     <div className={`mt-5 space-y-4 break-inside-avoid ${className}`}>
+      {hasFinancialParts && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {pBase > 0 && (
+            <div className="p-surface-card border p-border-main rounded-xl p-3">
+              <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Tarifa</p>
+              <p className="text-sm font-bold font-mono p-text-ink mt-1">{formatCurrency(pBase / 100, currency)}</p>
+            </div>
+          )}
+          {pTaxes > 0 && (
+            <div className="p-surface-card border p-border-main rounded-xl p-3">
+              <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Taxas</p>
+              <p className="text-sm font-bold font-mono p-text-ink mt-1">{formatCurrency(pTaxes / 100, currency)}</p>
+            </div>
+          )}
+          {pFees > 0 && (
+            <div className="p-surface-card border p-border-main rounded-xl p-3">
+              <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Impostos</p>
+              <p className="text-sm font-bold font-mono p-text-ink mt-1">{formatCurrency(pFees / 100, currency)}</p>
+            </div>
+          )}
+          {pExRate && (
+            <div className="p-surface-card border p-border-main rounded-xl p-3">
+              <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Câmbio ref.</p>
+              <p className="text-sm font-bold font-mono p-text-ink mt-1">
+                R$ {Number(pExRate).toFixed(2).replace(".", ",")}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
       {showPerPerson && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-surface-card border p-border-main rounded-xl p-4 flex items-center justify-between gap-3">
@@ -769,6 +807,13 @@ export function ProposalPoliciesCanvasBlock({
   policies?: {
     agency_policies?: string | null;
     general_policies?: string | null;
+    hotel_policies?: string | null;
+    air_policies?: string | null;
+    transfer_tour_policies?: string | null;
+    car_rental_policies?: string | null;
+    local_hotel_fees?: string | null;
+    minor_travel_policy?: string | null;
+    booking_emission_deadline?: string | null;
     cancellation_rules?: string | null;
     baggage_rules?: string | null;
     documentation_rules?: string | null;
@@ -779,6 +824,13 @@ export function ProposalPoliciesCanvasBlock({
   const items = [
     { label: "Políticas da Agência", text: policies.agency_policies },
     { label: "Políticas Gerais", text: policies.general_policies },
+    { label: "Políticas do Hotel", text: policies.hotel_policies },
+    { label: "Taxas Locais de Hospedagem", text: policies.local_hotel_fees },
+    { label: "Regras Tarifárias Aéreas", text: policies.air_policies },
+    { label: "Transfers e Passeios", text: policies.transfer_tour_policies },
+    { label: "Locação de Veículos", text: policies.car_rental_policies },
+    { label: "Viagem com Menores", text: policies.minor_travel_policy },
+    { label: "Prazo de Emissão", text: policies.booking_emission_deadline },
     { label: "Cancelamento e Remarcação", text: policies.cancellation_rules },
     { label: "Bagagem", text: policies.baggage_rules },
     { label: "Documentação e Embarque", text: policies.documentation_rules },
@@ -810,6 +862,122 @@ export function ProposalPoliciesCanvasBlock({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Renderiza serviços extras estruturados (Ingressos, Seguros Viagem, Locação de Carros e Rodoviário)
+ * apenas quando presentes na proposta, evitando mistura com passeios ou traslados.
+ */
+export function ProposalExtraServicesCanvasBlock({
+  raw,
+}: {
+  raw?: Record<string, any> | null;
+}) {
+  if (!raw) return null;
+  const tickets = Array.isArray(raw.tickets) ? raw.tickets : [];
+  const insurances = Array.isArray(raw.insurances) ? raw.insurances : [];
+  const carRentals = Array.isArray(raw.car_rentals) ? raw.car_rentals : [];
+  const busSegments = Array.isArray(raw.bus_segments) ? raw.bus_segments : [];
+
+  if (
+    tickets.length === 0 &&
+    insurances.length === 0 &&
+    carRentals.length === 0 &&
+    busSegments.length === 0
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="p-surface-card rounded-2xl p-5 space-y-4 break-inside-avoid">
+      <h2 className="text-base font-bold p-heading-font">
+        Serviços Complementares
+      </h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {tickets.map((t: any, idx: number) => (
+          <div key={t.id || `tkt-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+              Ingresso
+            </span>
+            <p className="text-xs font-bold p-text-ink">{t.title}</p>
+            {(t.venue || t.ticket_type) && (
+              <p className="text-xs p-text-muted">{[t.venue, t.ticket_type].filter(Boolean).join(" · ")}</p>
+            )}
+          </div>
+        ))}
+        {insurances.map((ins: any, idx: number) => (
+          <div key={ins.id || `ins-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+              Seguro Viagem
+            </span>
+            <p className="text-xs font-bold p-text-ink">{ins.provider} · {ins.plan_name}</p>
+            {(ins.coverage_medical || ins.coverage_baggage) && (
+              <p className="text-xs p-text-muted">
+                {[ins.coverage_medical && `Médica: ${ins.coverage_medical}`, ins.coverage_baggage && `Bagagem: ${ins.coverage_baggage}`].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </div>
+        ))}
+        {carRentals.map((car: any, idx: number) => (
+          <div key={car.id || `car-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+              Locação de Veículo
+            </span>
+            <p className="text-xs font-bold p-text-ink">{car.company} · {car.category}</p>
+            {(car.pickup_location || car.protection_included) && (
+              <p className="text-xs p-text-muted">{[car.pickup_location, car.protection_included].filter(Boolean).join(" · ")}</p>
+            )}
+          </div>
+        ))}
+        {busSegments.map((bus: any, idx: number) => (
+          <div key={bus.id || `bus-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+              Rodoviário
+            </span>
+            <p className="text-xs font-bold p-text-ink">{bus.origin} → {bus.destination}</p>
+            {(bus.company || bus.seat_class) && (
+              <p className="text-xs p-text-muted">{[bus.company, bus.seat_class].filter(Boolean).join(" · ")}</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Renderiza todas as pernas individuais de conexão aérea (legs[]) em qualquer template PDF.
+ */
+export function ProposalFlightLegsList({
+  legs,
+  formatDateFn,
+}: {
+  legs?: any[] | null;
+  formatDateFn?: (d: string) => string;
+}) {
+  if (!Array.isArray(legs) || legs.length <= 1) return null;
+  const fmtDate = formatDateFn || ((d: string) => d.slice(0, 10).split("-").reverse().join("/"));
+  return (
+    <div className="px-4 pb-3 pt-2 border-t p-border-subtle space-y-1">
+      <span className="text-2xs font-bold uppercase tracking-wider p-text-faint block">
+        Conexões ({legs.length} pernas)
+      </span>
+      {legs.map((lg: any, idx: number) => (
+        <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono p-text-muted">
+          <span>
+            {lg.from_iata} → {lg.to_iata}
+            {lg.flight_number ? ` · Voo ${lg.flight_number}` : ""}
+            {lg.airline ? ` (${lg.airline})` : ""}
+          </span>
+          <span>
+            {lg.departure_date ? fmtDate(lg.departure_date) : ""} {lg.departure_time || ""} →{" "}
+            {lg.arrival_date && lg.arrival_date !== lg.departure_date ? `${fmtDate(lg.arrival_date)} ` : ""}
+            {lg.arrival_time || ""}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

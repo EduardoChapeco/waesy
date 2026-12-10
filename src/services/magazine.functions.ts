@@ -103,14 +103,14 @@ export async function checkReaderAccessToStoreContent(
 ): Promise<{ hasAccess: boolean; userId: string | null; reason: "member" | "subscriber" | "admin" | "locked" }> {
   try {
     const identity = await getServerIdentity();
-    if (!identity.user_id) {
+    if (!identity.id) {
       return { hasAccess: false, userId: null, reason: "locked" };
     }
     if (isPlatformAdminIdentity(identity)) {
-      return { hasAccess: true, userId: identity.user_id, reason: "admin" };
+      return { hasAccess: true, userId: identity.id, reason: "admin" };
     }
     if (identity.store_id && identity.store_id === storeId) {
-      return { hasAccess: true, userId: identity.user_id, reason: "member" };
+      return { hasAccess: true, userId: identity.id, reason: "member" };
     }
 
     const supabase = getServerClient();
@@ -118,12 +118,12 @@ export async function checkReaderAccessToStoreContent(
       .from("workspace_members")
       .select("id")
       .eq("store_id", storeId)
-      .eq("profile_id", identity.user_id)
+      .eq("profile_id", identity.id)
       .limit(1)
       .maybeSingle();
 
     if (member) {
-      return { hasAccess: true, userId: identity.user_id, reason: "member" };
+      return { hasAccess: true, userId: identity.id, reason: "member" };
     }
 
     const nowIso = new Date().toISOString();
@@ -131,17 +131,17 @@ export async function checkReaderAccessToStoreContent(
       .from("news_reader_subscriptions")
       .select("id, expires_at")
       .eq("store_id", storeId)
-      .eq("user_id", identity.user_id)
+      .eq("user_id", identity.id)
       .eq("status", "active")
       .gt("expires_at", nowIso)
       .limit(1)
       .maybeSingle();
 
     if (sub) {
-      return { hasAccess: true, userId: identity.user_id, reason: "subscriber" };
+      return { hasAccess: true, userId: identity.id, reason: "subscriber" };
     }
 
-    return { hasAccess: false, userId: identity.user_id, reason: "locked" };
+    return { hasAccess: false, userId: identity.id, reason: "locked" };
   } catch {
     return { hasAccess: false, userId: null, reason: "locked" };
   }
@@ -241,7 +241,7 @@ export const createMagazineIssue = createServerFn({ method: "POST" })
   .validator(createMagazineIssueSchema)
   .handler(async ({ data }): Promise<MagazineIssueDTO> => {
     const identity = await getServerIdentity();
-    if (!identity.store_id || !identity.user_id) {
+    if (!identity.store_id || !identity.id) {
       throw new Error("Acesso negado.");
     }
 
@@ -266,7 +266,7 @@ export const createMagazineIssue = createServerFn({ method: "POST" })
       custom_pages: Array.isArray(data.custom_pages) ? data.custom_pages : [],
       status: data.status,
       published_at: data.status === "published" ? new Date().toISOString() : null,
-      created_by_profile_id: identity.user_id,
+      created_by_profile_id: identity.id,
     };
 
     const { data: created, error } = await supabase
@@ -721,7 +721,7 @@ export const subscribeToNewsPortal = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { storeId, planId, paymentMethod } }) => {
     const identity = await getServerIdentity();
-    if (!identity.user_id) {
+    if (!identity.id) {
       throw new Error("Faça login para assinar este portal.");
     }
 
@@ -751,7 +751,7 @@ export const subscribeToNewsPortal = createServerFn({ method: "POST" })
       .insert({
         store_id: storeId,
         plan_id: planId,
-        user_id: identity.user_id,
+        user_id: identity.id,
         status: "active",
         payment_method: paymentMethod,
         started_at: new Date().toISOString(),

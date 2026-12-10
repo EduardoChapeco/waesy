@@ -129,6 +129,9 @@ export interface CompanyAiContextSnapshot {
     ibgePerCapitaBrl: number | null;
     ibgeSource: string | null;
     ibgeInsight: string | null;
+    ibgeMicroregionName?: string | null;
+    ibgeMicroregionPopulationFormatted?: string | null;
+    ibgeMacroregionName?: string | null;
     viabilityDiagnosis: string | null;
     viabilityVerdict: string | null;
     urbanAnchors: string[];

@@ -37,6 +37,9 @@ import {
   ProposalItineraryMediaGrid,
   ProposalMultiNicheSpecsBlock,
   ProposalPricingBreakdownBlock,
+  ProposalFlightLegsList,
+  ProposalPoliciesCanvasBlock,
+  ProposalExtraServicesCanvasBlock,
   ProposalTransferListBlock,
 } from "./blocks/UI";
 
@@ -388,7 +391,7 @@ export default function TemplateLandscape({ proposal: p, agency }: TemplateProps
                         {f.airline_name || f.airline || "Companhia Aérea"}
                       </span>
                       <span className="text-xs font-mono font-bold p-surface-subtle p-text-ink px-3 py-1 rounded border p-border-main">
-                        {f.flight_number || "Voo Confirmado"}
+                        {f.flight_number || "Trecho aéreo"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-center py-2">
@@ -424,6 +427,7 @@ export default function TemplateLandscape({ proposal: p, agency }: TemplateProps
                         </div>
                       </div>
                     </div>
+                    <ProposalFlightLegsList legs={(f as any).legs} formatDateFn={formatDate} />
                   </div>
                 ))}
               </div>
@@ -692,6 +696,11 @@ export default function TemplateLandscape({ proposal: p, agency }: TemplateProps
               theme={theme}
               formatCurrency={formatCurrency}
               currency={p.currency}
+              raw={raw}
+            />
+            <ProposalExtraServicesCanvasBlock raw={raw} />
+            <ProposalPoliciesCanvasBlock
+              policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
             />
             <ProposalMultiNicheSpecsBlock theme={theme} className="mt-6" />
           </div>

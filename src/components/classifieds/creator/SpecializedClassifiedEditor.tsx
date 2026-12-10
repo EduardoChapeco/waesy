@@ -69,6 +69,7 @@ import { SquircleCard } from "@/components/ui/squircle-card";
 import { CityCombobox, type StructuredLocationValue } from "@/components/ui/city-combobox";
 import { resolveStorageMediaUrl } from "@/lib/classifieds/storage-media";
 import { upsertClassified, getPublicClassifiedById, refineClassifiedWithAI } from "@/services/classifieds.functions";
+import { listCanonicalDeviceBrands, listCanonicalVehicleBrands, listCanonicalJobOccupations } from "@/services/canonical-catalog.functions";
 import { getMyStoresList } from "@/services/store.functions";
 import { getProfile, getUserSession } from "@/services/auth.functions";
 import { listStoreLeadForms } from "@/services/lead-forms.functions";
@@ -147,6 +148,27 @@ export function SpecializedClassifiedEditor({
     if (!selectedStoreId) return null;
     return userStores.find((s) => s.id === selectedStoreId) || null;
   }, [selectedStoreId, userStores]);
+
+  const { data: canonicalVehicleBrands = [] } = useQuery({
+    queryKey: ["canonical-vehicle-brands"],
+    queryFn: () => listCanonicalVehicleBrands({}),
+    enabled: niche.id === "veiculo",
+    staleTime: 300_000,
+  });
+
+  const { data: canonicalDeviceBrands = [] } = useQuery({
+    queryKey: ["canonical-device-brands", "smartphones"],
+    queryFn: () => listCanonicalDeviceBrands({ data: { category: "smartphones" } }),
+    enabled: niche.id === "desapego",
+    staleTime: 300_000,
+  });
+
+  const { data: canonicalJobOccupations = [] } = useQuery({
+    queryKey: ["canonical-job-occupations"],
+    queryFn: () => listCanonicalJobOccupations({}),
+    enabled: niche.id === "vaga",
+    staleTime: 300_000,
+  });
 
   const [isCustomCommercialOpen, setIsCustomCommercialOpen] = useState(false);
   const [draftInfo, setDraftInfo] = useState<{ step: number; savedAt: string } | null>(null);
@@ -4095,7 +4117,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                   <Label className="text-xs font-semibold text-foreground tracking-tight">Comodidades Disponíveis</Label>
                   <span className="text-xs text-muted-foreground font-mono">{hospAmenities.length} selecionada(s)</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {Array.from(
                     new Set([
                       "Wi-Fi Alta Velocidade",
@@ -4288,7 +4310,7 @@ const [aiInstructions, setAiInstructions] = useState("");
  <Label className="text-xs font-semibold text-foreground tracking-tight">Comodidades e Infraestrutura do Imóvel</Label>
  <span className="text-xs text-muted-foreground font-mono">{reAmenities.length} selecionada(s)</span>
  </div>
- <div className="grid grid-cols-2 sm:grid-cols-1 sm:grid-cols-3 gap-2">
+ <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
  {Array.from(
  new Set([
  "Varanda Gourmet / Churrasqueira",
@@ -4370,20 +4392,38 @@ const [aiInstructions, setAiInstructions] = useState("");
  <div className="space-y-2">
  <Label className="text-xs text-foreground font-medium">Marca *</Label>
  <Input
+ list="canonical-vehicle-brands"
  value={vehicleBrand}
  onChange={(e) => setVehicleBrand(e.target.value)}
  placeholder="Ex: Honda, Toyota, VW"
  className="h-11 rounded-lg text-xs bg-background"
  />
+ <datalist id="canonical-vehicle-brands">
+ {(canonicalVehicleBrands.length > 0
+ ? canonicalVehicleBrands.map((b) => b.name)
+ : CANONICAL_VEHICLE_BRANDS
+ ).map((brandItem) => {
+  const brandLabel = typeof brandItem === "string" ? brandItem : ((brandItem as any).name || (brandItem as any).brand || "");
+  return <option key={brandLabel} value={brandLabel} />;
+ })}
+ </datalist>
  </div>
  <div className="space-y-2">
  <Label className="text-xs text-foreground font-medium">Modelo *</Label>
  <Input
+ list="canonical-vehicle-models"
  value={vehicleModel}
  onChange={(e) => setVehicleModel(e.target.value)}
  placeholder="Ex: Civic, Corolla, Golf"
  className="h-11 rounded-lg text-xs bg-background"
  />
+ <datalist id="canonical-vehicle-models">
+ {(canonicalVehicleBrands.find(
+ (b) => b.name.toLowerCase() === vehicleBrand.trim().toLowerCase(),
+ )?.models || []).map((m) => (
+ <option key={m.id || m.slug || m.name} value={m.name} />
+ ))}
+ </datalist>
  </div>
  </div>
 
@@ -4475,7 +4515,7 @@ const [aiInstructions, setAiInstructions] = useState("");
  <Label className="text-xs font-semibold text-foreground tracking-tight">Opcionais e Diferenciais do Veículo</Label>
  <span className="text-xs text-muted-foreground font-mono">{vehicleFeatures.length} selecionado(s)</span>
  </div>
- <div className="grid grid-cols-2 sm:grid-cols-1 sm:grid-cols-3 gap-2">
+ <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
  {Array.from(
  new Set([
  ...CANONICAL_VEHICLE_OPTIONS,
@@ -4538,7 +4578,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                       <Label className="text-xs font-semibold text-foreground tracking-tight">Procedência e Histórico</Label>
                       <span className="text-xs text-muted-foreground font-mono">{vehicleProvenance.length} selecionado(s)</span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {CANONICAL_VEHICLE_PROVENANCE.map((prov) => {
                         const active = vehicleProvenance.includes(prov);
                         return (
@@ -4693,7 +4733,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                       <Label className="text-xs font-semibold text-foreground tracking-tight">Diferenciais do Profissional</Label>
                       <span className="text-xs text-muted-foreground font-mono">{reAmenities.length} selecionado(s)</span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {Array.from(
                         new Set([
                           "Orçamento Gratuito",
@@ -5862,14 +5902,14 @@ const [aiInstructions, setAiInstructions] = useState("");
  <SelectValue />
  </SelectTrigger>
  <SelectContent>
- <SelectItem value="smartphones"> Celulares & Smartphones</SelectItem>
- <SelectItem value="computadores"> Notebooks, PCs & Acessórios</SelectItem>
- <SelectItem value="eletronicos"> Eletrônicos & Som em Geral</SelectItem>
- <SelectItem value="eletrodomesticos"> Eletrodomésticos & Cozinha</SelectItem>
- <SelectItem value="moveis">️ Móveis & Decoração de Ambientes</SelectItem>
- <SelectItem value="moda_brecho"> Brechó de Roupas & Acessórios</SelectItem>
- <SelectItem value="garagem"> Venda de Garagem & Ferramentas</SelectItem>
- <SelectItem value="outros">️ Outros Bens Pessoais</SelectItem>
+ <SelectItem value="smartphones">Celulares & Smartphones</SelectItem>
+ <SelectItem value="computadores">Notebooks, PCs & Acessórios</SelectItem>
+ <SelectItem value="eletronicos">Eletrônicos & Som em Geral</SelectItem>
+ <SelectItem value="eletrodomesticos">Eletrodomésticos & Cozinha</SelectItem>
+ <SelectItem value="moveis">Móveis & Decoração de Ambientes</SelectItem>
+ <SelectItem value="moda_brecho">Brechó de Roupas & Acessórios</SelectItem>
+ <SelectItem value="garagem">Venda de Garagem & Ferramentas</SelectItem>
+ <SelectItem value="outros">Outros Bens Pessoais</SelectItem>
  </SelectContent>
  </Select>
  </div>
@@ -5886,7 +5926,10 @@ const [aiInstructions, setAiInstructions] = useState("");
  <Label className="text-xs text-foreground font-medium">Marca do Aparelho</Label>
  <Select value={phoneBrand} onValueChange={(v) => {
  setPhoneBrand(v);
- if (v === "Apple") setPhoneModel("iPhone 15 Pro");
+ const canonicalMatch = canonicalDeviceBrands.find((b) => b.name === v);
+ if (canonicalMatch?.models && canonicalMatch.models.length > 0) {
+ setPhoneModel(canonicalMatch.models[0].name);
+ } else if (v === "Apple") setPhoneModel("iPhone 15 Pro");
  else if (v === "Samsung") setPhoneModel("Galaxy S24");
  else if (v === "Xiaomi") setPhoneModel("Redmi Note 13 Pro 5G");
  else if (v === "Motorola") setPhoneModel("Edge 50 Ultra");
@@ -5895,10 +5938,19 @@ const [aiInstructions, setAiInstructions] = useState("");
  <SelectValue />
  </SelectTrigger>
  <SelectContent>
- <SelectItem value="Apple">Apple</SelectItem>
- <SelectItem value="Samsung">Samsung</SelectItem>
- <SelectItem value="Xiaomi">Xiaomi</SelectItem>
- <SelectItem value="Motorola">Motorola</SelectItem>
+ {Array.from(
+ new Set([
+ ...(canonicalDeviceBrands.map((b) => b.name)),
+ "Apple",
+ "Samsung",
+ "Xiaomi",
+ "Motorola",
+ ]),
+ ).map((brandOption) => (
+ <SelectItem key={brandOption} value={brandOption}>
+ {brandOption}
+ </SelectItem>
+ ))}
  <SelectItem value="Outra">Outra Marca</SelectItem>
  </SelectContent>
  </Select>
@@ -5911,53 +5963,50 @@ const [aiInstructions, setAiInstructions] = useState("");
  <SelectValue />
  </SelectTrigger>
  <SelectContent>
- {phoneBrand === "Apple" && (
- <>
- <SelectItem value="iPhone 16 Pro Max">iPhone 16 Pro Max</SelectItem>
- <SelectItem value="iPhone 16 Pro">iPhone 16 Pro</SelectItem>
- <SelectItem value="iPhone 16">iPhone 16</SelectItem>
- <SelectItem value="iPhone 15 Pro Max">iPhone 15 Pro Max</SelectItem>
- <SelectItem value="iPhone 15 Pro">iPhone 15 Pro</SelectItem>
- <SelectItem value="iPhone 15">iPhone 15</SelectItem>
- <SelectItem value="iPhone 14 Pro">iPhone 14 Pro</SelectItem>
- <SelectItem value="iPhone 14">iPhone 14</SelectItem>
- <SelectItem value="iPhone 13">iPhone 13</SelectItem>
- <SelectItem value="iPhone 12">iPhone 12</SelectItem>
- <SelectItem value="iPhone 11">iPhone 11</SelectItem>
- </>
- )}
- {phoneBrand === "Samsung" && (
- <>
- <SelectItem value="Galaxy S24 Ultra">Galaxy S24 Ultra</SelectItem>
- <SelectItem value="Galaxy S24+">Galaxy S24+</SelectItem>
- <SelectItem value="Galaxy S24">Galaxy S24</SelectItem>
- <SelectItem value="Galaxy S23 Ultra">Galaxy S23 Ultra</SelectItem>
- <SelectItem value="Galaxy S23">Galaxy S23</SelectItem>
- <SelectItem value="Galaxy Z Fold 5">Galaxy Z Fold 5</SelectItem>
- <SelectItem value="Galaxy Z Flip 5">Galaxy Z Flip 5</SelectItem>
- <SelectItem value="Galaxy A54 5G">Galaxy A54 5G</SelectItem>
- </>
- )}
- {phoneBrand === "Xiaomi" && (
- <>
- <SelectItem value="Xiaomi 14">Xiaomi 14</SelectItem>
- <SelectItem value="Redmi Note 13 Pro 5G">Redmi Note 13 Pro 5G</SelectItem>
- <SelectItem value="Redmi Note 12">Redmi Note 12</SelectItem>
- <SelectItem value="Poco X6 Pro">Poco X6 Pro</SelectItem>
- <SelectItem value="Poco F5">Poco F5</SelectItem>
- </>
- )}
- {phoneBrand === "Motorola" && (
- <>
- <SelectItem value="Edge 50 Ultra">Edge 50 Ultra</SelectItem>
- <SelectItem value="Edge 40 Neo">Edge 40 Neo</SelectItem>
- <SelectItem value="Moto G84 5G">Moto G84 5G</SelectItem>
- <SelectItem value="Moto G54 5G">Moto G54 5G</SelectItem>
- </>
- )}
- {phoneBrand === "Outra" && (
- <SelectItem value="Outro Modelo">Outro Modelo</SelectItem>
- )}
+ {(() => {
+ const dbModels =
+ canonicalDeviceBrands.find((b) => b.name === phoneBrand)?.models?.map((m) => m.name) || [];
+ const fallbackModels =
+ phoneBrand === "Apple"
+ ? [
+ "iPhone 16 Pro Max",
+ "iPhone 16 Pro",
+ "iPhone 16",
+ "iPhone 15 Pro Max",
+ "iPhone 15 Pro",
+ "iPhone 15",
+ "iPhone 14 Pro",
+ "iPhone 14",
+ "iPhone 13",
+ "iPhone 12",
+ "iPhone 11",
+ ]
+ : phoneBrand === "Samsung"
+ ? [
+ "Galaxy S24 Ultra",
+ "Galaxy S24+",
+ "Galaxy S24",
+ "Galaxy S23 Ultra",
+ "Galaxy S23",
+ "Galaxy Z Fold 5",
+ "Galaxy Z Flip 5",
+ "Galaxy A54 5G",
+ ]
+ : phoneBrand === "Xiaomi"
+ ? ["Xiaomi 14", "Redmi Note 13 Pro 5G", "Redmi Note 12", "Poco X6 Pro", "Poco F5"]
+ : phoneBrand === "Motorola"
+ ? ["Edge 50 Ultra", "Edge 40 Neo", "Moto G84 5G", "Moto G54 5G"]
+ : [];
+ const mergedModels = Array.from(new Set([...dbModels, ...fallbackModels]));
+ if (phoneBrand === "Outra" || mergedModels.length === 0) {
+ return <SelectItem value="Outro Modelo">Outro Modelo</SelectItem>;
+ }
+ return mergedModels.map((modelName) => (
+ <SelectItem key={modelName} value={modelName}>
+ {modelName}
+ </SelectItem>
+ ));
+ })()}
  </SelectContent>
  </Select>
  </div>
@@ -6186,11 +6235,31 @@ const [aiInstructions, setAiInstructions] = useState("");
  <div className="space-y-2">
  <Label className="text-xs text-foreground font-medium">Cargo / Ocupação Profissional *</Label>
  <Input
+ list="canonical-job-occupations"
  value={jobRole}
  onChange={(e) => setJobRole(e.target.value)}
  placeholder="Ex: Assistente Administrativo, Desenvolvedor Fullstack, Vendedor"
  className="h-11 rounded-lg text-xs bg-background"
  />
+ <datalist id="canonical-job-occupations">
+ {canonicalJobOccupations.map((occ) => (
+ <option key={occ.id} value={occ.title} label={occ.cbo_code ? `CBO ${occ.cbo_code}` : occ.category} />
+ ))}
+ </datalist>
+ {canonicalJobOccupations.length > 0 && (
+ <div className="flex flex-wrap gap-2 pt-1">
+ {canonicalJobOccupations.slice(0, 6).map((occ) => (
+ <button
+ key={occ.id}
+ type="button"
+ onClick={() => setJobRole(occ.title)}
+ className="px-3 py-2 min-h-11 rounded-md text-xs border border-border/70 bg-muted/30 hover:bg-muted text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ {occ.title}
+ </button>
+ ))}
+ </div>
+ )}
  </div>
 
  {/* Grid de 2 Colunas: Escolaridade Mínima e Tempo de Experiência Mensuráveis */}
@@ -7332,7 +7401,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                     {/* Os 6 Templates Canônicos */}
                     <div className="space-y-2">
                       <Label className="text-xs font-semibold text-foreground">Modelo Visual do Anúncio</Label>
-                      <div className="grid grid-cols-2 sm:grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {allowedTemplatesForNiche.map((tpl) => (
                           <button
                             key={tpl.id}

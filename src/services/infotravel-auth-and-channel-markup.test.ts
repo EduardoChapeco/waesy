@@ -15,6 +15,7 @@ import {
   authenticateOperator,
   buildOfficialProviderRequest,
   ConnectorError,
+  extractInfotravelErrorDetails,
   invalidateCachedToken,
   normalizeInfotravelBaseUrl,
   parseCredentialPayload,
@@ -410,5 +411,79 @@ describe("Onda 1 — InfoTravel /api/v1/authenticate, Operadoras Customizadas, M
     expect(hint?.egressIp).toBe("2a06:98c0:3600::103");
     expect(hint?.steps.some((s) => s.includes("2a06:98c0:3600::103"))).toBe(true);
     expect(hint?.steps.some((s) => s.includes("CLIENT"))).toBe(true);
+  });
+
+  it("envia User-Agent e converte HTML 403 Forbidden (WAF) em diagnóstico acionável sem HTML cru", async () => {
+    const mock403Html = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("User-Agent")).toBe("Waesy-Travel-Connector/1.0");
+      return new Response(
+        '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>403 Forbidden</title>',
+        { status: 403, headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    }) as unknown as typeof fetch;
+
+    let caughtErr: (Error & { httpStatus?: number }) | null = null;
+    try {
+      await authenticateInfotravelV1Token({
+        baseUrl: "https://reservas.incomumviagens.com.br",
+        username: "agencia_demo",
+        password: "secret",
+        client: "CLIENT",
+        agency: "2",
+        forceRefresh: true,
+        fetchImpl: mock403Html,
+      });
+    } catch (err) {
+      caughtErr = err as Error & { httpStatus?: number };
+    }
+
+    expect(caughtErr).not.toBeNull();
+    expect(caughtErr?.httpStatus).toBe(403);
+    expect(caughtErr?.message).toContain("Bloqueio de WAF/Firewall antes da API");
+    expect(caughtErr?.message).toContain("403 Forbidden");
+    expect(caughtErr?.message).not.toContain("<!doctype html");
+
+    const hint = buildTravelGdsDiagnosticHint({
+      httpStatus: caughtErr?.httpStatus,
+      message: caughtErr?.message,
+    });
+    expect(hint?.title).toContain("WAF/Firewall");
+    expect(hint?.steps.some((s) => s.includes("Extensão Chrome"))).toBe(true);
+
+    // Garante detecção mesmo sem httpStatus explícito (como no painel UI)
+    const uiHint = buildTravelGdsDiagnosticHint({
+      message: caughtErr?.message,
+    });
+    expect(uiHint?.title).toContain("WAF/Firewall");
+  });
+
+  it("extractInfotravelErrorDetails e authenticateOperator (_shared) tratam HTML 403 WAF e enviam User-Agent", async () => {
+    const html403 =
+      '<!doctype html><meta charset="utf-8"><title>403 Forbidden</title><body>Access denied</body>';
+    expect(extractInfotravelErrorDetails(html403).detail).toContain("Bloqueio de WAF/Firewall");
+    expect(extractInfotravelErrorDetails(html403).detail).not.toContain("<!doctype html");
+
+    const mockShared403 = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("User-Agent")).toBe("Waesy-Travel-Connector/1.0");
+      return new Response(html403, {
+        status: 403,
+        headers: { "Content-Type": "text/html" },
+      });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      authenticateOperator(
+        {
+          base_url: "https://reservas.incomumviagens.com.br",
+          username: "agencia_demo",
+          password: "secret",
+          client: "CLIENT",
+          agency: "2",
+        },
+        { fetchImpl: mockShared403, forceRefresh: true },
+      ),
+    ).rejects.toThrow(/Bloqueio de WAF\/Firewall/);
   });
 });

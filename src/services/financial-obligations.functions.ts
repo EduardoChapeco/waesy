@@ -236,7 +236,7 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
       }
       settledTarget = updated as FinancialObligation;
 
-      // Se vinculada a recibo por fora, sincroniza recibo e fichas
+      // Se vinculada a recibo de premiação, sincroniza recibo e fichas
       if (sqlTarget.source_type === "off_payroll_award" && sqlTarget.source_id) {
         await supabase
           .from("travel_commission_payout_receipts")
@@ -418,7 +418,7 @@ export const exportObligationsCsv = createServerFn({ method: "GET" }).handler(as
     tax: "Tributos & Impostos",
     marketing: "Publicidade & Mídia",
     software: "Software & Assinaturas",
-    off_payroll_award: "Premiação Comercial (Por Fora)",
+    off_payroll_award: "Premiação Comercial",
     operator_net_payable: "Repasse Net a Operadora",
     other: "Outras Despesas",
   };

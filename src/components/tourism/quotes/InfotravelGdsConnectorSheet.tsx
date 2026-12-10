@@ -24,14 +24,10 @@ export function InfotravelGdsConnectorSheet({
   onOpenChange,
 }: InfotravelGdsConnectorSheetProps) {
   const [activeTab, setActiveTab] = useState<"flights" | "allotments" | "insurance" | "cars">("flights");
-  const [origin, setOrigin] = useState("GRU");
-  const [destination, setDestination] = useState("MCO");
-  const [departureDate, setDepartureDate] = useState(() =>
-    new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
-  );
-  const [returnDate, setReturnDate] = useState(() =>
-    new Date(Date.now() + 37 * 86_400_000).toISOString().slice(0, 10),
-  );
+  const [origin, setOrigin] = useState("");
+  const [destination, setDestination] = useState("");
+  const [departureDate, setDepartureDate] = useState("");
+  const [returnDate, setReturnDate] = useState("");
   const [region, setRegion] = useState<
     "brasil" | "america_latina" | "estados_unidos_canada" | "europa_schengen" | "mundo_inteiro"
   >("america_latina");
@@ -115,7 +111,7 @@ export function InfotravelGdsConnectorSheet({
               setErrorMsg(null);
             }}
           >
-            <TabsList className="w-full grid grid-cols-2 sm:grid-cols-4 h-auto p-1 gap-1">
+            <TabsList className="w-full flex flex-nowrap overflow-x-auto no-scrollbar justify-start h-auto min-h-11 p-1 gap-1">
               <TabsTrigger value="flights" className="h-11 min-h-11 text-xs font-semibold gap-2">
                 <Plane className="size-3.5" />
                 <span>Aéreo GDS</span>

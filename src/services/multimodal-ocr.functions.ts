@@ -320,6 +320,9 @@ function parseOcrResponse(raw: any, defaultNiche: CompanionCardNiche): Universal
     dates: parsed.dates || undefined,
     flightSegments: Array.isArray(parsed.flightSegments) ? parsed.flightSegments : undefined,
     hotel: parsed.hotel || undefined,
+    hotels: Array.isArray(parsed.hotels) ? parsed.hotels : undefined,
+    transfers: Array.isArray(parsed.transfers) ? parsed.transfers : undefined,
+    itinerary_days: Array.isArray(parsed.itinerary_days) ? parsed.itinerary_days : undefined,
     rawExtracted: parsed,
     confidence: parsed.confidence || "high",
   };

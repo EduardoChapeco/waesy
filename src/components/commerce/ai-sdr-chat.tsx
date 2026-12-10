@@ -17,12 +17,16 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { chatWithSDR } from "@/services/ai-sdr.functions";
 import { startCustomerChatThread } from "@/services/chat.functions";
-import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { CopilotMessageRenderer } from "@/components/chat/copilot-message-renderer";
+import { StructuredMessageView, type AIChatAction } from "@/components/chat/structured-message-view";
+import { dispatchCopilotClientAction } from "@/lib/copilot-action-dispatcher";
 
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  structuredPayload?: Record<string, any>;
 }
 
 interface AiSdrChatProps {
@@ -59,19 +63,7 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
     return sid;
   };
 
-  const resolvedNiche = resolveUnifiedNicheId(niche || "generic");
-  const quickChips =
-    resolvedNiche === "tourism"
-      ? ["Quais datas disponíveis?", "O que está incluso?", "Formas de pagamento?"]
-      : resolvedNiche === "real_estate"
-        ? ["Aceita financiamento?", "Como agendar visita?", "Está disponível?"]
-        : resolvedNiche === "automotive"
-          ? ["Aceita troca?", "Qual a quilometragem?", "Como agendar visita?"]
-          : ["gastronomy", "market_perishables"].includes(resolvedNiche)
-            ? ["Faz entrega?", "Retirada no local?", "Formas de pagamento?"]
-            : ["healthcare", "dental", "aesthetics_clinic", "psychology", "beauty_salon", "barbershop", "vet_petshop", "services", "law_firm", "accounting"].includes(resolvedNiche)
-              ? ["Quais horários livres?", "Como funciona o serviço?", "Formas de pagamento?"]
-              : ["Ainda está disponível?", "Quais formas de pagamento?", "Como funciona a entrega?"];
+  const quickChips = getNicheChatProfile(niche || "generic").sdrQuickChips;
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -102,7 +94,14 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
       });
 
       if (result?.reply) {
-        setMessages((prev) => [...prev, { role: "assistant", content: result.reply }]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: result.reply,
+            structuredPayload: (result as any).structuredPayload,
+          },
+        ]);
       } else {
         throw new Error("Resposta vazia do assistente");
       }
@@ -141,6 +140,21 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
     } finally {
       setIsEscalating(false);
     }
+  };
+
+  const handleSdrAction = async (action: AIChatAction) => {
+    return dispatchCopilotClientAction(action, {
+      navigate: (opts) => {
+        setIsOpen(false);
+        navigate({ to: opts.to as any, search: opts.search as any });
+      },
+      notify: {
+        success: (msg) => toast.success(msg),
+        info: (msg) => toast.info(msg),
+        error: (msg) => toast.error(msg),
+      },
+      mode: "concierge",
+    });
   };
 
   const displayName = storeName || sellerName || "este anúncio";
@@ -291,13 +305,21 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
                     <Bot className="size-3.5 text-primary" />
                   </div>
                 )}
-                <div className={cn(
-                  "text-xs rounded-lg px-4 py-3 max-w-17/20 whitespace-pre-wrap leading-relaxed",
-                  m.role === "user"
-                    ? "bg-primary text-primary-foreground rounded-tr-sm"
-                    : "bg-muted text-foreground rounded-tl-sm"
-                )}>
-                  {m.content}
+                <div className="flex-1 min-w-0 space-y-2 flex flex-col">
+                  <div className={cn(
+                    "text-xs rounded-lg px-4 py-3 max-w-17/20 leading-relaxed",
+                    m.role === "user"
+                      ? "bg-primary text-primary-foreground rounded-tr-sm self-end whitespace-pre-wrap"
+                      : "bg-muted text-foreground rounded-tl-sm"
+                  )}>
+                    <CopilotMessageRenderer content={m.content} isUser={m.role === "user"} />
+                  </div>
+                  {m.role === "assistant" && m.structuredPayload && (
+                    <StructuredMessageView
+                      payload={m.structuredPayload as any}
+                      onActionClick={handleSdrAction}
+                    />
+                  )}
                 </div>
               </div>
             ))}

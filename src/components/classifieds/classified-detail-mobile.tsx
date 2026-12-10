@@ -1305,12 +1305,12 @@ export function ClassifiedDetailMobile({
           role="dialog"
           aria-modal="true"
           aria-label="Imagem em tela cheia"
-          className="fixed inset-0 z-50 bg-neutral-950/95 flex items-center justify-center p-2 select-none animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 pt-safe pb-safe bg-neutral-950/95 flex items-center justify-center p-2 select-none animate-in fade-in duration-150"
         >
           <button
             type="button"
             onClick={() => setFullscreenImage(null)}
-            className="absolute top-4 right-4 z-10 size-11 min-h-11 min-w-11 rounded-lg bg-muted/80 text-foreground flex items-center justify-center active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+            className="absolute top-safe top-4 right-4 z-10 size-11 min-h-11 min-w-11 rounded-lg bg-muted/80 text-foreground flex items-center justify-center active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
             aria-label="Fechar tela cheia"
           >
             <X className="size-6" />

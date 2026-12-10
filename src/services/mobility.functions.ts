@@ -8,6 +8,7 @@ import { z } from "zod";
 declare const crypto: any;
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 
 // ============================================================
 // Types & Schemas
@@ -2204,7 +2205,10 @@ export const checkCustomerDebtStatus = createServerFn({ method: "GET" }).handler
     .eq("customer_id", identity.id)
     .eq("status", "pending");
 
-  if (error || !data || data.length === 0) {
+  if (error) {
+    throw new Error(`Falha ao verificar pendências financeiras do passageiro: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
     return { has_debts: false, total_debt_cents: 0, debts: [] };
   }
 
@@ -2217,24 +2221,90 @@ export const checkCustomerDebtStatus = createServerFn({ method: "GET" }).handler
 });
 
 // ============================================================
-// 29. WAESY GO: LIQUIDAÇÃO DE DÉBITO PELO CLIENTE (DESBLOQUEIO)
+// 29. WAESY GO: LIQUIDAÇÃO DE DÉBITO PELO CLIENTE (ZERO-TRUST)
 // ============================================================
 export const payCustomerDebt = createServerFn({ method: "POST" })
-  .validator(z.object({ debtId: z.string().uuid() }))
-  .handler(async ({ data: { debtId } }) => {
+  .validator(
+    z.object({
+      debtId: z.string().uuid(),
+      paymentTransactionId: z.string().uuid().optional(),
+    }),
+  )
+  .handler(async ({ data: { debtId, paymentTransactionId } }) => {
     const identity = await getServerIdentity();
     if (!identity?.id) throw new Error("Acesso não autorizado.");
 
     const db = getServerClient();
+    const { data: existingDebt, error: findErr } = await db
+      .from("customer_debt_ledger")
+      .select("*")
+      .eq("id", debtId)
+      .maybeSingle();
+
+    if (findErr || !existingDebt) {
+      throw new Error("Débito não localizado.");
+    }
+
+    const isAdmin = isPlatformAdminIdentity(identity);
+    if (!isAdmin && existingDebt.customer_id !== identity.id) {
+      throw new Error("Acesso negado ao débito de outro usuário.");
+    }
+    if (existingDebt.status === "paid") {
+      return { success: true, debt: existingDebt };
+    }
+
+    if (!isAdmin) {
+      if (!paymentTransactionId) {
+        throw new Error(
+          "Quitação bloqueada: é necessário confirmar o pagamento (PIX/Cartão) no gateway antes de liberar o CPF.",
+        );
+      }
+
+      const { data: paymentRow, error: payErr } = await db
+        .from("payments")
+        .select("id, order_id, status, amount_cents, order:orders(customer_id)")
+        .eq("id", paymentTransactionId)
+        .maybeSingle();
+
+      const orderCustomerId = (paymentRow as any)?.order?.customer_id;
+      const isSettled = ["paid", "succeeded", "confirmed"].includes(String(paymentRow?.status || ""));
+      if (
+        payErr ||
+        !paymentRow ||
+        !isSettled ||
+        (orderCustomerId && orderCustomerId !== identity.id) ||
+        Number(paymentRow.amount_cents || 0) < Number(existingDebt.amount_cents || 0)
+      ) {
+        throw new Error("Pagamento não confirmado ou valor insuficiente para quitar o débito.");
+      }
+
+      const { data: alreadyLinked } = await db
+        .from("customer_debt_ledger")
+        .select("id")
+        .ilike("notes", `%payment:${paymentTransactionId}%`)
+        .limit(1)
+        .maybeSingle();
+
+      if (alreadyLinked?.id && alreadyLinked.id !== debtId) {
+        throw new Error("Comprovante de pagamento já utilizado em outro débito.");
+      }
+    }
+
+    const auditNote = paymentTransactionId
+      ? `${existingDebt.notes ? `${existingDebt.notes} | ` : ""}payment:${paymentTransactionId}`
+      : isAdmin
+        ? `${existingDebt.notes ? `${existingDebt.notes} | ` : ""}admin_manual_clear:${identity.id}`
+        : existingDebt.notes;
+
     const { data, error } = await db
       .from("customer_debt_ledger")
       .update({
         status: "paid",
         paid_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        notes: auditNote,
       })
       .eq("id", debtId)
-      .eq("customer_id", identity.id)
       .select()
       .single();
 

@@ -321,7 +321,7 @@ export const createUnifiedListing = createServerFn({ method: "POST" })
     }
 
     const isClassified = data.origin === "classified";
-    const authorId = identity.user_id || identity.id;
+    const authorId = identity.id;
     const storeId = identity.store_id || null;
     const organizationId = identity.store_id || null;
 
