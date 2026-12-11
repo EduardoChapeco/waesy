@@ -81,7 +81,7 @@ export function WaesySalesLanding({
 
       <VerticalPillarShowcase verticalId="pro" brandName="Waesy Pro" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
         <WaesySalesTabs
           subsystems={subsystems}
           marketplaceProducts={marketplaceProducts}
@@ -90,14 +90,14 @@ export function WaesySalesLanding({
           news={news}
           currentHost={currentHost}
         />
-
-        {rootLanding?.sections && rootLanding.sections.length > 0 && (
-          <VerticalLandingSections
-            sections={rootLanding.sections}
-            defaultSignupHref="/painel?vertical=pro&aba=cadastro"
-          />
-        )}
       </div>
+
+      {rootLanding?.sections && rootLanding.sections.length > 0 && (
+        <VerticalLandingSections
+          sections={rootLanding.sections}
+          defaultSignupHref="/painel?vertical=pro&aba=cadastro"
+        />
+      )}
 
       {rootLanding?.faq_items && rootLanding.faq_items.length > 0 && (
         <FaqCleanAccordion

@@ -141,7 +141,7 @@ export function VerticalLandingPlans({ landing }: VerticalLandingPlansProps) {
                       {plan.badge && (
                         <Badge
                           variant={plan.isFeatured ? "default" : "secondary"}
-                          className="text-2xs font-mono shrink-0"
+                          className="text-2xs font-semibold shrink-0"
                         >
                           {plan.badge}
                         </Badge>
@@ -174,7 +174,7 @@ export function VerticalLandingPlans({ landing }: VerticalLandingPlansProps) {
                     {plan.limits.length > 0 && (
                       <div className="pt-2 space-y-1">
                         {plan.limits.map((lim, idx) => (
-                          <p key={idx} className="text-2xs font-mono text-muted-foreground">
+                          <p key={idx} className="text-2xs font-medium text-muted-foreground">
                             {lim}
                           </p>
                         ))}

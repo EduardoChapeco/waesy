@@ -67,6 +67,7 @@ import {
 } from "@/lib/architecture/module-plan-governance";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies } from "@/lib/context-auth";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { collectClientAttribution } from "@/lib/attribution-collector";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { CityCombobox } from "@/components/ui/city-combobox";
@@ -87,6 +88,21 @@ import {
 import { AiLiveExtractionDisplay } from "@/components/onboarding/ai-live-extraction-display";
 import { LiveCompanyPreview } from "@/components/onboarding/live-company-preview";
 import { OnboardingMapPicker } from "@/components/onboarding/onboarding-map-picker";
+import {
+  OnboardingLocationsSection,
+  type OnboardingAdditionalLocation,
+} from "@/components/onboarding/sections/onboarding-locations-section";
+import {
+  OnboardingTeamCondoSection,
+  type OnboardingOperationalModel,
+  type OnboardingRoomItem,
+  type OnboardingTeamMemberItem,
+} from "@/components/onboarding/sections/onboarding-team-condo-section";
+import {
+  OnboardingChannelsPaymentsSection,
+  type OnboardingChannelsConfigState,
+  type OnboardingPaymentConfigState,
+} from "@/components/onboarding/sections/onboarding-channels-payments-section";
 import { useCompanyAutofill } from "@/hooks/use-company-autofill";
 import {
   formatCep,
@@ -99,6 +115,41 @@ import {
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+
+/**
+ * Normaliza o alvo de extração a partir de Site Oficial e/ou Instagram Oficial.
+ * Handles sem `@` (ex.: `rafaellastudiobeauty_`) e sem domínio viram `https://www.instagram.com/<handle>/`,
+ * nunca `https://<handle>` inválido.
+ */
+export function resolveExtractionTargetUrl(
+  websiteValue: string,
+  instagramValue: string,
+  overrideValue?: string,
+): string {
+  const override = (overrideValue || "").trim();
+  const site = websiteValue.trim();
+  const ig = instagramValue.trim();
+  const rawTarget = override || site || ig;
+  if (!rawTarget) return "";
+
+  const isUsingInstagramFallback = !override && !site && Boolean(ig);
+  const looksLikeBareHandle = !/^https?:\/\//i.test(rawTarget) && !rawTarget.includes(".");
+  const isInstagramUrl = /instagram\.com\//i.test(rawTarget);
+
+  if (rawTarget.startsWith("@") || isUsingInstagramFallback || looksLikeBareHandle || isInstagramUrl) {
+    const cleanHandle = rawTarget
+      .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+      .replace(/^@+/, "")
+      .split(/[/?#]/)[0]
+      .trim();
+    return cleanHandle ? `https://www.instagram.com/${cleanHandle}/` : "";
+  }
+
+  if (!rawTarget.startsWith("http://") && !rawTarget.startsWith("https://")) {
+    return `https://${rawTarget}`;
+  }
+  return rawTarget;
+}
 
 export const QUICK_CATEGORIES = [
   {
@@ -307,6 +358,36 @@ export function FastCompanyOnboarding({
   const [moodboardInsight, setMoodboardInsight] = useState<string>("");
   const [competitorInput, setCompetitorInput] = useState("");
   const [competitors, setCompetitors] = useState<string[]>([]);
+  const [additionalLocations, setAdditionalLocations] = useState<OnboardingAdditionalLocation[]>([]);
+  const [operationalModel, setOperationalModel] = useState<OnboardingOperationalModel>("single");
+  const [defaultPartnerPct, setDefaultPartnerPct] = useState<number>(70);
+  const [rooms, setRooms] = useState<OnboardingRoomItem[]>([]);
+  const [teamMembers, setTeamMembers] = useState<OnboardingTeamMemberItem[]>([]);
+  const [selectedModules, setSelectedModules] = useState<string[]>([]);
+  const [detectedPixSource, setDetectedPixSource] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState<OnboardingPaymentConfigState>({
+    acceptedMethods: ["pix", "credit_card"],
+    pixKey: "",
+    pixKeyType: "cpf_cnpj",
+    maxInstallments: 6,
+    pixDiscountPct: 0,
+    gatewayProvider: "waesy_integrated",
+  });
+  const [channelsConfig, setChannelsConfig] = useState<OnboardingChannelsConfigState>({
+    enableWhatsapp: true,
+    enableInstagram: true,
+    enableEmail: true,
+  });
+  const [generatedMagicLinks, setGeneratedMagicLinks] = useState<
+    Array<{
+      fullName: string;
+      email: string;
+      phone?: string | null;
+      role: string;
+      magicLinkUrl: string;
+      expiresAt: string;
+    }>
+  >([]);
 
   // Briefing Estratégico Completo + Viabilidade Local
   const [teamSize, setTeamSize] = useState<string>("2 a 5 pessoas");
@@ -350,8 +431,21 @@ export function FastCompanyOnboarding({
     pixQrCode: string | null;
     pixCopyPaste: string | null;
     paymentUrl: string | null;
+    gatewayMessage?: string | null;
   } | null>(null);
+  const [submitCnpjError, setSubmitCnpjError] = useState<string | null>(null);
+  const [existingOwnedStore, setExistingOwnedStore] = useState<{ id: string; name: string } | null>(null);
+  const checkoutPanelRef = useRef<HTMLDivElement | null>(null);
+  const cnpjInputRef = useRef<HTMLInputElement | null>(null);
   const [activeStageAnchor, setActiveStageAnchor] = useState<1 | 2 | 3 | 4 | 5>(1);
+
+  useEffect(() => {
+    if (checkoutResult) {
+      requestAnimationFrame(() => {
+        checkoutPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  }, [checkoutResult]);
 
   // 4. Canais de Atendimento & Bio
   const [phone, setPhone] = useState(initialPhone || "");
@@ -417,7 +511,6 @@ export function FastCompanyOnboarding({
   // Estados de Controle & IA
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAiAssistant, setShowAiAssistant] = useState(false);
-  const [aiUrlInput, setAiUrlInput] = useState("");
   const [isExtractingAi, setIsExtractingAi] = useState(false);
   const [aiResult, setAiResult] = useState<MagicOnboardingResult | null>(null);
   const [aiJobId, setAiJobId] = useState<string | null>(null);
@@ -478,22 +571,15 @@ export function FastCompanyOnboarding({
   const handleLookupCep = (inputCep?: string) => triggerCepLookup(inputCep || cep);
   const handleLookupCnpj = () => triggerCnpjLookup(cnpj);
 
+  const resolvedExtractionTarget = resolveExtractionTargetUrl(website, instagram);
+
   // Disparo do Motor de Extração com IA (Firecrawl + Steel)
   const handleStartAiExtraction = async (targetUrlOverride?: string) => {
-    const rawTarget = (targetUrlOverride || aiUrlInput || website || instagram || "").trim();
-    if (!rawTarget) {
+    const formattedUrl = resolveExtractionTargetUrl(website, instagram, targetUrlOverride);
+    if (!formattedUrl) {
       toast.error("Informe a URL do site ou perfil do Instagram.");
       return;
     }
-
-    let formattedUrl = rawTarget;
-    if (formattedUrl.startsWith("@")) {
-      formattedUrl = `https://instagram.com/${formattedUrl.slice(1)}`;
-    } else if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
-      formattedUrl = `https://${formattedUrl}`;
-    }
-
-    setAiUrlInput(formattedUrl);
     setAiResult(null);
     setAiErrorMessage(null);
     setAiLiveLogs([]);
@@ -728,12 +814,18 @@ export function FastCompanyOnboarding({
       );
     }
 
-    if (aiUrlInput) {
-      if (aiUrlInput.includes("instagram.com")) {
-        const handle = aiUrlInput.split("instagram.com/")[1]?.split("/")[0]?.split("?")[0];
-        if (handle) applyStr(setInstagram, `@${handle}`);
-      } else {
-        applyStr(setWebsite, aiUrlInput);
+    if (extracted.detected_payment?.pix_key || extracted.detected_payment?.payment_methods?.length) {
+      setPaymentConfig((prev) => ({
+        ...prev,
+        pixKey: (overwrite || !prev.pixKey) && extracted.detected_payment?.pix_key
+          ? extracted.detected_payment.pix_key
+          : prev.pixKey,
+        acceptedMethods: extracted.detected_payment?.payment_methods?.length
+          ? Array.from(new Set([...prev.acceptedMethods, ...extracted.detected_payment.payment_methods]))
+          : prev.acceptedMethods,
+      }));
+      if (extracted.detected_payment?.pix_key) {
+        setDetectedPixSource(true);
       }
     }
 
@@ -812,7 +904,7 @@ export function FastCompanyOnboarding({
         data: {
           companyName: name.trim() || undefined,
           niche: selectedCatObj.niche,
-          website: website.trim() || aiUrlInput.trim() || undefined,
+          website: website.trim() || undefined,
           images: moodboardImages,
           currentStyle: moodboardStyle,
         },
@@ -911,7 +1003,11 @@ export function FastCompanyOnboarding({
 
   const handleAdvanceStage = (nextStage: 1 | 2 | 3 | 4 | 5) => {
     if (activeStageAnchor === 1 && nextStage > 1) {
-      if (!name.trim()) {
+      if (isSubmitting || checkoutResult) return;
+    setSubmitCnpjError(null);
+    setExistingOwnedStore(null);
+
+    if (!name.trim()) {
         toast.error("Informe o Nome Fantasia da empresa para avançar.");
         return;
       }
@@ -933,6 +1029,10 @@ export function FastCompanyOnboarding({
   // Submissão Segura com Garantia de Alternância de Tenant
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || checkoutResult) return;
+    setSubmitCnpjError(null);
+    setExistingOwnedStore(null);
+
     if (!name.trim()) {
       setActiveStageAnchor(1);
       toast.error("Por favor, informe o nome fantasia da sua empresa.");
@@ -1048,18 +1148,56 @@ export function FastCompanyOnboarding({
             enableClientPortal: true,
             enableInstallPrompt: true,
           },
+          operationalModel,
+          condoRules:
+            operationalModel === "condo_salon_partner"
+              ? {
+                  defaultSplitMode: "percentage",
+                  defaultPartnerPct,
+                  defaultHostPct: Math.max(0, 100 - defaultPartnerPct),
+                  perPartnerFeeCents: 0,
+                  autoSplitPix: true,
+                }
+              : undefined,
+          rooms: operationalModel === "condo_salon_partner" ? rooms : undefined,
+          additionalLocations: additionalLocations.length > 0 ? additionalLocations : undefined,
+          teamMembers: teamMembers.length > 0 ? teamMembers : undefined,
+          selectedModules: selectedModules.length > 0 ? selectedModules : undefined,
+          paymentConfig,
+          channelsConfig,
           attribution: collectClientAttribution() as unknown as Record<string, unknown>,
         },
       });
+
+      if (res && res.success === false) {
+        const msg =
+          res.message ||
+          "Este CNPJ já está cadastrado na plataforma. Verifique o número ou acesse sua empresa existente.";
+        setActiveStageAnchor(1);
+        setSubmitCnpjError(msg);
+        if (res.code === "CNPJ_ALREADY_OWNED" && res.storeId) {
+          setExistingOwnedStore({
+            id: res.storeId,
+            name: res.existingStoreName || name.trim() || "Sua empresa",
+          });
+        }
+        toast.error(msg);
+        requestAnimationFrame(() => {
+          cnpjInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+          cnpjInputRef.current?.focus();
+        });
+        return;
+      }
 
       if (res?.success) {
         const resolvedStore = res.store;
         const resolvedStoreId = resolvedStore?.id || (res as any).storeId;
 
-        // 1. Sincroniza cookies canônicos no cliente
+        // 1. Sincroniza cookies canônicos no cliente e notifica o Workspace
         if (resolvedStoreId) {
           setClientContextCookies({ context: "store", storeId: resolvedStoreId });
           await setTenantContext({ data: { store_id: resolvedStoreId } });
+          notifyOnboardingProgressUpdated(resolvedStoreId).catch(() => {});
         }
 
         // 2. Se plano pago exige checkout (Zero-Trust: conta permanece no piso Free até confirmação)
@@ -1071,6 +1209,7 @@ export function FastCompanyOnboarding({
             pixQrCode: res.checkout.pix?.qrCodeBase64 || null,
             pixCopyPaste: res.checkout.pix?.qrCode || null,
             paymentUrl: res.checkout.checkoutUrl || null,
+            gatewayMessage: res.checkout.gatewayMessage || null,
           });
           toast.success(
             "Empresa criada no piso Free! Conclua o pagamento da fatura para liberar os módulos do plano escolhido.",
@@ -1082,7 +1221,14 @@ export function FastCompanyOnboarding({
           return;
         }
 
+        if (Array.isArray((res as any).generatedMagicLinks) && (res as any).generatedMagicLinks.length > 0) {
+          setGeneratedMagicLinks((res as any).generatedMagicLinks);
+        }
+
         toast.success("Empresa cadastrada! Redirecionando para o checklist do seu nicho...");
+        if (Array.isArray((res as any).generatedMagicLinks) && (res as any).generatedMagicLinks.length > 0) {
+          return;
+        }
         if (onSuccess && resolvedStoreId) {
           onSuccess(resolvedStoreId);
         } else {
@@ -1092,7 +1238,20 @@ export function FastCompanyOnboarding({
         }
       }
     } catch (err: any) {
-      toast.error(err.message || "Erro ao cadastrar empresa.");
+      const rawMsg = String(err?.message || "Erro ao cadastrar empresa.");
+      if (rawMsg.includes("stores_cnpj_unique_idx") || rawMsg.toLowerCase().includes("cnpj")) {
+        const friendlyMsg =
+          "Este CNPJ já está cadastrado em uma loja na plataforma. Altere o CNPJ ou acesse a empresa existente.";
+        setActiveStageAnchor(1);
+        setSubmitCnpjError(friendlyMsg);
+        toast.error(friendlyMsg);
+        requestAnimationFrame(() => {
+          cnpjInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+          cnpjInputRef.current?.focus();
+        });
+      } else {
+        toast.error(rawMsg);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -1160,13 +1319,13 @@ export function FastCompanyOnboarding({
                 {showAllStages ? "Modo Guiado (1 etapa)" : "Ver Todas as 5 Etapas"}
               </button>
             </div>
-            <div className="flex flex-wrap items-center gap-2 pb-1">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pb-1">
               {(
                 [
-                  { id: 1 as const, label: "1. Identificação & Mapa", anchor: "stage-identificacao" },
-                  { id: 2 as const, label: "2. Presença & Moodboard", anchor: "stage-moodboard" },
-                  { id: 3 as const, label: "3. Briefing & Viabilidade", anchor: "stage-briefing" },
-                  { id: 4 as const, label: "4. Brand Kit & App", anchor: "stage-brandkit" },
+                  { id: 1 as const, label: "1. Empresa", anchor: "stage-identificacao" },
+                  { id: 2 as const, label: "2. Presença", anchor: "stage-moodboard" },
+                  { id: 3 as const, label: "3. Equipe & Dados", anchor: "stage-briefing" },
+                  { id: 4 as const, label: "4. Marca & App", anchor: "stage-brandkit" },
                   { id: 5 as const, label: "5. Plano & Ativação", anchor: "stage-plano" },
                 ] as const
               ).map((st) => (
@@ -1180,7 +1339,7 @@ export function FastCompanyOnboarding({
                     }
                   }}
                   className={cn(
-                    "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "h-11 min-h-11 px-2 rounded-lg text-xs font-semibold border whitespace-nowrap truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     activeStageAnchor === st.id
                       ? "bg-primary text-primary-foreground border-primary"
                       : activeStageAnchor > st.id
@@ -1300,7 +1459,7 @@ export function FastCompanyOnboarding({
 
           {/* ── CHECKOUT PIX / FATURA DE ATIVAÇÃO (PÓS-CRIAÇÃO EM PLANO PAGO) ── */}
           {checkoutResult && (
-            <div className="p-4 sm:p-6 rounded-2xl bg-card border border-primary/50 space-y-4">
+            <div ref={checkoutPanelRef} className="p-4 sm:p-6 rounded-2xl bg-card border border-primary/50 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-3">
                 <div className="flex items-center gap-2">
                   <QrCode className="size-5 text-primary" />
@@ -1318,7 +1477,21 @@ export function FastCompanyOnboarding({
                 </Badge>
               </div>
 
-              {checkoutResult.pixCopyPaste && (
+              {checkoutResult.pixQrCode && (
+                <div className="flex justify-center py-2">
+                  <img
+                    src={
+                      checkoutResult.pixQrCode.startsWith("data:")
+                        ? checkoutResult.pixQrCode
+                        : `data:image/png;base64,${checkoutResult.pixQrCode}`
+                    }
+                    alt="QR Code Pix para ativação do plano"
+                    className="size-40 rounded-xl border border-border bg-background p-2 object-contain"
+                  />
+                </div>
+              )}
+
+              {checkoutResult.pixCopyPaste ? (
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-foreground">Código Pix Copia e Cola</label>
                   <div className="flex items-center gap-2">
@@ -1334,13 +1507,19 @@ export function FastCompanyOnboarding({
                         navigator.clipboard.writeText(checkoutResult.pixCopyPaste || "");
                         toast.success("Código Pix copiado!");
                       }}
-                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-1 shrink-0 cursor-pointer"
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-1 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       <Copy className="size-4" />
                       <span>Copiar Pix</span>
                     </Button>
                   </div>
                 </div>
+              ) : (
+                checkoutResult.gatewayMessage && (
+                  <p className="text-xs text-muted-foreground rounded-xl bg-muted p-3">
+                    {checkoutResult.gatewayMessage}
+                  </p>
+                )
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -1358,7 +1537,8 @@ export function FastCompanyOnboarding({
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    window.location.href = `/workspace/configuracoes/planos?upgrade=${selectedPlan}&storeId=${checkoutResult.storeId}`;
+                    const invParam = checkoutResult.invoiceId ? `&invoice=${checkoutResult.invoiceId}` : "";
+                    window.location.href = `/workspace/configuracoes/planos?upgrade=${selectedPlan}&storeId=${checkoutResult.storeId}${invParam}`;
                   }}
                   className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
                 >
@@ -1368,7 +1548,7 @@ export function FastCompanyOnboarding({
             </div>
           )}
 
-        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-8 rounded-2xl bg-card border border-border/80 space-y-8">
+        <form onSubmit={handleSubmit} noValidate className="p-3 sm:p-8 rounded-2xl bg-card border border-border/80 space-y-8">
           {/* ════════════════════════════════════════════════════════════════════
               ETAPA 1: IDENTIFICAÇÃO & LOCALIZAÇÃO REAL
              ════════════════════════════════════════════════════════════════════ */}
@@ -1390,6 +1570,13 @@ export function FastCompanyOnboarding({
               )}
             </div>
 
+            {/* Bloco 1: Identificação Legal & Nicho */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">Identificação Legal &amp; Nicho</span>
+                <span className="text-2xs text-muted-foreground">Dados cadastrais e contato</span>
+              </div>
+
             {/* CNPJ Opcional com Auto-preenchimento Receita Federal + CNAE */}
             <div className="space-y-2">
               <label className="text-xs font-semibold text-foreground flex items-center justify-between gap-2">
@@ -1398,10 +1585,13 @@ export function FastCompanyOnboarding({
               </label>
               <div className="flex items-center gap-2">
                 <Input
+                  ref={cnpjInputRef}
                   value={cnpj}
                   onChange={(e) => {
                     const formatted = formatCnpj(e.target.value);
                     setCnpj(formatted);
+                    setSubmitCnpjError(null);
+                    setExistingOwnedStore(null);
                     maybeAutoLookupCnpj(formatted);
                   }}
                   placeholder="00.000.000/0000-00"
@@ -1423,10 +1613,41 @@ export function FastCompanyOnboarding({
                   <span>Buscar CNPJ</span>
                 </Button>
               </div>
-              {cnpjError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {cnpjError}
-                </p>
+              {(cnpjError || submitCnpjError) && (
+                <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 space-y-2">
+                  <p className="text-xs text-destructive font-medium">
+                    {submitCnpjError || cnpjError}
+                  </p>
+                  {existingOwnedStore && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        onClick={async () => {
+                          setClientContextCookies({ context: "store", storeId: existingOwnedStore.id });
+                          await setTenantContext({ data: { store_id: existingOwnedStore.id } }).catch(() => {});
+                          window.location.href = `/workspace/onboarding?storeId=${existingOwnedStore.id}`;
+                        }}
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <span>Abrir Empresa ({existingOwnedStore.name})</span>
+                        <ArrowRight className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setCnpj("");
+                          setSubmitCnpjError(null);
+                          setExistingOwnedStore(null);
+                          cnpjInputRef.current?.focus();
+                        }}
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        Usar Outro CNPJ
+                      </Button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1510,9 +1731,17 @@ export function FastCompanyOnboarding({
                 />
               </div>
             </div>
+            </div>
+
+            {/* Bloco 2: Localização & Pino no Mapa */}
+            <div className="pt-4 border-t border-border/50 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">Localização &amp; Pino no Mapa</span>
+                <span className="text-2xs text-muted-foreground">Endereço comercial e coordenadas</span>
+              </div>
 
             {/* CEP + Cidade */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-2 border-t border-border/40">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
               <div className="sm:col-span-6 space-y-2">
                 <label className="text-xs font-semibold text-foreground">CEP Comercial</label>
                 <div className="flex items-center gap-2">
@@ -1640,6 +1869,14 @@ export function FastCompanyOnboarding({
               />
             </div>
 
+            <OnboardingLocationsSection
+              defaultCity={city}
+              defaultState={state}
+              locations={additionalLocations}
+              onChange={setAdditionalLocations}
+            />
+            </div>
+
             {!showAllStages && (
               <div className="flex items-center justify-end pt-4 border-t border-border/40">
                 <Button
@@ -1686,10 +1923,7 @@ export function FastCompanyOnboarding({
                 </label>
                 <Input
                   value={website}
-                  onChange={(e) => {
-                    setWebsite(e.target.value);
-                    if (!aiUrlInput.trim()) setAiUrlInput(e.target.value);
-                  }}
+                  onChange={(e) => setWebsite(e.target.value)}
                   placeholder="https://suaempresa.com.br"
                   className="h-11 min-h-11 rounded-xl text-xs"
                 />
@@ -1710,23 +1944,20 @@ export function FastCompanyOnboarding({
             </div>
 
             <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-3">
-              <div className="flex flex-col sm:flex-row items-center gap-2">
-                <div className="relative w-full">
-                  <Globe className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={aiUrlInput}
-                    onChange={(e) => setAiUrlInput(e.target.value)}
-                    placeholder="Cole a URL do site ou @instagram para extrair logos, fotos e ofertas..."
-                    aria-label="Site ou Instagram da empresa"
-                    className="h-11 min-h-11 pl-10 rounded-xl text-xs bg-background"
-                    disabled={isExtractingAi}
-                  />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 text-xs text-muted-foreground">
+                  <Globe className="size-4 text-primary shrink-0" />
+                  <span className="truncate">
+                    {resolvedExtractionTarget
+                      ? `Alvo: ${resolvedExtractionTarget}`
+                      : "Informe o Site Oficial ou @Instagram acima para iniciar a extração."}
+                  </span>
                 </div>
                 <Button
                   type="button"
                   onClick={() => handleStartAiExtraction()}
-                  disabled={isExtractingAi || !(aiUrlInput.trim() || website.trim() || instagram.trim())}
-                  className="w-full sm:w-auto h-11 min-h-11 px-5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 cursor-pointer gap-2"
+                  disabled={isExtractingAi || !resolvedExtractionTarget}
+                  className="w-full sm:w-auto h-11 min-h-11 px-5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 cursor-pointer gap-2"
                 >
                   {isExtractingAi ? (
                     <>
@@ -1744,7 +1975,7 @@ export function FastCompanyOnboarding({
 
               {showAiDisplay && (
                 <AiLiveExtractionDisplay
-                  url={aiUrlInput || website || instagram}
+                  url={resolvedExtractionTarget}
                   isProcessing={isExtractingAi}
                   progressPercent={aiLiveProgress}
                   logs={aiLiveLogs}
@@ -1871,7 +2102,7 @@ export function FastCompanyOnboarding({
               </div>
 
               {/* Grade de até 4 imagens/prints de referência do Moodboard */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 {[0, 1, 2, 3].map((slotIdx) => {
                   const imgUrl = moodboardImages[slotIdx] || "";
                   return (
@@ -1879,7 +2110,7 @@ export function FastCompanyOnboarding({
                       <span className="text-2xs text-muted-foreground block">
                         Referência {slotIdx + 1}
                       </span>
-                      <div className="h-24">
+                      <div className="overflow-hidden">
                         <ImageUpload
                           value={imgUrl}
                           onChange={(url) => {
@@ -1895,9 +2126,8 @@ export function FastCompanyOnboarding({
                           }}
                           bucket="covers"
                           aspectPreset="square"
-                          variant="banner"
+                          variant="minimal"
                           label={`Print ${slotIdx + 1}`}
-                          className="h-full"
                         />
                       </div>
                     </div>
@@ -2055,7 +2285,20 @@ export function FastCompanyOnboarding({
             {/* Público-Alvo, Ticket Médio, Diferenciais e Gargalo Principal */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Público-Alvo Principal</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-foreground">Público-Alvo Principal</label>
+                  {targetAudience.trim() ? (
+                    aiResult?.briefing?.ideal_customer_profile ? (
+                      <span className="text-3xs font-medium text-primary bg-primary/10 px-2 py-1 rounded-full">
+                        Extraído ({/instagram\.com/i.test(resolvedExtractionTarget) ? "Instagram" : "Site"})
+                      </span>
+                    ) : null
+                  ) : (
+                    <span className="text-3xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded-full">
+                      a confirmar
+                    </span>
+                  )}
+                </div>
                 <Input
                   value={targetAudience}
                   onChange={(e) => setTargetAudience(e.target.value)}
@@ -2064,7 +2307,14 @@ export function FastCompanyOnboarding({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Ticket Médio Estimado</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-foreground">Ticket Médio Estimado</label>
+                  {!averageTicket.trim() && (
+                    <span className="text-3xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded-full">
+                      a confirmar
+                    </span>
+                  )}
+                </div>
                 <Input
                   value={averageTicket}
                   onChange={(e) => setAverageTicket(e.target.value)}
@@ -2073,7 +2323,20 @@ export function FastCompanyOnboarding({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Diferenciais Competitivos</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-foreground">Diferenciais Competitivos</label>
+                  {differentiators.trim() ? (
+                    aiResult?.tagline ? (
+                      <span className="text-3xs font-medium text-primary bg-primary/10 px-2 py-1 rounded-full">
+                        Extraído ({/instagram\.com/i.test(resolvedExtractionTarget) ? "Instagram" : "Site"})
+                      </span>
+                    ) : null
+                  ) : (
+                    <span className="text-3xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded-full">
+                      a confirmar
+                    </span>
+                  )}
+                </div>
                 <Input
                   value={differentiators}
                   onChange={(e) => setDifferentiators(e.target.value)}
@@ -2082,7 +2345,14 @@ export function FastCompanyOnboarding({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Principal Gargalo Hoje</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-foreground">Principal Gargalo Hoje</label>
+                  {!mainBottleneck.trim() && (
+                    <span className="text-3xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded-full">
+                      a confirmar
+                    </span>
+                  )}
+                </div>
                 <Input
                   value={mainBottleneck}
                   onChange={(e) => setMainBottleneck(e.target.value)}
@@ -2159,6 +2429,18 @@ export function FastCompanyOnboarding({
               )}
             </div>
 
+            <OnboardingTeamCondoSection
+              niche={selectedCat.niche}
+              operationalModel={operationalModel}
+              onOperationalModelChange={setOperationalModel}
+              defaultPartnerPct={defaultPartnerPct}
+              onDefaultPartnerPctChange={setDefaultPartnerPct}
+              rooms={rooms}
+              onRoomsChange={setRooms}
+              teamMembers={teamMembers}
+              onTeamMembersChange={setTeamMembers}
+            />
+
             {!showAllStages && (
               <div className="flex items-center justify-between gap-2 pt-4 border-t border-border/40">
                 <Button
@@ -2208,19 +2490,16 @@ export function FastCompanyOnboarding({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
               <div className="sm:col-span-4 space-y-2">
                 <label className="text-2xs font-medium text-muted-foreground block">Logotipo (1:1)</label>
-                <div className="size-28">
-                  <ImageUpload
-                    value={logoUrl}
-                    onChange={setLogoUrl}
-                    onRemove={() => setLogoUrl("")}
-                    bucket="avatars"
-                    aspectPreset="square"
-                    variant="avatar"
-                    appLogoMode
-                    className="size-full"
-                    helperText="Formato quadrado proporcionalizado"
-                  />
-                </div>
+                <ImageUpload
+                  value={logoUrl}
+                  onChange={setLogoUrl}
+                  onRemove={() => setLogoUrl("")}
+                  bucket="avatars"
+                  aspectPreset="square"
+                  variant="avatar"
+                  className="size-28"
+                  helperText="Formato quadrado"
+                />
               </div>
 
               <div className="sm:col-span-8 space-y-2">
@@ -2240,7 +2519,7 @@ export function FastCompanyOnboarding({
 
             {/* Paleta BrandKit, Tipografia, Tom de Voz & Slogan */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2 border-t border-border/40">
-              <div className="sm:col-span-6 space-y-1">
+              <div className="sm:col-span-12 space-y-1">
                 <label className="text-2xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Slogan / Tagline da Marca</span>
                 </label>
@@ -2252,12 +2531,12 @@ export function FastCompanyOnboarding({
                 />
               </div>
 
-              <div className="sm:col-span-6 space-y-1">
+              <div className="sm:col-span-12 space-y-1">
                 <label className="text-2xs font-medium text-muted-foreground flex items-center gap-1">
                   <Palette className="size-3 text-primary" />
                   <span>Paleta do BrandKit (App & Vitrine)</span>
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {[
                     { key: "primary" as const, label: "Primária" },
                     { key: "secondary" as const, label: "Secundária" },
@@ -2276,13 +2555,13 @@ export function FastCompanyOnboarding({
                         aria-label={`Cor ${item.label}`}
                         className="size-6 rounded-md border-0 bg-transparent p-0 cursor-pointer shrink-0"
                       />
-                      <span className="text-3xs font-medium text-foreground truncate">{item.label}</span>
+                      <span className="text-xs font-medium text-foreground">{item.label}</span>
                     </label>
                   ))}
                 </div>
               </div>
 
-              <div className="sm:col-span-4 space-y-1">
+              <div className="sm:col-span-3 space-y-1">
                 <label className="text-2xs font-medium text-muted-foreground flex items-center gap-1">
                   <Type className="size-3 text-primary" />
                   <span>Fonte de Títulos</span>
@@ -2304,7 +2583,7 @@ export function FastCompanyOnboarding({
                 </Select>
               </div>
 
-              <div className="sm:col-span-4 space-y-1">
+              <div className="sm:col-span-3 space-y-1">
                 <label className="text-2xs font-medium text-muted-foreground flex items-center gap-1">
                   <Type className="size-3 text-primary" />
                   <span>Fonte de Corpo</span>
@@ -2326,7 +2605,7 @@ export function FastCompanyOnboarding({
                 </Select>
               </div>
 
-              <div className="sm:col-span-4 space-y-1">
+              <div className="sm:col-span-6 space-y-1">
                 <label className="text-2xs font-medium text-muted-foreground">Tom de Voz da Marca</label>
                 <Input
                   value={brandVoice}
@@ -2740,6 +3019,52 @@ export function FastCompanyOnboarding({
               </div>
             )}
 
+            <OnboardingChannelsPaymentsSection
+              niche={selectedCat.niche}
+              selectedPlan={selectedPlan}
+              selectedModules={selectedModules}
+              onSelectedModulesChange={setSelectedModules}
+              paymentConfig={paymentConfig}
+              onPaymentConfigChange={setPaymentConfig}
+              channelsConfig={channelsConfig}
+              onChannelsConfigChange={setChannelsConfig}
+              isCondoModel={operationalModel === "condo_salon_partner"}
+              detectedPixSource={detectedPixSource}
+            />
+
+            {operationalModel === "condo_salon_partner" && (
+              <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 text-xs text-foreground">
+                <span className="font-semibold">Regra Condomínio / Salão-Parceiro: </span>
+                <span>
+                  O espaço anfitrião possui assinatura base R$ 0,00. A cobrança e o repasse operam por profissional parceiro ativo nas salas.
+                </span>
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-border/50 space-y-2">
+              <p className="text-xs font-semibold text-foreground">
+                Será provisionado automaticamente ao concluir:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-2xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                  <span>Workspace isolado ({selectedCat.label})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                  <span>BrandKit &amp; DNA (Copilot + Talk CRM)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                  <span>App Próprio (/app/{cleanSlug}) — 100% editável</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                  <span>Bio Link (/bio/{cleanSlug}){waesyMarketplaceEnabled ? " + Vitrine" : ""}</span>
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               {!showAllStages && (
                 <Button
@@ -2754,13 +3079,18 @@ export function FastCompanyOnboarding({
               )}
               <Button
                 type="submit"
-                disabled={isSubmitting || !titularAuthenticated}
+                disabled={isSubmitting || !titularAuthenticated || Boolean(checkoutResult)}
                 className="flex-1 h-12 min-h-12 rounded-lg text-xs sm:text-sm font-semibold gap-2 bg-foreground text-background hover:bg-foreground/90 active:scale-99 transition-transform duration-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                     <span>Provisionando Empresa, Brand Kit e Briefing...</span>
+                  </>
+                ) : checkoutResult ? (
+                  <>
+                    <CheckCircle2 className="size-4" />
+                    <span>Fatura Gerada — Conclua o Pagamento Acima</span>
                   </>
                 ) : (
                   <>
@@ -2776,6 +3106,69 @@ export function FastCompanyOnboarding({
                 )}
               </Button>
             </div>
+
+            {generatedMagicLinks.length > 0 && (
+              <div className="pt-4 border-t border-border/50 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    Magic Links de Acesso da Equipe ({generatedMagicLinks.length})
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      window.location.href = "/workspace/onboarding";
+                    }}
+                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    Abrir Workspace
+                  </Button>
+                </div>
+                <div className="divide-y divide-border/50 border border-border/60 rounded-xl bg-background">
+                  {generatedMagicLinks.map((lnk, idx) => {
+                    const fullUrl =
+                      typeof window !== "undefined"
+                        ? `${window.location.origin}${lnk.magicLinkUrl}`
+                        : lnk.magicLinkUrl;
+                    return (
+                      <div key={`${lnk.email}-${idx}`} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground truncate">{lnk.fullName}</p>
+                          <p className="text-2xs text-muted-foreground truncate">
+                            {lnk.email} · {lnk.role}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(fullUrl);
+                              toast.success(`Link de ${lnk.fullName} copiado!`);
+                            }}
+                            className="h-11 min-h-11 px-3 rounded-xl text-xs gap-1 cursor-pointer"
+                          >
+                            <Copy className="size-3.5" />
+                            <span>Copiar Link</span>
+                          </Button>
+                          <a
+                            href={`https://wa.me/${(lnk.phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(
+                              `Olá ${lnk.fullName}, acesse seu painel na empresa ${name}: ${fullUrl}`,
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-11 min-h-11 px-3 rounded-xl border border-border bg-card text-xs font-medium inline-flex items-center gap-1 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span>WhatsApp</span>
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </form>
       </div>
@@ -2799,6 +3192,7 @@ export function FastCompanyOnboarding({
           bannerUrl={bannerUrl}
           brandColors={brandColors}
           brandTypography={brandTypography}
+          moodboardStyle={moodboardStyle}
           appTemplateId={appTemplateId}
           extractedProducts={extractedProducts}
           isExtractingAi={isExtractingAi}

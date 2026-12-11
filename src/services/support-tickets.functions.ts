@@ -635,17 +635,7 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
      ? (await db.from("chat_messages").select("id, sender_id, is_staff_reply, message, payload, created_at").eq("thread_id", appTicket.thread_id).order("created_at", { ascending: true }).limit(80)).data || []
      : [];
    const metaMsgs = Array.isArray(meta.messages) ? meta.messages : [];
-   const initialSynthetic: SupportMessageItem[] = [
-     {
-       id: `init-${appTicket.id}`,
-       ticket_id: appTicket.id,
-       sender_profile_id: appTicket.customer_id || null,
-       author_name: meta.customer_name || "Cliente",
-       is_staff_reply: false,
-       is_internal: false,
-       message: appTicket.description || appTicket.title,
-       created_at: appTicket.created_at,
-     },
+   const persistedMessages: SupportMessageItem[] = [
      ...rawChatMsgs.map((cm: any) => ({
        id: cm.id,
        ticket_id: appTicket.id,
@@ -682,7 +672,7 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
        created_at: appTicket.created_at,
        updated_at: appTicket.updated_at || appTicket.created_at,
      } as SupportTicketItem,
-     messages: initialSynthetic,
+     messages: persistedMessages,
    };
  }
 

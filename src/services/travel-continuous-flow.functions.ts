@@ -687,6 +687,10 @@ export const signContractAsPayer = createServerFn({ method: "POST" })
                 agentFundedDiscountCents: propInternalPricing?.agent_funded_discount_cents ?? undefined,
                 pricingSource: propInternalPricing?.pricing_source ?? null,
                 farePricingMode: propInternalPricing?.fare_pricing_mode ?? null,
+                supplierNetCents:
+                  propInternalPricing?.supplier_net_cents ??
+                  (supplierNetCents > 0 ? supplierNetCents : null),
+                agencyServiceFeeCents: propInternalPricing?.agency_service_fee_cents ?? null,
                 embeddedCommissionPct: propInternalPricing?.embedded_commission_pct ?? null,
                 embeddedCommissionCents: propInternalPricing?.embedded_commission_cents ?? null,
                 commercialPolicyStatus: propInternalPricing?.policy_status ?? "within_policy",

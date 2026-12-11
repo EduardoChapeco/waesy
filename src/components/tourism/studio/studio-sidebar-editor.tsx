@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { parseReaisToCents } from "@/lib/money";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { toDateInputValue } from "@/lib/datetime";
 import { useQuery } from "@tanstack/react-query";
 import type {
@@ -27,6 +28,12 @@ import {
   resolveMaxInstallmentsFromOptions,
 } from "@/lib/tourism/payment-policy";
 import { StudioSupplierInstallmentsCard } from "@/components/tourism/studio/StudioSupplierInstallmentsCard";
+import { ProposalInternalPricingPanel } from "@/components/tourism/studio/ProposalInternalPricingPanel";
+import {
+  calculateInternalProposalPricing,
+  distributeOverAndDiscountsToItems,
+  type ProposalInternalPricingBreakdown,
+} from "@/lib/travel-pricing";
 import { CustomerSearchCombobox } from "@/components/crm/CustomerSearchCombobox";
 import { listGroupTours } from "@/services/group-tours.functions";
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
@@ -3633,14 +3640,11 @@ export function StudioSidebarEditor({
              />
            </div>
            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-             <Input
+             <CurrencyField
                placeholder="Valor R$ (ex: 243,06)"
-               value={tr.price_cents ? (tr.price_cents / 100).toFixed(2) : ""}
-               onChange={(e) => {
-                 const cents = parseReaisToCents(e.target.value, true);
-                 if (cents !== null) handleUpdateTransfer(idx, { price_cents: cents });
-               }}
-               className="h-11 text-xs rounded-lg font-mono"
+               value={tr.price_cents ?? 0}
+               onChange={(cents) => handleUpdateTransfer(idx, { price_cents: cents ?? 0 })}
+               className="h-11 text-xs rounded-lg"
              />
              <Input
                placeholder="Observações (Ex: Placa nominal)"
@@ -3794,14 +3798,11 @@ export function StudioSidebarEditor({
                onChange={(e) => handleUpdateTour(idx, { duration: e.target.value })}
                className="h-11 text-xs rounded-lg"
              />
-             <Input
+             <CurrencyField
                placeholder="Valor R$"
-               value={tour.price_cents ? (tour.price_cents / 100).toFixed(2) : ""}
-               onChange={(e) => {
-                 const cents = parseReaisToCents(e.target.value, true);
-                 if (cents !== null) handleUpdateTour(idx, { price_cents: cents });
-               }}
-               className="h-11 text-xs rounded-lg font-mono"
+               value={tour.price_cents ?? 0}
+               onChange={(cents) => handleUpdateTour(idx, { price_cents: cents ?? 0 })}
+               className="h-11 text-xs rounded-lg"
              />
            </div>
            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -4346,6 +4347,70 @@ export function StudioSidebarEditor({
    installmentsOptions={proposal.pricing?.installments_options}
    onApplyPolicy={applyPaymentPolicyToProposal}
  />
+
+ <div className="p-3 rounded-lg bg-card border border-border/70">
+   <ProposalInternalPricingPanel
+     value={
+       ((proposal.pricing as any)?.custom_fields?.internal_pricing as ProposalInternalPricingBreakdown) ||
+       calculateInternalProposalPricing({
+         pricingSource: "manual_gross",
+         farePricingMode: "gross",
+         operatorTablePriceCents: proposal.pricing?.total_price_cents || 0,
+         supplierNetCents: 0,
+         taxesAndFeesCents:
+           Number(proposal.pricing?.boarding_tax_cents || 0) +
+           Number(proposal.pricing?.other_taxes_cents || 0),
+         embeddedCommissionPct: 10,
+         agencyMarkupOverPct: 0,
+         agencyServiceFeeCents: 0,
+         discounts: [],
+       })
+     }
+     isManagerOrOwner
+     onChange={(next) => {
+       const flightsBase = (proposal.flights || []).reduce((acc, f: any) => acc + Number(f?.price_cents || 0), 0);
+       const hotelsBase = (proposal.hotels || []).reduce((acc, h: any) => acc + Number(h?.price_cents || 0), 0);
+       const groundBase = computeExtraServicesChargeCents(currentTransfers, currentTours);
+       const itemsSum = flightsBase + hotelsBase + groundBase;
+       const fallbackHotels =
+         itemsSum <= 0 ? Math.max(0, next.final_selling_price_cents - next.taxes_and_fees_cents) : hotelsBase;
+       const diluted = distributeOverAndDiscountsToItems({
+         flightsCents: flightsBase,
+         hotelsCents: fallbackHotels,
+         groundCents: groundBase,
+         taxesCents: next.taxes_and_fees_cents,
+         overCents: next.agency_markup_over_cents || 0,
+         serviceFeeCents: next.agency_service_fee_cents || 0,
+         totalDiscountCents: next.total_discount_cents || 0,
+         target: next.over_dilution_target ?? "proportional",
+         showItemizedPrices: Boolean(next.show_itemized_prices_to_client),
+       });
+       const nextTotal = next.final_selling_price_cents;
+       setPriceInputReais((nextTotal / 100).toFixed(2).replace(".", ","));
+       onChange({
+         pricing: {
+           ...proposal.pricing,
+           total_price_cents: nextTotal,
+           boarding_tax_cents: next.taxes_and_fees_cents,
+           discount_cents: next.total_discount_cents || 0,
+           custom_fields: {
+             ...((proposal.pricing as any)?.custom_fields || {}),
+             internal_pricing: next,
+             show_itemized_prices_to_client: diluted.show_itemized_prices ? "true" : "false",
+             diluted_client_items_json: diluted.show_itemized_prices
+               ? JSON.stringify({
+                   flights_cents: diluted.flights_cents,
+                   hotels_cents: diluted.hotels_cents,
+                   ground_cents: diluted.ground_cents,
+                   taxes_cents: diluted.taxes_cents,
+                 })
+               : null,
+           },
+         } as any,
+       });
+     }}
+   />
+ </div>
 
  {/* ── OPÇÕES DE EXIBIÇÃO DO PREÇO NA LÂMINA ── */}
  <div className="p-3 rounded-lg bg-muted/30 border border-border/40 space-y-3">

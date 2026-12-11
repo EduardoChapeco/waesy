@@ -1957,6 +1957,22 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
           Math.max(0, Number(parsed.financial_details?.taxes_cents || 0)) +
           Math.max(0, Number(parsed.financial_details?.fees_cents || 0));
 
+        const fin = (parsed.financial_details || {}) as Record<string, any>;
+        const parsedOperatorNetCents = Math.max(0, Number(fin.operator_net_cents || 0));
+        const parsedCommissionPct =
+          fin.agency_commission_pct != null && Number.isFinite(Number(fin.agency_commission_pct))
+            ? Number(fin.agency_commission_pct)
+            : undefined;
+        const parsedServiceFeeCents = Math.max(0, Number(fin.agency_service_fee_cents || 0));
+        const parsedFareMode =
+          fin.fare_pricing_mode === "net" ||
+          fin.fare_pricing_mode === "gross" ||
+          fin.fare_pricing_mode === "gross_plus_over"
+            ? fin.fare_pricing_mode
+            : parsedOperatorNetCents > 0 && !parsedCommissionPct
+              ? "net"
+              : undefined;
+
         const savedSheet = await syncTourismSaleToFinancialSheetServer({
           supabase,
           storeId: identity.store_id,
@@ -1972,7 +1988,13 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
           departureDate: parsed.travel_start_date || null,
           returnDate: parsed.travel_end_date || null,
           grossSaleCents: totalAmountCents,
+          operatorTablePriceCents: Number(fin.operator_table_price_cents || 0) || totalAmountCents,
           taxesAndFeesCents,
+          baseCommissionPct: parsedCommissionPct,
+          supplierNetCents: parsedOperatorNetCents > 0 ? parsedOperatorNetCents : null,
+          agencyServiceFeeCents: parsedServiceFeeCents > 0 ? parsedServiceFeeCents : null,
+          farePricingMode: parsedFareMode ?? null,
+          pricingSource: parsedFareMode === "net" ? "captured_net" : "captured_gross",
           overPaymentMethod: overPayMethod,
           bookingStatus: "confirmada",
         });
@@ -3092,6 +3114,10 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           agentFundedDiscountCents: tripPropInternalPricing?.agent_funded_discount_cents ?? undefined,
           pricingSource: tripPropInternalPricing?.pricing_source ?? null,
           farePricingMode: tripPropInternalPricing?.fare_pricing_mode ?? null,
+          supplierNetCents:
+            tripPropInternalPricing?.supplier_net_cents ??
+            (Number(updatedDetails.operator_net_cents || 0) || null),
+          agencyServiceFeeCents: tripPropInternalPricing?.agency_service_fee_cents ?? null,
           embeddedCommissionPct: tripPropInternalPricing?.embedded_commission_pct ?? null,
           embeddedCommissionCents: tripPropInternalPricing?.embedded_commission_cents ?? null,
           commercialPolicyStatus: tripPropInternalPricing?.policy_status ?? "within_policy",

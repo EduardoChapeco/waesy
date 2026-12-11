@@ -59,4 +59,86 @@ describe("Onboarding E2E Integrity — CNAE, Cidades, Shell, Cropper e Buckets",
     expect(sql).toContain("'store-assets'");
     expect(sql).toContain("'cms-media'");
   });
+
+  it("normaliza handle Instagram sem @ para instagram.com sem gerar domínio inválido e remove cards simulados no display", () => {
+    const onboardingSrc = fs.readFileSync(
+      path.resolve("src/components/onboarding/fast-company-onboarding.tsx"),
+      "utf-8",
+    );
+    expect(onboardingSrc).toContain("https://www.instagram.com/${cleanHandle}/");
+    expect(onboardingSrc).toContain("notifyOnboardingProgressUpdated");
+    expect(onboardingSrc).toContain("Será provisionado automaticamente ao concluir:");
+    expect(onboardingSrc).toContain("Identificação Legal &amp; Nicho");
+    expect(onboardingSrc).toContain("Localização &amp; Pino no Mapa");
+    expect(onboardingSrc).toContain("a confirmar");
+    expect(onboardingSrc).toContain("moodboardStyle={moodboardStyle}");
+    expect(onboardingSrc).not.toContain("aiUrlInput");
+    expect(onboardingSrc).not.toContain('className="h-24"');
+
+    const displaySrc = fs.readFileSync(
+      path.resolve("src/components/onboarding/ai-live-extraction-display.tsx"),
+      "utf-8",
+    );
+    expect(displaySrc).toContain("isInstagramTarget");
+    expect(displaySrc).toContain("Acessando perfil do Instagram...");
+    expect(displaySrc).not.toContain("Sem print");
+  });
+
+  it("garante fallback real Steel /v1/scrape no pipeline de onboarding para Instagram e SPAs", () => {
+    const pipelineSrc = fs.readFileSync(
+      path.resolve("src/services/onboarding-pipeline.server.ts"),
+      "utf-8",
+    );
+    expect(pipelineSrc).toContain("https://api.steel.dev/v1/scrape");
+    expect(pipelineSrc).toContain("format: [\"markdown\", \"html\"]");
+    expect(pipelineSrc).toContain("provisionDefaultBrandedAppForStore");
+  });
+
+  it("provisiona App Próprio a partir de BRANDED_APP_NATIVE_TEMPLATES de forma idempotente sem sobrescrever seções", () => {
+    const brandedAppSrc = fs.readFileSync(
+      path.resolve("src/services/branded-app.functions.ts"),
+      "utf-8",
+    );
+    expect(brandedAppSrc).toContain("materializeTemplateSectionsForApp");
+    expect(brandedAppSrc).toContain("if (!existingSectionsCount || existingSectionsCount === 0)");
+    expect(brandedAppSrc).toContain('provisionedBy === "auto_onboarding"');
+    expect(brandedAppSrc).toContain("secondary_color");
+  });
+
+  it("aplica regra econômica R$ 0,00 para anfitrião de Condomínio / Salão-Parceiro", async () => {
+    const { resolveOnboardingPlanProvisioning } = await import("@/services/company-mvp.functions");
+    const decision = resolveOnboardingPlanProvisioning({
+      selectedPlan: "professional",
+      billingCycle: "monthly",
+      operationalModel: "condo_salon_partner",
+    });
+    expect(decision.chargeAmountCents).toBe(0);
+    expect(decision.requiresCheckout).toBe(false);
+    expect(decision.maxStaffUsers).toBeGreaterThanOrEqual(100);
+  }, 15000);
+
+  it("extrai chave Pix, formas de pagamento e horário de atendimento do HTML/Markdown (EARS-A04)", async () => {
+    const { extractDeterministicFactsFromHtml } = await import("@/services/onboarding-pipeline.server");
+    const facts = extractDeterministicFactsFromHtml(
+      "<p>Aceitamos Pix e Cartão de Crédito em até 6x. Chave Pix: financeiro@estudio.com.br</p>",
+      "Horário de atendimento: Seg a Sex 09h às 19h",
+    );
+    expect(facts.pixKey).toBe("financeiro@estudio.com.br");
+    expect(facts.paymentMethods).toContain("pix");
+    expect(facts.paymentMethods).toContain("credit_card");
+    expect(facts.workingHours).toContain("Seg a Sex");
+  });
+
+  it("garante migração SQL com ENABLE + FORCE ROW LEVEL SECURITY para store_locations, store_rooms, condo_partner_rules e staff_magic_links", () => {
+    const sql = fs.readFileSync(
+      path.resolve("supabase/migrations/20270804000000_onboarding_locations_rooms_condo_and_staff_magic_links.sql"),
+      "utf-8",
+    );
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.store_locations");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.store_rooms");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.condo_partner_rules");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.staff_magic_links");
+    expect(sql).toContain("FORCE ROW LEVEL SECURITY");
+    expect(sql).toContain("REVOKE ALL ON TABLE public.staff_magic_links FROM anon");
+  });
 });

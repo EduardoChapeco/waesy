@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -234,12 +235,12 @@ export function ClassifiedPaymentMethodsSection({
                   <span>Parcelamento Máximo (1x a {MAX_SUPPORTED_INSTALLMENTS}x)</span>
                 </Label>
                 <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
+                  <NumericField
                     min={1}
                     max={MAX_SUPPORTED_INSTALLMENTS}
+                    fallbackValue={1}
                     value={maxInstallments}
-                    onChange={(e) => onMaxInstallmentsChange(clampInstallments(e.target.value, 1))}
+                    onChange={(val) => onMaxInstallmentsChange(clampInstallments(val, 1))}
                     aria-label="Quantidade exata de parcelas no cartão"
                     className="h-11 min-h-11 w-20 text-center text-xs font-mono font-bold rounded-lg bg-background"
                   />
@@ -430,12 +431,12 @@ export function ClassifiedPaymentMethodsSection({
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs text-foreground font-semibold">Número de Boletos (2x a {MAX_SUPPORTED_INSTALLMENTS}x)</Label>
                 <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
+                  <NumericField
                     min={2}
                     max={MAX_SUPPORTED_INSTALLMENTS}
+                    fallbackValue={2}
                     value={maxBoletoInstallments}
-                    onChange={(e) => onMaxBoletoInstallmentsChange(Math.max(2, clampInstallments(e.target.value, 2)))}
+                    onChange={(val) => onMaxBoletoInstallmentsChange(Math.max(2, clampInstallments(val, 2)))}
                     aria-label="Quantidade exata de boletos parcelados"
                     className="h-11 min-h-11 w-20 text-center text-xs font-mono font-bold rounded-lg bg-background"
                   />

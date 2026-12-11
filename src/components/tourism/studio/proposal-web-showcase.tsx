@@ -403,9 +403,36 @@ export function ProposalWebShowcase({
     }
   };
 
+  const cfPricing = ((proposal.pricing as any)?.custom_fields || (proposal as any)?.custom_fields || {}) as Record<string, any>;
+  let parsedDilutedItems: {
+    flights_cents: number;
+    hotels_cents: number;
+    ground_cents: number;
+    taxes_cents: number;
+  } | null = null;
+  if (cfPricing.show_itemized_prices_to_client === "true" && cfPricing.diluted_client_items_json) {
+    try {
+      const obj =
+        typeof cfPricing.diluted_client_items_json === "string"
+          ? JSON.parse(cfPricing.diluted_client_items_json)
+          : cfPricing.diluted_client_items_json;
+      if (obj && typeof obj === "object") {
+        parsedDilutedItems = {
+          flights_cents: Number(obj.flights_cents || 0),
+          hotels_cents: Number(obj.hotels_cents || 0),
+          ground_cents: Number(obj.ground_cents || 0),
+          taxes_cents: Number(obj.taxes_cents || 0),
+        };
+      }
+    } catch {
+      parsedDilutedItems = null;
+    }
+  }
+
   const commercialNode = (
     <ProposalCommercialPanel
       offer={commercialOffer}
+      dilutedItems={parsedDilutedItems}
       currency={currency}
       taxesCents={Number((proposal.pricing as any)?.taxes_cents ?? proposal.pricing?.boarding_tax_cents ?? 0)}
       feesCents={Number((proposal.pricing as any)?.fees_cents ?? proposal.pricing?.other_taxes_cents ?? 0)}

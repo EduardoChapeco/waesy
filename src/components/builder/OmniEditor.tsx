@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { CurrencyField } from "@/components/ui/currency-field";
 import {
   OmniPageDocument,
   OmniBlockInstance,
@@ -1415,17 +1416,9 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Valor Base Fixo (R$)
               </label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                value={(Number(config.basePriceCents || 0) / 100).toFixed(2)}
-                onChange={(e) =>
-                  onUpdateConfig(
-                    "basePriceCents",
-                    Math.round(Math.max(0, parseFloat(e.target.value) || 0) * 100)
-                  )
-                }
+              <CurrencyField
+                value={Number(config.basePriceCents || 0)}
+                onChange={(cents) => onUpdateConfig("basePriceCents", cents ?? 0)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1433,17 +1426,9 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Valor por Unidade (R$)
               </label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                value={(Number(config.unitPriceCents || 0) / 100).toFixed(2)}
-                onChange={(e) =>
-                  onUpdateConfig(
-                    "unitPriceCents",
-                    Math.round(Math.max(0, parseFloat(e.target.value) || 0) * 100)
-                  )
-                }
+              <CurrencyField
+                value={Number(config.unitPriceCents || 0)}
+                onChange={(cents) => onUpdateConfig("unitPriceCents", cents ?? 0)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1605,18 +1590,13 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                       <label className="block text-2xs text-muted-foreground mb-1">
                         Valor Adicional (R$)
                       </label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={(Number(opt.priceCents || 0) / 100).toFixed(2)}
-                        onChange={(e) => {
+                      <CurrencyField
+                        value={Number(opt.priceCents || 0)}
+                        onChange={(cents) => {
                           const current = [...(config.options || [])];
                           current[idx] = {
                             ...current[idx],
-                            priceCents: Math.round(
-                              Math.max(0, parseFloat(e.target.value) || 0) * 100
-                            ),
+                            priceCents: cents ?? 0,
                           };
                           onUpdateConfig("options", current);
                         }}

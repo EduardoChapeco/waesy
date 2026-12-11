@@ -4,6 +4,7 @@ import { Car, Bike, Truck, ArrowLeft, Loader2, User, Phone, CreditCard, FileText
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createCourier, vehicleTypeEnum } from "@/services/fleet.functions";
@@ -205,18 +206,10 @@ function NovoEntregadorPage() {
  <Label htmlFor="fee" className="text-xs font-semibold">
  Taxa Padrão por Entrega (R$)
  </Label>
- <Input
+ <CurrencyField
  id="fee"
- type="number"
- min="0"
- step="0.01"
- value={(form.default_fee_cents / 100).toFixed(2)}
- onChange={(e) =>
- update(
- "default_fee_cents",
- Math.round(parseFloat(e.target.value || "0") * 100),
- )
- }
+ value={form.default_fee_cents}
+ onChange={(cents) => update("default_fee_cents", cents ?? 0)}
  placeholder="0,00"
  className="rounded-lg h-11"
  />

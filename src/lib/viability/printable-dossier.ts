@@ -200,9 +200,9 @@ export function buildViabilityPrintableHtml(study: ViabilityStudyDTO): string {
     study.huff_capture
       ? `<h2>Captura Gravitacional (Huff)</h2>
          <div class="grid">
-           <div class="box"><span class="label">Share Capturado</span><span class="val">${escapeHtml(study.huff_capture.captureSharePct)}%</span></div>
-           <div class="box"><span class="label">Clientes/mês</span><span class="val">${escapeHtml(study.huff_capture.estimatedMonthlyCustomers)}</span></div>
-           <div class="box"><span class="label">Fator Atratividade</span><span class="val">${escapeHtml(study.huff_capture.ownAttractiveness)}</span></div>
+           <div class="box"><span class="label">Share Capturado (Huff)</span><span class="val">${escapeHtml(study.huff_capture.huffCaptureProbabilityPct)}%</span></div>
+           <div class="box"><span class="label">Razão Oferta/Demanda (2SFCA)</span><span class="val">${escapeHtml(study.huff_capture.twoSfcaSupplyDemandRatio)}</span></div>
+           <div class="box"><span class="label">Raio Efetivo</span><span class="val">${escapeHtml(study.huff_capture.effectiveRadiusKm)} km</span></div>
            <div class="box"><span class="label">Densidade / Área</span><span class="val">${typeof study.ibge_density_hab_km2 === "number" ? `${escapeHtml(study.ibge_density_hab_km2.toLocaleString("pt-BR"))} hab/km²` : "Indisponível"}</span></div>
          </div>`
       : ""

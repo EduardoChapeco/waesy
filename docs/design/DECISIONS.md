@@ -1,5 +1,37 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-638: Unificação E2E de Planos, Pendência de Onboarding, Checkout Self-Service e Ativação Pós-Pagamento
+- **Data (ISO):** 2026-12-10
+- **ID da Decisão:** DEC-638
+- **Contexto:** Lojas criadas no onboarding com plano pago não quitado permaneciam no piso Free com `pending_plan_upgrade` ignorado, sem UI de pagamento em `/workspace/configuracoes/planos`, com ocultação dos planos da plataforma (`Gratuito`, `Starter`, `Professional`, `Enterprise`), falso positivo de plano vertical contratado (ex.: `Waesy Salões & Estética` R$ 119/mês marcado como `Plano Atual` em loja Free) e ausência de ativação automática na liquidação de `platform_invoices`.
+- **Decisão Adotada:**
+  1. **Governança (`module-plan-governance.ts`, `store-modules.functions.ts`):** Adicionado `hasExplicitVerticalPlan` em `resolveStoreWorkspaceCapabilities` e helpers de preço (`calculateStorePlanChargeCents`, `calculateVerticalPlanChargeCents`), impedindo falso positivo de plano vertical e módulos inclusos em lojas Free.
+  2. **Ativação & Checkout BFF (`plan-activation.server.ts`, `store-modules.functions.ts`, `invoices.functions.ts`, `company-mvp.functions.ts`, `payment-gateway.server.ts`, `multi-domain-payment-settlement.service.ts`, `master.functions.ts`):** Criado fluxo idempotente `requestStorePlanCheckout`, `initiateStoreInvoicePayment`, `cancelPendingPlanUpgrade` e `activateStorePlanFromInvoice` conectado ao webhook `/api/webhooks/payments` e à baixa no Admin Master.
+  3. **UI (`workspace.configuracoes.planos.tsx`, `workspace.financeiro.faturas.tsx`, `fast-company-onboarding.tsx`):** Exibidos planos da plataforma alinhados ao onboarding, banner de ativação pendente com CTA `Pagar Agora`, botões de contratação de verticais/add-ons, ação `Pagar` nas faturas e modal Pix/comprovante.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.8, B.9, B.11, B.25), `docs/specs/SPEC-ONBOARDING-PLANOS-PAGAMENTO-E2E.md`.
+- **Consequências:** Fluxo ponta a ponta propagado do onboarding até a ativação automática na loja, com zero violações novas no `routes/workspace` (`design-lint`).
+
+## DEC-637: Primitivo Canônico `NumericField` com Edição Livre e Propagação Multi-Nicho
+- **Data (ISO):** 2026-12-10
+- **ID da Decisão:** DEC-637
+- **Contexto:** Campos numéricos e percentuais controlados (`<Input type="number" />`) que aplicavam clamping (`Math.min`/`Math.max`) e fallback diretamente no `onChange` (como "Percentual de Sinal Antecipado (%)" em `workspace.configuracoes.index.tsx` e equivalentes em Turismo, Classificados, Catálogo, Builder e IA) impediam o usuário de apagar o campo ou digitar dígitos intermediários menores que `min` (ex.: digitar `2` para compor `25` com `min=5`).
+- **Decisão Adotada:**
+  1. **Primitivo Canônico (`src/components/ui/numeric-field.tsx`):** Criado `NumericField` com rascunho livre (`draftValue`) durante o foco, emissão em tempo real apenas quando dentro de `[min, max]`, clamping/fallback estrito no `onBlur`, suporte a inteiros e decimais (`.`/`,`), setas `ArrowUp`/`ArrowDown`, `role="spinbutton"` e piso tátil `h-11 min-h-11`.
+  2. **Propagação Multi-Nicho:** Substituídos inputs com clamping em `onChange` em `workspace.configuracoes.index.tsx` (e clamping defensivo ao salvar), `GlobalPaymentPolicyPanel.tsx`, `group-tour-content-editor.tsx`, `workspace.turismo.hoteis.tsx`, `classified-payment-methods-section.tsx`, `product-upsell-card.tsx`, `builder-global-theme-panel.tsx`, `universal-block-inspector.tsx` e `AiAutonomousAgentsConfigPanel.tsx`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.8, B.9, B.11), `docs/specs/SPEC-NUMERIC-PERCENTAGE-FIELD.md`.
+- **Consequências:** Edição fluida em 100% dos nichos mantendo invariantes de faixa (`min`/`max`) no `onBlur` e na persistência.
+
+## DEC-636: Correção da Regressão Net/Gross (R$ 5.052,98 → R$ 310,90), Aba Dedicada "Precificação & Comissão", Diluição de Over e Propagação E2E em Comissões/DRE
+- **Data (ISO):** 2026-12-10
+- **ID da Decisão:** DEC-636
+- **Contexto:** Ao alternar o regime de `gross` para `net` em `ProposalInternalPricingPanel`, `calculateInternalProposalPricing` ignorava `operatorTablePriceCents`, zerava `embeddedCommissionCents` e não convertia automaticamente a base líquida antes das taxas (`supplier_net_cents`), derrubando propostas (ex.: R$ 5.052,98 → R$ 310,90) ao clicar em "Sincronizar". Além disso, o painel estava misturado em "Valores & Políticas", não havia diluição de Over/RAV por destino e `commission-engine.ts` não recebia `supplierNetCents` e `agencyServiceFeeCents` (RAV).
+- **Decisão Adotada:**
+  1. **Motor Puro (`src/lib/travel-pricing.ts`):** Adicionados `convertInternalPricingMode` (conversão automática `gross ↔ net` preservando a base líquida antes das taxas), fallback seguro em `calculateInternalProposalPricing` e `distributeOverAndDiscountsToItems` (diluição cent-exata de Over/RAV/Descontos por `proportional | flights | hotels | ground | package_total` sem expor dados internos ao cliente).
+  2. **Comissão, Folha & DRE (`src/lib/travel/commission-engine.ts`, `travel-commissions-unified.functions.ts`, `travel-proposal.functions.ts`, `travel-lifecycle.functions.ts`, `travel-continuous-flow.functions.ts`):** Propagados `farePricingMode`, `supplierNetCents` e `agencyServiceFeeCents` (RAV) para apuração exata do Take Rate (DRE/NFS-e) e comissão do vendedor.
+  3. **Workspace & UI (`ProposalInternalPricingPanel.tsx`, `unified-proposal-workspace.tsx`):** Criada aba dedicada `"Precificação & Comissão"` (`BadgeDollarSign`), cálculo automático em tempo real (`effectiveClientTotalCents`) e seletor de diluição de Over + privacidade por item.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.9, B.11, B.25), `recursive-audit`, `bigtech-board`.
+- **Consequências:** Zero regressões em `components/tourism` no `design-lint.mjs --ratchet`; testes de regressão Net/Gross, diluição e comissão RAV aprovados.
+
 ## DEC-635: Fechamento do Conselho (Fase 2) — Consistência de Migrations (722/722), Zero Violações Design Lint (2.617 arq.), Zero Órfãos e Studio 100%
 - **Data (ISO):** 2026-12-10
 - **ID da Decisão:** DEC-635
@@ -12573,3 +12605,17 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   4. **`workspace.onboarding.index.tsx` & `workspace.onboarding.revisao.tsx`:** Etapas agrupadas por fase com estados `Parcial` e `Bloqueado` usando tokens semânticos (`warning`), `MagicOnboardingCard` conectado a `storeId` e `router.invalidate()`, e revisão multimodal adaptada ao nicho.
 - **Fundamentação Teórica:** `docs/specs/SPEC-ONBOARDING-CONFIG-E2E.md`, `AGENTS.md` (B.4–B.11).
 - **Consequências:** 19/19 testes aprovados em 4 suítes e zero violações de design lint nos arquivos alterados.
+
+---
+
+### DEC-626: Auditoria E2E, Refatoração Modular e Propagação Total do Ecossistema de Onboarding, Condomínio/Salão-Parceiro, Magic Links e App Próprio (2026-12-10)
+- **Data (ISO):** `2026-12-10`
+- **ID da Decisão:** DEC-626
+- **Contexto:** Auditoria ponta a ponta revelou lacunas de propagação entre onboarding, banco e Workspace: ausência de múltiplos endereços/filiais (`store_locations`), ausência de modelo Condomínio/Salão-Parceiro (`store_rooms`, `condo_partner_rules` e regra R$ 0,00 base para anfitrião), ausência de Magic Links criptográficos escopados para equipe (`staff_magic_links` + consumo em `/entrar`), ausência de seletor visual de módulos/canais/pagamentos no onboarding e violações `DL-31` na UI.
+- **Decisão Adotada:**
+  1. **Migração Zero-Trust (`20270804000000`):** Criadas `store_locations`, `store_rooms`, `condo_partner_rules` e `staff_magic_links` com `ENABLE + FORCE ROW LEVEL SECURITY` e isolamento multi-tenant.
+  2. **BFF & Segurança (`staff-magic-link.functions.ts`, `store-operations-setup.functions.ts`, `company-mvp.functions.ts`, `onboarding-pipeline.server.ts`, `branded-app.functions.ts`):** Magic Links com token SHA-256, TTL, uso único/revogável e consumo em `/entrar`; extração determinística de Pix/pagamentos/horários (`EARS-A04`); regra R$ 0,00 para anfitrião de Condomínio em `resolveOnboardingPlanProvisioning`; hidratação completa de `BrandKit` no App Próprio preservando edições manuais.
+  3. **UI Modular & Propagação Bidirecional (`fast-company-onboarding.tsx`, `sections/*`, `workspace-locations-panel.tsx`, `workspace-condo-magic-links-panel.tsx`, `_store.entrar.tsx`):** Extraídos subcomponentes limpos sem `DL-31`/`DL-03` e com edição posterior garantida em `/workspace/configuracoes` e `/workspace/configuracoes/equipe`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-ONBOARDING-ECOSYSTEM-REFACTOR-2026-12-10.md`, `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** Cobertura completa de testes positivos/negativos/multi-tenant, `check:bff`, `check:schema` e `design-lint --ratchet` com 0 violações.
+

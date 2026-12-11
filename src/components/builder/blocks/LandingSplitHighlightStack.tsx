@@ -40,7 +40,7 @@ export const LandingSplitHighlightStack: React.FC<LandingSplitHighlightStackProp
       ? "bg-foreground text-background"
       : data?.highlightTone === "primary"
         ? "bg-primary text-primary-foreground"
-        : "bg-accent text-accent-foreground";
+        : "bg-muted/50 border border-border/70 text-foreground";
 
   return (
     <section
@@ -48,7 +48,7 @@ export const LandingSplitHighlightStack: React.FC<LandingSplitHighlightStackProp
       style={sectionStyle.style}
       className={cn("w-full py-12 sm:py-16 bg-background", sectionStyle.className, className)}
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <div className="mx-auto h-1 w-8 rounded-full bg-primary" aria-hidden="true" />
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -61,19 +61,27 @@ export const LandingSplitHighlightStack: React.FC<LandingSplitHighlightStackProp
           )}
         </div>
 
-        <div className={cn("grid gap-6 items-stretch", isMobile ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-12")}>
+        <div className={cn("grid gap-6 items-start", isMobile ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-12")}>
           <div
             className={cn(
-              "rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6 overflow-hidden",
+              "rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-5 overflow-hidden",
               toneClass,
-              !isMobile && "lg:col-span-5",
+              !isMobile && "lg:col-span-5 lg:sticky lg:top-24",
             )}
           >
-            <h3 className="text-2xl sm:text-3xl font-bold leading-snug max-w-xs">
-              {data?.highlightTitle || "Uma nova oportunidade para fazer seu negócio crescer"}
-            </h3>
+            <div className="space-y-3">
+              <span className="inline-flex items-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                Arquitetura Dedicada
+              </span>
+              <h3 className="text-xl sm:text-2xl font-bold leading-snug text-foreground">
+                {data?.highlightTitle || "Uma nova oportunidade para fazer seu negócio crescer"}
+              </h3>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Cada módulo opera de forma integrada, eliminando retrabalho e planilhas paralelas na sua rotina.
+              </p>
+            </div>
             {data?.highlightImageUrl && (
-              <div className="mt-auto pt-2 flex justify-end">
+              <div className="pt-2 flex justify-end">
                 <img
                   src={data.highlightImageUrl}
                   alt={data.highlightTitle}
@@ -83,22 +91,26 @@ export const LandingSplitHighlightStack: React.FC<LandingSplitHighlightStackProp
             )}
           </div>
 
-          <div className={cn("space-y-4", !isMobile && "lg:col-span-7")}>
+          <div className={cn("grid grid-cols-1 gap-3", !isMobile && "lg:col-span-7")}>
             {items.length === 0 ? (
               <p className="text-xs text-muted-foreground">Nenhum item configurado.</p>
             ) : (
               items.map((item, idx) => (
                 <div
                   key={idx}
-                  className="rounded-2xl border border-border bg-card p-5 sm:p-6 flex items-center gap-4 sm:gap-5"
+                  className="rounded-2xl border border-border/70 bg-card p-5 flex items-start gap-4 transition-colors hover:border-border"
                 >
-                  {item.imageUrl && (
-                    <div className="size-16 sm:size-20 shrink-0 rounded-xl bg-muted/40 overflow-hidden flex items-center justify-center p-1">
+                  {item.imageUrl ? (
+                    <div className="size-14 shrink-0 rounded-xl bg-muted/40 overflow-hidden flex items-center justify-center p-1">
                       <img
                         src={item.imageUrl}
                         alt={item.title}
                         className="size-full object-contain"
                       />
+                    </div>
+                  ) : (
+                    <div className="size-9 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-xs font-bold tabular-nums">
+                      {String(idx + 1).padStart(2, "0")}
                     </div>
                   )}
                   <div className="min-w-0 space-y-1">

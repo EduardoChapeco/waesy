@@ -946,6 +946,8 @@ const PUBLIC_STUDIO_CUSTOM_FIELD_KEYS = [
   "transport_mode",
   "package_type",
   "remaining_spots",
+  "show_itemized_prices_to_client",
+  "diluted_client_items_json",
 ] as const;
 
 const INTERNAL_SENSITIVE_CUSTOM_KEY_RE =
@@ -4020,8 +4022,11 @@ export const approveTravelProposal = createServerFn({ method: "POST" })
         if (proposal.store_id) {
           try {
             const { syncTourismSaleToFinancialSheetServer } = await import("./travel-commissions-unified.functions");
-            const overPayMethod =
-              data.paymentPreference === "pix" ? "pix_direto_agencia" : "operadora_financiado";
+            const isAgencyCustodyPayment =
+              data.paymentPreference === "pix" || String(data.paymentPreference) === "in_person";
+            const overPayMethod = isAgencyCustodyPayment
+              ? "pix_direto_agencia"
+              : "operadora_financiado";
             await syncTourismSaleToFinancialSheetServer({
               supabase,
               storeId: proposal.store_id,
@@ -4048,12 +4053,17 @@ export const approveTravelProposal = createServerFn({ method: "POST" })
                   ? Number(internalPricing.embedded_commission_pct)
                   : undefined,
               overPaymentMethod: overPayMethod,
+              settlementMethod: isAgencyCustodyPayment
+                ? "comissao_balcao_a_vista"
+                : "fatura_abatida",
               bookingStatus: "confirmada",
               supplierFundedDiscountCents: internalPricing?.supplier_funded_discount_cents ?? undefined,
               agencyFundedDiscountCents: internalPricing?.agency_funded_discount_cents ?? undefined,
               agentFundedDiscountCents: internalPricing?.agent_funded_discount_cents ?? undefined,
               pricingSource: internalPricing?.pricing_source ?? null,
               farePricingMode: internalPricing?.fare_pricing_mode ?? null,
+              supplierNetCents: internalPricing?.supplier_net_cents ?? null,
+              agencyServiceFeeCents: internalPricing?.agency_service_fee_cents ?? null,
               embeddedCommissionPct: internalPricing?.embedded_commission_pct ?? null,
               embeddedCommissionCents: internalPricing?.embedded_commission_cents ?? null,
               commercialPolicyStatus: internalPricing?.policy_status ?? "within_policy",

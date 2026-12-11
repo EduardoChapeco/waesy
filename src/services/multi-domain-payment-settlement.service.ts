@@ -24,7 +24,7 @@ export interface UniversalWebhookPaymentInput {
 
 export interface UniversalWebhookPaymentResult {
   status: "processed" | "already_processed" | "not_handled";
-  domain: "orders" | "proposals" | "tourism_trips" | "receivables" | "unknown";
+  domain: "orders" | "proposals" | "tourism_trips" | "receivables" | "platform_invoices" | "unknown";
   paymentId?: string;
   referenceId?: string | null;
   message?: string;
@@ -524,6 +524,73 @@ export async function processMultiDomainPaymentWebhook(
       referenceId: orderId,
       message: "Pagamento de pedido de catálogo processado via RPC atômica.",
     };
+  }
+
+  // ── Domínio 5: Faturas da Plataforma / Assinaturas & Planos (platform_invoices) ──
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)) {
+    const { data: platformInv } = await db
+      .from("platform_invoices")
+      .select("id, store_id, amount_cents, status, notes")
+      .eq("id", ref)
+      .maybeSingle();
+
+    if (platformInv?.id) {
+      if (isPaid) {
+        if (platformInv.status === "paid") {
+          return {
+            status: "already_processed",
+            domain: "platform_invoices",
+            referenceId: platformInv.id,
+            message: `Fatura da plataforma ${platformInv.id} já liquidada anteriormente.`,
+          };
+        }
+        const expectedAmount = Number(platformInv.amount_cents || 0);
+        if (expectedAmount > 0 && amountCents < expectedAmount) {
+          return {
+            status: "not_handled",
+            domain: "platform_invoices",
+            referenceId: platformInv.id,
+            message: `Valor recebido (${amountCents}) abaixo do esperado (${expectedAmount}) para fatura ${platformInv.id}.`,
+          };
+        }
+        const nowIso = new Date().toISOString();
+        await db
+          .from("platform_invoices")
+          .update({
+            status: "paid",
+            paid_at: nowIso,
+            notes: platformInv.notes
+              ? `${platformInv.notes} | Pago via ${provider} (${providerRef})`
+              : `Pago via ${provider} (${providerRef})`,
+          })
+          .eq("id", platformInv.id);
+
+        if (platformInv.store_id) {
+          const { activateStorePlanFromInvoice } = await import("./plan-activation.server");
+          await activateStorePlanFromInvoice(db, {
+            invoiceId: platformInv.id,
+            storeId: platformInv.store_id,
+            notes: platformInv.notes,
+            actorRole: "payment_webhook",
+          });
+        }
+
+        return {
+          status: "processed",
+          domain: "platform_invoices",
+          referenceId: platformInv.id,
+          message: "Fatura da plataforma liquidada e plano/módulos ativados.",
+        };
+      }
+      if (isFailed) {
+        return {
+          status: "processed",
+          domain: "platform_invoices",
+          referenceId: platformInv.id,
+          message: `Pagamento não aprovado (${status}) para fatura ${platformInv.id}.`,
+        };
+      }
+    }
   }
 
   return {

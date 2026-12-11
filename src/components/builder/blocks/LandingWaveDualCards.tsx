@@ -38,8 +38,8 @@ export const LandingWaveDualCards: React.FC<LandingWaveDualCardsProps> = ({
 }) => {
   const { isMobile } = useEffectiveViewport();
   const sectionStyle = getSectionStyle(styling, isMobile);
-  const isDark = data?.surfaceTone !== "light";
-  const waveEnabled = data?.waveEnabled !== false;
+  const isDark = data?.surfaceTone === "dark";
+  const waveEnabled = false;
   const cards = Array.isArray(data?.cards) ? data.cards : [];
   const ctaHref = getSafeBuilderHref(data?.ctaHref || "#") || "#";
 
@@ -48,8 +48,8 @@ export const LandingWaveDualCards: React.FC<LandingWaveDualCardsProps> = ({
       id={id}
       style={sectionStyle.style}
       className={cn(
-        "relative w-full overflow-hidden",
-        isDark ? "bg-foreground text-background" : "bg-muted/30 text-foreground",
+        "relative w-full overflow-hidden border-y border-border/50",
+        isDark ? "bg-foreground text-background" : "bg-muted/25 text-foreground",
         sectionStyle.className,
         className,
       )}

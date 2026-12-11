@@ -33,6 +33,7 @@ import {
 import {
   BRANDED_APP_NATIVE_TEMPLATES,
   convertMarketplaceSurfaceToVitrineTemplate,
+  materializeTemplateSectionsForApp,
 } from "@/lib/branded-app-templates-library";
 import {
   escapePostgrestLikePattern,
@@ -283,6 +284,7 @@ export async function provisionDefaultBrandedAppForStore(params: {
   bannerUrl?: string | null;
   templateId?: BrandedAppTemplateId;
   isAppEnabled?: boolean;
+  tagline?: string | null;
   nicheFeatures?: BrandedAppNicheFeatures;
 }) {
   const db = getServerClient();
@@ -307,14 +309,24 @@ export async function provisionDefaultBrandedAppForStore(params: {
   const shortName = params.storeName.trim().slice(0, 24) || "App";
 
   const [{ data: existingPwa }, { data: dnaRow }, { data: kitRow }] = await Promise.all([
-    db.from("store_pwa_configs").select("id").eq("store_id", params.storeId).maybeSingle(),
-    db.from("brand_dna_profiles").select("color_palette, logos").eq("store_id", params.storeId).maybeSingle(),
-    db.from("brand_kits").select("colors, logos").eq("store_id", params.storeId).maybeSingle(),
+    db.from("store_pwa_configs").select("id, settings").eq("store_id", params.storeId).maybeSingle(),
+    db.from("brand_dna_profiles").select("color_palette, logos, typography").eq("store_id", params.storeId).maybeSingle(),
+    db.from("brand_kits").select("colors, logos, fonts").eq("store_id", params.storeId).maybeSingle(),
   ]);
 
   const brandSummary = buildBrandKitSummary(dnaRow, kitRow);
   const resolvedLogoUrl = params.logoUrl || brandSummary?.iconUrl || brandSummary?.mainLogoUrl || null;
   const resolvedCoverUrl = params.bannerUrl || brandSummary?.coverUrl || null;
+  const hydratedBrandSettings = {
+    provisionedBy: "auto_onboarding",
+    secondary_color: brandSummary?.secondaryColor || null,
+    accent_color: brandSummary?.accentColor || null,
+    typography: {
+      heading: brandSummary?.headingFont || "Inter",
+      body: brandSummary?.bodyFont || "Inter",
+    },
+    tagline: params.tagline?.trim() || null,
+  };
 
   if (!existingPwa) {
     await db.from("store_pwa_configs").insert({
@@ -339,8 +351,26 @@ export async function provisionDefaultBrandedAppForStore(params: {
       navigation_tabs: defaultTabs as any,
       niche_features: nicheFeatures as any,
       cache_version: 1,
-      settings: { provisionedBy: "auto_onboarding" },
+      settings: hydratedBrandSettings,
     });
+  } else if ((existingPwa as any)?.settings?.provisionedBy === "auto_onboarding") {
+    const autoUpdates: Record<string, any> = {};
+    if (brandSummary?.primaryColor) autoUpdates.theme_color = brandSummary.primaryColor;
+    if (brandSummary?.backgroundColor) autoUpdates.background_color = brandSummary.backgroundColor;
+    if (resolvedLogoUrl) {
+      autoUpdates.icon_192_url = resolvedLogoUrl;
+      autoUpdates.icon_512_url = resolvedLogoUrl;
+      autoUpdates.maskable_icon_512_url = resolvedLogoUrl;
+      autoUpdates.logo_square_url = resolvedLogoUrl;
+    }
+    if (resolvedCoverUrl) autoUpdates.cover_url = resolvedCoverUrl;
+    autoUpdates.settings = {
+      ...((existingPwa as any)?.settings || {}),
+      ...hydratedBrandSettings,
+    };
+    if (Object.keys(autoUpdates).length > 0) {
+      await db.from("store_pwa_configs").update(autoUpdates).eq("id", existingPwa.id);
+    }
   }
 
   const { count: existingSectionsCount } = await db
@@ -349,7 +379,20 @@ export async function provisionDefaultBrandedAppForStore(params: {
     .eq("store_id", params.storeId);
 
   if (!existingSectionsCount || existingSectionsCount === 0) {
-    const defaultSections = buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
+    const nativeTemplateIdMap: Partial<Record<BrandedAppTemplateId, string>> = {
+      tourism_cvc: "tpl_tourism_ota_pro",
+      delivery_ifood: "tpl_delivery_ifood_pro",
+      services_agenda: "tpl_beauty_clinic_pro",
+      digital_magazine: "tpl_editorial_magazine_pro",
+      news_portal: "tpl_editorial_magazine_pro",
+      ecommerce_retail: "tpl_waesy_super_vitrine",
+    };
+    const matchedNativeTemplate = BRANDED_APP_NATIVE_TEMPLATES.find(
+      (t) => t.id === nativeTemplateIdMap[templateId],
+    );
+    const defaultSections = matchedNativeTemplate
+      ? materializeTemplateSectionsForApp(matchedNativeTemplate, params.storeId, "home")
+      : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
     await db.from("store_page_sections").insert(
       defaultSections.map((sec, idx) => ({
         store_id: params.storeId,

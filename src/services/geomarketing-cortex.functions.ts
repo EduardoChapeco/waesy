@@ -3240,7 +3240,7 @@ async function persistAdvisorTurn(
   studyId: string,
   question: string,
   answer: string,
-  identity: { id: string; isPlatformAdmin?: boolean; store_id?: string | null; memberships?: any[] },
+  identity: { id: string | null; isPlatformAdmin?: boolean; store_id?: string | null; memberships?: any[] },
 ): Promise<void> {
   const supabase = getServerClient();
   const { data: row } = await supabase

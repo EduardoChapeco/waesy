@@ -1,7 +1,7 @@
 {
-  "timestamp": "2026-12-10T18:11:56.505Z",
-  "totalFiles": 3339,
-  "totalImported": 2520,
+  "timestamp": "2026-12-11T01:46:34.386Z",
+  "totalFiles": 3348,
+  "totalImported": 2526,
   "discoveredUnreferencedCount": 43,
   "intentionalUnreferencedCount": 43,
   "intentionalUnreferencedFiles": [
@@ -49,10 +49,8 @@
     "src/lib/policies/cancellation-policy-registry.ts",
     "src/utils/storage-helper.ts"
   ],
-  "allowlistUnknownCount": 1,
-  "allowlistUnknownFiles": [
-    "src/components/classifieds/ad-details.tsx"
-  ],
+  "allowlistUnknownCount": 0,
+  "allowlistUnknownFiles": [],
   "unreferencedCount": 0,
   "unreferencedFiles": [],
   "duplicateComponentsCount": 0,

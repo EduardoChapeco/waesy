@@ -248,7 +248,7 @@ export const updateInvoiceStatus = createServerFn({ method: "POST" })
     // 1. Busca dados prévios da fatura para validação de integridade e loja de origem
     const { data: currentInv, error: fetchErr } = await db
       .from("platform_invoices")
-      .select("id, store_id, status, amount_cents")
+      .select("id, store_id, status, amount_cents, notes")
       .eq("id", data.invoiceId)
       .single();
 
@@ -277,8 +277,21 @@ export const updateInvoiceStatus = createServerFn({ method: "POST" })
 
     if (updateErr) throw new Error("Erro ao atualizar status da fatura: " + updateErr.message);
 
-    // 3. Bilateralidade: Se quitada, verificar se a loja pode ser desbloqueada automaticamente
+    // 3. Bilateralidade: Se quitada, ativar plano/módulo vinculado e verificar desbloqueio
     if (data.status === "paid" && currentInv.store_id) {
+      try {
+        const { activateStorePlanFromInvoice } = await import("./plan-activation.server");
+        await activateStorePlanFromInvoice(db, {
+          invoiceId: data.invoiceId,
+          storeId: currentInv.store_id,
+          notes: data.notes ?? currentInv.notes,
+          actorId: admin.id,
+          actorRole: "platform_admin",
+        });
+      } catch (actErr) {
+        console.warn("[updateInvoiceStatus] Falha ao ativar plano pós-baixa:", actErr);
+      }
+
       const nowIso = new Date().toISOString();
       const { data: remainingOverdue } = await db
         .from("platform_invoices")

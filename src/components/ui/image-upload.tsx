@@ -411,7 +411,7 @@ export function ImageUpload({
  className={cn("relative shrink-0 select-none outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 rounded-lg", className)}
  >
  {value ? (
- <div className="relative size-full rounded-lg overflow-hidden border border-border bg-card group shadow-xs">
+ <div className="relative size-full aspect-square rounded-lg overflow-hidden bg-muted group">
  <img src={value} alt="Logo/Avatar" className="size-full object-cover" />
  <div className="absolute inset-0 bg-neutral-950/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-1">
  <Button type="button" variant="secondary" size="icon" onClick={() => { setCurrentImageSrc(value); setCropModalOpen(true); }}
@@ -431,9 +431,9 @@ export function ImageUpload({
  </div>
  </div>
  ) : (
- <Button type="button" variant="outline" onClick={() => inputRef.current?.click()}
+ <Button type="button" variant="ghost" onClick={() => inputRef.current?.click()}
  disabled={isUploading}
- className="size-full min-h-24 rounded-lg border-2 border-dashed border-border/80 bg-muted/40 hover:bg-muted/70 hover:border-foreground/30 transition-colors duration-200 flex flex-col items-center justify-center p-2 text-muted-foreground group cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none h-auto"
+ className="size-full min-h-16 rounded-lg border-0 bg-muted/50 hover:bg-muted/80 transition-colors duration-200 flex flex-col items-center justify-center p-2 text-muted-foreground group cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
  title="Enviar imagem 1:1"
  >
  {isUploading ? (
@@ -490,7 +490,7 @@ export function ImageUpload({
  {renderUrlDrawer()}
  {value ? (
  <div
- className="relative w-full rounded-lg overflow-hidden border border-border/80 bg-muted/30 group shadow-xs"
+ className="relative w-full rounded-lg overflow-hidden bg-muted group"
  style={previewStyle}
  >
  <img src={value} alt="Capa" className="size-full object-cover" />
@@ -512,9 +512,9 @@ export function ImageUpload({
  </div>
  </div>
  ) : (
- <Button type="button" variant="outline" onClick={() => inputRef.current?.click()}
+ <Button type="button" variant="ghost" onClick={() => inputRef.current?.click()}
  disabled={isUploading}
- className="w-full min-h-28 rounded-lg border-2 border-dashed border-border/80 bg-muted/40 hover:bg-muted/70 hover:border-foreground/30 transition-colors duration-200 flex flex-col items-center justify-center p-4 text-muted-foreground group cursor-pointer gap-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none h-auto"
+ className="w-full min-h-28 rounded-lg border-0 bg-muted/50 hover:bg-muted/80 transition-colors duration-200 flex flex-col items-center justify-center p-4 text-muted-foreground group cursor-pointer gap-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none h-auto"
  style={previewStyle}
  >
  {isUploading ? (
@@ -524,7 +524,7 @@ export function ImageUpload({
  </div>
  ) : (
  <>
- <div className="size-10 rounded-lg bg-background border border-border flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+ <div className="size-10 rounded-lg bg-background flex items-center justify-center group-hover:scale-105 transition-transform">
  <ImagePlus className="size-5 text-foreground" />
  </div>
  <div className="text-center">
@@ -600,7 +600,7 @@ export function ImageUpload({
  </div>
  ) : (
  <div
- className="relative rounded-lg overflow-hidden border border-border/80 bg-muted/30 group shadow-xs"
+ className="relative rounded-lg overflow-hidden bg-muted group"
  style={defaultStyle}
  >
  <img
@@ -633,11 +633,11 @@ export function ImageUpload({
  disabled={isUploading}
  style={defaultStyle}
  className={cn(
- "w-full min-h-28 border-2 border-dashed border-border/80 rounded-lg flex flex-col items-center justify-center p-4 text-center cursor-pointer transition-colors duration-200 bg-muted/40 hover:bg-muted/70 hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none gap-2",
+ "w-full min-h-28 border-0 rounded-lg flex flex-col items-center justify-center p-4 text-center cursor-pointer transition-colors duration-200 bg-muted/50 hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none gap-2",
  isUploading && "pointer-events-none opacity-60",
  )}
  >
- <span className="p-3 bg-background border border-border rounded-lg text-muted-foreground shadow-xs inline-flex items-center justify-center">
+ <span className="p-3 bg-background rounded-lg text-muted-foreground inline-flex items-center justify-center">
  <Upload className="size-5 text-foreground" />
  </span>
  <span className="text-xs font-bold text-foreground block">

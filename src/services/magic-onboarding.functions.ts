@@ -68,6 +68,11 @@ export interface MagicOnboardingResult {
     secondary?: string;
     accent?: string;
   };
+  detected_payment?: {
+    pix_key?: string;
+    payment_methods?: string[];
+    working_hours?: string;
+  };
   brand_dna: {
     archetype: string;
     tone_of_voice: string;
@@ -525,6 +530,11 @@ async function runOnboardingPipelineForJob(params: {
         secondary: consolidated.brand_kit.secondary_color,
         accent: consolidated.brand_kit.accent_color,
       },
+      detected_payment: {
+        pix_key: evidence.deterministicFacts?.pixKey,
+        payment_methods: evidence.deterministicFacts?.paymentMethods,
+        working_hours: evidence.deterministicFacts?.workingHours,
+      },
       brand_dna: {
         archetype: consolidated.brand_dna.archetype,
         tone_of_voice: consolidated.brand_dna.tone_of_voice,
@@ -670,7 +680,7 @@ export const runMagicOnboardingJob = createServerFn({ method: "POST" })
           instagramHint: input.instagram_hint,
         });
 
-      if (storeId) {
+      if (input.store_id) {
         const { result, tollboothReceipt } = await requireTokensOrTollbooth({
           storeId,
           tokens: ONBOARDING_AI_COST,
@@ -761,7 +771,7 @@ export const executeMagicOnboarding = createServerFn({ method: "POST" })
         instagramHint: input.instagram_hint,
       });
 
-    if (storeId) {
+    if (input.store_id && storeId) {
       const { result, tollboothReceipt } = await requireTokensOrTollbooth({
         storeId,
         tokens: ONBOARDING_AI_COST,

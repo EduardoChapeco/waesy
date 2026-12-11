@@ -141,3 +141,96 @@ export function computeOperatorSettlement(input: OperatorSettlementInput): Opera
     settlementDirection,
   };
 }
+
+export interface MonthlyOperatorNettingItem {
+  grossSaleCents: number;
+  agencyRevenueCents: number;
+  collectedByAgencyCents: number;
+  collectedByOperatorCents?: number;
+  billedToAgencyCents?: number;
+  bookingStatus?: string | null;
+}
+
+export interface MonthlyOperatorNettingSummary {
+  salesCount: number;
+  totalGrossSoldCents: number;
+  totalAgencyRevenueCents: number;
+  totalOperatorCostCents: number;
+  totalCollectedByAgencyCents: number;
+  totalCollectedByOperatorCents: number;
+  totalBilledToAgencyCents: number;
+  /**
+   * Saldo líquido mensal:
+   * > 0: Receita acumulada da agência no mês > valores recebidos em caixa/PIX na agência -> Operadora deve à Agência.
+   * < 0: Valores recebidos em caixa/PIX na agência > receita acumulada da agência -> Agência deve à Operadora.
+   */
+  monthlyNetBalanceCents: number;
+  operatorReceivableCents: number;
+  operatorPayableCents: number;
+  settlementDirection: "receivable_from_operator" | "payable_to_operator" | "settled";
+}
+
+/**
+ * Encontro de Contas Mensal Agência × Operadora:
+ * Consolida todas as vendas ativas do mês para uma operadora.
+ * - Se a agência recebeu em dinheiro/PIX mais do que sua comissão+over acumulada no mês, deve a diferença à operadora.
+ * - Se a comissão+over acumulada das vendas do mês supera o que a agência reteve em caixa/PIX, a operadora deve a diferença à agência.
+ */
+export function computeMonthlyOperatorNetting(
+  items: MonthlyOperatorNettingItem[],
+): MonthlyOperatorNettingSummary {
+  let salesCount = 0;
+  let totalGrossSoldCents = 0;
+  let totalAgencyRevenueCents = 0;
+  let totalCollectedByAgencyCents = 0;
+  let totalCollectedByOperatorCents = 0;
+  let totalBilledToAgencyCents = 0;
+
+  for (const item of items || []) {
+    if (item.bookingStatus === "cancelada" || item.bookingStatus === "cancelado") {
+      continue;
+    }
+    salesCount += 1;
+    const gross = Math.max(0, Math.round(item.grossSaleCents || 0));
+    const rev = Math.max(0, Math.min(gross, Math.round(item.agencyRevenueCents || 0)));
+    const agCollected = Math.max(0, Math.round(item.collectedByAgencyCents || 0));
+    const billed = Math.max(0, Math.round(item.billedToAgencyCents || 0));
+    const opCollected =
+      item.collectedByOperatorCents !== undefined
+        ? Math.max(0, Math.round(item.collectedByOperatorCents || 0))
+        : Math.max(0, gross - agCollected - billed);
+
+    totalGrossSoldCents += gross;
+    totalAgencyRevenueCents += rev;
+    totalCollectedByAgencyCents += agCollected;
+    totalCollectedByOperatorCents += opCollected;
+    totalBilledToAgencyCents += billed;
+  }
+
+  const totalOperatorCostCents = Math.max(0, totalGrossSoldCents - totalAgencyRevenueCents);
+  const monthlyNetBalanceCents = totalAgencyRevenueCents - totalCollectedByAgencyCents;
+  const operatorReceivableCents = monthlyNetBalanceCents > 0 ? monthlyNetBalanceCents : 0;
+  const operatorPayableCents =
+    monthlyNetBalanceCents < 0 ? Math.abs(monthlyNetBalanceCents) : 0;
+
+  const settlementDirection: MonthlyOperatorNettingSummary["settlementDirection"] =
+    operatorReceivableCents > 0
+      ? "receivable_from_operator"
+      : operatorPayableCents > 0
+        ? "payable_to_operator"
+        : "settled";
+
+  return {
+    salesCount,
+    totalGrossSoldCents,
+    totalAgencyRevenueCents,
+    totalOperatorCostCents,
+    totalCollectedByAgencyCents,
+    totalCollectedByOperatorCents,
+    totalBilledToAgencyCents,
+    monthlyNetBalanceCents,
+    operatorReceivableCents,
+    operatorPayableCents,
+    settlementDirection,
+  };
+}

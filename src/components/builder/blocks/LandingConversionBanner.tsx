@@ -93,28 +93,27 @@ export const LandingConversionBanner: React.FC<LandingConversionBannerProps> = (
     <section
       id={id}
       style={sectionStyle.style}
-      className={cn("relative w-full bg-accent text-accent-foreground py-14 sm:py-20", sectionStyle.className, className)}
+      className={cn("relative w-full bg-muted/35 border-y border-border/60 text-foreground py-14 sm:py-20", sectionStyle.className, className)}
     >
       <div
-        className="absolute left-1/2 -top-4 -translate-x-1/2 size-9 rounded-full bg-accent flex items-center justify-center"
+        className="absolute left-1/2 -top-4 -translate-x-1/2 size-9 rounded-full border border-border bg-background text-primary flex items-center justify-center"
         aria-hidden="true"
       >
         <ChevronUp className="size-4" />
       </div>
       <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center space-y-5">
-        <h2 className="text-2xl sm:text-4xl font-bold tracking-tight">
+        <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
           {data?.title || "Tudo pronto para começar?"}
         </h2>
         {data?.subtitle && (
-          <p className="text-sm sm:text-base opacity-90 max-w-xl mx-auto leading-relaxed">
+          <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto leading-relaxed">
             {data.subtitle}
           </p>
         )}
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <Button
             asChild
-            variant="secondary"
-            className={cn("h-11 min-h-11 px-7 rounded-lg text-sm font-semibold gap-2", isMobile && "w-full")}
+            className={cn("h-11 min-h-11 px-7 rounded-xl text-sm font-semibold gap-2", isMobile && "w-full")}
           >
             <a href={primaryHref}>
               <span>{data?.primaryCtaLabel || "Começar agora"}</span>
@@ -125,7 +124,7 @@ export const LandingConversionBanner: React.FC<LandingConversionBannerProps> = (
             <Button
               asChild
               variant="outline"
-              className={cn("h-11 min-h-11 px-6 rounded-lg text-sm font-semibold bg-background/80", isMobile && "w-full")}
+              className={cn("h-11 min-h-11 px-6 rounded-xl text-sm font-semibold bg-background", isMobile && "w-full")}
             >
               <a href={secondaryHref}>{data.secondaryCtaLabel}</a>
             </Button>

@@ -17,6 +17,7 @@ import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-can
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageUpload } from "@/components/ui/image-upload";
@@ -394,12 +395,14 @@ export function GroupTourContentEditor({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label className="text-xs font-medium">Percentual de Sinal (%)</Label>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={5}
                           max={90}
+                          fallbackValue={10}
+                          suffix="%"
                           value={depositPercent}
-                          onChange={(e) => setDepositPercent(Math.min(90, Math.max(5, Number(e.target.value) || 10)))}
+                          onChange={setDepositPercent}
+                          aria-label="Percentual de Sinal (%)"
                           className="h-11 text-xs rounded-lg font-mono"
                         />
                       </div>

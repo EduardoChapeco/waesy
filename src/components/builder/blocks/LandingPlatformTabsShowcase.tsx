@@ -43,32 +43,33 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
   const sectionStyle = getSectionStyle(styling, isMobile);
   const tabs = Array.isArray(data?.tabs) ? data.tabs : [];
   const [activeIdx, setActiveIdx] = useState(0);
-  const isDark = data?.surfaceTone !== "light";
 
   if (tabs.length === 0) return null;
   const activeTab = tabs[Math.min(activeIdx, tabs.length - 1)];
   const activeHref = activeTab.linkHref ? getSafeBuilderHref(activeTab.linkHref) || "#" : "#";
   const hasTabMedia = Boolean(activeTab.videoUrl || activeTab.imageUrl);
   const showMediaSlot = hasTabMedia || isEditing;
+  const isDark = data?.surfaceTone === "dark";
 
   return (
     <section
       id={id}
       style={sectionStyle.style}
       className={cn(
-        "w-full py-14 sm:py-20",
+        "w-full py-12 sm:py-16 border-y border-border/50",
         isDark ? "bg-foreground text-background" : "bg-muted/25 text-foreground",
         sectionStyle.className,
         className,
       )}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <h2 className="text-3xl sm:text-5xl font-bold tracking-tight">
+          <div className="mx-auto h-1 w-8 rounded-full bg-primary" aria-hidden="true" />
+          <h2 className="text-2xl sm:text-4xl font-bold tracking-tight">
             {data?.title || "Uma plataforma. Tudo para vender."}
           </h2>
           {data?.subtitle && (
-            <p className={cn("text-sm sm:text-lg leading-relaxed", isDark ? "text-background/75" : "text-muted-foreground")}>
+            <p className={cn("text-sm sm:text-base leading-relaxed", isDark ? "text-background/75" : "text-muted-foreground")}>
               {data.subtitle}
             </p>
           )}
@@ -79,8 +80,8 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
             role="tablist"
             aria-label={data?.title || "Recursos da plataforma"}
             className={cn(
-              "inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl sm:rounded-full p-1 shrink-0",
-              isDark ? "bg-background text-foreground" : "bg-card border border-border text-foreground",
+              "inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl p-1 max-w-full",
+              isDark ? "bg-background text-foreground" : "bg-card border border-border/70 text-foreground",
             )}
           >
             {tabs.map((tab, idx) => {
@@ -93,10 +94,10 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
                   aria-selected={selected}
                   onClick={() => setActiveIdx(idx)}
                   className={cn(
-                    "h-11 min-h-11 px-5 rounded-full text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     selected
-                      ? "bg-foreground text-background"
-                      : "text-foreground hover:bg-muted",
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
                   )}
                 >
                   {tab.label}
@@ -112,23 +113,36 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
         >
           <div
             className={cn(
-              "rounded-2xl bg-card text-card-foreground border border-border/50 p-6 sm:p-8 flex flex-col justify-between gap-6",
+              "rounded-2xl bg-card text-card-foreground border border-border/70 p-6 sm:p-8 flex flex-col justify-between gap-6",
               !isMobile && (showMediaSlot ? "lg:col-span-5" : "lg:col-span-12"),
             )}
           >
-            <div className="space-y-4">
-              <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-snug">
-                {activeTab.title}
-              </h3>
-              {activeTab.description && (
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  {activeTab.description}
-                </p>
-              )}
+            <div className={cn("grid gap-6", !showMediaSlot && !isMobile ? "lg:grid-cols-12 lg:items-center" : "grid-cols-1")}>
+              <div className={cn("space-y-3", !showMediaSlot && !isMobile && "lg:col-span-6")}>
+                <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-snug">
+                  {activeTab.title}
+                </h3>
+                {activeTab.description && (
+                  <p className="text-sm text-muted-foreground leading-relaxed">
+                    {activeTab.description}
+                  </p>
+                )}
+                {activeTab.linkLabel && (
+                  <div className="pt-2">
+                    <a
+                      href={activeHref}
+                      className="inline-flex h-11 min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                    >
+                      <span>{activeTab.linkLabel}</span>
+                      <ArrowRight className="size-4" />
+                    </a>
+                  </div>
+                )}
+              </div>
               {Array.isArray(activeTab.highlights) && activeTab.highlights.length > 0 && (
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <ul className={cn("grid grid-cols-1 sm:grid-cols-2 gap-3", !showMediaSlot && !isMobile && "lg:col-span-6")}>
                   {activeTab.highlights.map((item, i) => (
-                    <li key={i} className="flex items-center gap-2 text-xs font-medium text-foreground">
+                    <li key={i} className="flex items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-3 text-xs font-medium text-foreground">
                       <CheckCircle2 className="size-4 text-primary shrink-0" />
                       <span>{item}</span>
                     </li>
@@ -136,18 +150,6 @@ export const LandingPlatformTabsShowcase: React.FC<LandingPlatformTabsShowcasePr
                 </ul>
               )}
             </div>
-
-            {activeTab.linkLabel && (
-              <div className="pt-2">
-                <a
-                  href={activeHref}
-                  className="inline-flex h-11 min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
-                >
-                  <span>{activeTab.linkLabel}</span>
-                  <ArrowRight className="size-4" />
-                </a>
-              </div>
-            )}
           </div>
 
           {showMediaSlot && (

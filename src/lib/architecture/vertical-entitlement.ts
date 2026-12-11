@@ -476,9 +476,10 @@ export function checkStoreVerticalAccess(
       }
     }
 
-    // Compatibilidade intra-domínio: Gastronomia (Wider) opera cardápio/pedidos/PDV além de KDS/Mesas.
+    // Compatibilidade intra-domínio: Gastronomia (Wider) e Serviços/Beleza operam catálogo/PDV/insumos além da agenda/KDS.
     const COMPATIBLE_VERTICALS: Partial<Record<VerticalAccessScope, VerticalAccessScope[]>> = {
       gastronomy: ["gastronomy", "retail"],
+      services: ["services", "retail"],
     };
     const allowedTargets = COMPATIBLE_VERTICALS[plan.scope] || [plan.scope];
     const allowed = allowedTargets.includes(vertical);

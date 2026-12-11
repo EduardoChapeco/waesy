@@ -1,16 +1,16 @@
 # LINT_DASHBOARD.md — Painel Canônico de Saúde Visual e Catraca
 
-> Gerado automaticamente pelo Design Lint V2 em: `2026-12-10T22:38:35.040Z`
+> Gerado automaticamente pelo Design Lint V2 em: `2026-12-11T01:53:02.411Z`
 
 ## 1. Resumo Executivo
 
 | Métrica | Atual | Baseline Congelada | Status Catraca |
 | :--- | :--- | :--- | :--- |
-| **Total de Arquivos** | 2615 | 2291 | Estável |
-| **Arquivos com Débito** | 0 | - | Monitorado |
-| **Total de Violações** | **0** | **0** | PASS (<= Baseline) |
+| **Total de Arquivos** | 2626 | 2291 | Estável |
+| **Arquivos com Débito** | 1 | - | Monitorado |
+| **Total de Violações** | **6** | **0** | FAIL (Regressão) |
 | **P0 (Bloqueia Entrega)** | **0** | 0 | PASS |
-| **P1 (Bloqueia Merge)** | **0** | 0 | PASS |
+| **P1 (Bloqueia Merge)** | **6** | 0 | FAIL |
 | **P2 (Fila de Correção)** | 0 | 0 | Acompanhamento |
 | **P3 (Polimento)** | 0 | 0 | Acompanhamento |
 
@@ -18,9 +18,12 @@
 
 | Módulo | Total | P0 | P1 | P2 | P3 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| `components/app` | 6 | 0 | 6 | 0 | 0 |
 
 ## 3. Débito Visual por Regra Normativa (DL-01 a DL-33)
 
 | Regra | Descrição Sumária | Severidade | Ocorrências |
 | :--- | :--- | :--- | :--- |
+| **DL-03** | Diretriz do Catálogo | `P1` | 5 |
+| **DL-28** | Diretriz do Catálogo | `P1` | 1 |
 

@@ -35,16 +35,29 @@ export const Route = createFileRoute("/_store/entrar")({
  head: () => ({
  meta: [{ title: "Acessar Conta — Waesy" }],
  }),
- validateSearch: (search: Record<string, unknown>): { returnUrl?: string; error?: string } => {
+ validateSearch: (search: Record<string, unknown>): { returnUrl?: string; error?: string; staffToken?: string; storeId?: string } => {
  return {
  returnUrl: typeof search.returnUrl === "string" ? search.returnUrl : undefined,
  error: typeof search.error === "string" ? search.error : undefined,
+ staffToken: typeof search.staffToken === "string" ? search.staffToken : undefined,
+ storeId: typeof search.storeId === "string" ? search.storeId : undefined,
  };
  },
   loader: async ({ search }: any) => {
     try {
       const session = await getUserSession();
       if (session?.id) {
+        if (search?.staffToken) {
+          try {
+            const { redeemStaffMagicLinkForAuthenticatedUser } = await import("@/services/staff-magic-link.functions");
+            await redeemStaffMagicLinkForAuthenticatedUser({
+              data: { token: search.staffToken, expectedStoreId: search.storeId },
+            });
+            throw redirect({ to: "/workspace" });
+          } catch (staffErr: any) {
+            if (isRedirect(staffErr)) throw staffErr;
+          }
+        }
         const returnUrl = normalizeInternalReturnPath(search?.returnUrl, "");
         const role = String(session?.role || session?.user?.app_metadata?.role || "").toLowerCase();
         const isMaster = Boolean(
@@ -360,6 +373,22 @@ function StepByStepAuthPage() {
  console.warn("[auth] Falha ao sincronizar sessão no cliente:", clientErr);
  }
  }
+ if (search.staffToken) {
+ try {
+ const { redeemStaffMagicLinkForAuthenticatedUser } = await import("@/services/staff-magic-link.functions");
+ const redeemed = await redeemStaffMagicLinkForAuthenticatedUser({
+ data: { token: search.staffToken, expectedStoreId: search.storeId },
+ });
+ const { setClientContextCookies } = await import("@/lib/context-auth");
+ setClientContextCookies({ context: "store", storeId: redeemed.storeId });
+ toast.success(`Acesso à equipe ativado (${redeemed.role}).`);
+ await router.invalidate();
+ navigate({ to: "/workspace", replace: true });
+ return;
+ } catch (staffErr: any) {
+ toast.error(staffErr?.message || "Magic Link inválido ou expirado.");
+ }
+ }
  toast.success("Sessão iniciada.");
  const hasStore = Boolean((res as any).store_id || (res as any).hasStore);
  const isMaster = Boolean(
@@ -465,6 +494,22 @@ function StepByStepAuthPage() {
  }
  }
 
+ if (search.staffToken) {
+ try {
+ const { redeemStaffMagicLinkForAuthenticatedUser } = await import("@/services/staff-magic-link.functions");
+ const redeemed = await redeemStaffMagicLinkForAuthenticatedUser({
+ data: { token: search.staffToken, expectedStoreId: search.storeId },
+ });
+ const { setClientContextCookies } = await import("@/lib/context-auth");
+ setClientContextCookies({ context: "store", storeId: redeemed.storeId });
+ toast.success(`Conta criada e vinculada à equipe (${redeemed.role})!`);
+ await router.invalidate();
+ navigate({ to: "/workspace", replace: true });
+ return;
+ } catch (staffErr: any) {
+ toast.error(staffErr?.message || "Magic Link inválido ou expirado.");
+ }
+ }
  toast.success("Conta criada com sucesso.");
  await router.invalidate();
  navigate({ to: (returnUrl || "/") as any, replace: true });

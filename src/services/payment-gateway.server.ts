@@ -38,8 +38,15 @@ function requireEnv(name: string): string {
   return value;
 }
 
+function resolveDefaultPlatformGatewayProvider(): SupportedGatewayProvider {
+  if (process.env.MERCADO_PAGO_ACCESS_TOKEN?.trim()) return "mercado_pago";
+  if (process.env.ASAAS_API_KEY?.trim()) return "asaas";
+  if (process.env.PAYPAL_CLIENT_ID?.trim() && process.env.PAYPAL_CLIENT_SECRET?.trim()) return "paypal";
+  return "mercado_pago";
+}
+
 export async function createGatewayPayment(input: CreateGatewayPaymentInput): Promise<GatewayPaymentResult> {
-  const selectedProvider: SupportedGatewayProvider = input.provider || "mercado_pago";
+  const selectedProvider: SupportedGatewayProvider = input.provider || resolveDefaultPlatformGatewayProvider();
   const email = input.payer.email?.trim();
   if (!email) throw new Error("E-mail do pagador é obrigatório para o gateway.");
 

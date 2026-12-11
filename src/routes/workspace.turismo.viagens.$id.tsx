@@ -9,6 +9,7 @@ import { SegmentedControl } from "@/design-system/components";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -1703,31 +1704,27 @@ function WorkspaceTripDetailPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Valor Total Bruto (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
+                <CurrencyField
                   disabled={!canEditTripFinancials}
-                  value={(financialGrossCents / 100).toFixed(2)}
-                  onChange={(e) => {
+                  value={financialGrossCents}
+                  onChange={(cents) => {
                     if (!canEditTripFinancials) return;
-                    setFinancialGrossCents(Math.round(parseFloat(e.target.value || "0") * 100));
+                    setFinancialGrossCents(cents ?? 0);
                   }}
-                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Custo Líquido Operador (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
+                <CurrencyField
                   disabled={!canEditTripFinancials}
-                  value={(financialOperatorNetCents / 100).toFixed(2)}
-                  onChange={(e) => {
+                  value={financialOperatorNetCents}
+                  onChange={(cents) => {
                     if (!canEditTripFinancials) return;
-                    setFinancialOperatorNetCents(Math.round(parseFloat(e.target.value || "0") * 100));
+                    setFinancialOperatorNetCents(cents ?? 0);
                   }}
-                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
                 />
               </div>
 
@@ -2132,18 +2129,16 @@ function WorkspaceTripDetailPage() {
                       </div>
                       <div>
                         <Label className="text-xs text-muted-foreground">Valor (R$)</Label>
-                        <Input
-                          type="number"
-                          step="0.01"
+                        <CurrencyField
+                          compact
                           disabled={!canEditTripFinancials}
-                          value={sp.amount_cents ? (sp.amount_cents / 100).toFixed(2) : ""}
-                          onChange={(e) => {
-                            const val = Math.round((parseFloat(e.target.value) || 0) * 100);
+                          value={sp.amount_cents ?? 0}
+                          onChange={(cents) => {
                             const next = [...financialPaymentSplits];
-                            next[spIdx] = { ...next[spIdx], amount_cents: val };
+                            next[spIdx] = { ...next[spIdx], amount_cents: cents ?? 0 };
                             setFinancialPaymentSplits(next);
                           }}
-                          className="h-9 text-xs font-mono"
+                          className="h-9 text-xs"
                         />
                       </div>
                       <div className="flex items-center gap-2">
@@ -2318,12 +2313,11 @@ function WorkspaceTripDetailPage() {
                   </div>
                   <div className="space-y-2">
                     <Label className="text-xs font-semibold">Valor da Parcela (R$)</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={(newInstAmountCents / 100).toFixed(2)}
-                      onChange={(e) => setNewInstAmountCents(Math.round(parseFloat(e.target.value || "0") * 100))}
-                      className="h-9 text-xs rounded-lg font-mono"
+                    <CurrencyField
+                      compact
+                      value={newInstAmountCents}
+                      onChange={(cents) => setNewInstAmountCents(cents ?? 0)}
+                      className="h-9 text-xs rounded-lg"
                     />
                   </div>
                 </div>

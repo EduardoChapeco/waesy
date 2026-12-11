@@ -5,6 +5,7 @@ import { Package, CheckCircle2, Camera, Layers, Barcode, Table, Plus, Trash2, Ar
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Badge } from "@/components/ui/badge";
 import { searchMasterCatalog, importMasterCatalogProduct, importProductsTraditional, approveOnboardingProducts, getOnboardingSession } from "@/services/multimodal-onboarding.functions";
 import { getStoreSettings } from "@/services/store.functions";
@@ -365,13 +366,11 @@ export function OnboardingReviewPage() {
                         </div>
                         <div className="space-y-1">
                           <label className="text-xs font-medium text-muted-foreground">Preço (R$)</label>
-                          <Input
-                            value={(item.price_cents / 100).toFixed(2).replace(".", ",")}
-                            onChange={(e) => {
-                              const val = Math.round(parseFloat(e.target.value.replace(",", ".") || "0") * 100);
-                              handleUpdateItem(item.id, "price_cents", val);
-                            }}
-                            className="h-9 rounded-lg text-xs font-semibold"
+                          <CurrencyField
+                            compact
+                            value={item.price_cents}
+                            onChange={(cents) => handleUpdateItem(item.id, "price_cents", cents ?? 0)}
+                            className="h-9 rounded-lg text-xs"
                           />
                         </div>
                       </div>

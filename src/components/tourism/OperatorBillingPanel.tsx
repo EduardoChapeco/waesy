@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import {
   createOperatorBillingBatchFn,
+  getMonthlyOperatorNettingSummaryFn,
   getOperatorBillingSummaryFn,
   reconcileOperatorReceivableFn,
 } from "@/services/travel-operator-billing.functions";
@@ -46,6 +47,9 @@ export function OperatorBillingPanel({
   const [data, setData] = useState<Awaited<ReturnType<typeof getOperatorBillingSummaryFn>> | null>(
     null,
   );
+  const [monthlyNetting, setMonthlyNetting] = useState<Awaited<
+    ReturnType<typeof getMonthlyOperatorNettingSummaryFn>
+  > | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [reconcileTarget, setReconcileTarget] = useState<any | null>(null);
@@ -72,13 +76,17 @@ export function OperatorBillingPanel({
     setLoading(true);
     setError(null);
     try {
-      const [res, accounts] = await Promise.all([
+      const [res, nettingRes, accounts] = await Promise.all([
         getOperatorBillingSummaryFn({
           data: { competenceMonth: competenceMonth || undefined },
         }),
+        getMonthlyOperatorNettingSummaryFn({
+          data: { competenceMonth: competenceMonth || undefined },
+        }).catch(() => null),
         listStoreFinancialAccountsFn().catch(() => []),
       ]);
       setData(res);
+      setMonthlyNetting(nettingRes);
       const onlyAgency = (Array.isArray(accounts) ? accounts : []).filter(
         (a) => a.is_active && a.custody_holder === "agency",
       );
@@ -254,6 +262,59 @@ export function OperatorBillingPanel({
           </CardHeader>
         </Card>
       </div>
+
+      {monthlyNetting && monthlyNetting.operators.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">
+              Encontro de Contas Mensal ({monthlyNetting.competenceMonth})
+            </CardTitle>
+            <CardDescription>
+              Compensação automática entre comissão + over acumulada no mês e valores retidos em caixa/PIX pela agência.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="divide-y divide-border rounded-lg border border-border">
+              {monthlyNetting.operators.map((op) => (
+                <div
+                  key={op.operatorName}
+                  className="p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="font-semibold text-foreground">
+                      {op.operatorName}{" "}
+                      <span className="text-muted-foreground font-normal">
+                        ({op.salesCount} venda{op.salesCount === 1 ? "" : "s"})
+                      </span>
+                    </div>
+                    <div className="text-2xs text-muted-foreground font-mono">
+                      Vendido: {formatMoney(op.totalGrossSoldCents)} · Comissão+Over:{" "}
+                      {formatMoney(op.totalAgencyRevenueCents)} · Retido na Agência:{" "}
+                      {formatMoney(op.totalCollectedByAgencyCents)}
+                    </div>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={
+                      op.settlementDirection === "receivable_from_operator"
+                        ? "border-success/40 bg-success/10 text-success font-mono"
+                        : op.settlementDirection === "payable_to_operator"
+                          ? "border-warning/40 bg-warning/10 text-warning-strong font-mono"
+                          : "font-mono"
+                    }
+                  >
+                    {op.settlementDirection === "receivable_from_operator"
+                      ? `Operadora deve ${formatMoney(op.operatorReceivableCents)}`
+                      : op.settlementDirection === "payable_to_operator"
+                        ? `Agência deve ${formatMoney(op.operatorPayableCents)}`
+                        : "Saldo Quitado"}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="flex items-center justify-between gap-3">
         <div>

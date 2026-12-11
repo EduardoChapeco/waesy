@@ -378,3 +378,75 @@ export const createOperatorBillingBatchFn = createServerFn({ method: "POST" })
 
     return { success: true, batch };
   });
+
+export const getMonthlyOperatorNettingSummaryFn = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        storeId: z.string().uuid().optional(),
+        competenceMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, undefined, data?.storeId);
+    const storeId = identity.store_id;
+    const supabase = getServerClient();
+
+    const now = new Date();
+    const competenceMonth =
+      data?.competenceMonth ||
+      `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+
+    const { data: sheets, error } = await supabase
+      .from("travel_sale_financial_sheets")
+      .select(
+        "id, primary_operator, gross_sale_cents, agency_revenue_cents, retained_cash_amount_cents, collected_by_agency_cents, collected_by_operator_cents, billed_to_agency_cents, booking_status",
+      )
+      .eq("store_id", storeId)
+      .eq("competence_month", competenceMonth);
+
+    if (error) {
+      throw new Error(`Erro ao apurar encontro de contas mensal: ${error.message}`);
+    }
+
+    const { computeMonthlyOperatorNetting } = await import(
+      "@/lib/travel/operator-settlement-engine"
+    );
+
+    const byOperator = new Map<string, any[]>();
+    for (const s of sheets || []) {
+      const op = String((s as any).primary_operator || "Operadora").trim() || "Operadora";
+      const list = byOperator.get(op) || [];
+      list.push(s);
+      byOperator.set(op, list);
+    }
+
+    const operators = Array.from(byOperator.entries()).map(([operatorName, rows]) => {
+      const netting = computeMonthlyOperatorNetting(
+        rows.map((r: any) => ({
+          grossSaleCents: Number(r.gross_sale_cents || 0),
+          agencyRevenueCents: Number(r.agency_revenue_cents || 0),
+          collectedByAgencyCents: Number(
+            r.collected_by_agency_cents ?? r.retained_cash_amount_cents ?? 0,
+          ),
+          collectedByOperatorCents:
+            r.collected_by_operator_cents != null
+              ? Number(r.collected_by_operator_cents)
+              : undefined,
+          billedToAgencyCents: Number(r.billed_to_agency_cents || 0),
+          bookingStatus: r.booking_status,
+        })),
+      );
+      return {
+        operatorName,
+        ...netting,
+      };
+    });
+
+    return {
+      competenceMonth,
+      operators,
+    };
+  });

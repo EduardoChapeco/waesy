@@ -19,7 +19,7 @@ import { WaesyStudioShell } from "@/components/studio/WaesyStudioShell";
 import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getStoreInvoicesList, submitStoreInvoicePaymentProof, getStoreInvoicePixDetails, type StoreInvoiceDTO } from "@/services/invoices.functions";
+import { getStoreInvoicesList, submitStoreInvoicePaymentProof, initiateStoreInvoicePayment, type StoreInvoiceDTO } from "@/services/invoices.functions";
 import { getStoreBillingStatement } from "@/services/billing-ledger.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
 
@@ -123,8 +123,12 @@ function WorkspaceFaturasPage() {
     setPixModalInvoice(inv);
     setLoadingPix(true);
     try {
-      const details = await getStoreInvoicePixDetails({ data: { invoiceId: inv.id } });
+      const details = await initiateStoreInvoicePayment({ data: { invoiceId: inv.id, method: "pix" } });
       setPixDetails(details);
+      if (details.status === "paid") {
+        toast.success("Pagamento confirmado e plano ativado!");
+        await router.invalidate();
+      }
     } catch (err: any) {
       toast.error(err.message || "Erro ao gerar cobrança PIX.");
     } finally {

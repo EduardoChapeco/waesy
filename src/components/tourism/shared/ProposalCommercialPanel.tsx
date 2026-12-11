@@ -51,6 +51,12 @@ export interface ProposalCommercialPanelProps {
   accentStyle?: React.CSSProperties;
   cardSurfaceClassName?: string;
   cardSurfaceStyle?: React.CSSProperties;
+  dilutedItems?: {
+    flights_cents: number;
+    hotels_cents: number;
+    ground_cents: number;
+    taxes_cents: number;
+  } | null;
 }
 
 export function ProposalCommercialPanel({
@@ -80,6 +86,7 @@ export function ProposalCommercialPanel({
   accentStyle,
   cardSurfaceClassName,
   cardSurfaceStyle,
+  dilutedItems = null,
 }: ProposalCommercialPanelProps) {
   const [simInstallments, setSimInstallments] = useState<number>(
     selectedInstallments || offer.maxInstallments || 1,
@@ -204,12 +211,20 @@ export function ProposalCommercialPanel({
       <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-border">
         <div>
           <span className="text-muted-foreground block">Hospedagens</span>
-          <span className="font-bold text-foreground">{hotelsCount} incluída(s)</span>
+          <span className="font-bold text-foreground">
+            {hotelsCount} incluída(s)
+            {dilutedItems && dilutedItems.hotels_cents > 0
+              ? ` · ${formatMoney(dilutedItems.hotels_cents, currency)}`
+              : ""}
+          </span>
         </div>
         <div>
           <span className="text-muted-foreground block">Voos</span>
           <span className="font-bold text-foreground">
             {flightsCount > 0 ? `${flightsCount} trecho(s)` : "Terrestre / Próprio"}
+            {dilutedItems && dilutedItems.flights_cents > 0
+              ? ` · ${formatMoney(dilutedItems.flights_cents, currency)}`
+              : ""}
           </span>
         </div>
         <div>
@@ -218,7 +233,12 @@ export function ProposalCommercialPanel({
         </div>
         <div>
           <span className="text-muted-foreground block">Passeios</span>
-          <span className="font-bold text-foreground">{toursCount} atividade(s)</span>
+          <span className="font-bold text-foreground">
+            {toursCount} atividade(s)
+            {dilutedItems && dilutedItems.ground_cents > 0
+              ? ` · ${formatMoney(dilutedItems.ground_cents, currency)}`
+              : ""}
+          </span>
         </div>
       </div>
 

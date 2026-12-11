@@ -80,6 +80,7 @@ export function AiLiveExtractionDisplay({
   const effectiveScreenshots = result?.screenshots?.length ? result.screenshots : screenshots;
   const effectiveLiveViewerUrl = liveViewerUrl || result?.live_viewer_url || null;
   const effectiveProgress = result ? 100 : errorMessage ? Math.max(progressPercent, 0) : Math.max(0, Math.min(100, progressPercent));
+  const isInstagramTarget = /instagram\.com/i.test(currentBrowsingUrl || url || "");
   const paletteColors = [
     result?.theme_colors?.primary,
     result?.theme_colors?.secondary,
@@ -90,10 +91,10 @@ export function AiLiveExtractionDisplay({
     ? "Falha na extração"
     : result
     ? "Identidade e catálogo extraídos"
-    : activeSquad === "instagram"
-    ? "Capturando perfil do Instagram..."
+    : activeSquad === "instagram" || (activeSquad === "crawl" && isInstagramTarget)
+    ? "Acessando perfil do Instagram..."
     : activeSquad === "google"
-    ? "Consultando Google Meu Negócio..."
+    ? "Verificando presença no Google..."
     : activeSquad === "design"
     ? "Extraindo identidade visual..."
     : activeSquad === "copy" || activeSquad === "judge"
@@ -217,70 +218,95 @@ export function AiLiveExtractionDisplay({
         </div>
       )}
 
-      {/* ── Galeria Limpa de Prints Capturados (Site, Instagram, Google Meu Negócio) ── */}
-      {(isProcessing || effectiveScreenshots.length > 0) && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">
-              Evidências capturadas ({effectiveScreenshots.length}/3)
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {[
-              { key: "site", title: "Site Oficial", icon: Globe },
-              { key: "instagram", title: "Instagram", icon: Instagram },
-              { key: "google_business", title: "Google Meu Negócio", icon: MapPin },
-            ].map((slot) => {
-              const shot = effectiveScreenshots.find((s) => s.source === slot.key);
-              if (shot) {
-                return (
-                  <a
-                    key={slot.key}
-                    href={shot.screenshotUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group rounded-xl border border-border/50 bg-background overflow-hidden hover:border-primary/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <div className="aspect-video w-full bg-muted overflow-hidden">
-                      <img
-                        src={shot.screenshotUrl}
-                        alt={`Print ${shot.label}`}
-                        className="w-full h-full object-cover object-top"
-                        loading="lazy"
-                      />
-                    </div>
-                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium text-foreground truncate">{slot.title}</span>
-                      <ExternalLink className="size-3.5 text-muted-foreground group-hover:text-primary shrink-0" />
-                    </div>
-                  </a>
-                );
-              }
+      {/* ── Galeria Real de Prints Capturados (apenas fontes realmente acionadas) ── */}
+      {(() => {
+        const activeSlots: Array<{ key: "site" | "instagram" | "google_business"; title: string; icon: typeof Globe }> = [];
+        if (!isInstagramTarget || effectiveScreenshots.some((s) => s.source === "site")) {
+          activeSlots.push({ key: "site", title: "Site Oficial", icon: Globe });
+        }
+        if (
+          isInstagramTarget ||
+          activeSquad === "instagram" ||
+          completedSquads.includes("instagram") ||
+          effectiveScreenshots.some((s) => s.source === "instagram")
+        ) {
+          activeSlots.push({ key: "instagram", title: "Instagram", icon: Instagram });
+        }
+        if (
+          activeSquad === "google" ||
+          completedSquads.includes("google") ||
+          effectiveScreenshots.some((s) => s.source === "google_business")
+        ) {
+          activeSlots.push({ key: "google_business", title: "Google Meu Negócio", icon: MapPin });
+        }
 
-              return (
-                <div
-                  key={slot.key}
-                  className="rounded-xl border border-dashed border-border/60 bg-muted/10 overflow-hidden"
-                >
-                  <div className="aspect-video w-full flex flex-col items-center justify-center gap-2 text-muted-foreground p-3">
-                    {isProcessing ? (
+        const visibleSlots = isProcessing
+          ? activeSlots
+          : activeSlots.filter((slot) => effectiveScreenshots.some((s) => s.source === slot.key));
+
+        if (visibleSlots.length === 0) return null;
+
+        const gridCols =
+          visibleSlots.length === 1
+            ? "grid-cols-1 max-w-sm"
+            : visibleSlots.length === 2
+              ? "grid-cols-1 sm:grid-cols-2"
+              : "grid-cols-1 sm:grid-cols-3";
+
+        return (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">
+                Evidências capturadas ({effectiveScreenshots.length}/{visibleSlots.length})
+              </span>
+            </div>
+            <div className={cn("grid gap-3", gridCols)}>
+              {visibleSlots.map((slot) => {
+                const shot = effectiveScreenshots.find((s) => s.source === slot.key);
+                if (shot) {
+                  return (
+                    <a
+                      key={slot.key}
+                      href={shot.screenshotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group rounded-xl border border-border/50 bg-background overflow-hidden hover:border-primary/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="aspect-video w-full bg-muted overflow-hidden">
+                        <img
+                          src={shot.screenshotUrl}
+                          alt={`Print ${shot.label}`}
+                          className="w-full h-full object-cover object-top"
+                          loading="lazy"
+                        />
+                      </div>
+                      <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-foreground truncate">{slot.title}</span>
+                        <ExternalLink className="size-3.5 text-muted-foreground group-hover:text-primary shrink-0" />
+                      </div>
+                    </a>
+                  );
+                }
+
+                return (
+                  <div
+                    key={slot.key}
+                    className="rounded-xl border border-dashed border-border/60 bg-muted/10 overflow-hidden"
+                  >
+                    <div className="aspect-video w-full flex flex-col items-center justify-center gap-2 text-muted-foreground p-3">
                       <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-primary" />
-                    ) : (
-                      <slot.icon className="size-4 opacity-50" />
-                    )}
-                    <span className="text-xs text-center">
-                      {isProcessing ? "Capturando..." : "Sem print"}
-                    </span>
+                      <span className="text-xs text-center">Capturando...</span>
+                    </div>
+                    <div className="px-3 py-2 border-t border-border/40 text-xs font-medium text-muted-foreground truncate">
+                      {slot.title}
+                    </div>
                   </div>
-                  <div className="px-3 py-2 border-t border-border/40 text-xs font-medium text-muted-foreground truncate">
-                    {slot.title}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── Identidade & DNA Editorial (Superfície Única, Zero Micro-Cards) ── */}
       {result && (

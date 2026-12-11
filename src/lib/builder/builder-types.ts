@@ -107,7 +107,9 @@ export type BlockType =
  | "landing_split_highlight_stack"
  | "landing_wave_dual_cards"
  | "landing_process_timeline"
- | "landing_platform_tabs";
+ | "landing_platform_tabs"
+ | "landing_inline_statement"
+ | "landing_alert_modal";
 
 export interface ResponsiveValue<T> {
  base: T;

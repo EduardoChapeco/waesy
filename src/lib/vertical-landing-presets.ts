@@ -354,7 +354,11 @@ function buildPlansForSeed(displayName: string, seed: NichePresetSeed): Vertical
       annualPriceCents: Math.round(starterPrice * 12 * 0.8),
       isFeatured: false,
       ctaLabel: "Começar Essencial",
-      features: seed.modules.slice(0, 2).map((m) => m.title),
+      features: [
+        ...seed.modules.slice(0, 3).map((m) => m.title),
+        "Acesso ao Workspace isolado",
+        "Subdomínio dedicado com SSL",
+      ],
       limits: ["Até 3 usuários", "1 canal WhatsApp", "Suporte padrão"],
     },
     {
@@ -367,7 +371,9 @@ function buildPlansForSeed(displayName: string, seed: NichePresetSeed): Vertical
       annualPriceCents: catalogSku.annualPriceCents,
       isFeatured: true,
       ctaLabel: "Assinar Profissional",
-      features: [...seed.modules.map((m) => m.title), "Financeiro & Caixa", "Automações WhatsApp"],
+      features: Array.from(new Set([...seed.modules.map((m) => m.title), "Financeiro & Caixa", "Automações WhatsApp"])).filter(
+        (f, _, arr) => !(f === "Financeiro & Caixa" && arr.includes("Financeiro & Fluxo de Caixa")),
+      ),
       limits: [
         `Até ${catalogSku.limits.maxTeamMembers} usuários`,
         `${catalogSku.limits.maxWhatsappInstances} canais WhatsApp`,
@@ -390,6 +396,22 @@ function buildPlansForSeed(displayName: string, seed: NichePresetSeed): Vertical
   ];
 }
 
+const MODULE_LABELS_PT: Record<string, { title: string; category: string; description: string; highlights: string[] }> = {
+  catalog: { title: "Catálogo & Preços", category: "Comercial", description: "Gestão unificada de produtos, variações, tabelas de preço e estoque por loja.", highlights: ["Grade de variações", "Tabelas B2B/Varejo", "Controle de estoque"] },
+  orders: { title: "Pedidos & Expedição", category: "Operação", description: "Acompanhamento de pedidos em tempo real com separação, status e entrega.", highlights: ["Fila de separação", "Etiquetas e notas", "Histórico completo"] },
+  pdv: { title: "PDV & Frente de Caixa", category: "Vendas", description: "Ponto de venda rápido com leitura de código de barras, Pix e fechamento de turno.", highlights: ["Atalho de teclado", "Pix integrado", "Sangria e suprimento"] },
+  crm: { title: "CRM & Funil de Vendas", category: "Relacionamento", description: "Pipeline visual de oportunidades com carteira de clientes e histórico completo.", highlights: ["Kanban por etapa", "Carteira 360°", "Follow-up agendado"] },
+  financial: { title: "Financeiro & Fluxo de Caixa", category: "Financeiro", description: "Contas a pagar e receber, conciliação, comissões e fechamento diário.", highlights: ["DRE simplificado", "Centro de custos", "Comissões automáticas"] },
+  hr: { title: "Equipe & RH", category: "Pessoas", description: "Controle de colaboradores, escalas, permissões RBAC e dossiês internos.", highlights: ["Papéis e alçadas", "Escalas por unidade", "Auditoria de ações"] },
+  contracts: { title: "Contratos Digitais", category: "Jurídico", description: "Emissão, envio por link e assinatura eletrônica com trilha auditável.", highlights: ["Cláusulas dinâmicas", "Assinatura eletrônica", "Cofre de anexos"] },
+  copilot: { title: "Copilot & Automações", category: "Inteligência", description: "Assistente operacional para analisar vendas, redigir propostas e automatizar rotinas.", highlights: ["Análise de margem", "Resumos executivos", "Fluxos sob aprovação"] },
+  marketplace: { title: "Vitrine & Marketplace", category: "Canais", description: "Publicação opcional de ofertas e catálogo na vitrine regional da cidade.", highlights: ["Opt-in por item", "Checkout integrado", "Avaliações verificadas"] },
+  directory: { title: "Diretório Verificado", category: "Descoberta", description: "Perfil institucional com CNPJ validado, horários e localização no mapa.", highlights: ["Selo verificado", "Busca por bairro", "Contato direto"] },
+  classifieds: { title: "Classificados Locais", category: "Anúncios", description: "Publicação estruturada de anúncios por categoria com filtros avançados.", highlights: ["Moderação ativa", "Filtros por nicho", "Contato seguro"] },
+  events: { title: "Eventos & Ingressos", category: "Bilheteria", description: "Venda de ingressos com lotes, QR Code criptográfico e check-in na portaria.", highlights: ["Lotes automáticos", "Check-in QR", "Painel do produtor"] },
+  jobs: { title: "Vagas & Recrutamento", category: "Talentos", description: "Publicação de vagas e triagem estruturada de candidatos com conformidade LGPD.", highlights: ["Banco de currículos", "Etapas de seleção", "Privacidade LGPD"] },
+};
+
 export function buildDefaultVerticalLanding(slugInput?: string | null): VerticalLandingPageDTO {
   const cleanSlug = (slugInput || "waesy").trim().toLowerCase();
   const sub = resolveSubsystemBySlug(cleanSlug) || resolveSubsystemBySlug("waesy")!;
@@ -400,14 +422,27 @@ export function buildDefaultVerticalLanding(slugInput?: string | null): Vertical
     nicheId: sub.primaryNicheId || "generic",
     brandId: sub.brandVerticalId || "waesy",
     sku: (sub.defaultVerticalSku as keyof typeof VERTICAL_PLAN_CATALOG) || "waesy_bundle_pro",
-    modules: sub.modulesIncluded.map((modKey, idx) => ({
-      id: modKey,
-      title: modKey.replace(/^module_/, "").replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
-      category: idx === 0 ? "Núcleo do Sistema" : "Módulo Conectado",
-      description: `Recurso dedicado do módulo ${sub.shortName} dentro da arquitetura isolada do subsistema.`,
-      highlights: ["Permissões RBAC", "Sincronização em tempo real", "Integrado ao Hub Waesy"],
-      iconName: "Layers",
-    })),
+    modules: sub.modulesIncluded.map((modKey, idx) => {
+      const mapped = MODULE_LABELS_PT[modKey];
+      if (mapped) {
+        return {
+          id: modKey,
+          title: mapped.title,
+          category: mapped.category,
+          description: mapped.description,
+          highlights: mapped.highlights,
+          iconName: "Layers",
+        };
+      }
+      return {
+        id: modKey,
+        title: modKey.replace(/^module_/, "").replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
+        category: idx === 0 ? "Núcleo do Sistema" : "Módulo Conectado",
+        description: `Recurso dedicado do módulo ${sub.shortName} dentro da arquitetura isolada do subsistema.`,
+        highlights: ["Permissões RBAC", "Sincronização em tempo real", "Integrado ao Hub Waesy"],
+        iconName: "Layers",
+      };
+    }),
     steps: [
       { title: "1. Acesse sua Conta", description: `Entre ou crie seu acesso diretamente pelo portal ${sub.shortName}.` },
       { title: "2. Configure seu Perfil", description: "Personalize recursos, equipe e regras operacionais." },

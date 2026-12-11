@@ -109,7 +109,7 @@ export function VerticalLandingSections({
                 title: section.title,
                 subtitle: section.subtitle || undefined,
                 tabs: section.items_json.map((item) => ({
-                  label: item.badge || item.title,
+                  label: item.title,
                   title: item.title,
                   description: item.description,
                   highlights: Array.isArray((item as any).highlights) ? (item as any).highlights : undefined,

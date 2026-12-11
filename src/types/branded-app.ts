@@ -43,6 +43,13 @@ export type BrandedAppSectionType =
   | "announcement_bar"
   | "metamorphic_banner"
   | "landing_hero_immersive"
+  | "landing_split_highlight_stack"
+  | "landing_wave_dual_cards"
+  | "landing_process_timeline"
+  | "landing_platform_tabs"
+  | "landing_intro_carousel"
+  | "landing_checklist_illustration"
+  | "landing_conversion_banner"
   | "video_section"
   // 2. Navegação & Descoberta de App
   | "buttons_dock"
@@ -127,7 +134,8 @@ export type BrandedAppSectionCategory =
   | "tourism"
   | "services"
   | "editorial"
-  | "institutional";
+  | "institutional"
+  | "conversion";
 
 export interface BrandedAppSectionStyleConfig {
   aspectRatio?: "16:9" | "4:3" | "1:1" | "4:5" | "auto";
@@ -220,6 +228,7 @@ export interface BrandedAppSectionDTO {
   section_type: BrandedAppSectionType;
   section_order: number;
   title: string | null;
+  subtitle?: string | null;
   is_active: boolean;
   layout_mode: AppSectionLayoutMode;
   source_type: AppSectionSourceType;

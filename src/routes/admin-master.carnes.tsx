@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/datetime";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -495,11 +496,10 @@ function AdminMasterCarnesPage() {
             {interventionAction === "force_approve" && (
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Valor Final Aceito (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={((customFinalAmountCents || 0) / 100).toFixed(2)}
-                  onChange={(e) => setCustomFinalAmountCents(Math.round(Number(e.target.value) * 100))}
+                <CurrencyField
+                  compact
+                  value={customFinalAmountCents || 0}
+                  onChange={(cents) => setCustomFinalAmountCents(cents ?? 0)}
                   className="h-9 text-xs rounded-lg"
                 />
               </div>

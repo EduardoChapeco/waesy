@@ -371,6 +371,59 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
     ).find((p) => p.id === "comercial");
     expect(legalComercial?.items.map((i) => i.path)).toContain("/workspace/licitacoes");
   });
+
+  it("routes beauty_salon and specialized service/health/pet/legal/market niches to their own verticals instead of retail logistics", () => {
+    const salonStore = {
+      name: "Rafaella Beauty Studio",
+      segment: "beauty_salon",
+      primary_niche_id: "beauty_salon",
+      subscription_tier: "free",
+      settings: { onboarding_completed: true },
+    };
+
+    const salonSidebar = getSidebarConfig(salonStore);
+    const salonPillars = getMasterSidebarPillars(salonSidebar, salonStore);
+    const operacaoPillar = salonPillars.find((p) => p.id === "operacao");
+    const operacaoPaths = operacaoPillar?.items.map((i) => i.path) ?? [];
+    const allSalonPaths = salonPillars.flatMap((p) => p.items.map((i) => i.path));
+
+    expect(operacaoPillar?.label).toBe("Agenda & Serviços");
+    expect(operacaoPaths).toContain("/workspace/agenda");
+    expect(operacaoPaths).toContain("/workspace/agenda/recursos");
+    expect(operacaoPaths).toContain("/workspace/agenda/servicos");
+    expect(operacaoPaths).toContain("/workspace/pacotes");
+
+    expect(allSalonPaths).not.toContain("/workspace/logistica/pudo");
+    expect(allSalonPaths).not.toContain("/workspace/logistica/tabelas");
+    expect(allSalonPaths).not.toContain("/workspace/logistica/faturas");
+    expect(allSalonPaths).not.toContain("/workspace/configuracoes/fretes/cotacoes");
+
+    for (const serviceNiche of [
+      "beauty_salon",
+      "barbershop",
+      "aesthetics_clinic",
+      "healthcare",
+      "dental",
+      "psychology",
+      "organizations",
+    ]) {
+      const paths = getSidebarConfig(serviceNiche).flatMap((g) => g.items.map((i) => i.path));
+      expect(paths, `Niche "${serviceNiche}" missing /workspace/agenda`).toContain("/workspace/agenda");
+      expect(paths, `Niche "${serviceNiche}" leaked /workspace/logistica/pudo`).not.toContain("/workspace/logistica/pudo");
+    }
+
+    const lawFirmPaths = getSidebarConfig("law_firm").flatMap((g) => g.items.map((i) => i.path));
+    expect(lawFirmPaths).toContain("/workspace/advocacia");
+    expect(lawFirmPaths).not.toContain("/workspace/logistica/pudo");
+
+    const vetPaths = getSidebarConfig("vet_petshop").flatMap((g) => g.items.map((i) => i.path));
+    expect(vetPaths).toContain("/workspace/agenda");
+    expect(vetPaths).not.toContain("/workspace/logistica/pudo");
+
+    const marketPaths = getSidebarConfig("market_perishables").flatMap((g) => g.items.map((i) => i.path));
+    expect(marketPaths).toContain("/workspace/catalogo/produtos");
+    expect(marketPaths).not.toContain("/workspace/logistica/pudo");
+  });
 });
 
 

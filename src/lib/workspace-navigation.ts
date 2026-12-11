@@ -1314,6 +1314,13 @@ export function resolveWorkspaceNavigation(
       break;
 
     case "services":
+    case "beauty_salon":
+    case "barbershop":
+    case "aesthetics_clinic":
+    case "healthcare":
+    case "dental":
+    case "psychology":
+    case "organizations":
       rawGroups = [
         GROUP_OVERVIEW,
         GROUP_MASTER_TASKS,
@@ -1342,6 +1349,7 @@ export function resolveWorkspaceNavigation(
       break;
 
     case "legal":
+    case "law_firm":
       rawGroups = [
         GROUP_OVERVIEW,
         GROUP_MASTER_TASKS,
@@ -1503,6 +1511,7 @@ export function resolveWorkspaceNavigation(
       break;
 
     case "pet":
+    case "vet_petshop":
       rawGroups = [
         GROUP_OVERVIEW,
         GROUP_MASTER_TASKS,
@@ -1529,6 +1538,7 @@ export function resolveWorkspaceNavigation(
       break;
 
     case "supermarket":
+    case "market_perishables":
       rawGroups = [
         GROUP_OVERVIEW,
         GROUP_MASTER_TASKS,
@@ -1636,6 +1646,7 @@ export function resolveWorkspaceNavigation(
       break;
 
     case "education":
+    case "creator":
       rawGroups = [
         GROUP_OVERVIEW,
         GROUP_MASTER_TASKS,
@@ -2159,6 +2170,8 @@ const PATH_TO_NICHE_MODULE: Record<string, NicheModuleKey> = {
   "/workspace/pedidos/frota": "couriers",
   "/workspace/pedidos/entregadores": "couriers",
   "/workspace/entregadores": "couriers",
+  "/workspace/logistica": "couriers",
+  "/workspace/configuracoes/fretes": "couriers",
   "/workspace/relatorios/gastronomia": "kds",
   "/workspace/conteudo/receitas": "kds",
   "/workspace/turismo/embarque": "boarding",

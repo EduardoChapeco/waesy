@@ -62,42 +62,30 @@ export const LandingHeroImmersive: React.FC<LandingHeroImmersiveProps> = ({
         id={id}
         style={sectionStyle.style}
         className={cn(
-          "relative w-full overflow-hidden bg-muted/35 text-foreground border-b border-border/60",
+          "relative w-full overflow-hidden bg-background text-foreground border-b border-border/60",
           sectionStyle.className,
           className,
         )}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-12 sm:py-14 space-y-8">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              {data?.logoUrl ? (
-                <img
-                  src={data.logoUrl}
-                  alt={data.brandName || "Logo"}
-                  className="h-8 w-auto max-w-32 object-contain"
-                />
-              ) : null}
-              {data?.badgeText && (
-                <span className="inline-flex items-center rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold text-primary">
-                  {data.badgeText}
-                </span>
-              )}
-            </div>
-
-            {data?.topActionLabel && topHref && (
-              <Button
-                asChild
-                variant="outline"
-                className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold"
-              >
-                <a href={topHref}>{data.topActionLabel}</a>
-              </Button>
-            )}
-          </div>
-
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
           <div className={cn("grid gap-8 lg:gap-12 items-center", isMobile ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-12")}>
-            <div className={cn("space-y-6", !isMobile && "lg:col-span-6")}>
-              <div className="space-y-4">
+            <div className={cn("space-y-5", !isMobile && "lg:col-span-6")}>
+              <div className="flex flex-wrap items-center gap-3">
+                {data?.logoUrl ? (
+                  <img
+                    src={data.logoUrl}
+                    alt={data.brandName || "Logo"}
+                    className="h-8 w-auto max-w-32 object-contain"
+                  />
+                ) : null}
+                {data?.badgeText && (
+                  <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold text-primary">
+                    {data.badgeText}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-3">
                 <h1
                   className={cn(
                     "font-bold tracking-tight text-foreground leading-tight text-balance",
@@ -133,6 +121,14 @@ export const LandingHeroImmersive: React.FC<LandingHeroImmersiveProps> = ({
                   >
                     <a href={secondaryHref}>{data.secondaryCtaLabel}</a>
                   </Button>
+                )}
+                {data?.topActionLabel && topHref && (
+                  <a
+                    href={topHref}
+                    className="inline-flex h-11 min-h-11 items-center px-3 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                  >
+                    {data.topActionLabel}
+                  </a>
                 )}
               </div>
             </div>

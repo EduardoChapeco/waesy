@@ -262,7 +262,7 @@ export async function generateProportionalAppIconSet(
   }
 ): Promise<ProportionalAppIconSetBlobs> {
   const bg = options?.backgroundColor || TOKEN_HEX.white;
-  const logoPadding = options?.logoPaddingPct ?? 0.08;
+  const logoPadding = options?.logoPaddingPct ?? 0;
 
   const [logoSquareBlob, icon192Blob, icon512Blob, maskable512Blob] = await Promise.all([
     getCroppedCanvasBlob(imageSrc, pixelCrop, rotation, { horizontal: false, vertical: false }, "image/png", { width: 512, height: 512 }, { backgroundColor: bg, paddingPct: logoPadding }),

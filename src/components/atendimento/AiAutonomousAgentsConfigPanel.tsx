@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Bot, CheckCircle2, Loader2, ShieldCheck, Sliders, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Badge } from "@/components/ui/badge";
 import {
   getStoreAiAutomationConfigFn,
@@ -223,16 +224,16 @@ export function AiAutonomousAgentsConfigPanel() {
           <label className="text-xs font-semibold text-foreground" htmlFor="ai-max-turns">
             Máx. turnos consecutivos
           </label>
-          <Input
+          <NumericField
             id="ai-max-turns"
-            type="number"
             min={1}
             max={30}
+            fallbackValue={6}
             value={config.max_consecutive_turns}
-            onChange={(e) =>
+            onChange={(val) =>
               setConfig((prev) => ({
                 ...prev,
-                max_consecutive_turns: Math.min(30, Math.max(1, Number(e.target.value) || 6)),
+                max_consecutive_turns: val,
               }))
             }
             className="h-11"
@@ -242,16 +243,16 @@ export function AiAutonomousAgentsConfigPanel() {
           <label className="text-xs font-semibold text-foreground" htmlFor="ai-cooldown">
             Cooldown anti-rajada (s)
           </label>
-          <Input
+          <NumericField
             id="ai-cooldown"
-            type="number"
             min={0}
             max={300}
+            fallbackValue={10}
             value={config.cooldown_seconds}
-            onChange={(e) =>
+            onChange={(val) =>
               setConfig((prev) => ({
                 ...prev,
-                cooldown_seconds: Math.min(300, Math.max(0, Number(e.target.value) || 10)),
+                cooldown_seconds: val,
               }))
             }
             className="h-11"
@@ -261,17 +262,17 @@ export function AiAutonomousAgentsConfigPanel() {
           <label className="text-xs font-semibold text-foreground" htmlFor="ai-burst-debounce">
             Janela anti-rajada (ms)
           </label>
-          <Input
+          <NumericField
             id="ai-burst-debounce"
-            type="number"
             min={0}
             max={15000}
             step={250}
+            fallbackValue={0}
             value={config.burst_debounce_ms}
-            onChange={(e) =>
+            onChange={(val) =>
               setConfig((prev) => ({
                 ...prev,
-                burst_debounce_ms: Math.min(15000, Math.max(0, Number(e.target.value) || 0)),
+                burst_debounce_ms: val,
               }))
             }
             className="h-11"

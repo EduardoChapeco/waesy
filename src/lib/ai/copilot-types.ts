@@ -10,6 +10,8 @@ import type {
 } from "@/types/chat";
 import type { AiSseEvent } from "@/lib/ai/sse";
 
+export type { AIActivityStep, ChatArtifactData };
+
 export interface AiToolExecutionRecord {
   tool: string;
   arguments: Record<string, any>;

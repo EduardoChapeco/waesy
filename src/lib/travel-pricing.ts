@@ -65,17 +65,27 @@ export interface CommercialPolicyEvaluation {
   requires_approval: boolean;
 }
 
+export type OverDilutionTarget =
+  | "proportional"
+  | "flights"
+  | "hotels"
+  | "ground"
+  | "package_total";
+
 export interface ProposalInternalPricingBreakdown {
   pricing_source: TravelPricingSource;
   fare_pricing_mode: TravelFarePricingMode;
   operator_table_price_cents: number;
   supplier_net_cents: number;
+  base_net_before_taxes_cents?: number;
   taxes_and_fees_cents: number;
   embedded_commission_pct: number;
   embedded_commission_cents: number;
   agency_markup_over_pct: number;
   agency_markup_over_cents: number;
   agency_service_fee_cents: number;
+  over_dilution_target?: OverDilutionTarget;
+  show_itemized_prices_to_client?: boolean;
   discounts: TravelDiscountEntry[];
   total_discount_cents: number;
   supplier_funded_discount_cents: number;
@@ -468,6 +478,8 @@ export function calculateInternalProposalPricing(params: {
   agencyMarkupOverPct: number;
   agencyServiceFeeCents: number;
   discounts: TravelDiscountEntry[];
+  overDilutionTarget?: OverDilutionTarget;
+  showItemizedPricesToClient?: boolean;
   policy?: Partial<TravelCommercialPolicyConfig> | null;
   actorRole?: "consultant" | "manager" | "owner";
   approvedByManagerId?: string | null;
@@ -482,20 +494,25 @@ export function calculateInternalProposalPricing(params: {
   const serviceFee = Math.max(0, Math.round(params.agencyServiceFeeCents || 0));
 
   const isGrossBased = params.farePricingMode === "gross" || params.farePricingMode === "gross_plus_over";
-  const commissionableBase = isGrossBased ? Math.max(0, tablePrice - taxes) : supplierNet;
+  const tableBeforeTaxes = Math.max(0, tablePrice - taxes);
+
+  const effectiveNetCents = (() => {
+    if (supplierNet > 0) return supplierNet;
+    if (tableBeforeTaxes > 0) {
+      const derivedComm =
+        commPct > 0 ? Math.round((tableBeforeTaxes * commPct) / 100) : 0;
+      return Math.max(0, tableBeforeTaxes - derivedComm);
+    }
+    return 0;
+  })();
+
+  const commissionableBase = isGrossBased ? tableBeforeTaxes : effectiveNetCents;
 
   const embeddedCommissionCents = isGrossBased
-    ? tablePrice > 0 && supplierNet > 0 && tablePrice - taxes > supplierNet
-      ? Math.max(0, tablePrice - taxes - supplierNet)
+    ? tablePrice > 0 && supplierNet > 0 && tableBeforeTaxes > supplierNet
+      ? Math.max(0, tableBeforeTaxes - supplierNet)
       : Math.round((commissionableBase * commPct) / 100)
     : 0;
-
-  const effectiveNetCents =
-    supplierNet > 0
-      ? supplierNet
-      : isGrossBased
-        ? Math.max(0, commissionableBase - embeddedCommissionCents)
-        : 0;
 
   const overCents =
     params.farePricingMode === "gross"
@@ -524,12 +541,15 @@ export function calculateInternalProposalPricing(params: {
     operator_table_price_cents:
       tablePrice > 0 ? tablePrice : grossBeforeDiscountsCents,
     supplier_net_cents: effectiveNetCents,
+    base_net_before_taxes_cents: effectiveNetCents,
     taxes_and_fees_cents: taxes,
-    embedded_commission_pct: commPct,
+    embedded_commission_pct: isGrossBased ? commPct : 0,
     embedded_commission_cents: embeddedCommissionCents,
     agency_markup_over_pct: params.farePricingMode === "gross" ? 0 : overPct,
     agency_markup_over_cents: overCents,
     agency_service_fee_cents: serviceFee,
+    over_dilution_target: params.overDilutionTarget ?? "proportional",
+    show_itemized_prices_to_client: Boolean(params.showItemizedPricesToClient),
     discounts: summary.entries,
     total_discount_cents: summary.totalDiscountCents,
     supplier_funded_discount_cents: summary.supplierFundedCents,
@@ -543,5 +563,176 @@ export function calculateInternalProposalPricing(params: {
     approved_by_manager_id: params.approvedByManagerId ?? null,
     approved_by_manager_name: params.approvedByManagerName ?? null,
     approved_at: params.approvedAt ?? null,
+  };
+}
+
+/**
+ * Converte com segurança o regime tarifário (`net` ↔ `gross` ↔ `gross_plus_over`)
+ * preservando a base líquida antes das taxas e evitando colapso de preço.
+ */
+export function convertInternalPricingMode(params: {
+  current: ProposalInternalPricingBreakdown;
+  nextMode: TravelFarePricingMode;
+  nextSource?: TravelPricingSource;
+  policy?: Partial<TravelCommercialPolicyConfig> | null;
+  actorRole?: "consultant" | "manager" | "owner";
+}): ProposalInternalPricingBreakdown {
+  const { current, nextMode } = params;
+  const taxes = Math.max(0, current.taxes_and_fees_cents || 0);
+  const resolvedSource: TravelPricingSource =
+    params.nextSource ??
+    (nextMode === "net"
+      ? current.pricing_source === "api_gross" || current.pricing_source === "api_net"
+        ? "api_net"
+        : "manual_net"
+      : current.pricing_source === "api_net" || current.pricing_source === "api_gross"
+        ? "api_gross"
+        : "manual_gross");
+
+  let nextNet = current.supplier_net_cents;
+  let nextTable = current.operator_table_price_cents;
+  let nextCommPct = current.embedded_commission_pct;
+  let nextOverPct = current.agency_markup_over_pct;
+
+  if (nextMode === "net") {
+    const tableBeforeTaxes = Math.max(0, current.operator_table_price_cents - taxes);
+    if (nextNet <= 0 && tableBeforeTaxes > 0) {
+      const derivedComm =
+        current.embedded_commission_cents > 0
+          ? current.embedded_commission_cents
+          : Math.round((tableBeforeTaxes * current.embedded_commission_pct) / 100);
+      nextNet = Math.max(0, tableBeforeTaxes - derivedComm);
+    }
+    if (nextOverPct === 0 && nextNet > 0 && tableBeforeTaxes > nextNet) {
+      nextOverPct = Math.round(((tableBeforeTaxes - nextNet) / nextNet) * 10000) / 100;
+    }
+    nextCommPct = 0;
+  } else {
+    if (nextTable <= taxes && nextNet > 0) {
+      const targetBeforeTaxes =
+        nextCommPct > 0 && nextCommPct < 100
+          ? Math.round(nextNet / (1 - nextCommPct / 100))
+          : nextNet;
+      nextTable = targetBeforeTaxes + taxes;
+    }
+    if (nextMode === "gross") {
+      nextOverPct = 0;
+    }
+  }
+
+  return calculateInternalProposalPricing({
+    pricingSource: resolvedSource,
+    farePricingMode: nextMode,
+    operatorTablePriceCents: nextTable,
+    supplierNetCents: nextNet,
+    taxesAndFeesCents: taxes,
+    embeddedCommissionPct: nextCommPct,
+    agencyMarkupOverPct: nextOverPct,
+    agencyServiceFeeCents: current.agency_service_fee_cents,
+    discounts: current.discounts || [],
+    overDilutionTarget: current.over_dilution_target ?? "proportional",
+    showItemizedPricesToClient: current.show_itemized_prices_to_client ?? false,
+    policy: params.policy,
+    actorRole: params.actorRole,
+    approvedByManagerId: current.approved_by_manager_id,
+    approvedByManagerName: current.approved_by_manager_name,
+    approvedAt: current.approved_at,
+  });
+}
+
+export interface DilutedClientItemBreakdown {
+  flights_cents: number;
+  hotels_cents: number;
+  ground_cents: number;
+  taxes_cents: number;
+  total_client_cents: number;
+  show_itemized_prices: boolean;
+}
+
+/**
+ * Dilui Over/Markup, RAV e Descontos nos itens visíveis ao cliente sem jamais expor
+ * termos internos (markup, over, net, comissão ou fonte do desconto).
+ */
+export function distributeOverAndDiscountsToItems(params: {
+  flightsCents: number;
+  hotelsCents: number;
+  groundCents: number;
+  taxesCents: number;
+  overCents: number;
+  serviceFeeCents: number;
+  totalDiscountCents: number;
+  target?: OverDilutionTarget;
+  showItemizedPrices?: boolean;
+}): DilutedClientItemBreakdown {
+  const flights = Math.max(0, Math.round(params.flightsCents || 0));
+  const hotels = Math.max(0, Math.round(params.hotelsCents || 0));
+  const ground = Math.max(0, Math.round(params.groundCents || 0));
+  const taxes = Math.max(0, Math.round(params.taxesCents || 0));
+  const adjustment =
+    Math.round(params.overCents || 0) +
+    Math.round(params.serviceFeeCents || 0) -
+    Math.round(params.totalDiscountCents || 0);
+  const target: OverDilutionTarget = params.target ?? "proportional";
+  const showItemized = Boolean(params.showItemizedPrices) && target !== "package_total";
+
+  const baseSum = flights + hotels + ground;
+  const totalClientCents = Math.max(0, baseSum + taxes + adjustment);
+
+  if (target === "flights" && flights > 0) {
+    const nextFlights = Math.max(0, flights + adjustment);
+    return {
+      flights_cents: nextFlights,
+      hotels_cents: hotels,
+      ground_cents: ground,
+      taxes_cents: taxes,
+      total_client_cents: nextFlights + hotels + ground + taxes,
+      show_itemized_prices: showItemized,
+    };
+  }
+  if (target === "hotels" && hotels > 0) {
+    const nextHotels = Math.max(0, hotels + adjustment);
+    return {
+      flights_cents: flights,
+      hotels_cents: nextHotels,
+      ground_cents: ground,
+      taxes_cents: taxes,
+      total_client_cents: flights + nextHotels + ground + taxes,
+      show_itemized_prices: showItemized,
+    };
+  }
+  if (target === "ground" && ground > 0) {
+    const nextGround = Math.max(0, ground + adjustment);
+    return {
+      flights_cents: flights,
+      hotels_cents: hotels,
+      ground_cents: nextGround,
+      taxes_cents: taxes,
+      total_client_cents: flights + hotels + nextGround + taxes,
+      show_itemized_prices: showItemized,
+    };
+  }
+
+  if (baseSum <= 0) {
+    return {
+      flights_cents: 0,
+      hotels_cents: 0,
+      ground_cents: Math.max(0, adjustment),
+      taxes_cents: taxes,
+      total_client_cents: totalClientCents,
+      show_itemized_prices: showItemized,
+    };
+  }
+
+  const nextFlights = Math.max(0, Math.round((flights / baseSum) * (baseSum + adjustment)));
+  const nextHotels = Math.max(0, Math.round((hotels / baseSum) * (baseSum + adjustment)));
+  const nextGround = Math.max(0, totalClientCents - taxes - nextFlights - nextHotels);
+
+  return {
+    flights_cents: nextFlights,
+    hotels_cents: nextHotels,
+    ground_cents: nextGround,
+    taxes_cents: taxes,
+    total_client_cents: nextFlights + nextHotels + nextGround + taxes,
+    show_itemized_prices: showItemized,
   };
 }

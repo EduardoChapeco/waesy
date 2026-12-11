@@ -65,6 +65,9 @@ export interface TravelCommissionRowCalculationInput {
   supplierFundedDiscountCents?: number | null;
   agencyFundedDiscountCents?: number | null;
   agentFundedDiscountCents?: number | null;
+  farePricingMode?: "net" | "gross" | "gross_plus_over" | null;
+  supplierNetCents?: number | null;
+  agencyServiceFeeCents?: number | null;
   cumulativeMonthlyGoalVolumeCents?: number;
   agentProfile?: TravelAgentCommissionRuleProfile | null;
 }
@@ -189,11 +192,21 @@ export function calculateTravelSaleCommissionBreakdown(
     ? Math.max(0, Math.round(input.agencyFundedDiscountCents))
     : Math.max(0, discountFromTableCents - supplierFundedDiscountCents - agentFundedDiscountCents);
 
-  const overGrossCents = Math.max(0, grossSaleCents - operatorTablePriceCents);
-  const netCommissionableBaseCents = Math.max(0, operatorTablePriceCents - taxesAndFeesCents);
+  const serviceFeeCents = Math.max(0, Math.round(input.agencyServiceFeeCents || 0));
+  const supplierNetCents = Math.max(0, Math.round(input.supplierNetCents || 0));
+  const isNetMode = input.farePricingMode === "net" && supplierNetCents > 0;
+
+  const overGrossCents = isNetMode
+    ? Math.max(0, grossSaleCents - taxesAndFeesCents - supplierNetCents - serviceFeeCents)
+    : Math.max(0, grossSaleCents - operatorTablePriceCents - serviceFeeCents);
+  const netCommissionableBaseCents = isNetMode
+    ? Math.max(0, grossSaleCents - taxesAndFeesCents)
+    : Math.max(0, operatorTablePriceCents - taxesAndFeesCents);
 
   const basePct = Math.max(0, Math.min(100, Number(input.baseCommissionPct || 0)));
-  const baseCommissionGrossCents = Math.round((netCommissionableBaseCents * basePct) / 100);
+  const baseCommissionGrossCents = isNetMode
+    ? 0
+    : Math.round((netCommissionableBaseCents * basePct) / 100);
 
   const isCashSettled = input.settlementMethod === "comissao_balcao_a_vista";
   const isZeroRetentionOver =
@@ -207,7 +220,10 @@ export function calculateTravelSaleCommissionBreakdown(
   const overNetCents = Math.max(0, overGrossCents - overRetentionDeductionCents - extraOverDeductionsCents);
 
   // Receita real da Agência (Take Rate = Base Tributável NFS-e) descontando concessões bancadas pela agência
-  const agencyRevenueCents = Math.max(0, baseCommissionGrossCents + overNetCents - explicitAgencyDiscount);
+  const agencyRevenueCents = Math.max(
+    0,
+    baseCommissionGrossCents + overNetCents + serviceFeeCents - explicitAgencyDiscount,
+  );
 
   // Resolução de faixa a partir do volume mensal real apurado pelo servidor
   const resolvedTier = resolveTierForAccumulatedVolume(

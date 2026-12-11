@@ -16,7 +16,7 @@ import {
   GraduationCap,
   Pill,
   PawPrint,
-  Sparkles,
+  Scissors,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ export function NicheEmptyState({
   let Icon = Inbox;
   if (entity === "agenda" || ["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology"].includes(unifiedNiche)) {
     if (["healthcare", "dental", "psychology"].includes(unifiedNiche)) Icon = Stethoscope;
-    else if (["beauty_salon", "barbershop", "aesthetics_clinic"].includes(unifiedNiche)) Icon = Sparkles;
+    else if (["beauty_salon", "barbershop", "aesthetics_clinic"].includes(unifiedNiche)) Icon = Scissors;
     else Icon = Calendar;
   } else if (entity === "catalog") {
     if (unifiedNiche === "gastronomy") Icon = UtensilsCrossed;

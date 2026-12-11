@@ -1573,7 +1573,10 @@ export function buildUnifiedTripIntelligence(params: {
     for (let i = 0; i < normalizedSegments.length - 1; i++) {
       const warn = getConnectionWarning(normalizedSegments[i], normalizedSegments[i + 1]);
       if (warn) {
-        flightConnectionAlerts.push({ severity: warn.severity, message: warn.message });
+        flightConnectionAlerts.push({
+          severity: warn.type === "negative" ? "critical" : "warning",
+          message: warn.message,
+        });
       }
     }
   }

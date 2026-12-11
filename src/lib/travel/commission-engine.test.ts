@@ -180,4 +180,22 @@ describe("Travel Agency Commission Engine (100% Deterministic SSOT)", () => {
       }),
     ).toBe("eligible");
   });
+
+  it("aplica modo net e taxa RAV na receita da agência e comissão do vendedor", () => {
+    const netSale = calculateTravelSaleCommissionBreakdown({
+      grossSaleCents: 531080,
+      taxesAndFeesCents: 31080,
+      baseCommissionPct: 0,
+      farePricingMode: "net",
+      supplierNetCents: 400000,
+      agencyServiceFeeCents: 20000,
+      overPaymentMethod: "pix_direto_agencia",
+      agentProfile: SAMPLE_AGENT_PROFILE,
+    });
+
+    expect(netSale.baseCommissionGrossCents).toBe(0);
+    expect(netSale.overGrossCents).toBe(80000);
+    expect(netSale.agencyRevenueCents).toBe(100000);
+    expect(netSale.operatorBalanceCents).toBe(100000);
+  });
 });

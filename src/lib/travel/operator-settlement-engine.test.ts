@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { computeOperatorSettlement } from "./operator-settlement-engine";
+import {
+  computeMonthlyOperatorNetting,
+  computeOperatorSettlement,
+} from "./operator-settlement-engine";
 
 describe("operator-settlement-engine", () => {
   it("100% pago direto na operadora gera saldo a receber (comissão) da operadora", () => {
@@ -120,5 +123,37 @@ describe("operator-settlement-engine", () => {
 
     expect(res.operatorPayableCents).toBe(100_000);
     expect(res.operatorReceivableCents).toBe(0);
+  });
+
+  it("Encontro de contas mensal: se comissão acumulada no mês > caixa/PIX retido, operadora deve a diferença", () => {
+    // Venda 1: Bruto 5.000, Comissão 700, Agência recebeu 1.500 em PIX/Dinheiro (800 acima da comissão)
+    // Venda 2: Bruto 10.000, Comissão 1.400, Cliente pagou 100% na operadora (0 na agência)
+    // Total mês: Comissão 2.100 - Retido na agência 1.500 = Operadora ainda deve 600 à agência!
+    const monthly = computeMonthlyOperatorNetting([
+      { grossSaleCents: 500_000, agencyRevenueCents: 70_000, collectedByAgencyCents: 150_000 },
+      { grossSaleCents: 1_000_000, agencyRevenueCents: 140_000, collectedByAgencyCents: 0 },
+    ]);
+
+    expect(monthly.salesCount).toBe(2);
+    expect(monthly.totalAgencyRevenueCents).toBe(210_000);
+    expect(monthly.totalCollectedByAgencyCents).toBe(150_000);
+    expect(monthly.operatorReceivableCents).toBe(60_000);
+    expect(monthly.operatorPayableCents).toBe(0);
+    expect(monthly.settlementDirection).toBe("receivable_from_operator");
+  });
+
+  it("Encontro de contas mensal: se caixa/PIX retido > comissão acumulada no mês, agência deve a diferença à operadora", () => {
+    const monthly = computeMonthlyOperatorNetting([
+      { grossSaleCents: 500_000, agencyRevenueCents: 70_000, collectedByAgencyCents: 300_000 },
+      { grossSaleCents: 1_000_000, agencyRevenueCents: 140_000, collectedByAgencyCents: 0 },
+      { grossSaleCents: 500_000, agencyRevenueCents: 70_000, collectedByAgencyCents: 0, bookingStatus: "cancelada" },
+    ]);
+
+    expect(monthly.salesCount).toBe(2);
+    expect(monthly.totalAgencyRevenueCents).toBe(210_000);
+    expect(monthly.totalCollectedByAgencyCents).toBe(300_000);
+    expect(monthly.operatorPayableCents).toBe(90_000);
+    expect(monthly.operatorReceivableCents).toBe(0);
+    expect(monthly.settlementDirection).toBe("payable_to_operator");
   });
 });

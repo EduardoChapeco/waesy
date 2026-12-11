@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatMoney } from "@/lib/money";
@@ -1021,15 +1022,11 @@ function HrPayrollPage() {
 
                             {/* Salário Base (Editável Inline) */}
                             <td className="p-3">
-                              <Input
-                                type="number"
-                                step="10"
-                                value={(row.baseSalaryCents / 100).toFixed(2)}
-                                onChange={(e) => {
-                                  const valCents = Math.round(parseFloat(e.target.value || "0") * 100);
-                                  updateGridField(row.employeeId, "baseSalaryCents", valCents);
-                                }}
-                                className="h-8 w-28 text-xs font-mono font-bold bg-background text-right"
+                              <CurrencyField
+                                compact
+                                value={row.baseSalaryCents}
+                                onChange={(cents) => updateGridField(row.employeeId, "baseSalaryCents", cents ?? 0)}
+                                className="h-8 w-28 text-xs font-bold bg-background text-right"
                               />
                             </td>
 
@@ -1081,29 +1078,21 @@ function HrPayrollPage() {
 
                             {/* Vales (-) */}
                             <td className="p-3 text-right">
-                              <Input
-                                type="number"
-                                step="10"
-                                value={(row.advancesCents / 100).toFixed(2)}
-                                onChange={(e) => {
-                                  const valCents = Math.round(parseFloat(e.target.value || "0") * 100);
-                                  updateGridField(row.employeeId, "advancesCents", valCents);
-                                }}
-                                className="h-8 w-24 text-xs font-mono text-rose-600 dark:text-rose-400 font-bold bg-background text-right ml-auto"
+                              <CurrencyField
+                                compact
+                                value={row.advancesCents}
+                                onChange={(cents) => updateGridField(row.employeeId, "advancesCents", cents ?? 0)}
+                                className="h-8 w-24 text-xs text-destructive font-bold bg-background text-right ml-auto"
                               />
                             </td>
 
                             {/* Bônus (+) */}
                             <td className="p-3 text-right">
-                              <Input
-                                type="number"
-                                step="10"
-                                value={(row.bonusCents / 100).toFixed(2)}
-                                onChange={(e) => {
-                                  const valCents = Math.round(parseFloat(e.target.value || "0") * 100);
-                                  updateGridField(row.employeeId, "bonusCents", valCents);
-                                }}
-                                className="h-8 w-24 text-xs font-mono text-emerald-600 dark:text-emerald-400 font-bold bg-background text-right ml-auto"
+                              <CurrencyField
+                                compact
+                                value={row.bonusCents}
+                                onChange={(cents) => updateGridField(row.employeeId, "bonusCents", cents ?? 0)}
+                                className="h-8 w-24 text-xs text-success font-bold bg-background text-right ml-auto"
                               />
                             </td>
 

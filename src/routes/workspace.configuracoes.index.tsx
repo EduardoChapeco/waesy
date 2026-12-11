@@ -2,7 +2,11 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { useState, useEffect } from "react";
 import { z } from "zod";
 import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw } from 'lucide-react';
-import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, executeHardRefresh, getHardRefreshPreview } from "@/services/store.functions";
+import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, getGlobalPaymentPolicy, executeHardRefresh, getHardRefreshPreview } from "@/services/store.functions";
+import { listIntegrationSettings } from "@/services/integrations.functions";
+import { createDefaultGlobalPaymentPolicy, type GlobalPaymentPolicy } from "@/lib/pricing/payment-policy";
+import { GlobalPaymentPolicyPanel } from "@/components/finance/GlobalPaymentPolicyPanel";
+import { OnlinePaymentGatewaysQuickPanel } from "@/components/settings/OnlinePaymentGatewaysQuickPanel";
 import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { getAuditLog } from "@/services/audit.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
@@ -12,6 +16,7 @@ import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageUpload } from "@/components/ui/image-upload";
@@ -28,6 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { WorkspaceLocationsPanel } from "@/components/workspace/workspace-locations-panel";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
 import { getStoreBrandKit } from "@/services/brand-kit.functions";
@@ -130,7 +136,7 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
  validateSearch: (search: Record<string, unknown>) => ConfigTabSearchSchema.catch({}).parse(search),
  loader: async () => {
    try {
-     const [settingsRes, hoursRes, policiesRes, manualMethodsRes, seoRes, paymentSettingsRes, brandKitRes] = await Promise.all([
+     const [settingsRes, hoursRes, policiesRes, manualMethodsRes, seoRes, paymentSettingsRes, brandKitRes, globalPolicyRes, integrationsRes] = await Promise.all([
        getStoreSettings(),
        getWorkingHours().catch(() => null),
        getPolicies().catch(() => null),
@@ -138,6 +144,8 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        getStoreSeo().catch(() => null),
        getPaymentSettings().catch(() => null),
        getStoreBrandKit().catch(() => null),
+       getGlobalPaymentPolicy().catch(() => createDefaultGlobalPaymentPolicy()),
+       listIntegrationSettings().catch(() => []),
      ]);
      const contextSummary = settingsRes?.id
        ? await getCompanyAiContextSummary({ data: { storeId: settingsRes.id } }).catch(() => null)
@@ -151,6 +159,8 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        paymentSettings: paymentSettingsRes,
        initialBrandKit: brandKitRes,
        initialContextSummary: contextSummary,
+       globalPolicy: globalPolicyRes || createDefaultGlobalPaymentPolicy(),
+       integrations: Array.isArray(integrationsRes) ? integrationsRes : [],
        loadError: settingsRes ? null : "Nenhuma empresa vinculada ao workspace atual.",
      };
    } catch (err: any) {
@@ -163,6 +173,8 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        paymentSettings: null,
        initialBrandKit: null,
        initialContextSummary: null,
+       globalPolicy: createDefaultGlobalPaymentPolicy(),
+       integrations: [],
        loadError: err?.message || "Erro ao carregar as configurações da empresa.",
      };
    }
@@ -258,6 +270,8 @@ export default function WorkspaceConfiguracoesPage() {
     paymentSettings: initialPaymentSettings,
     initialBrandKit,
     initialContextSummary,
+    globalPolicy: initialGlobalPolicy,
+    integrations: initialIntegrations,
     loadError,
   } = ((Route.useLoaderData?.() as any) || {});
   const router = useRouter();
@@ -287,6 +301,8 @@ export default function WorkspaceConfiguracoesPage() {
       initialPaymentSettings={initialPaymentSettings}
       initialBrandKit={initialBrandKit}
       initialContextSummary={initialContextSummary}
+      initialGlobalPolicy={initialGlobalPolicy}
+      initialIntegrations={initialIntegrations}
     />
   );
 }
@@ -300,6 +316,8 @@ function WorkspaceConfiguracoesContent({
   initialPaymentSettings,
   initialBrandKit,
   initialContextSummary,
+  initialGlobalPolicy,
+  initialIntegrations,
 }: {
   store: any;
   initialHours: any;
@@ -309,6 +327,8 @@ function WorkspaceConfiguracoesContent({
   initialPaymentSettings?: any;
   initialBrandKit?: any;
   initialContextSummary?: any;
+  initialGlobalPolicy?: GlobalPaymentPolicy;
+  initialIntegrations?: any[];
 }) {
   const router = useRouter();
   const navigate = useNavigate();
@@ -938,9 +958,9 @@ function WorkspaceConfiguracoesContent({
           digital_instructions: digitalInstructions,
           weighable_pricing_mode: weighablePricingMode,
           service_payment_policy: servicePaymentPolicy,
-          service_deposit_percentage: serviceDepositPercentage,
+          service_deposit_percentage: Math.min(90, Math.max(5, Math.round(Number(serviceDepositPercentage) || 30))),
           service_full_payment_before_departure: serviceFullPaymentBeforeDeparture,
-          service_balance_deadline_days: serviceBalanceDeadlineDays,
+          service_balance_deadline_days: Math.min(180, Math.max(0, Math.round(Number(serviceBalanceDeadlineDays) || 0))),
         } as any,
       });
 
@@ -1006,7 +1026,8 @@ function WorkspaceConfiguracoesContent({
 
  const currentNiche = getNicheSemantics({ ...(store || {}), segment });
  const isPhysicalDeliveryNiche =
-   Boolean(currentNiche?.capabilities?.hasInventory) ||
+   currentNiche?.capabilities?.defaultOrderFlow === "delivery" ||
+   Boolean(currentNiche?.capabilities?.hasWeighableKg) ||
    [
      "gastronomy",
      "gastronomia",
@@ -1706,6 +1727,7 @@ function WorkspaceConfiguracoesContent({
  </div>
  </div>
  </Card>
+ <WorkspaceLocationsPanel />
  </TabsContent>
 
  {/* ABA: Entrega, Tempo de Preparo & Bairros */}
@@ -1806,6 +1828,7 @@ function WorkspaceConfiguracoesContent({
  </div>
  </div>
  </Card>
+ <WorkspaceLocationsPanel />
  </TabsContent>
 
  {/* ABA 3: Horários de Atendimento */}
@@ -2057,13 +2080,13 @@ function WorkspaceConfiguracoesContent({
  )}
  >
  <div className="flex items-center justify-between">
- <span className="text-xs font-bold text-foreground">Gateway Central Waesy</span>
+ <span className="text-xs font-bold text-foreground">Pagamentos Online & Gateway (APIs)</span>
  {paymentProcessingMode === "platform_gateway" && (
  <CheckCircle2 className="size-4 text-primary" />
  )}
  </div>
  <p className="text-xs text-muted-foreground leading-relaxed">
- Cartão de crédito online e Pix automático com split financeiro e conciliação instantânea.
+ Aceite cartão de crédito online, PIX automático e boleto conectando Asaas, Mercado Pago, Pagar.me, Stripe ou PayPal.
  </p>
  </button>
 
@@ -2088,6 +2111,10 @@ function WorkspaceConfiguracoesContent({
  </p>
  </button>
  </div>
+
+ {paymentProcessingMode === "platform_gateway" && (
+   <OnlinePaymentGatewaysQuickPanel initialIntegrations={initialIntegrations || []} />
+ )}
 
  <div className="space-y-4 pt-2 border-t border-border/40">
  <div className="space-y-2">
@@ -2189,6 +2216,13 @@ function WorkspaceConfiguracoesContent({
  </div>
  </div>
  </Card>
+
+        {/* ── Matriz Unificada de Meios de Recebimento por Canal (Vitrine, App, PDV, Agendamento/WhatsApp) ── */}
+        <Card className="p-6 rounded-2xl border-border bg-card">
+          <GlobalPaymentPolicyPanel
+            initialPolicy={initialGlobalPolicy || createDefaultGlobalPaymentPolicy()}
+          />
+        </Card>
 
         {/* Super Checkout: Opções Multi-Nicho & Comportamento */}
         <Card className="p-6 rounded-lg border-border bg-card space-y-6">
@@ -2486,12 +2520,14 @@ function WorkspaceConfiguracoesContent({
             <div className="pt-2 space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <Label className="text-xs text-muted-foreground whitespace-nowrap">Percentual de Sinal Antecipado (%):</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={5}
                   max={90}
+                  fallbackValue={30}
+                  suffix="%"
                   value={serviceDepositPercentage}
-                  onChange={(e) => setServiceDepositPercentage(Math.min(90, Math.max(5, parseInt(e.target.value, 10) || 10)))}
+                  onChange={setServiceDepositPercentage}
+                  aria-label="Percentual de Sinal Antecipado (%)"
                   className="w-24 h-11 min-h-11 text-xs rounded-lg font-mono"
                 />
                 {isTourism && (
@@ -2519,12 +2555,13 @@ function WorkspaceConfiguracoesContent({
                       <Label className="text-2xs text-muted-foreground whitespace-nowrap">
                         Dias de antecedência antes do embarque (0 = até o dia do embarque):
                       </Label>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={0}
                         max={180}
+                        fallbackValue={0}
                         value={serviceBalanceDeadlineDays}
-                        onChange={(e) => setServiceBalanceDeadlineDays(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        onChange={setServiceBalanceDeadlineDays}
+                        aria-label="Dias de antecedência antes do embarque"
                         className="w-24 h-11 min-h-11 text-xs rounded-lg font-mono"
                       />
                     </div>

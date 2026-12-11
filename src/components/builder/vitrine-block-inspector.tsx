@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Textarea } from "@/components/ui/textarea";
 import { BidirectionalMediaUploader } from "@/components/ui/bidirectional-media-uploader";
 import { MediaUploader } from "@/components/ui/media-uploader";
@@ -2898,17 +2899,10 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                     placeholder="Selo superior"
                     className={INPUT_CLASS}
                   />
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={item.priceCents !== undefined ? (item.priceCents / 100).toFixed(2) : ""}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      updateItem({
-                        priceCents: raw ? Math.round(Number(raw) * 100) : undefined,
-                      });
-                    }}
+                  <CurrencyField
+                    allowZero={false}
+                    value={item.priceCents}
+                    onChange={(cents) => updateItem({ priceCents: cents })}
                     placeholder="Preço R$ (opcional)"
                     className={INPUT_CLASS}
                   />
@@ -3013,14 +3007,9 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                     <label className="block text-2xs font-semibold text-muted-foreground mb-1">
                       Preço Atual (R$)
                     </label>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={((item.priceCents || 0) / 100).toFixed(2)}
-                      onChange={(e) =>
-                        updateItem({ priceCents: Math.max(0, Math.round(Number(e.target.value) * 100)) })
-                      }
+                    <CurrencyField
+                      value={item.priceCents || 0}
+                      onChange={(cents) => updateItem({ priceCents: cents ?? 0 })}
                       className={INPUT_CLASS}
                     />
                   </div>
@@ -3028,17 +3017,10 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                     <label className="block text-2xs font-semibold text-muted-foreground mb-1">
                       Preço De (R$ opc.)
                     </label>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={item.originalPriceCents ? (item.originalPriceCents / 100).toFixed(2) : ""}
-                      onChange={(e) => {
-                        const raw = e.target.value.trim();
-                        updateItem({
-                          originalPriceCents: raw ? Math.round(Number(raw) * 100) : undefined,
-                        });
-                      }}
+                    <CurrencyField
+                      allowZero={false}
+                      value={item.originalPriceCents}
+                      onChange={(cents) => updateItem({ originalPriceCents: cents })}
                       className={INPUT_CLASS}
                     />
                   </div>
@@ -3157,17 +3139,10 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                     <option value="services">Serviços</option>
                     <option value="general">Geral</option>
                   </select>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={item.priceCents !== undefined ? (item.priceCents / 100).toFixed(2) : ""}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      updateItem({
-                        priceCents: raw ? Math.round(Number(raw) * 100) : undefined,
-                      });
-                    }}
+                  <CurrencyField
+                    allowZero={false}
+                    value={item.priceCents}
+                    onChange={(cents) => updateItem({ priceCents: cents })}
                     placeholder="Valor R$"
                     className={INPUT_CLASS}
                   />

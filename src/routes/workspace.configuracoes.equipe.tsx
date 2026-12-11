@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SheetPage } from "@/components/ui/sheet-page";
+import { WorkspaceCondoMagicLinksPanel } from "@/components/workspace/workspace-condo-magic-links-panel";
 import {
   Sheet,
   SheetContent,
@@ -894,6 +895,7 @@ export default function WorkspaceTeamPage() {
  </div>
  )}
  </div>
+ <WorkspaceCondoMagicLinksPanel />
  </TabsContent>
 
   {/* ── ABA 2: PRESTADORES TERCEIRIZADOS & FREELANCERS (PERSONA NEXUS PORT) ── */}
@@ -1141,6 +1143,7 @@ export default function WorkspaceTeamPage() {
  </div>
  )}
  </div>
+ <WorkspaceCondoMagicLinksPanel />
  </TabsContent>
 
  {showPartnerLaw && (

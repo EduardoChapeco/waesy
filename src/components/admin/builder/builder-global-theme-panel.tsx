@@ -3,6 +3,7 @@ import { Palette, Type, Square, Layers, RotateCcw, Brush, Image as ImageIcon } f
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ColorPicker } from "@/components/admin/builder/ColorPicker";
 import { MediaUploader } from "@/components/admin/builder/MediaUploader";
@@ -324,19 +325,18 @@ export function BuilderGlobalThemePanel({
                   <Label className="text-xs text-muted-foreground">
                     Overlay ({theme.backgroundOverlayOpacity ?? 0}%)
                   </Label>
-                  <Input
-                    type="number"
+                  <NumericField
                     min={0}
                     max={90}
+                    fallbackValue={0}
+                    suffix="%"
                     value={theme.backgroundOverlayOpacity ?? 0}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       onChangeTheme({
-                        backgroundOverlayOpacity: Math.max(
-                          0,
-                          Math.min(90, Number(e.target.value) || 0),
-                        ),
+                        backgroundOverlayOpacity: val,
                       })
                     }
+                    aria-label="Opacidade do Overlay (%)"
                     className="h-11 min-h-11 text-xs"
                   />
                 </div>

@@ -1322,7 +1322,7 @@ export function buildDefaultWebPageConfig(proposal: {
             title: "Perguntas Frequentes",
             visible: true,
             order: 9.8,
-            faq_items: resolvedFaqItems,
+            faqItems: resolvedFaqItems,
           },
         ]
       : []),

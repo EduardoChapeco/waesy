@@ -10,7 +10,6 @@
     "src/components/admin/builder/builder-pages-panel.tsx": "superfície de plugin do builder carregada por composição",
     "src/components/admin/working-hours-editor.tsx": "editor reutilizável de configurações administrativas",
     "src/components/builder/GiftCardCommerceBlocks.tsx": "blocos de comercio e vale-presente integrados ao builder",
-    "src/components/classifieds/ad-details.tsx": "superfície de detalhe carregada por dados de classificados",
     "src/components/classifieds/classified-basic-info-section.tsx": "seção modular reutilizável do formulário de criação de classificados",
     "src/components/classifieds/classified-editor-navigation.tsx": "barra de navegação modular do editor de classificados",
     "src/components/classifieds/classified-location-section.tsx": "seção modular de geolocalização do editor de classificados",

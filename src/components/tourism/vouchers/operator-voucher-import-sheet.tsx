@@ -3,6 +3,7 @@ import { UploadCloud, FileText, Plane, Building2, Car, ShieldCheck, Users, Check
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -70,12 +71,18 @@ export function OperatorVoucherImportSheet({
   }, [open]);
 
   const settlementPreview = useMemo(() => {
-    const gross = parsedData?.financial_details?.total_amount_cents || 0;
+    const fin = (parsedData?.financial_details || {}) as Record<string, any>;
+    const gross = Number(fin.total_amount_cents || 0);
+    const taxes = Number(fin.taxes_cents || 0) + Number(fin.fees_cents || 0);
+    const rav = Number(fin.agency_service_fee_cents || 0);
+    const opNet = Number(fin.operator_net_cents || 0);
+    const commPct = fin.agency_commission_pct != null ? Number(fin.agency_commission_pct) : null;
     const suggestedComm =
-      parsedData?.financial_details?.suggested_commission_cents ??
-      (parsedData?.financial_details?.operator_net_cents
-        ? Math.max(0, gross - parsedData.financial_details.operator_net_cents)
-        : Math.round(gross * 0.1));
+      opNet > 0
+        ? Math.max(0, gross - taxes - opNet) + rav
+        : commPct !== null
+          ? Math.round((Math.max(0, gross - taxes) * commPct) / 100) + rav
+          : (fin.suggested_commission_cents ?? Math.round(gross * 0.1) + rav);
     return computeOperatorSettlement({
       grossSaleCents: gross,
       agencyRevenueCents: suggestedComm,
@@ -2012,6 +2019,102 @@ export function OperatorVoucherImportSheet({
                     )}
                   </div>
 
+                  {/* Precificação & Comissão Editável (Override de Campanha / Net / RAV) */}
+                  <div className="p-4 rounded-lg bg-card border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        Precificação & Comissão da Agência (Editável p/ Campanha ou Net)
+                      </span>
+                      <span className="text-2xs font-mono text-muted-foreground">
+                        Receita Agência Estimada: <strong className="text-foreground">{formatMoney(settlementPreview.agencyRevenueCents)}</strong>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Regime Tarifário
+                        </label>
+                        <select
+                          value={(parsedData.financial_details as any)?.fare_pricing_mode || "gross"}
+                          onChange={(e) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                fare_pricing_mode: e.target.value,
+                              } as any,
+                            })
+                          }
+                          className="w-full h-11 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                        >
+                          <option value="gross">Gross (Comissão %)</option>
+                          <option value="net">Net + Markup</option>
+                          <option value="gross_plus_over">Gross + Over / RAV</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Comissão Agência (%)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          value={(parsedData.financial_details as any)?.agency_commission_pct ?? ""}
+                          placeholder="Padrão fornecedor"
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                agency_commission_pct: raw === "" ? undefined : Math.max(0, Math.min(100, Number(raw) || 0)),
+                              } as any,
+                            });
+                          }}
+                          className="h-11 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Custo Net Operador (R$)
+                        </label>
+                        <CurrencyField
+                          value={Number(parsedData.financial_details?.operator_net_cents || 0)}
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                operator_net_cents: cents ?? 0,
+                              },
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Taxa Serviço / RAV (R$)
+                        </label>
+                        <CurrencyField
+                          value={Number((parsedData.financial_details as any)?.agency_service_fee_cents || 0)}
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                agency_service_fee_cents: cents ?? 0,
+                              } as any,
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Rateio por Pagador / Casal / Pax & Conta Pré-Configurada */}
                   <div className="p-4 rounded-lg bg-card border border-border space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2136,20 +2239,18 @@ export function OperatorVoucherImportSheet({
                             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
                               <div>
                                 <label className="text-xs font-bold text-muted-foreground block mb-1">Valor (R$):</label>
-                                <Input
-                                  type="number"
-                                  step="0.01"
-                                  value={split.amount_cents ? (split.amount_cents / 100).toFixed(2) : ""}
-                                  onChange={(e) => {
-                                    const val = Math.round((parseFloat(e.target.value) || 0) * 100);
+                                <CurrencyField
+                                  compact
+                                  value={split.amount_cents ?? 0}
+                                  onChange={(cents) => {
                                     const next = [...(parsedData.financial_details?.payment_splits || [])];
-                                    next[sIdx] = { ...next[sIdx], amount_cents: val };
+                                    next[sIdx] = { ...next[sIdx], amount_cents: cents ?? 0 };
                                     setParsedData({
                                       ...parsedData,
                                       financial_details: { ...parsedData.financial_details, payment_splits: next },
                                     });
                                   }}
-                                  className="text-xs h-9 font-mono"
+                                  className="text-xs h-9"
                                 />
                               </div>
                               <div>

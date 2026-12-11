@@ -63,7 +63,7 @@ export function VerticalLandingHero({ landing, subsystem }: VerticalLandingHeroP
             {landing.metrics_items.map((metric, idx) => (
               <div key={idx} className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">{metric.label}</p>
-                <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-foreground">
+                <p className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                   {metric.value}
                 </p>
                 {metric.detail && <p className="text-xs text-muted-foreground">{metric.detail}</p>}

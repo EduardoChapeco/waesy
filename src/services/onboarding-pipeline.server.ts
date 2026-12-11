@@ -669,6 +669,9 @@ export interface DeterministicExtractedFacts {
   address?: string;
   city?: string;
   state?: string;
+  pixKey?: string;
+  paymentMethods?: string[];
+  workingHours?: string;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;
@@ -815,6 +818,34 @@ export function extractDeterministicFactsFromHtml(
   }
   if (detectedFonts[0]) facts.fontHeading = detectedFonts[0];
   if (detectedFonts[1] || detectedFonts[0]) facts.fontBody = detectedFonts[1] || detectedFonts[0];
+
+  // 8. Chave Pix, Formas de Pagamento e Horário de Atendimento (EARS-A04)
+  const textOnly = `${rawHtml ? rawHtml.replace(/<[^>]+>/g, " ") : ""} ${scrapedMarkdown || ""}`.replace(/\s+/g, " ").trim();
+  const pixMatch = textOnly.match(
+    /(?:chave\s*pix|pix\s*:)\s*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|\(?\d{2}\)?\s*9?\d{4}-?\d{4}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
+  );
+  if (pixMatch?.[1]) {
+    facts.pixKey = pixMatch[1].trim();
+  }
+
+  const detectedMethods: string[] = [];
+  if (/\bpix\b/i.test(textOnly)) detectedMethods.push("pix");
+  if (/\b(?:cart[ãa]o\s+de\s+cr[ée]dito|cr[ée]dito|visa|mastercard|elo|parcela(?:mos|mento))\b/i.test(textOnly)) {
+    detectedMethods.push("credit_card");
+  }
+  if (/\b(?:cart[ãa]o\s+de\s+d[ée]bito|d[ée]bito)\b/i.test(textOnly)) detectedMethods.push("debit_card");
+  if (/\b(?:boleto|carn[êe])\b/i.test(textOnly)) detectedMethods.push("boleto");
+  if (/\b(?:dinheiro|esp[ée]cie)\b/i.test(textOnly)) detectedMethods.push("cash");
+  if (detectedMethods.length > 0) {
+    facts.paymentMethods = Array.from(new Set(detectedMethods));
+  }
+
+  const hoursMatch = textOnly.match(
+    /(?:hor[áa]rio\s*(?:de\s*atendimento|de\s*funcionamento)?\s*:?\s*)((?:seg(?:unda)?|ter[çc]a|qua(?:rta)?|qui(?:nta)?|sex(?:ta)?|s[áa]b(?:ado)?|dom(?:ingo)?|\d{1,2}h\d{0,2})[^.\n]{4,70})/i
+  );
+  if (hoursMatch?.[1]) {
+    facts.workingHours = hoursMatch[1].trim().slice(0, 120);
+  }
 
   return facts;
 }
@@ -1077,6 +1108,53 @@ export async function captureWebEvidence(
       }
     } catch (fetchErr: any) {
       console.warn("[OnboardingPipeline] Fetch nativo falhou:", fetchErr?.message);
+    }
+  }
+
+  // B2. Steel.dev /v1/scrape (Navegador Headless Real para Instagram e SPAs quando texto veio vazio/curto)
+  if (!scrapedMarkdown || scrapedMarkdown.length < 200) {
+    const steelKey = await getNextActiveKey("steel").catch(() => null);
+    if (steelKey?.rawKey) {
+      try {
+        const steelScrapeRes = await fetch("https://api.steel.dev/v1/scrape", {
+          method: "POST",
+          headers: {
+            "Steel-Api-Key": steelKey.rawKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            url: targetUrl,
+            format: ["markdown", "html"],
+            screenshot: true,
+          }),
+          signal: AbortSignal.timeout(20000),
+        });
+        if (steelScrapeRes.ok) {
+          const sJson = await steelScrapeRes.json().catch(() => null);
+          const sContent = sJson?.content || sJson?.data || sJson || {};
+          const sMarkdown = String(sContent.markdown || "").trim();
+          const sHtml = String(sContent.html || "").trim();
+          if (sMarkdown.length > scrapedMarkdown.length) {
+            scrapedMarkdown = sMarkdown.slice(0, 10000);
+          }
+          if (sHtml.length > rawHtml.length) {
+            rawHtml = sHtml;
+            const titleMatch = sHtml.match(/<title[^>]*>([^<]+)<\/title>/i);
+            if (titleMatch?.[1]) pageTitle = titleMatch[1].trim();
+            const descMatch =
+              sHtml.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i) ||
+              sHtml.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
+            if (descMatch?.[1]) metaDescription = descMatch[1].trim();
+          }
+          const rawShot = sJson?.screenshot?.url || sJson?.screenshot || sContent?.screenshot || null;
+          if (!screenshotUrl && typeof rawShot === "string" && rawShot) {
+            screenshotUrl = rawShot;
+          }
+          extractionProvider = "steel";
+        }
+      } catch (steelScrapeErr: any) {
+        console.warn("[OnboardingPipeline] Steel /v1/scrape falhou:", steelScrapeErr?.message);
+      }
     }
   }
 
@@ -2197,6 +2275,7 @@ export async function persistOnboardingResults(
   const updatedSettings = {
     ...existingSettings,
     bio: consolidated.bio || existingSettings.bio || "",
+    tagline: consolidated.tagline || existingSettings.tagline || "",
     website: sourceUrl || existingSettings.website || null,
     contact_whatsapp: consolidated.contact.whatsapp || existingSettings.contact_whatsapp || null,
     brand_voice: consolidated.brand_dna.tone_of_voice,
@@ -2229,6 +2308,8 @@ export async function persistOnboardingResults(
         state: consolidated.contact.state || null,
         address: consolidated.contact.address || null,
         phone: consolidated.contact.phone || consolidated.contact.whatsapp || null,
+        logo_url: resolvedLogo || undefined,
+        cover_url: resolvedCover || undefined,
         settings: updatedSettings,
         updated_at: now,
       })
@@ -2539,6 +2620,28 @@ export async function persistOnboardingResults(
     }
   } catch (sqErr) {
     console.warn("[onboarding-pipeline] Aviso ao sincronizar rascunhos dos squads:", sqErr);
+  }
+
+  // H. Provisionamento idempotente do App Próprio (/app/:slug) com BrandKit e Nicho
+  try {
+    const { data: storeInfo } = await supabase
+      .from("stores")
+      .select("name, slug, category, primary_niche_id")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (storeInfo?.slug) {
+      const { provisionDefaultBrandedAppForStore } = await import("./branded-app.functions");
+      await provisionDefaultBrandedAppForStore({
+        storeId,
+        storeName: storeInfo.name || consolidated.company_name,
+        storeSlug: storeInfo.slug,
+        nicheOrCategory: storeInfo.primary_niche_id || storeInfo.category || consolidated.category,
+        logoUrl: resolvedLogo,
+        bannerUrl: resolvedCover,
+      });
+    }
+  } catch (pwaErr) {
+    console.warn("[onboarding-pipeline] Aviso ao sincronizar App Próprio:", pwaErr);
   }
 
   return { createdProductsCount };

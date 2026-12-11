@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -1832,13 +1833,14 @@ function WorkspaceHotelsPage() {
                   onChange={(e) => setFormData({ ...formData, max_installments: parseInt(e.target.value, 10) || 1 })}
                   className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
                 />
-                <Input
-                  type="number"
+                <NumericField
                   min={1}
                   max={24}
+                  fallbackValue={1}
                   value={formData.max_installments}
-                  onChange={(e) => setFormData({ ...formData, max_installments: Math.min(24, Math.max(1, parseInt(e.target.value, 10) || 1)) })}
-                  className="w-16 h-9 text-center font-mono text-xs rounded-lg bg-background"
+                  onChange={(val) => setFormData({ ...formData, max_installments: val })}
+                  aria-label="Parcelamento máximo"
+                  className="w-16 h-11 min-h-11 text-center font-mono text-xs rounded-lg bg-background"
                 />
               </div>
             </div>

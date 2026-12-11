@@ -345,37 +345,25 @@ function WorkspaceViabilityAuthorizedView({
       estimatedRentBrlInput: (st.estimated_rent_cents / 100).toFixed(0),
       operatingModel: st.operating_model || "hibrido",
       serviceFacilities: Array.isArray(st.service_facilities) ? st.service_facilities : [],
-      payrollBrlInput: st.financial_viability?.payrollCents
-        ? String(Math.round(st.financial_viability.payrollCents / 100))
+      payrollBrlInput: st.financial_viability?.payrollCentsUsed
+        ? String(Math.round(st.financial_viability.payrollCentsUsed / 100))
         : "",
       cmvPctInput:
-        st.financial_viability?.cmvCents && st.financial_viability?.projectedRevenueCents > 0
-          ? String(
-              Math.round(
-                (st.financial_viability.cmvCents / st.financial_viability.projectedRevenueCents) *
-                  100,
-              ),
-            )
+        typeof st.financial_viability?.cmvPctUsed === "number"
+          ? String(Math.round(st.financial_viability.cmvPctUsed * 100))
           : "",
-      capexBrlInput: st.financial_viability?.capexCents
-        ? String(Math.round(st.financial_viability.capexCents / 100))
+      capexBrlInput: st.financial_viability?.capexCentsUsed
+        ? String(Math.round(st.financial_viability.capexCentsUsed / 100))
         : "",
-      otherFixedBrlInput: st.financial_viability?.otherFixedCents
-        ? String(Math.round(st.financial_viability.otherFixedCents / 100))
+      otherFixedBrlInput: st.financial_viability?.otherFixedCentsUsed
+        ? String(Math.round(st.financial_viability.otherFixedCentsUsed / 100))
         : "",
       taxAndFeesPctInput:
-        st.financial_viability?.taxAndFeesCents &&
-        st.financial_viability?.projectedRevenueCents > 0
-          ? String(
-              Math.round(
-                (st.financial_viability.taxAndFeesCents /
-                  st.financial_viability.projectedRevenueCents) *
-                  100,
-              ),
-            )
+        typeof st.financial_viability?.taxAndFeesPctUsed === "number"
+          ? String(Math.round(st.financial_viability.taxAndFeesPctUsed * 100))
           : "",
-      cacBrlInput: st.financial_viability?.cacCents
-        ? String(Math.round(st.financial_viability.cacCents / 100))
+      cacBrlInput: st.financial_viability?.cacCentsUsed
+        ? String(Math.round(st.financial_viability.cacCentsUsed / 100))
         : "",
     });
     setPromptText("");

@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { CANONICAL_CITIES } from "@/lib/constants/cities";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -2316,16 +2317,16 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-2">
                     <Label className="text-xs font-bold text-foreground">Limite de Itens</Label>
-                    <Input
-                      type="number"
+                    <NumericField
                       min={1}
                       max={50}
+                      fallbackValue={12}
                       value={binding.limit || 12}
-                      onChange={(e) => {
-                        const val = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 12));
+                      onChange={(val) => {
                         onUpdateBinding({ ...binding, limit: val });
                         if ("maxItems" in config) onUpdateConfig({ maxItems: val });
                       }}
+                      aria-label="Limite de Itens"
                       className="h-11 min-h-11 text-xs rounded-xl font-bold"
                     />
                   </div>

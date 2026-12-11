@@ -46,6 +46,7 @@ export interface LiveCompanyPreviewProps {
     heading?: string;
     body?: string;
   };
+  moodboardStyle?: string;
   appTemplateId: BrandedAppTemplateId;
   extractedProducts: Array<{
     name: string;
@@ -75,6 +76,7 @@ export function LiveCompanyPreview({
   bannerUrl,
   brandColors,
   brandTypography,
+  moodboardStyle,
   appTemplateId,
   extractedProducts,
   isExtractingAi = false,
@@ -195,7 +197,14 @@ export function LiveCompanyPreview({
                 transformOrigin: "top center",
                 ...fontStyle,
               }}
-              className="rounded-3xl border border-border bg-background overflow-hidden shrink-0"
+              className={cn(
+                "border border-border bg-background overflow-hidden shrink-0",
+                moodboardStyle === "minimalista" || moodboardStyle === "tecnologico"
+                  ? "rounded-2xl"
+                  : moodboardStyle === "editorial"
+                    ? "rounded-xl"
+                    : "rounded-3xl",
+              )}
             >
               <div className="px-4 py-3 bg-muted/50 border-b border-border/60 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -368,7 +377,14 @@ export function LiveCompanyPreview({
                 transformOrigin: "top center",
                 ...fontStyle,
               }}
-              className="rounded-3xl border border-border bg-background overflow-hidden shrink-0"
+              className={cn(
+                "border border-border bg-background overflow-hidden shrink-0",
+                moodboardStyle === "minimalista" || moodboardStyle === "tecnologico"
+                  ? "rounded-2xl"
+                  : moodboardStyle === "editorial"
+                    ? "rounded-xl"
+                    : "rounded-3xl",
+              )}
             >
               <div className="px-4 py-3 bg-muted/50 border-b border-border/60 flex items-center justify-between gap-2">
                 <span className="text-xs font-mono text-muted-foreground truncate">

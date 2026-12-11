@@ -549,6 +549,7 @@ export function resolveStorePlanDefinition(store: StoreGovernanceSubject | null 
 
 export interface ResolvedStoreCapabilities {
   exempt: boolean;
+  hasExplicitVerticalPlan: boolean;
   primaryNicheId: UnifiedNicheId;
   enabledNiches: UnifiedNicheId[];
   verticalSku: VerticalPlanSkuId;
@@ -579,6 +580,8 @@ export function resolveStoreWorkspaceCapabilities(
 
   const plan = resolveStorePlanDefinition(store);
   const rawSku = (store?.vertical_sku || store?.settings?.vertical_sku || "") as VerticalPlanSkuId;
+  const hasExplicitVerticalPlan =
+    Boolean(rawSku && VERTICAL_PLAN_CATALOG[rawSku]) || exempt || plan.tier === "enterprise";
   const verticalPlan =
     (rawSku && VERTICAL_PLAN_CATALOG[rawSku]) ||
     (exempt || plan.tier === "enterprise"
@@ -675,6 +678,7 @@ export function resolveStoreWorkspaceCapabilities(
 
   return {
     exempt,
+    hasExplicitVerticalPlan,
     primaryNicheId,
     enabledNiches: Array.from(enabledNichesSet),
     verticalSku: verticalPlan.sku,
@@ -818,6 +822,28 @@ export function checkStoreCatalogQuota(
 /**
  * Calcula o valor mensal consolidado do plano base ou SKU vertical somado aos add-ons extras.
  */
+export function calculateStorePlanChargeCents(
+  tier: StorePlanTier,
+  billingCycle: "monthly" | "annual",
+): number {
+  const def = STORE_PLANS[tier] || STORE_PLANS.free;
+  if (def.monthlyPriceCents <= 0) return 0;
+  return billingCycle === "annual"
+    ? Math.round(def.monthlyPriceCents * 12 * 0.85)
+    : def.monthlyPriceCents;
+}
+
+export function calculateVerticalPlanChargeCents(
+  sku: VerticalPlanSkuId,
+  billingCycle: "monthly" | "annual",
+): number {
+  const def = VERTICAL_PLAN_CATALOG[sku];
+  if (!def) return 0;
+  return billingCycle === "annual"
+    ? def.annualPriceCents || Math.round(def.monthlyPriceCents * 12 * 0.8)
+    : def.monthlyPriceCents;
+}
+
 export function calculateStoreMonthlyPlanTotalCents(store: StoreGovernanceSubject | null | undefined): number {
   const plan = resolveStorePlanDefinition(store);
   const rawSku = (store?.vertical_sku || store?.settings?.vertical_sku || "") as VerticalPlanSkuId;

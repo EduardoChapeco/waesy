@@ -41,6 +41,8 @@ import {
   Ticket,
   ShieldCheck,
   Car,
+  BadgeDollarSign,
+  Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -118,6 +120,7 @@ import { listTravelSuppliers, getTravelCommercialPolicyFn } from "@/services/tra
 import { ProposalInternalPricingPanel } from "@/components/tourism/studio/ProposalInternalPricingPanel";
 import {
   calculateInternalProposalPricing,
+  distributeOverAndDiscountsToItems,
   type ProposalInternalPricingBreakdown,
 } from "@/lib/travel-pricing";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
@@ -271,7 +274,8 @@ export function UnifiedProposalWorkspace({
     | "carros"
     | "roteiro"
     | "opcoes"
-    | "pagamento";
+    | "pagamento"
+    | "precificacao";
   const WIZARD_STEP_ORDER: WorkspaceStepTab[] = [
     "destino",
     "aereo",
@@ -286,6 +290,7 @@ export function UnifiedProposalWorkspace({
     "roteiro",
     "opcoes",
     "pagamento",
+    "precificacao",
   ];
   const [stepTab, setStepTab] = useState<WorkspaceStepTab>("destino");
   const [enabledServiceTabs, setEnabledServiceTabs] = useState<WorkspaceStepTab[]>([
@@ -1307,6 +1312,40 @@ export function UnifiedProposalWorkspace({
     feesCents,
     commercialPolicy,
     isManagerOrOwner,
+  ]);
+
+  const effectiveClientTotalCents = internalPricing
+    ? internalPricing.final_selling_price_cents
+    : effectiveGrandTotalCents;
+
+  const dilutedClientItems = useMemo(() => {
+    const flightsBase = proposalFlights.reduce((acc, f: any) => acc + Number(f?.price_cents || 0), 0);
+    const hotelsBase = proposalHotels.reduce((acc, h: any) => acc + Number(h?.price_cents || 0), 0);
+    const groundBase = extraGroundChargedCents;
+    const taxesTotal = resolvedInternalPricing.taxes_and_fees_cents || taxesCents + feesCents;
+    const itemsSum = flightsBase + hotelsBase + groundBase;
+    const fallbackHotels =
+      itemsSum <= 0 ? Math.max(0, effectiveGrandTotalCents - taxesTotal) : hotelsBase;
+
+    return distributeOverAndDiscountsToItems({
+      flightsCents: flightsBase,
+      hotelsCents: fallbackHotels,
+      groundCents: groundBase,
+      taxesCents: taxesTotal,
+      overCents: resolvedInternalPricing.agency_markup_over_cents || 0,
+      serviceFeeCents: resolvedInternalPricing.agency_service_fee_cents || 0,
+      totalDiscountCents: resolvedInternalPricing.total_discount_cents || 0,
+      target: resolvedInternalPricing.over_dilution_target ?? "proportional",
+      showItemizedPrices: Boolean(resolvedInternalPricing.show_itemized_prices_to_client),
+    });
+  }, [
+    proposalFlights,
+    proposalHotels,
+    extraGroundChargedCents,
+    resolvedInternalPricing,
+    taxesCents,
+    feesCents,
+    effectiveGrandTotalCents,
   ]);
 
   const handleGenerateWorkspaceItinerary = async () => {
@@ -2639,10 +2678,21 @@ export function UnifiedProposalWorkspace({
               ? { payment_options: (lastOcrExtraction as any).payment_options }
               : {}),
             discount_cents: resolvedInternalPricing.total_discount_cents || 0,
-            total_price_cents: effectiveGrandTotalCents,
-            total_cents: effectiveGrandTotalCents,
+            total_price_cents: effectiveClientTotalCents,
+            total_cents: effectiveClientTotalCents,
             custom_fields: {
               internal_pricing: resolvedInternalPricing,
+              show_itemized_prices_to_client: dilutedClientItems.show_itemized_prices
+                ? "true"
+                : "false",
+              diluted_client_items_json: dilutedClientItems.show_itemized_prices
+                ? JSON.stringify({
+                    flights_cents: dilutedClientItems.flights_cents,
+                    hotels_cents: dilutedClientItems.hotels_cents,
+                    ground_cents: dilutedClientItems.ground_cents,
+                    taxes_cents: dilutedClientItems.taxes_cents,
+                  })
+                : null,
               hide_regulatory_notices: !showRegulatoryNotices,
               regulatory_overrides: regulatoryOverrides,
               regulatory_custom_note: regulatoryCustomNote.trim() || null,
@@ -2651,7 +2701,7 @@ export function UnifiedProposalWorkspace({
               {
                 installments_count: 1,
                 installment_value_cents: Math.round(
-                  calculation.grandTotalCents * (1 - activeCampaign.pixCashDiscountPct / 100),
+                  effectiveClientTotalCents * (1 - activeCampaign.pixCashDiscountPct / 100),
                 ),
                 method: "pix",
                 has_interest: false,
@@ -3066,6 +3116,7 @@ export function UnifiedProposalWorkspace({
                   { id: "roteiro" as WorkspaceStepTab, label: "Roteiro", icon: Calendar, count: proposalItinerary.length },
                   { id: "opcoes" as WorkspaceStepTab, label: "Inclusões", icon: Tag, count: selectedInclusions.length, always: true },
                   { id: "pagamento" as WorkspaceStepTab, label: "Valores & Políticas", icon: CreditCard, count: 0, always: true },
+                  { id: "precificacao" as WorkspaceStepTab, label: "Precificação & Comissão", icon: BadgeDollarSign, count: 0, always: true },
                 ]
                   .filter(
                     (tab) =>
@@ -6285,61 +6336,28 @@ export function UnifiedProposalWorkspace({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label className="text-xs font-medium text-foreground">Comissão da Agência (%)</Label>
-                      <Badge variant="outline" className="text-2xs font-mono">
-                        {isManagerOrOwner ? "Editável (Gestor)" : "Somente Leitura (Agente)"}
-                      </Badge>
+                  <div className="p-3 rounded-lg bg-muted/30 border border-border/60 flex items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                        <Settings className="size-3.5 text-primary shrink-0" />
+                        <span>Precificação, Markup & Comissão</span>
+                      </div>
+                      <p className="text-2xs text-muted-foreground">
+                        Modo {resolvedInternalPricing.fare_pricing_mode.toUpperCase()} · Final:{" "}
+                        <strong className="text-foreground font-mono">
+                          {formatMoney(effectiveClientTotalCents)}
+                        </strong>
+                      </p>
                     </div>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={0.5}
-                      disabled={!isManagerOrOwner}
-                      readOnly={!isManagerOrOwner}
-                      value={agencyCommissionPct}
-                      onChange={(e) => {
-                        if (!isManagerOrOwner) return;
-                        setAgencyCommissionPct(Math.max(0, Math.min(100, Number(e.target.value))));
-                      }}
-                      title={
-                        isManagerOrOwner
-                          ? "Altere o percentual de comissão da agência para esta proposta"
-                          : "Apenas gestores/proprietários podem alterar a taxa de comissão da agência"
-                      }
-                      className="h-11 min-h-11 rounded-lg text-xs font-mono font-bold disabled:opacity-80 disabled:cursor-not-allowed"
-                    />
-                    <div className="flex items-center justify-between text-2xs text-muted-foreground font-mono">
-                      <span>Repasse Fornecedor: {Math.max(0, 100 - agencyCommissionPct)}%</span>
-                      {myActiveTier && (() => {
-                        const previewBreakdown = calculateTravelSaleCommissionBreakdown({
-                          grossSaleCents: calculation.grandTotalCents,
-                          taxesAndFeesCents: 0,
-                          baseCommissionPct: agencyCommissionPct,
-                          cumulativeMonthlyGoalVolumeCents:
-                            myCommissionSummary?.summary?.totalGrossCents || 0,
-                          agentProfile: {
-                            agentId: myCommissionSummary?.agent?.profileId || "me",
-                            agentName: myCommissionSummary?.agent?.name || "Consultor",
-                            goalEvaluationBasis: "gross_sale",
-                            commissionCalculationBasis: "net_sale_plus_over",
-                            baseCommissionPct: myActiveTier.basePct,
-                            defaultOverCommissionPct: myActiveTier.overPct,
-                            tiers: [],
-                            payoutMode: "off_payroll_award",
-                            releaseTrigger: "no_recebimento_operadora",
-                          },
-                        });
-                        return (
-                          <span>
-                            Premiação Estimada ({previewBreakdown.appliedCommissionPct}% s/ Líq.):{" "}
-                            {formatMoney(previewBreakdown.agentCommissionTotalCents)}
-                          </span>
-                        );
-                      })()}
-                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setStepTab("precificacao")}
+                      className="h-11 shrink-0 text-xs font-semibold"
+                    >
+                      <BadgeDollarSign className="size-4 mr-2" />
+                      <span>Configurar</span>
+                    </Button>
                   </div>
 
                   <div className="space-y-2">
@@ -6352,35 +6370,6 @@ export function UnifiedProposalWorkspace({
                     />
                   </div>
                 </div>
-
-                <ProposalInternalPricingPanel
-                  value={resolvedInternalPricing}
-                  onChange={(next) => {
-                    setInternalPricing(next);
-                    if (isManagerOrOwner && next.embedded_commission_pct !== agencyCommissionPct) {
-                      setAgencyCommissionPct(next.embedded_commission_pct);
-                    }
-                  }}
-                  commercialPolicy={commercialPolicy}
-                  isManagerOrOwner={Boolean(isManagerOrOwner)}
-                  hideAgencyNetFromSeller={Boolean(
-                    (myCommissionSummary?.agent as any)?.hideAgencyNetFromSeller,
-                  )}
-                  onApplyTotalToProposal={(finalCents) => {
-                    if (rooms.length > 0 && finalCents > 0) {
-                      const pax = Math.max(1, calculation.totalAdults);
-                      const perAdult = Math.round(finalCents / pax);
-                      setRooms((prev) =>
-                        prev.map((r, idx) =>
-                          idx === 0
-                            ? { ...r, baseAdultPriceCents: perAdult, baseChildPriceCents: 0, addons: [] }
-                            : r,
-                        ),
-                      );
-                      toast.success("Preço final e descontos sincronizados com a proposta!");
-                    }
-                  }}
-                />
 
                 {/* Personalização de Design, Moeda e Validade */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/30 border border-border/60">
@@ -6568,6 +6557,165 @@ export function UnifiedProposalWorkspace({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* ABA ESPECIAL: PRECIFICAÇÃO, MARKUP, COMISSÃO & DESCONTOS (INTERNA) */}
+            {stepTab === "precificacao" && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/50">
+                  <div className="flex items-center gap-2">
+                    <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <BadgeDollarSign className="size-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-foreground">
+                        Configurações de Precificação & Comissão
+                      </h3>
+                      <p className="text-2xs text-muted-foreground">
+                        Cálculo automático sobre valor líquido antes das taxas, diluição de over e auditoria DRE.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setStepTab("pagamento")}
+                    className="h-11 text-xs font-semibold"
+                  >
+                    <span>Voltar para Valores & Políticas</span>
+                  </Button>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-medium text-foreground">Comissão da Agência (%)</Label>
+                    <Badge variant="outline" className="text-2xs font-mono">
+                      {isManagerOrOwner ? "Editável (Gestor)" : "Somente Leitura (Agente)"}
+                    </Badge>
+                  </div>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    disabled={!isManagerOrOwner}
+                    readOnly={!isManagerOrOwner}
+                    value={agencyCommissionPct}
+                    onChange={(e) => {
+                      if (!isManagerOrOwner) return;
+                      setAgencyCommissionPct(Math.max(0, Math.min(100, Number(e.target.value))));
+                    }}
+                    title={
+                      isManagerOrOwner
+                        ? "Altere o percentual de comissão da agência para esta proposta"
+                        : "Apenas gestores/proprietários podem alterar a taxa de comissão da agência"
+                    }
+                    className="h-11 min-h-11 rounded-lg text-xs font-mono font-bold disabled:opacity-80 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex items-center justify-between text-2xs text-muted-foreground font-mono">
+                    <span>Repasse Fornecedor: {Math.max(0, 100 - agencyCommissionPct)}%</span>
+                    {myActiveTier && (() => {
+                      const previewBreakdown = calculateTravelSaleCommissionBreakdown({
+                        grossSaleCents: effectiveClientTotalCents,
+                        operatorTablePriceCents: resolvedInternalPricing.operator_table_price_cents,
+                        taxesAndFeesCents: resolvedInternalPricing.taxes_and_fees_cents,
+                        baseCommissionPct:
+                          resolvedInternalPricing.fare_pricing_mode === "net"
+                            ? 0
+                            : agencyCommissionPct,
+                        farePricingMode: resolvedInternalPricing.fare_pricing_mode,
+                        supplierNetCents: resolvedInternalPricing.supplier_net_cents,
+                        agencyServiceFeeCents: resolvedInternalPricing.agency_service_fee_cents,
+                        supplierFundedDiscountCents: resolvedInternalPricing.supplier_funded_discount_cents,
+                        agencyFundedDiscountCents: resolvedInternalPricing.agency_funded_discount_cents,
+                        agentFundedDiscountCents: resolvedInternalPricing.agent_funded_discount_cents,
+                        cumulativeMonthlyGoalVolumeCents:
+                          myCommissionSummary?.summary?.totalGrossCents || 0,
+                        agentProfile: {
+                          agentId: myCommissionSummary?.agent?.profileId || "me",
+                          agentName: myCommissionSummary?.agent?.name || "Consultor",
+                          goalEvaluationBasis:
+                            (myCommissionSummary?.agent as any)?.goalEvaluationBasis || "gross_sale",
+                          commissionCalculationBasis:
+                            (myCommissionSummary?.agent as any)?.commissionCalculationBasis ||
+                            "net_sale_plus_over",
+                          baseCommissionPct: myActiveTier.basePct,
+                          defaultOverCommissionPct: myActiveTier.overPct,
+                          tiers: [],
+                          payoutMode:
+                            (myCommissionSummary?.agent as any)?.payoutMode || "off_payroll_award",
+                          releaseTrigger:
+                            (myCommissionSummary?.agent as any)?.releaseTrigger ||
+                            "no_recebimento_operadora",
+                        },
+                      });
+                      return (
+                        <span>
+                          Premiação Estimada ({previewBreakdown.appliedCommissionPct}% s/ Líq.):{" "}
+                          {formatMoney(previewBreakdown.agentCommissionTotalCents)}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                </div>
+
+                <ProposalInternalPricingPanel
+                  value={resolvedInternalPricing}
+                  onChange={(next) => {
+                    setInternalPricing(next);
+                    if (isManagerOrOwner && next.embedded_commission_pct !== agencyCommissionPct) {
+                      setAgencyCommissionPct(next.embedded_commission_pct);
+                    }
+                  }}
+                  commercialPolicy={commercialPolicy}
+                  isManagerOrOwner={Boolean(isManagerOrOwner)}
+                  hideAgencyNetFromSeller={Boolean(
+                    (myCommissionSummary?.agent as any)?.hideAgencyNetFromSeller,
+                  )}
+                  estimatedAgentCommissionCents={
+                    myActiveTier
+                      ? calculateTravelSaleCommissionBreakdown({
+                          grossSaleCents: effectiveClientTotalCents,
+                          operatorTablePriceCents: resolvedInternalPricing.operator_table_price_cents,
+                          taxesAndFeesCents: resolvedInternalPricing.taxes_and_fees_cents,
+                          baseCommissionPct:
+                            resolvedInternalPricing.fare_pricing_mode === "net"
+                              ? 0
+                              : agencyCommissionPct,
+                          farePricingMode: resolvedInternalPricing.fare_pricing_mode,
+                          supplierNetCents: resolvedInternalPricing.supplier_net_cents,
+                          agencyServiceFeeCents: resolvedInternalPricing.agency_service_fee_cents,
+                          supplierFundedDiscountCents: resolvedInternalPricing.supplier_funded_discount_cents,
+                          agencyFundedDiscountCents: resolvedInternalPricing.agency_funded_discount_cents,
+                          agentFundedDiscountCents: resolvedInternalPricing.agent_funded_discount_cents,
+                          cumulativeMonthlyGoalVolumeCents:
+                            myCommissionSummary?.summary?.totalGrossCents || 0,
+                          agentProfile: {
+                            agentId: myCommissionSummary?.agent?.profileId || "me",
+                            agentName: myCommissionSummary?.agent?.name || "Consultor",
+                            goalEvaluationBasis:
+                              (myCommissionSummary?.agent as any)?.goalEvaluationBasis || "gross_sale",
+                            commissionCalculationBasis:
+                              (myCommissionSummary?.agent as any)?.commissionCalculationBasis ||
+                              "net_sale_plus_over",
+                            baseCommissionPct: myActiveTier.basePct,
+                            defaultOverCommissionPct: myActiveTier.overPct,
+                            tiers: [],
+                            payoutMode:
+                              (myCommissionSummary?.agent as any)?.payoutMode || "off_payroll_award",
+                            releaseTrigger:
+                              (myCommissionSummary?.agent as any)?.releaseTrigger ||
+                              "no_recebimento_operadora",
+                          },
+                        }).agentCommissionTotalCents
+                      : undefined
+                  }
+                  onResetToItemsTotal={() => {
+                    setInternalPricing(null);
+                    toast.success("Precificação recalculada automaticamente a partir dos itens!");
+                  }}
+                />
               </div>
             )}
           </div>
@@ -6785,11 +6933,11 @@ export function UnifiedProposalWorkspace({
                         </Badge>
                       )}
                   </span>
-                  <span className="text-xl font-black font-mono text-foreground">{formatMoney(effectiveGrandTotalCents)}</span>
+                  <span className="text-xl font-black font-mono text-foreground">{formatMoney(effectiveClientTotalCents)}</span>
                 </div>
                 <div className="flex items-baseline justify-between text-2xs text-muted-foreground">
                   <span>Por passageiro adulto ({calculation.totalAdults}x)</span>
-                  <span className="font-mono font-semibold">{formatMoney(Math.round(effectiveGrandTotalCents / Math.max(1, calculation.totalAdults)))}</span>
+                  <span className="font-mono font-semibold">{formatMoney(Math.round(effectiveClientTotalCents / Math.max(1, calculation.totalAdults)))}</span>
                 </div>
 
                 {/* Breakdown Financeiro (Taxas / Impostos / Câmbio quando presentes) */}
@@ -6834,7 +6982,7 @@ export function UnifiedProposalWorkspace({
                     {enablePixDiscount && (
                       <div className="flex justify-between font-bold text-foreground">
                         <span>À vista no PIX ({pixDiscountPct}% off)</span>
-                        <span>{formatMoney(Math.round(effectiveGrandTotalCents * (1 - pixDiscountPct / 100)))}</span>
+                        <span>{formatMoney(Math.round(effectiveClientTotalCents * (1 - pixDiscountPct / 100)))}</span>
                       </div>
                     )}
                   </div>

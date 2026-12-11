@@ -16,8 +16,15 @@ import {
   isStoreModuleActive,
   isStorePlanExempt,
   calculateStoreMonthlyPlanTotalCents,
+  calculateStorePlanChargeCents,
+  calculateVerticalPlanChargeCents,
   resolveStoreWorkspaceCapabilities,
 } from "@/lib/architecture/module-plan-governance";
+import {
+  activateStorePlanFromInvoice,
+  buildPlanUpgradeNotes,
+  type PlanUpgradeIntent,
+} from "./plan-activation.server";
 
 const STORE_GOVERNANCE_SELECT =
   "id, name, slug, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings, created_at";
@@ -78,7 +85,7 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
         .eq("store_id", storeId),
       db
         .from("platform_invoices")
-        .select("id, description, amount_cents, status, due_date, paid_at, created_at")
+        .select("id, description, amount_cents, status, due_date, paid_at, created_at, notes")
         .eq("store_id", storeId)
         .order("created_at", { ascending: false })
         .limit(12),
@@ -96,7 +103,7 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
     const modulesStatus = getScopedCommercialModulesForStore(store).map((mod) => {
       const isIncludedInPlan =
         currentPlan.includedModules.includes(mod.id) ||
-        resolved.verticalPlan.includedModules.includes(mod.id);
+        (resolved.hasExplicitVerticalPlan && resolved.verticalPlan.includedModules.includes(mod.id));
       const isSubscribedAsAddon = activeAddons.includes(mod.id);
       const isActive = isStoreModuleActive(store, mod.id);
 
@@ -114,9 +121,9 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
         name: store.name,
         slug: store.slug,
         tier: currentPlan.tier,
-        planName: store.vertical_sku ? resolved.verticalPlan.name : currentPlan.name,
+        planName: resolved.hasExplicitVerticalPlan ? resolved.verticalPlan.name : currentPlan.name,
         isExempt: exempt,
-        verticalSku: resolved.verticalSku,
+        verticalSku: resolved.hasExplicitVerticalPlan ? resolved.verticalSku : null,
         primaryNicheId: resolved.primaryNicheId,
         enabledNiches: resolved.enabledNiches,
         subscriptionStatus: resolved.subscriptionStatus,
@@ -124,7 +131,8 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
         billingCycle: store.billing_cycle || "monthly",
       },
       plan: currentPlan,
-      verticalPlan: resolved.verticalPlan,
+      verticalPlan: resolved.hasExplicitVerticalPlan ? resolved.verticalPlan : null,
+      pendingPlanUpgrade: storeSettings.pending_plan_upgrade || null,
       capabilities: resolved.capabilities,
       usage: {
         staffCount: staffRes.count || 0,
@@ -381,4 +389,260 @@ export const updateStoreVerticalSubscription = createServerFn({ method: "POST" }
       enabledNiches: resolvedNiches,
       subscriptionStatus: nextStatus,
     };
+  });
+
+export const requestStorePlanCheckout = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid(),
+      targetType: z.enum(["tier", "vertical", "addon"]),
+      targetId: z.string().min(2),
+      billingCycle: z.enum(["monthly", "annual"]).default("monthly"),
+      paymentMethod: z.enum(["pix", "credit_card", "boleto"]).default("pix"),
+      cardToken: z.string().optional().nullable(),
+      installments: z.number().int().min(1).max(12).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin"], data.storeId);
+
+    const db = getServerClient();
+    const { data: store, error: storeErr } = await db
+      .from("stores")
+      .select("id, name, email, cnpj, settings, vertical_sku, plan_tier, is_platform_root")
+      .eq("id", data.storeId)
+      .single();
+
+    if (storeErr || !store) {
+      throw new Error("Loja não encontrada.");
+    }
+
+    let intent: PlanUpgradeIntent;
+    let amountCents = 0;
+    let description = "";
+
+    if (data.targetType === "tier") {
+      const tier = data.targetId as StorePlanTier;
+      if (!(tier in STORE_PLANS) || tier === "free") {
+        throw new Error("Plano selecionado inválido para checkout.");
+      }
+      intent = { kind: "tier", targetTier: tier, billingCycle: data.billingCycle };
+      amountCents = calculateStorePlanChargeCents(tier, data.billingCycle);
+      description = `Assinatura Plano ${STORE_PLANS[tier].name} (${data.billingCycle === "annual" ? "Anual" : "Mensal"})`;
+    } else if (data.targetType === "vertical") {
+      const sku = data.targetId as VerticalPlanSkuId;
+      if (!(sku in VERTICAL_PLAN_CATALOG)) {
+        throw new Error("Sistema vertical inválido para checkout.");
+      }
+      intent = { kind: "vertical", verticalSku: sku, billingCycle: data.billingCycle };
+      amountCents = calculateVerticalPlanChargeCents(sku, data.billingCycle);
+      description = `Sistema Vertical ${VERTICAL_PLAN_CATALOG[sku].name} (${data.billingCycle === "annual" ? "Anual" : "Mensal"})`;
+    } else {
+      const moduleId = data.targetId as CommercialModuleId;
+      if (!(moduleId in COMMERCIAL_MODULE_CATALOG)) {
+        throw new Error("Módulo adicional inválido.");
+      }
+      intent = { kind: "addon", moduleId, billingCycle: data.billingCycle };
+      const modDef = COMMERCIAL_MODULE_CATALOG[moduleId];
+      amountCents =
+        data.billingCycle === "annual"
+          ? Math.round(modDef.monthlyPriceCents * 12 * 0.85)
+          : modDef.monthlyPriceCents;
+      description = `Add-on ${modDef.name} (${data.billingCycle === "annual" ? "Anual" : "Mensal"})`;
+    }
+
+    if (amountCents <= 0) {
+      throw new Error("Este item não requer cobrança.");
+    }
+
+    const upgradeNotes = buildPlanUpgradeNotes(intent);
+    const currentSettings =
+      store.settings && typeof store.settings === "object"
+        ? (store.settings as Record<string, any>)
+        : {};
+
+    // Idempotência: reaproveita fatura em aberto com a mesma intenção de upgrade
+    const { data: openInvoices } = await db
+      .from("platform_invoices")
+      .select("id, amount_cents, status, notes")
+      .eq("store_id", data.storeId)
+      .in("status", ["pending", "overdue"])
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    let invoiceId: string | null =
+      (openInvoices || []).find((inv: any) => inv.notes === upgradeNotes)?.id || null;
+
+    if (!invoiceId) {
+      const start = new Date();
+      const end = new Date(start);
+      end.setMonth(end.getMonth() + (data.billingCycle === "annual" ? 12 : 1));
+      const row = buildPlatformInvoiceInsertRow({
+        storeId: data.storeId,
+        periodStart: start.toISOString().slice(0, 10),
+        periodEnd: end.toISOString().slice(0, 10),
+        platformFeeCents: amountCents,
+        description,
+        notes: upgradeNotes,
+      });
+      const { data: inserted, error: invErr } = await db
+        .from("platform_invoices")
+        .insert(row)
+        .select("id")
+        .single();
+      if (invErr || !inserted?.id) {
+        throw new Error("Falha ao registrar fatura de contratação.");
+      }
+      invoiceId = inserted.id;
+    }
+
+    const nextPending = {
+      ...(intent.kind === "tier" ? { target_tier: intent.targetTier } : {}),
+      ...(intent.kind === "vertical" ? { vertical_sku: intent.verticalSku } : {}),
+      ...(intent.kind === "addon" ? { module_id: intent.moduleId } : {}),
+      billing_cycle: data.billingCycle,
+      amount_cents: amountCents,
+      invoice_id: invoiceId,
+      requested_at: new Date().toISOString(),
+    };
+
+    await db
+      .from("stores")
+      .update({
+        settings: {
+          ...currentSettings,
+          pending_plan_upgrade: nextPending,
+        },
+      })
+      .eq("id", data.storeId);
+
+    const payerEmail = (store.email || identity.email || "").trim();
+    if (payerEmail && invoiceId) {
+      try {
+        const { createGatewayPayment } = await import("./payment-gateway.server");
+        const gw = await createGatewayPayment({
+          orderId: invoiceId,
+          amountCents,
+          method: data.paymentMethod,
+          idempotencyKey: `plan_checkout_${invoiceId}_${data.paymentMethod}_${new Date().toISOString().slice(0, 10)}`,
+          payer: {
+            name: store.name || "Empresa Waesy",
+            email: payerEmail,
+            cpf: store.cnpj || undefined,
+          },
+          cardToken: data.cardToken || undefined,
+          installments: data.installments,
+          context: "invoice",
+        });
+
+        if (gw.status === "paid") {
+          await db
+            .from("platform_invoices")
+            .update({
+              status: "paid",
+              paid_at: new Date().toISOString(),
+              notes: `${upgradeNotes} | Pago via ${gw.provider} (${gw.providerRef})`,
+            })
+            .eq("id", invoiceId);
+
+          await activateStorePlanFromInvoice(db, {
+            invoiceId,
+            storeId: data.storeId,
+            notes: upgradeNotes,
+            actorId: identity.id,
+            actorRole: "merchant",
+          });
+        }
+
+        return {
+          success: true,
+          invoiceId,
+          status: gw.status,
+          amountCents,
+          description,
+          pixQrCodeBase64: gw.pix?.qrCodeBase64 || null,
+          pixCopyPaste: gw.pix?.qrCode || null,
+          pixKey: process.env.PLATFORM_PIX_KEY?.trim() || null,
+          beneficiaryName: process.env.PLATFORM_PIX_BENEFICIARY_NAME?.trim() || null,
+          gatewayMessage:
+            gw.status === "paid"
+              ? "Pagamento confirmado! Plano e módulos ativados imediatamente."
+              : "Cobrança gerada. Conclua o pagamento para liberar os recursos.",
+        };
+      } catch (gwErr: any) {
+        const pixKey = process.env.PLATFORM_PIX_KEY?.trim() || null;
+        const beneficiaryName = process.env.PLATFORM_PIX_BENEFICIARY_NAME?.trim() || null;
+        return {
+          success: true,
+          invoiceId,
+          status: "pending" as const,
+          amountCents,
+          description,
+          pixQrCodeBase64: null,
+          pixCopyPaste: null,
+          pixKey,
+          beneficiaryName,
+          gatewayMessage: pixKey
+            ? "Fatura gerada. Pague via chave Pix oficial abaixo e envie o comprovante na Central de Faturas."
+            : gwErr?.message || "Fatura registrada. Conclua o pagamento na Central de Faturas para ativação.",
+        };
+      }
+    }
+
+    return {
+      success: true,
+      invoiceId,
+      status: "pending" as const,
+      amountCents,
+      description,
+      pixQrCodeBase64: null,
+      pixCopyPaste: null,
+      pixKey: process.env.PLATFORM_PIX_KEY?.trim() || null,
+      beneficiaryName: process.env.PLATFORM_PIX_BENEFICIARY_NAME?.trim() || null,
+      gatewayMessage: "Fatura registrada. Conclua o pagamento na Central de Faturas.",
+    };
+  });
+
+export const cancelPendingPlanUpgrade = createServerFn({ method: "POST" })
+  .validator(z.object({ storeId: z.string().uuid() }))
+  .handler(async ({ data: { storeId } }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin"], storeId);
+
+    const db = getServerClient();
+    const { data: store } = await db
+      .from("stores")
+      .select("id, settings")
+      .eq("id", storeId)
+      .single();
+
+    if (!store) throw new Error("Loja não encontrada.");
+    const currentSettings =
+      store.settings && typeof store.settings === "object"
+        ? (store.settings as Record<string, any>)
+        : {};
+    const pendingInvoiceId = currentSettings.pending_plan_upgrade?.invoice_id;
+
+    await db
+      .from("stores")
+      .update({
+        settings: {
+          ...currentSettings,
+          pending_plan_upgrade: null,
+          updated_at: new Date().toISOString(),
+        },
+      })
+      .eq("id", storeId);
+
+    if (pendingInvoiceId) {
+      await db
+        .from("platform_invoices")
+        .update({ status: "cancelled" })
+        .eq("id", pendingInvoiceId)
+        .eq("store_id", storeId)
+        .eq("status", "pending");
+    }
+
+    return { success: true };
   });

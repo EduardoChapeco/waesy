@@ -221,19 +221,22 @@ export function VerticalProductPreview({
   const Icon = active.icon;
 
   return (
-    <div className="rounded-2xl border border-border bg-card overflow-hidden">
-      <div className="px-4 py-3 border-b border-border/60 bg-muted/30 flex items-center justify-between gap-2">
+    <div className="rounded-2xl border border-border/80 bg-card overflow-hidden">
+      <div className="px-4 py-3 border-b border-border/60 bg-muted/35 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="size-2 rounded-full bg-primary shrink-0" />
-          <span className="text-xs font-semibold text-foreground truncate">{brandName}</span>
+          <span className="text-xs font-bold text-foreground truncate">{brandName}</span>
+          <span className="hidden sm:inline-flex items-center rounded-md bg-background border border-border/60 px-2 py-1 text-2xs font-medium text-muted-foreground">
+            Painel ao vivo
+          </span>
         </div>
-        <span className="text-2xs font-mono text-muted-foreground shrink-0">
+        <span className="text-2xs font-semibold text-primary shrink-0">
           {active.metricLabel}: <strong className="text-foreground">{active.metricValue}</strong>
         </span>
       </div>
 
-      <div className="p-3 border-b border-border/50 flex flex-wrap gap-2 bg-background">
-        {pillars.map((pillar) => {
+      <div className="px-4 py-2 border-b border-border/50 flex flex-wrap gap-1 bg-background">
+        {pillars.slice(0, 4).map((pillar) => {
           const selected = pillar.id === active.id;
           return (
             <button
@@ -242,7 +245,7 @@ export function VerticalProductPreview({
               onClick={() => setActiveId(pillar.id)}
               className={`h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 selected
-                  ? "bg-foreground text-background"
+                  ? "bg-primary text-primary-foreground"
                   : "bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted"
               }`}
             >
@@ -252,9 +255,9 @@ export function VerticalProductPreview({
         })}
       </div>
 
-      <div className="p-5 sm:p-6 space-y-4 bg-background">
+      <div className="p-5 sm:p-6 space-y-5 bg-background">
         <div className="flex items-start gap-3">
-          <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="size-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <Icon className="size-5" />
           </div>
           <div className="space-y-1 min-w-0">
@@ -267,9 +270,24 @@ export function VerticalProductPreview({
           </div>
         </div>
 
-        <ul className="space-y-2 pt-2 border-t border-border/50">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {pillars.slice(0, 3).map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl border border-border/60 bg-muted/25 p-3 space-y-1"
+            >
+              <p className="text-3xs font-medium text-muted-foreground truncate">{item.metricLabel}</p>
+              <p className="text-xs sm:text-sm font-bold text-foreground truncate">{item.metricValue}</p>
+            </div>
+          ))}
+        </div>
+
+        <ul className="space-y-2 pt-1">
           {active.highlights.map((hl) => (
-            <li key={hl} className="flex items-center gap-2 text-xs text-foreground">
+            <li
+              key={hl}
+              className="flex items-center gap-2 rounded-xl border border-border/50 bg-muted/20 px-3 py-2 text-xs font-medium text-foreground"
+            >
               <CheckCircle2 className="size-4 text-primary shrink-0" />
               <span>{hl}</span>
             </li>

@@ -82,43 +82,8 @@ export const listUserResumes = createServerFn({ method: "GET" }).handler(
       }));
     }
 
-    // 2. Fallback resiliente: busca perfil civil existente e sintetiza o currículo default
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id, full_name, bio, phone, city, state, website, avatar_url, resume_data")
-      .eq("id", identity.id!)
-      .maybeSingle();
-
-    const resumeData = (profile?.resume_data as ResumeDataDTO) || {};
-
-    const syntheticResume: ResumeItemDTO = {
-      id: "default-resume",
-      profile_id: identity.id!,
-      title: "Currículo Geral",
-      slug: "geral",
-      is_default: true,
-      is_public: false,
-      template_id: (resumeData as any)?.custom_template || "minimal",
-      accent_color: "slate",
-      font_family: "sans",
-      spacing_density: "normal",
-      show_photo: true,
-      data: {
-        headline: (resumeData as any)?.headline || profile?.full_name || "",
-        summary: (resumeData as any)?.summary || profile?.bio || "",
-        experiences: resumeData?.experiences || [],
-        educations: resumeData?.educations || [],
-        certifications: resumeData?.certifications || [],
-        licenses: resumeData?.licenses || [],
-        projects: resumeData?.projects || [],
-        languages: resumeData?.languages || [],
-        skills: resumeData?.skills || [],
-      },
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    return [syntheticResume];
+    // Empty state honesto (B.33): nunca sintetizar currículo fictício em memória
+    return [];
   }
 );
 

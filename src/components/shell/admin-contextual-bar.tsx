@@ -3,11 +3,17 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Shield, Layers, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { openOrCreatePageExperienceDocument } from "@/services/surface-cms.functions";
+import { resolveUnifiedNicheId, UNIFIED_NICHE_SPECS } from "@/lib/niches/niche-ssot";
 import { toast } from "sonner";
 
 interface AdminContextualBarProps {
   userRole?: string | null;
 }
+
+const ssotLabel = (raw: string, fallback: string) => {
+  const id = resolveUnifiedNicheId(raw);
+  return UNIFIED_NICHE_SPECS[id]?.label || fallback;
+};
 
 const ROUTE_NICHE_MAP: Record<string, { id: string; label: string }> = {
   "/": { id: "home", label: "Início (Home)" },
@@ -15,27 +21,27 @@ const ROUTE_NICHE_MAP: Record<string, { id: string; label: string }> = {
   "/noor": { id: "chat_noor", label: "Chat Noor" },
   "/chat": { id: "chat_noor", label: "Chat e Mensagens" },
   "/comunidades": { id: "comunidades", label: "Comunidades" },
-  "/mercado": { id: "mercado", label: "Supermercado e Feira" },
-  "/gastronomia": { id: "gastronomia", label: "Gastronomia e Delivery" },
-  "/farmacia": { id: "farmacia", label: "Farmácia e Saúde" },
+  "/mercado": { id: "mercado", label: ssotLabel("mercado", "Supermercado e Feira") },
+  "/gastronomia": { id: "gastronomia", label: ssotLabel("gastronomia", "Gastronomia e Delivery") },
+  "/farmacia": { id: "farmacia", label: ssotLabel("farmacia", "Farmácia e Saúde") },
   "/bebidas": { id: "bebidas", label: "Bebidas e Adega" },
   "/acougue": { id: "acougue", label: "Açougue e Carnes" },
-  "/moda": { id: "moda", label: "Moda e Vestuário" },
+  "/moda": { id: "moda", label: ssotLabel("moda", "Moda e Vestuário") },
   "/eletronicos": { id: "eletronicos", label: "Eletrônicos e Tech" },
-  "/pet": { id: "pet", label: "Pet Shop" },
-  "/servicos": { id: "servicos", label: "Serviços e Profissionais" },
-  "/imoveis": { id: "imoveis", label: "Imóveis e Locação" },
+  "/pet": { id: "pet", label: ssotLabel("pet", "Pet Shop") },
+  "/servicos": { id: "servicos", label: ssotLabel("servicos", "Serviços e Profissionais") },
+  "/imoveis": { id: "imoveis", label: ssotLabel("imoveis", "Imóveis e Locação") },
   "/construcao": { id: "construcao", label: "Construção e Reforma" },
   "/casa": { id: "casa", label: "Casa e Decoração" },
-  "/beleza": { id: "beleza", label: "Beleza e Estética" },
+  "/beleza": { id: "beleza", label: ssotLabel("beleza", "Beleza e Estética") },
   "/limpeza": { id: "limpeza", label: "Limpeza e Utilidades" },
   "/livros": { id: "livros", label: "Livros e Papelaria" },
   "/feed": { id: "feed", label: "Feed Social" },
   "/noticias": { id: "noticias", label: "Notícias" },
-  "/eventos": { id: "eventos", label: "Eventos" },
+  "/eventos": { id: "eventos", label: ssotLabel("eventos", "Eventos") },
   "/agenda": { id: "agenda", label: "Agenda" },
   "/afiliados": { id: "afiliados", label: "Afiliados" },
-  "/turismo": { id: "turismo", label: "Turismo e Hospedagem" },
+  "/turismo": { id: "turismo", label: ssotLabel("turismo", "Turismo e Hospedagem") },
   "/empregos": { id: "empregos", label: "Empregos" },
   "/classificados": { id: "classificados", label: "Classificados" },
   "/diretorio": { id: "diretorio", label: "Places" },

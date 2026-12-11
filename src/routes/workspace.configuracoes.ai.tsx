@@ -604,7 +604,7 @@ function AIConfigurationPage() {
           />
         ) : (
           <div className="space-y-3">
-            {bindings.map((binding) => {
+            {bindings.map((binding: any) => {
               const draft = editingBinding[binding.capability_key] || {
                 provider: binding.provider,
                 model_name: binding.model_name,

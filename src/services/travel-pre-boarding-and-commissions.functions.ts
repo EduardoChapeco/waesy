@@ -2984,6 +2984,9 @@ export const saveAgencySalesAndCommissionConfigFn = createServerFn({ method: "PO
           baseCommissionPct: Number(r.baseCommissionPct) || undefined,
           overPaymentMethod: r.overPaymentMethod || "operadora_financiado",
           bookingStatus: r.bookingStatus === "arquivada" ? "cancelada" : r.bookingStatus || "confirmada",
+          supplierFundedDiscountCents: Number((r as any).supplierFundedDiscountCents || 0) || undefined,
+          agencyFundedDiscountCents: Number((r as any).agencyFundedDiscountCents || 0) || undefined,
+          agentFundedDiscountCents: Number((r as any).agentFundedDiscountCents || 0) || undefined,
         }).catch(() => {});
       }
     }

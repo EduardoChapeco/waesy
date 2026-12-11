@@ -93,6 +93,8 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
   agentFundedDiscountCents?: number | null;
   pricingSource?: string | null;
   farePricingMode?: string | null;
+  supplierNetCents?: number | null;
+  agencyServiceFeeCents?: number | null;
   embeddedCommissionPct?: number | null;
   embeddedCommissionCents?: number | null;
   commercialPolicyStatus?: string | null;
@@ -165,6 +167,14 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     supplierFundedDiscountCents: params.supplierFundedDiscountCents,
     agencyFundedDiscountCents: params.agencyFundedDiscountCents,
     agentFundedDiscountCents: params.agentFundedDiscountCents,
+    farePricingMode:
+      params.farePricingMode === "net" ||
+      params.farePricingMode === "gross" ||
+      params.farePricingMode === "gross_plus_over"
+        ? params.farePricingMode
+        : null,
+    supplierNetCents: params.supplierNetCents ?? null,
+    agencyServiceFeeCents: params.agencyServiceFeeCents ?? null,
     cumulativeMonthlyGoalVolumeCents: cumulativeVolume,
     agentProfile: resolvedProfile,
   });

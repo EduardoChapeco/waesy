@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Save, ShieldCheck, Sliders, Lock, Store, Smartphone, Monitor, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import {
@@ -13,10 +14,10 @@ import {
 import { saveGlobalPaymentPolicy } from "@/services/store.functions";
 
 const CHANNELS: Array<{ id: PaymentChannel; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "online_store", label: "Vitrine Online", icon: Store },
+  { id: "online_store", label: "Vitrine Online / Checkout", icon: Store },
   { id: "app_pwa", label: "App Oficial", icon: Smartphone },
   { id: "pdv", label: "PDV / Balcão", icon: Monitor },
-  { id: "proposal_crm", label: "Propostas / Vendedores", icon: Briefcase },
+  { id: "proposal_crm", label: "Agendamento, WhatsApp & Propostas", icon: Briefcase },
 ];
 
 const METHOD_LABELS: Record<PaymentMethodCode, string> = {
@@ -193,66 +194,69 @@ export function GlobalPaymentPolicyPanel({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border/40">
                     <div className="space-y-1">
                       <Label className="text-2xs text-muted-foreground">Parcelas Máx.</Label>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={1}
                         max={36}
+                        fallbackValue={1}
                         value={rule.max_installments}
-                        onChange={(e) => {
-                          const maxInst = Math.min(36, Math.max(1, parseInt(e.target.value, 10) || 1));
+                        onChange={(maxInst) => {
                           updateMethod(code, {
                             max_installments: maxInst,
                             interest_free_installments: Math.min(rule.interest_free_installments, maxInst),
                           });
                         }}
+                        aria-label="Parcelas Máximas"
                         className="h-11 text-xs font-mono"
                       />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-2xs text-muted-foreground">Sem Juros Até</Label>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={0}
                         max={rule.max_installments}
+                        fallbackValue={0}
                         value={rule.interest_free_installments}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateMethod(code, {
-                            interest_free_installments: Math.min(
-                              rule.max_installments,
-                              Math.max(0, parseInt(e.target.value, 10) || 0),
-                            ),
+                            interest_free_installments: Math.min(rule.max_installments, val),
                           })
                         }
+                        aria-label="Parcelas sem juros até"
                         className="h-11 text-xs font-mono"
                       />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-2xs text-muted-foreground">Desconto Máx. (%)</Label>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={0}
                         max={50}
                         step={0.5}
+                        allowDecimal
+                        precision={2}
+                        fallbackValue={0}
+                        suffix="%"
                         value={Number((rule.max_discount_bps / 100).toFixed(2))}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateMethod(code, {
-                            max_discount_bps: Math.min(5000, Math.max(0, Math.round((Number(e.target.value) || 0) * 100))),
+                            max_discount_bps: Math.min(5000, Math.max(0, Math.round(val * 100))),
                           })
                         }
+                        aria-label="Desconto Máximo (%)"
                         className="h-11 text-xs font-mono"
                       />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-2xs text-muted-foreground">Parcela Mín. (R$)</Label>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={0}
+                        fallbackValue={0}
                         value={Math.round(rule.min_installment_cents / 100)}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateMethod(code, {
-                            min_installment_cents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)),
+                            min_installment_cents: Math.max(0, Math.round(val * 100)),
                           })
                         }
+                        aria-label="Parcela Mínima (R$)"
                         className="h-11 text-xs font-mono"
                       />
                     </div>
@@ -336,39 +340,42 @@ export function GlobalPaymentPolicyPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-2xs text-muted-foreground">Sinal Padrão (%)</Label>
-              <Input
-                type="number"
+              <NumericField
                 min={5}
                 max={90}
+                fallbackValue={30}
+                suffix="%"
                 value={Math.round(policy.deposit_policy.default_deposit_bps / 100)}
-                onChange={(e) =>
+                onChange={(val) =>
                   setPolicy((prev) => ({
                     ...prev,
                     deposit_policy: {
                       ...prev.deposit_policy,
-                      default_deposit_bps: Math.min(9000, Math.max(500, Math.round((Number(e.target.value) || 10) * 100))),
+                      default_deposit_bps: Math.min(9000, Math.max(500, Math.round(val * 100))),
                     },
                   }))
                 }
+                aria-label="Sinal Padrão (%)"
                 className="h-11 text-xs font-mono"
               />
             </div>
             <div className="space-y-1">
               <Label className="text-2xs text-muted-foreground">Antecedência antes do embarque (dias)</Label>
-              <Input
-                type="number"
+              <NumericField
                 min={0}
                 max={180}
+                fallbackValue={0}
                 value={policy.deposit_policy.default_balance_deadline_days}
-                onChange={(e) =>
+                onChange={(val) =>
                   setPolicy((prev) => ({
                     ...prev,
                     deposit_policy: {
                       ...prev.deposit_policy,
-                      default_balance_deadline_days: Math.min(180, Math.max(0, parseInt(e.target.value, 10) || 0)),
+                      default_balance_deadline_days: Math.min(180, Math.max(0, val)),
                     },
                   }))
                 }
+                aria-label="Antecedência antes do embarque (dias)"
                 className="h-11 text-xs font-mono"
               />
             </div>

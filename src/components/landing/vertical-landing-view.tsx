@@ -27,12 +27,12 @@ export function VerticalLandingView({ landing, subsystem }: VerticalLandingViewP
         brandName={landing.display_name}
       />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-14">
-        <VerticalLandingSections
-          sections={landing.sections || []}
-          defaultSignupHref={signupHref}
-        />
+      <VerticalLandingSections
+        sections={landing.sections || []}
+        defaultSignupHref={signupHref}
+      />
 
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
         <VerticalLandingPlans landing={landing} />
       </div>
 

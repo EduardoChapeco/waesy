@@ -73,23 +73,21 @@ export function ImageCropperDialog({
   const defaultAspect = cropShape === "round" || appLogoMode ? 1 : (initialAspect ?? aspectRatio ?? 4 / 3);
   const [selectedAspect, setSelectedAspect] = useState<number | undefined>(defaultAspect);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(appLogoMode ? 0.9 : 1);
+  const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
-  const [objectFit, setObjectFit] = useState<"contain" | "cover" | "horizontal-cover" | "vertical-cover">(
-    appLogoMode ? "contain" : "cover"
-  );
+  const [objectFit, setObjectFit] = useState<"contain" | "cover" | "horizontal-cover" | "vertical-cover">("cover");
   const [logoBgColor, setLogoBgColor] = useState<string>(initialLogoBgColor || TOKEN_HEX.white);
-  const [logoPaddingPct, setLogoPaddingPct] = useState<number>(appLogoMode ? 0.08 : 0);
+  const [logoPaddingPct, setLogoPaddingPct] = useState<number>(0);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
   React.useEffect(() => {
     if (open) {
       setCrop({ x: 0, y: 0 });
-      setZoom(appLogoMode ? 0.9 : 1);
+      setZoom(1);
       setRotation(0);
-      setObjectFit(appLogoMode ? "contain" : "cover");
-      setLogoPaddingPct(appLogoMode ? 0.08 : 0);
+      setObjectFit("cover");
+      setLogoPaddingPct(0);
       setSelectedAspect(cropShape === "round" || appLogoMode ? 1 : (initialAspect ?? aspectRatio ?? 4 / 3));
     }
   }, [open, initialAspect, aspectRatio, cropShape, appLogoMode]);
@@ -353,7 +351,7 @@ export function ImageCropperDialog({
                     min={0}
                     max={25}
                     step={1}
-                    onValueChange={(vals) => setLogoPaddingPct((vals[0] ?? 8) / 100)}
+                    onValueChange={(vals) => setLogoPaddingPct((vals[0] ?? 0) / 100)}
                     aria-label="Margem de segurança da logo"
                   />
                 </div>

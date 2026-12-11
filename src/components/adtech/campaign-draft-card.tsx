@@ -9,6 +9,7 @@ import { ShieldCheck, Sliders, DollarSign, MapPin, Users, Eye, TrendingUp, Star,
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/money";
@@ -255,16 +256,11 @@ export function CampaignDraftCard({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="text-2xs font-semibold">Orçamento Diário (R$)</Label>
-                  <Input
-                    type="number"
-                    min={0.01}
-                    step={0.01}
-                    value={(dailyBudgetCents / 100).toFixed(2)}
-                    onChange={(e) => {
-                      const value = Number(e.target.value);
-                      setDailyBudgetCents(Number.isFinite(value) ? Math.max(0, Math.round(value * 100)) : 0);
-                    }}
-                    className="h-8 text-xs font-mono rounded-lg"
+                  <CurrencyField
+                    compact
+                    value={dailyBudgetCents}
+                    onChange={(cents) => setDailyBudgetCents(cents ?? 0)}
+                    className="h-8 text-xs rounded-lg"
                   />
                 </div>
                 <div className="space-y-1">

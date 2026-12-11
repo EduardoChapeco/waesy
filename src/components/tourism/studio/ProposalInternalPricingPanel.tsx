@@ -11,10 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { formatMoney } from "@/lib/money";
 import {
   calculateInternalProposalPricing,
+  convertInternalPricingMode,
   DEFAULT_TRAVEL_COMMERCIAL_POLICY,
+  type OverDilutionTarget,
   type ProposalInternalPricingBreakdown,
   type TravelCommercialPolicyConfig,
   type TravelDiscountEntry,
@@ -30,7 +33,8 @@ export interface ProposalInternalPricingPanelProps {
   commercialPolicy?: TravelCommercialPolicyConfig | null;
   isManagerOrOwner?: boolean;
   hideAgencyNetFromSeller?: boolean;
-  onApplyTotalToProposal?: (finalSellingCents: number, totalDiscountCents: number) => void;
+  estimatedAgentCommissionCents?: number;
+  onResetToItemsTotal?: () => void;
 }
 
 const FUNDING_SOURCE_LABELS: Record<TravelDiscountFundingSource, string> = {
@@ -50,19 +54,18 @@ const PRICING_SOURCE_LABELS: Record<TravelPricingSource, string> = {
 };
 
 const FARE_MODE_LABELS: Record<TravelFarePricingMode, string> = {
-  net: "Tarifa Net + Markup Canal",
+  net: "Tarifa Net (Líquida s/ Taxas) + Markup",
   gross: "Tarifa Gross (Comissão Inclusa)",
   gross_plus_over: "Tarifa Gross + Over / Taxa RAV",
 };
 
-function centsToReaisInput(cents: number): string {
-  return (Math.max(0, Math.round(cents || 0)) / 100).toFixed(2);
-}
-
-function parseReaisToCents(raw: string): number {
-  const num = Number(String(raw || "0").replace(",", "."));
-  return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) : 0;
-}
+const OVER_DILUTION_LABELS: Record<OverDilutionTarget, string> = {
+  proportional: "Diluir proporcionalmente em todos os itens",
+  flights: "Diluir no Aéreo",
+  hotels: "Diluir na Hospedagem",
+  ground: "Diluir em Traslados / Passeios",
+  package_total: "Embutir apenas no Total Final (ocultar itens)",
+};
 
 export function ProposalInternalPricingPanel({
   value,
@@ -70,7 +73,8 @@ export function ProposalInternalPricingPanel({
   commercialPolicy,
   isManagerOrOwner = false,
   hideAgencyNetFromSeller = false,
-  onApplyTotalToProposal,
+  estimatedAgentCommissionCents,
+  onResetToItemsTotal,
 }: ProposalInternalPricingPanelProps) {
   const [newDiscountLabel, setNewDiscountLabel] = useState("Desconto Comercial");
   const [newDiscountSource, setNewDiscountSource] =
@@ -95,6 +99,8 @@ export function ProposalInternalPricingPanel({
     embeddedCommissionPct: number;
     agencyMarkupOverPct: number;
     agencyServiceFeeCents: number;
+    overDilutionTarget: OverDilutionTarget;
+    showItemizedPricesToClient: boolean;
     discounts: TravelDiscountEntry[];
     approvedByManagerId: string | null;
     approvedByManagerName: string | null;
@@ -109,6 +115,9 @@ export function ProposalInternalPricingPanel({
       embeddedCommissionPct: patch.embeddedCommissionPct ?? value.embedded_commission_pct,
       agencyMarkupOverPct: patch.agencyMarkupOverPct ?? value.agency_markup_over_pct,
       agencyServiceFeeCents: patch.agencyServiceFeeCents ?? value.agency_service_fee_cents,
+      overDilutionTarget: patch.overDilutionTarget ?? value.over_dilution_target ?? "proportional",
+      showItemizedPricesToClient:
+        patch.showItemizedPricesToClient ?? value.show_itemized_prices_to_client ?? false,
       discounts: patch.discounts ?? value.discounts,
       policy,
       actorRole,
@@ -123,6 +132,16 @@ export function ProposalInternalPricingPanel({
       approvedAt: patch.approvedAt !== undefined ? patch.approvedAt : value.approved_at,
     });
     onChange(next);
+  };
+
+  const handleModeSwitch = (nextMode: TravelFarePricingMode) => {
+    const converted = convertInternalPricingMode({
+      current: value,
+      nextMode,
+      policy,
+      actorRole,
+    });
+    onChange(converted);
   };
 
   const handleAddDiscount = () => {
@@ -233,9 +252,7 @@ export function ProposalInternalPricingPanel({
           <Label className="text-xs text-muted-foreground">Regime de Precificação</Label>
           <select
             value={value.fare_pricing_mode}
-            onChange={(e) =>
-              recompute({ farePricingMode: e.target.value as TravelFarePricingMode })
-            }
+            onChange={(e) => handleModeSwitch(e.target.value as TravelFarePricingMode)}
             className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {Object.entries(FARE_MODE_LABELS).map(([k, label]) => (
@@ -250,44 +267,38 @@ export function ProposalInternalPricingPanel({
       {/* Campos Numéricos Editáveis */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div className="space-y-1">
-          <Label className="text-2xs text-muted-foreground">Tarifa Tabela (R$)</Label>
-          <Input
-            type="number"
-            min={0}
-            step="0.01"
-            value={centsToReaisInput(value.operator_table_price_cents)}
-            onChange={(e) =>
-              recompute({ operatorTablePriceCents: parseReaisToCents(e.target.value) })
-            }
-            className="h-11 text-xs font-mono tabular-nums"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label className="text-2xs text-muted-foreground">Custo Net Fornecedor (R$)</Label>
-          <Input
-            type="number"
-            min={0}
-            step="0.01"
-            value={centsToReaisInput(value.supplier_net_cents)}
-            onChange={(e) =>
-              recompute({ supplierNetCents: parseReaisToCents(e.target.value) })
-            }
-            className="h-11 text-xs font-mono tabular-nums"
+          <Label className="text-2xs text-muted-foreground">
+            {value.fare_pricing_mode === "net"
+              ? "Custo Net Fornecedor (s/ Taxas) (R$)"
+              : "Custo Net Derivado (s/ Taxas) (R$)"}
+          </Label>
+          <CurrencyField
+            value={value.supplier_net_cents}
+            onChange={(cents) => recompute({ supplierNetCents: cents ?? 0 })}
+            className="h-11 text-xs tabular-nums"
           />
         </div>
 
         <div className="space-y-1">
           <Label className="text-2xs text-muted-foreground">Taxas s/ Comissão (R$)</Label>
-          <Input
-            type="number"
-            min={0}
-            step="0.01"
-            value={centsToReaisInput(value.taxes_and_fees_cents)}
-            onChange={(e) =>
-              recompute({ taxesAndFeesCents: parseReaisToCents(e.target.value) })
-            }
-            className="h-11 text-xs font-mono tabular-nums"
+          <CurrencyField
+            value={value.taxes_and_fees_cents}
+            onChange={(cents) => recompute({ taxesAndFeesCents: cents ?? 0 })}
+            className="h-11 text-xs tabular-nums"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-2xs text-muted-foreground">
+            {value.fare_pricing_mode === "net"
+              ? "Tarifa Referência (R$)"
+              : "Tarifa Tabela Operadora (R$)"}
+          </Label>
+          <CurrencyField
+            disabled={value.fare_pricing_mode === "net"}
+            value={value.operator_table_price_cents}
+            onChange={(cents) => recompute({ operatorTablePriceCents: cents ?? 0 })}
+            className="h-11 text-xs tabular-nums"
           />
         </div>
 
@@ -298,6 +309,7 @@ export function ProposalInternalPricingPanel({
             min={0}
             max={100}
             step="0.5"
+            disabled={value.fare_pricing_mode === "net"}
             value={value.embedded_commission_pct}
             onChange={(e) =>
               recompute({
@@ -328,16 +340,51 @@ export function ProposalInternalPricingPanel({
 
         <div className="space-y-1">
           <Label className="text-2xs text-muted-foreground">Taxa Serviço / RAV (R$)</Label>
-          <Input
-            type="number"
-            min={0}
-            step="0.01"
-            value={centsToReaisInput(value.agency_service_fee_cents)}
-            onChange={(e) =>
-              recompute({ agencyServiceFeeCents: parseReaisToCents(e.target.value) })
-            }
-            className="h-11 text-xs font-mono tabular-nums"
+          <CurrencyField
+            value={value.agency_service_fee_cents}
+            onChange={(cents) => recompute({ agencyServiceFeeCents: cents ?? 0 })}
+            className="h-11 text-xs tabular-nums"
           />
+        </div>
+      </div>
+
+      {/* Destino / Diluição do Over & Privacidade do Cliente */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border/60 bg-muted/20 p-3">
+        <div className="space-y-1">
+          <Label className="text-xs text-foreground font-medium">
+            Para onde vai o Over / Markup (Diluição)
+          </Label>
+          <select
+            value={value.over_dilution_target ?? "proportional"}
+            onChange={(e) =>
+              recompute({ overDilutionTarget: e.target.value as OverDilutionTarget })
+            }
+            className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {Object.entries(OVER_DILUTION_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col justify-center gap-1">
+          <label className="flex items-center gap-2 min-h-11 cursor-pointer text-xs font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={Boolean(value.show_itemized_prices_to_client)}
+              disabled={(value.over_dilution_target ?? "proportional") === "package_total"}
+              onChange={(e) =>
+                recompute({ showItemizedPricesToClient: e.target.checked })
+              }
+              className="size-4 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <span>Exibir preço de cada item ao cliente (com over diluído)</span>
+          </label>
+          <span className="text-2xs text-muted-foreground">
+            O cliente vê apenas o preço final (ou itens diluídos). Markup, Net, Over e Comissão nunca são exibidos.
+          </span>
         </div>
       </div>
 
@@ -503,31 +550,34 @@ export function ProposalInternalPricingPanel({
         </div>
         {!hideAgencyNetFromSeller && (
           <div>
-            <span className="text-2xs text-muted-foreground block">Margem Líquida Agência</span>
+            <span className="text-2xs text-muted-foreground block">Margem Líquida Agência (DRE)</span>
             <span className="font-mono font-bold tabular-nums text-foreground">
               {formatMoney(value.net_agency_margin_cents)} ({value.net_agency_margin_pct.toFixed(1)}%)
             </span>
           </div>
         )}
         <div className="flex flex-col justify-between">
-          <span className="text-2xs text-muted-foreground block">Preço Final Calculado</span>
+          <span className="text-2xs text-muted-foreground block">Preço Final ao Cliente (Auto)</span>
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono font-bold tabular-nums text-foreground">
               {formatMoney(value.final_selling_price_cents)}
             </span>
-            {onApplyTotalToProposal && value.final_selling_price_cents > 0 && (
+            {onResetToItemsTotal && (
               <Button
                 type="button"
                 variant="outline"
-                onClick={() =>
-                  onApplyTotalToProposal(value.final_selling_price_cents, value.total_discount_cents)
-                }
+                onClick={onResetToItemsTotal}
                 className="h-11 px-3 text-xs font-semibold"
               >
-                Sincronizar
+                Recalcular dos Itens
               </Button>
             )}
           </div>
+          {estimatedAgentCommissionCents !== undefined && (
+            <span className="text-2xs text-muted-foreground font-mono mt-1">
+              Premiação Vendedor Est.: {formatMoney(estimatedAgentCommissionCents)}
+            </span>
+          )}
         </div>
       </div>
     </div>

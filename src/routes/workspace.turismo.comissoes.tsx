@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { formatMoney } from "@/lib/money";
+import { CurrencyField } from "@/components/ui/currency-field";
 import {
   CANONICAL_TRAVEL_OPERATORS,
   NON_COMMISSIONABLE_FEE_TYPES,
@@ -320,6 +321,10 @@ function TravelSalesFinancialCompositionPage() {
 
   // Bloco 1: Composição da Venda
   const [grossSaleReais, setGrossSaleReais] = useState("");
+  const [operatorTablePriceReais, setOperatorTablePriceReais] = useState("");
+  const [supplierFundedDiscountReais, setSupplierFundedDiscountReais] = useState("0");
+  const [agencyFundedDiscountReais, setAgencyFundedDiscountReais] = useState("0");
+  const [agentFundedDiscountReais, setAgentFundedDiscountReais] = useState("0");
   const [nonCommissionableDirectReais, setNonCommissionableDirectReais] = useState("0");
   const [nonCommissionableFees, setNonCommissionableFees] = useState<NonCommissionableFeeItem[]>([]);
 
@@ -482,6 +487,10 @@ function TravelSalesFinancialCompositionPage() {
     setReturnDate("");
     setBookingStatus("confirmada");
     setGrossSaleReais("");
+    setOperatorTablePriceReais("");
+    setSupplierFundedDiscountReais("0");
+    setAgencyFundedDiscountReais("0");
+    setAgentFundedDiscountReais("0");
     setNonCommissionableDirectReais("0");
     setNonCommissionableFees([]);
     setCommissionMode("percentage");
@@ -519,6 +528,20 @@ function TravelSalesFinancialCompositionPage() {
     setReturnDate(sheet.return_date || "");
     setBookingStatus(sheet.booking_status);
     setGrossSaleReais((sheet.gross_sale_cents / 100).toFixed(2));
+    setOperatorTablePriceReais(
+      Number((sheet as any).operator_table_price_cents || 0) > 0
+        ? (Number((sheet as any).operator_table_price_cents) / 100).toFixed(2)
+        : "",
+    );
+    setSupplierFundedDiscountReais(
+      ((Number(sheet.supplier_funded_discount_cents || 0)) / 100).toFixed(2),
+    );
+    setAgencyFundedDiscountReais(
+      ((Number(sheet.agency_funded_discount_cents || 0)) / 100).toFixed(2),
+    );
+    setAgentFundedDiscountReais(
+      ((Number(sheet.agent_funded_discount_cents || 0)) / 100).toFixed(2),
+    );
     setNonCommissionableDirectReais((sheet.non_commissionable_cents / 100).toFixed(2));
     setNonCommissionableFees(sheet.non_commissionable_fees || []);
     setCommissionMode(sheet.commission_mode);
@@ -650,6 +673,14 @@ function TravelSalesFinancialCompositionPage() {
           return_date: newRecord.return_date,
           booking_status: newRecord.booking_status,
           gross_sale_cents: newRecord.gross_sale_cents,
+          operator_table_price_cents:
+            Math.round((parseFloat(operatorTablePriceReais.replace(",", ".")) || 0) * 100) || undefined,
+          supplier_funded_discount_cents:
+            Math.round((parseFloat(supplierFundedDiscountReais.replace(",", ".")) || 0) * 100),
+          agency_funded_discount_cents:
+            Math.round((parseFloat(agencyFundedDiscountReais.replace(",", ".")) || 0) * 100),
+          agent_funded_discount_cents:
+            Math.round((parseFloat(agentFundedDiscountReais.replace(",", ".")) || 0) * 100),
           non_commissionable_cents_direct: newRecord.non_commissionable_cents,
           non_commissionable_fees: newRecord.non_commissionable_fees,
           commission_mode: newRecord.commission_mode,
@@ -1181,9 +1212,18 @@ function TravelSalesFinancialCompositionPage() {
                     </td>
 
                     <td className="py-4 px-4 text-right font-mono">
-                      <div className="text-foreground">
-                        Comissão ({sheet.commission_percentage}%):{" "}
-                        <strong>{formatMoney(sheet.commission_final_cents)}</strong>
+                      <div className="text-foreground flex items-center justify-end gap-2">
+                        {sheet.fare_pricing_mode && (
+                          <span className="text-3xs px-2 py-1 rounded bg-muted text-muted-foreground uppercase">
+                            {sheet.fare_pricing_mode === "gross_plus_over"
+                              ? "GROSS+OVER"
+                              : sheet.fare_pricing_mode}
+                          </span>
+                        )}
+                        <span>
+                          Comissão ({sheet.commission_percentage}%):{" "}
+                          <strong>{formatMoney(sheet.commission_final_cents)}</strong>
+                        </span>
                       </div>
                       <div className="text-xs text-muted-foreground">
                         Over Bruto: {formatMoney(sheet.over_gross_cents)} (-
@@ -1668,6 +1708,55 @@ function TravelSalesFinancialCompositionPage() {
               </div>
             </div>
 
+            {/* Descontos & Tabela Operadora (Auditoria por Fonte Pagadora) */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-border/40">
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Tarifa Tabela Operadora (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={operatorTablePriceReais}
+                  onChange={(e) => setOperatorTablePriceReais(e.target.value)}
+                  placeholder="Opcional"
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Desc. Operadora / PIX (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={supplierFundedDiscountReais}
+                  onChange={(e) => setSupplierFundedDiscountReais(e.target.value)}
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Desc. Agência (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={agencyFundedDiscountReais}
+                  onChange={(e) => setAgencyFundedDiscountReais(e.target.value)}
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Desc. Consultor (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={agentFundedDiscountReais}
+                  onChange={(e) => setAgentFundedDiscountReais(e.target.value)}
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
             {/* Lista Detalhada de Taxas Não Comissionáveis */}
             <div className="space-y-2 pt-2 border-t border-border/40">
               <div className="flex items-center justify-between">
@@ -1720,18 +1809,17 @@ function TravelSalesFinancialCompositionPage() {
                     placeholder="Descrição da taxa"
                     className="col-span-5 h-11 rounded-lg text-xs bg-background"
                   />
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={(fee.amount_cents / 100).toFixed(2)}
-                    onChange={(e) => {
-                      const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
-                      setNonCommissionableFees((prev) =>
-                        prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents } : it))
-                      );
-                    }}
-                    className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
-                  />
+                  <div className="col-span-2">
+                    <CurrencyField
+                      value={fee.amount_cents}
+                      onChange={(cents) =>
+                        setNonCommissionableFees((prev) =>
+                          prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents ?? 0 } : it))
+                        )
+                      }
+                      className="h-11 rounded-lg text-xs bg-background"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -1934,18 +2022,17 @@ function TravelSalesFinancialCompositionPage() {
                       className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
                     />
                   ) : (
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={(ded.amount_cents / 100).toFixed(2)}
-                      onChange={(e) => {
-                        const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
-                        setOverDeductions((prev) =>
-                          prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents } : it))
-                        );
-                      }}
-                      className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
-                    />
+                    <div className="col-span-2">
+                      <CurrencyField
+                        value={ded.amount_cents}
+                        onChange={(cents) =>
+                          setOverDeductions((prev) =>
+                            prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents ?? 0 } : it))
+                          )
+                        }
+                        className="h-11 rounded-lg text-xs bg-background"
+                      />
+                    </div>
                   )}
                   <div className="col-span-3 h-11 rounded-lg bg-muted/40 border border-border/50 px-3 flex items-center justify-between text-xs font-mono">
                     <span className="text-muted-foreground">Deduzido:</span>
@@ -2044,18 +2131,17 @@ function TravelSalesFinancialCompositionPage() {
                   placeholder="Descrição / Beneficiário"
                   className="col-span-4 h-11 rounded-lg text-xs bg-background"
                 />
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={(cost.amount_cents / 100).toFixed(2)}
-                  onChange={(e) => {
-                    const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
-                    setInternalCosts((prev) =>
-                      prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents } : it))
-                    );
-                  }}
-                  className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
-                />
+                <div className="col-span-2">
+                  <CurrencyField
+                    value={cost.amount_cents}
+                    onChange={(cents) =>
+                      setInternalCosts((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents ?? 0 } : it))
+                      )
+                    }
+                    className="h-11 rounded-lg text-xs bg-background"
+                  />
+                </div>
                 <select
                   value={cost.payment_status}
                   onChange={(e) =>

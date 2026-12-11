@@ -17,6 +17,7 @@ import {
 } from "@/lib/architecture/module-plan-governance";
 import { buildDefaultStoreBiolinks } from "@/lib/onboarding/company-autofill";
 import { buildPlatformInvoiceInsertRow } from "./billing.functions";
+import { buildPlanUpgradeNotes } from "./plan-activation.server";
 import { createGatewayPayment } from "./payment-gateway.server";
 import { getIbgeMarketIntelligence } from "./ibge-market-intelligence.functions";
 import { executeUnifiedAiCall, hasActiveAiProvider } from "./api-orchestrator.functions";
@@ -50,7 +51,9 @@ export function resolveOnboardingPlanProvisioning(params: {
   paymentMethod?: "pix" | "credit_card" | "trial" | null;
   adminTrialDays?: number;
   nicheVerticalSku?: VerticalPlanSkuId | null;
+  operationalModel?: "single" | "condo_salon_partner" | null;
 }): OnboardingPlanProvisioningDecision {
+  const isCondoHost = params.operationalModel === "condo_salon_partner";
   const rawPlan = String(params.selectedPlan || "free").trim().toLowerCase();
   const requestedTier: StorePlanTier =
     rawPlan === "pro" || rawPlan === "professional"
@@ -63,11 +66,28 @@ export function resolveOnboardingPlanProvisioning(params: {
   const billingCycle: "monthly" | "annual" = params.billingCycle === "annual" ? "annual" : "monthly";
   const requestedDef = STORE_PLANS[requestedTier];
   const chargeAmountCents =
-    requestedTier === "free"
+    isCondoHost || requestedTier === "free"
       ? 0
       : billingCycle === "annual"
         ? Math.round(requestedDef.monthlyPriceCents * 12 * 0.85)
         : requestedDef.monthlyPriceCents;
+
+  if (isCondoHost) {
+    return {
+      requestedTier: requestedTier === "free" ? "starter" : requestedTier,
+      provisionedTier: requestedTier === "free" ? "starter" : requestedTier,
+      subscriptionStatus: "active",
+      trialEndsAt: null,
+      verticalSku: params.nicheVerticalSku || null,
+      enabledModules: [...STORE_PLANS[requestedTier === "free" ? "starter" : requestedTier].includedModules],
+      allowsCustomDomain: STORE_PLANS[requestedTier === "free" ? "starter" : requestedTier].allowsCustomDomain,
+      maxStaffUsers: 100,
+      maxWhatsAppInstances: 3,
+      requiresCheckout: false,
+      billingCycle,
+      chargeAmountCents: 0,
+    };
+  }
 
   const adminTrialDays =
     typeof params.adminTrialDays === "number" && Number.isFinite(params.adminTrialDays) && params.adminTrialDays > 0
@@ -805,8 +825,117 @@ export const FastRegisterCompanySchema = z.object({
       corporateTravelLabel: z.string().optional(),
     })
     .optional(),
+  operationalModel: z.enum(["single", "condo_salon_partner"]).default("single").optional(),
+  condoRules: z
+    .object({
+      defaultSplitMode: z.enum(["percentage", "fixed_monthly", "fixed_per_service"]).default("percentage"),
+      defaultPartnerPct: z.number().min(0).max(100).default(70),
+      defaultHostPct: z.number().min(0).max(100).default(30),
+      perPartnerFeeCents: z.number().int().min(0).default(0),
+      autoSplitPix: z.boolean().default(true),
+    })
+    .optional(),
+  rooms: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(80),
+        code: z.string().max(24).optional(),
+        capacity: z.number().int().min(1).default(1),
+        splitMode: z.enum(["percentage", "fixed_monthly", "fixed_per_service"]).default("percentage"),
+        splitPartnerPct: z.number().min(0).max(100).default(70),
+        fixedFeeCents: z.number().int().min(0).default(0),
+      })
+    )
+    .max(50)
+    .optional(),
+  additionalLocations: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(80),
+        zipcode: z.string().max(16).optional(),
+        street: z.string().max(160).optional(),
+        number: z.string().max(24).optional(),
+        complement: z.string().max(120).optional(),
+        neighborhood: z.string().max(120).optional(),
+        city: z.string().min(2).max(100),
+        state: z.string().min(2).max(4).default("SC"),
+        latitude: z.number().optional(),
+        longitude: z.number().optional(),
+        referencePoint: z.string().max(160).optional(),
+        acceptsPickup: z.boolean().default(true),
+        acceptsDelivery: z.boolean().default(true),
+      })
+    )
+    .max(20)
+    .optional(),
+  teamMembers: z
+    .array(
+      z.object({
+        fullName: z.string().min(2).max(160),
+        email: z.string().email().optional().or(z.literal("")),
+        phone: z.string().max(40).optional(),
+        role: z
+          .enum([
+            "admin",
+            "manager",
+            "seller",
+            "cashier",
+            "finance",
+            "stock",
+            "content",
+            "support",
+            "partner_professional",
+            "courier",
+          ])
+          .default("seller"),
+        jobTitle: z.string().max(100).optional(),
+        employmentType: z
+          .enum(["clt", "pj", "internship", "apprentice", "temporary", "freelancer"])
+          .default("clt"),
+        baseSalaryCents: z.number().int().min(0).default(0),
+        commissionPct: z.number().min(0).max(100).default(0),
+        partnerSplitPct: z.number().min(0).max(100).default(70),
+        roomIndex: z.number().int().min(0).optional().nullable(),
+        generateMagicLink: z.boolean().default(true),
+      })
+    )
+    .max(50)
+    .optional(),
+  selectedModules: z.array(z.string().max(80)).max(20).optional(),
+  paymentConfig: z
+    .object({
+      acceptedMethods: z.array(z.string().max(40)).max(12).default(["pix", "credit_card"]),
+      pixKey: z.string().max(160).optional(),
+      pixKeyType: z.enum(["cpf_cnpj", "email", "phone", "random"]).optional(),
+      pixReceiverName: z.string().max(160).optional(),
+      maxInstallments: z.number().int().min(1).max(24).default(6),
+      pixDiscountPct: z.number().min(0).max(50).default(0),
+      gatewayProvider: z.enum(["waesy_integrated", "mercado_pago", "stripe", "asaas", "manual"]).default("waesy_integrated"),
+    })
+    .optional(),
+  channelsConfig: z
+    .object({
+      enableWhatsapp: z.boolean().default(true),
+      enableInstagram: z.boolean().default(true),
+      enableEmail: z.boolean().default(true),
+    })
+    .optional(),
   attribution: z.record(z.unknown()).optional(),
 });
+
+export function buildCnpjLookupCandidates(rawCnpj?: string | null): {
+  digits: string;
+  candidates: string[];
+} {
+  const digits = String(rawCnpj || "").replace(/\D/g, "");
+  if (!digits) return { digits: "", candidates: [] };
+  if (digits.length !== 14) return { digits, candidates: [digits] };
+  const formatted = `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
+  return {
+    digits,
+    candidates: formatted === digits ? [digits] : [digits, formatted],
+  };
+}
 
 export const fastRegisterCompany = createServerFn({ method: "POST" })
   .validator(FastRegisterCompanySchema)
@@ -865,6 +994,53 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       await db.from("profiles").update({ role: "owner" }).eq("id", userId);
     }
 
+    // 0.1.5 Pré-checagem de CNPJ único (evita erro bruto de constraint e permite recuperação de empresa já existente)
+    const { digits: normalizedCnpj, candidates: cnpjCandidates } = buildCnpjLookupCandidates(
+      enrichedData?.cnpj || data.cnpj || null
+    );
+    if (cnpjCandidates.length > 0) {
+      const { data: existingStore } = await db
+        .from("stores")
+        .select("id, name, slug, cnpj, context_profile_id")
+        .in("cnpj", cnpjCandidates)
+        .limit(1)
+        .maybeSingle();
+
+      if (existingStore?.id) {
+        let isOwnerMember = existingStore.context_profile_id === userId;
+        if (!isOwnerMember) {
+          const { data: memberRow } = await db
+            .from("workspace_members")
+            .select("id")
+            .eq("store_id", existingStore.id)
+            .eq("user_id", userId)
+            .eq("is_active", true)
+            .limit(1)
+            .maybeSingle();
+          isOwnerMember = Boolean(memberRow?.id);
+        }
+
+        if (isOwnerMember) {
+          return {
+            success: false as const,
+            code: "CNPJ_ALREADY_OWNED" as const,
+            storeId: existingStore.id,
+            existingStoreName: existingStore.name,
+            message: `A empresa "${existingStore.name}" já está cadastrada com este CNPJ na sua conta.`,
+          };
+        }
+
+        return {
+          success: false as const,
+          code: "CNPJ_ALREADY_REGISTERED" as const,
+          storeId: null,
+          existingStoreName: null,
+          message:
+            "Este CNPJ já está vinculado a outra empresa na Waesy. Verifique o número informado ou solicite acesso ao administrador.",
+        };
+      }
+    }
+
     // 1. Criar Organização (colunas reais: id, name, slug — estritamente sem coluna cnpj)
     const resolvedName = data.name.trim() || enrichedData?.nome_fantasia || enrichedData?.razao_social;
     const orgName = (data.corporateName?.trim() || enrichedData?.razao_social || resolvedName).slice(0, 120);
@@ -914,6 +1090,7 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       paymentMethod: data.paymentMethod || null,
       adminTrialDays,
       nicheVerticalSku: resolvedSku,
+      operationalModel: data.operationalModel || "single",
     });
 
     // 1.2 Formatar Endereço Estruturado Completo
@@ -984,6 +1161,10 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       coverage_cities: [data.city],
       working_hours: null,
       created_via: "unified_5step_onboarding",
+      operational_model: data.operationalModel || "single",
+      requested_modules: data.selectedModules || planDecision.enabledModules,
+      payment_preferences: data.paymentConfig || null,
+      channels_preferences: data.channelsConfig || null,
       biolinks: defaultBiolinks,
       cnae: enrichedData?.cnae_principal?.codigo || null,
       socios: enrichedData?.socios || [],
@@ -1000,12 +1181,13 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       address: formattedAddress,
       zip_code: data.zip_code || enrichedData?.endereco?.cep || null,
       phone: enrichedData?.telefones?.[0] || data.phone,
-      cnpj: enrichedData?.cnpj || data.cnpj || null,
+      cnpj: normalizedCnpj || null,
       logo_url: data.logoUrl || null,
       banner_url: data.bannerUrl || null,
       primary_niche_id: resolvedNiche,
       enabled_niches: [resolvedNiche],
       brand_origin: resolvedBrandOrigin,
+      operational_model: data.operationalModel || "single",
       waesy_marketplace_enabled: resolvedMarketplaceOptIn,
       publish_to_marketplace: resolvedMarketplaceOptIn,
       vertical_sku: planDecision.verticalSku,
@@ -1028,6 +1210,16 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
 
     if (storeError) {
       await db.from("organizations").delete().eq("id", org.id);
+      if (storeError.code === "23505" || storeError.message?.includes("stores_cnpj_unique_idx")) {
+        return {
+          success: false as const,
+          code: "CNPJ_ALREADY_REGISTERED" as const,
+          storeId: null,
+          existingStoreName: null,
+          message:
+            "Este CNPJ já está vinculado a uma empresa na Waesy. Verifique o número informado ou acesse a empresa existente.",
+        };
+      }
       throw new Error("Erro ao criar loja da empresa: " + storeError.message);
     }
 
@@ -1225,13 +1417,32 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
           periodEnd: end.toISOString().slice(0, 10),
           platformFeeCents: planDecision.chargeAmountCents,
           description: `Assinatura Plano ${planDef.name} (${planDecision.billingCycle === "annual" ? "Anual" : "Mensal"})`,
-          notes: `upgrade_target_tier:${planDecision.requestedTier}`,
+          notes: buildPlanUpgradeNotes({
+            kind: "tier",
+            targetTier: planDecision.requestedTier,
+            billingCycle: planDecision.billingCycle,
+          }),
         });
         const { data: invoice } = await db
           .from("platform_invoices")
           .insert(invoiceRow)
           .select("id")
           .single();
+
+        if (invoice?.id) {
+          await db
+            .from("stores")
+            .update({
+              settings: {
+                ...settings,
+                pending_plan_upgrade: {
+                  ...(settings.pending_plan_upgrade || {}),
+                  invoice_id: invoice.id,
+                },
+              },
+            })
+            .eq("id", store.id);
+        }
 
         checkoutSummary.invoiceId = invoice?.id || null;
         checkoutSummary.checkoutUrl = invoice?.id
@@ -1283,6 +1494,7 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
           bannerUrl: data.bannerUrl || null,
           templateId: data.appTemplateId,
           isAppEnabled: true,
+          tagline: data.tagline || null,
           nicheFeatures: data.appNicheFeatures
             ? {
                 ...data.appNicheFeatures,
@@ -1295,6 +1507,223 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
         });
       } catch (e: any) {
         console.warn("[fastRegisterCompany] Aviso ao provisionar App Oficial:", e?.message);
+      }
+    }
+
+    // 6.3 Propagar Múltiplos Endereços / Filiais (store_locations)
+    try {
+      const locationsToInsert = [
+        {
+          store_id: store.id,
+          label: "Matriz",
+          is_primary: true,
+          zipcode: data.zip_code || enrichedData?.endereco?.cep || null,
+          street: data.street || null,
+          number: data.number || null,
+          complement: data.complement || null,
+          neighborhood: data.neighborhood || null,
+          city: storePayload.city,
+          state: storePayload.state,
+          latitude: typeof data.latitude === "number" ? data.latitude : null,
+          longitude: typeof data.longitude === "number" ? data.longitude : null,
+          reference_point: data.referencePoint?.trim() || null,
+          accepts_pickup: true,
+          accepts_delivery: true,
+          is_active: true,
+        },
+        ...(data.additionalLocations || []).map((loc) => ({
+          store_id: store.id,
+          label: loc.label.trim(),
+          is_primary: false,
+          zipcode: loc.zipcode || null,
+          street: loc.street || null,
+          number: loc.number || null,
+          complement: loc.complement || null,
+          neighborhood: loc.neighborhood || null,
+          city: loc.city.trim(),
+          state: loc.state.trim().toUpperCase(),
+          latitude: typeof loc.latitude === "number" ? loc.latitude : null,
+          longitude: typeof loc.longitude === "number" ? loc.longitude : null,
+          reference_point: loc.referencePoint?.trim() || null,
+          accepts_pickup: loc.acceptsPickup ?? true,
+          accepts_delivery: loc.acceptsDelivery ?? true,
+          is_active: true,
+        })),
+      ];
+      await db.from("store_locations").insert(locationsToInsert);
+    } catch (locErr: any) {
+      console.warn("[fastRegisterCompany] Aviso store_locations:", locErr?.message);
+    }
+
+    // 6.4 Propagar Modelo Condomínio / Salão-Parceiro & Salas (store_rooms + condo_partner_rules)
+    const createdRoomIdsByIndex: string[] = [];
+    if (data.operationalModel === "condo_salon_partner") {
+      try {
+        const rules = data.condoRules || {
+          defaultSplitMode: "percentage" as const,
+          defaultPartnerPct: 70,
+          defaultHostPct: 30,
+          perPartnerFeeCents: 0,
+          autoSplitPix: true,
+        };
+        await db.from("condo_partner_rules").upsert(
+          {
+            store_id: store.id,
+            operational_model: "condo_salon_partner",
+            host_base_fee_cents: 0,
+            per_partner_fee_cents: rules.perPartnerFeeCents ?? 0,
+            default_split_mode: rules.defaultSplitMode,
+            default_partner_pct: rules.defaultPartnerPct,
+            default_host_pct: rules.defaultHostPct,
+            auto_split_pix: rules.autoSplitPix,
+          },
+          { onConflict: "store_id" },
+        );
+
+        if (Array.isArray(data.rooms) && data.rooms.length > 0) {
+          const { data: insertedRooms } = await db
+            .from("store_rooms")
+            .insert(
+              data.rooms.map((r, idx) => ({
+                store_id: store.id,
+                name: r.name.trim(),
+                code: r.code?.trim() || `S${String(idx + 1).padStart(2, "0")}`,
+                capacity: r.capacity || 1,
+                split_mode: r.splitMode || rules.defaultSplitMode,
+                split_partner_pct: r.splitPartnerPct ?? rules.defaultPartnerPct,
+                fixed_fee_cents: r.fixedFeeCents ?? 0,
+                is_active: true,
+              })),
+            )
+            .select("id");
+          for (const roomRow of insertedRooms || []) {
+            if (roomRow?.id) createdRoomIdsByIndex.push(roomRow.id);
+          }
+        }
+      } catch (condoErr: any) {
+        console.warn("[fastRegisterCompany] Aviso condo/salas:", condoErr?.message);
+      }
+    }
+
+    // 6.5 Propagar Equipe, RH & Magic Links Criptográficos
+    const generatedMagicLinks: Array<{
+      fullName: string;
+      email: string;
+      phone?: string | null;
+      role: string;
+      magicLinkUrl: string;
+      expiresAt: string;
+    }> = [];
+    if (Array.isArray(data.teamMembers) && data.teamMembers.length > 0) {
+      try {
+        const { _generateStaffMagicLink } = await import("./staff-magic-link.functions");
+        const ownerIdentity = { id: userId, store_id: store.id, role: "owner", isPlatformAdmin: false };
+        for (const member of data.teamMembers) {
+          const linkedRoomId =
+            typeof member.roomIndex === "number" ? createdRoomIdsByIndex[member.roomIndex] || null : null;
+          const { data: insertedEmployee } = await db
+            .from("employees")
+            .insert({
+              store_id: store.id,
+              full_name: member.fullName.trim(),
+              email: member.email?.trim() || null,
+              phone: member.phone?.trim() || null,
+              job_title: member.jobTitle?.trim() || member.role,
+              employment_type: member.employmentType || "clt",
+              status: "active",
+              base_salary_cents: member.baseSalaryCents || 0,
+              hire_date: new Date().toISOString().slice(0, 10),
+              metadata: {
+                onboarding_role: member.role,
+                commission_pct: member.commissionPct ?? 0,
+                partner_split_pct: member.partnerSplitPct ?? 70,
+                room_id: linkedRoomId,
+              },
+            })
+            .select("id")
+            .maybeSingle();
+
+          if (member.generateMagicLink !== false && member.email && member.email.includes("@")) {
+            const link = await _generateStaffMagicLink(
+              {
+                storeId: store.id,
+                employeeId: insertedEmployee?.id || null,
+                roomId: linkedRoomId,
+                email: member.email.trim(),
+                phone: member.phone?.trim() || null,
+                fullName: member.fullName.trim(),
+                role: member.role,
+                expiresInHours: 72,
+                maxUses: 1,
+              },
+              { db, identity: ownerIdentity },
+            );
+            generatedMagicLinks.push({
+              fullName: link.fullName,
+              email: link.email,
+              phone: member.phone || null,
+              role: link.role,
+              magicLinkUrl: link.magicLinkUrl,
+              expiresAt: link.expiresAt,
+            });
+          }
+        }
+      } catch (teamErr: any) {
+        console.warn("[fastRegisterCompany] Aviso equipe/magic links:", teamErr?.message);
+      }
+    }
+
+    // 6.6 Propagar Formas de Pagamento & Pix
+    if (data.paymentConfig) {
+      try {
+        const methodLabels: Record<string, { name: string; instructions: string }> = {
+          pix: {
+            name: "Pix Instantâneo",
+            instructions: data.paymentConfig.pixKey
+              ? `Chave Pix (${data.paymentConfig.pixKeyType || "chave"}): ${data.paymentConfig.pixKey}`
+              : "Pagamento via Pix na finalização.",
+          },
+          credit_card: {
+            name: "Cartão de Crédito",
+            instructions: `Parcelamento em até ${data.paymentConfig.maxInstallments || 6}x.`,
+          },
+          debit_card: { name: "Cartão de Débito", instructions: "Débito presencial ou link." },
+          boleto: { name: "Boleto / Carnê", instructions: "Emissão com vencimento programado." },
+          payment_link: { name: "Link de Pagamento", instructions: "Link seguro enviado no WhatsApp." },
+          cash: { name: "Dinheiro no Local / Entrega", instructions: "Pagamento em espécie." },
+          salon_partner_split: {
+            name: "Split Salão-Parceiro",
+            instructions: "Repasse automático configurado entre espaço anfitrião e profissional.",
+          },
+        };
+        const rows = (data.paymentConfig.acceptedMethods || [])
+          .filter((m) => Boolean(methodLabels[m]))
+          .map((m) => ({
+            store_id: store.id,
+            name: methodLabels[m].name,
+            instructions: methodLabels[m].instructions,
+            surcharge_percentage: 0,
+            discount_percentage: m === "pix" ? data.paymentConfig?.pixDiscountPct || 0 : 0,
+            is_active: true,
+          }));
+        if (rows.length > 0) {
+          await db.from("manual_payment_methods").insert(rows);
+        }
+        if (data.paymentConfig.pixKey) {
+          await db
+            .from("profiles")
+            .update({
+              pix_settings: {
+                pix_key: data.paymentConfig.pixKey,
+                pix_key_type: data.paymentConfig.pixKeyType || "cpf_cnpj",
+                pix_receiver_name: data.paymentConfig.pixReceiverName || resolvedName,
+              },
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", userId);
+        }
+      } catch (payErr: any) {
+        console.warn("[fastRegisterCompany] Aviso pagamento:", payErr?.message);
       }
     }
 
@@ -1351,6 +1780,7 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       marketplaceUrl: resolvedMarketplaceOptIn ? `/loja/${orgSlug}` : null,
       planProvisioning: planDecision,
       checkout: checkoutSummary,
+      generatedMagicLinks,
     };
   });
 
