@@ -29,20 +29,20 @@ describe("Platform Route Inventory (497 Routes)", () => {
     (f) => !f.includes(".test.") && !f.includes(".spec.")
   );
 
-  it("audits total platform route inventory to match exactly 497 route source files", () => {
-    // Inventory Master canonical route source file count (+5 routes incl. workspace.noticias.$id.tsx, workspace.turismo.vouchers.$id.tsx)
-    expect(allRouteSourceFiles.length).toBe(497);
-    expect(routePages.length).toBe(495);
+  it("audits total platform route inventory to match exactly 499 route source files", () => {
+    // Inventory Master canonical route source file count (+2 routes: workspace.configuracoes.planos.escolher.tsx, workspace.configuracoes.planos.modulos.tsx)
+    expect(allRouteSourceFiles.length).toBe(499);
+    expect(routePages.length).toBe(497);
   });
 
-  it("verifies workspace operational management routes (209 operational routes + receipt route)", () => {
+  it("verifies workspace operational management routes (211 operational routes + receipt route)", () => {
     const workspaceRoutes = allRouteSourceFiles.filter(
       (f) => f.startsWith("workspace.") || f.startsWith("workspace_")
     );
-    expect(workspaceRoutes.length).toBe(210);
-    // 209 operational routes + 1 standalone receipt route
+    expect(workspaceRoutes.length).toBe(212);
+    // 211 operational routes + 1 standalone receipt route
     const operationalRoutes = workspaceRoutes.filter((f) => f.startsWith("workspace."));
-    expect(operationalRoutes.length).toBe(209);
+    expect(operationalRoutes.length).toBe(211);
   });
 
   it("verifies public store and vitrine routes (171 route files)", () => {

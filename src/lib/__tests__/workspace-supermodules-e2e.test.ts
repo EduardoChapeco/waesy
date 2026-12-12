@@ -221,9 +221,10 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
 
     expect(allDiscoveredPaths.size).toBeGreaterThan(80);
     for (const navPath of allDiscoveredPaths) {
+      const basePath = navPath.split("?")[0];
       const exists =
-        routeTreeSource.includes(`'${navPath}'`) ||
-        routeTreeSource.includes(`'${navPath}/'`);
+        routeTreeSource.includes(`'${basePath}'`) ||
+        routeTreeSource.includes(`'${basePath}/'`);
       expect(exists, `Rota "${navPath}" não existe em src/routeTree.gen.ts (404)`).toBe(true);
     }
   });

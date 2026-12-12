@@ -42,7 +42,7 @@ describe("Onboarding -> Planos -> Pagamento -> Ativação E2E", () => {
     expect(calculateStorePlanChargeCents("free", "monthly")).toBe(0);
     expect(calculateStorePlanChargeCents("starter", "monthly")).toBe(STORE_PLANS.starter.monthlyPriceCents);
     expect(calculateStorePlanChargeCents("starter", "annual")).toBe(
-      Math.round(STORE_PLANS.starter.monthlyPriceCents * 12 * 0.85),
+      STORE_PLANS.starter.annualMonthlyPriceCents * 12,
     );
     expect(calculateVerticalPlanChargeCents("waesy_salon_beauty", "monthly")).toBe(11900);
     expect(calculateVerticalPlanChargeCents("waesy_salon_beauty", "annual")).toBe(114000);

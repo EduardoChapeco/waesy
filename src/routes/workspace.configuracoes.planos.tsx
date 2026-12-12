@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useChildMatches, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import {
   Layers,
@@ -67,6 +67,7 @@ function WorkspaceConfiguracoesPlanosPage() {
   };
   const search = Route.useSearch();
   const router = useRouter();
+  const childMatches = useChildMatches();
   const billingCycle = ((initialOverview?.store as any)?.billingCycle as "monthly" | "annual") || "monthly";
   const storeId = initialOverview?.store?.id || "";
 
@@ -97,6 +98,10 @@ function WorkspaceConfiguracoesPlanosPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.invoice]);
+
+  if (childMatches.length > 0) {
+    return <Outlet />;
+  }
 
   if (error || !initialOverview) {
     return (

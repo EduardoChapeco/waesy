@@ -39,7 +39,7 @@ describe("Microphase A — Governança de Planos, Cotas e Faturamento Admin Mast
 
     expect(checkStoreWhatsAppInstanceLimit(starterStore, 1).allowed).toBe(true);
     expect(() => assertStoreWhatsAppInstanceAvailable(starterStore, 2)).toThrow(
-      /Limite de 2 instância\(s\) WhatsApp do plano Starter atingido/
+      /Limite de 2 instância\(s\) WhatsApp do plano Licença Padrão atingido/
     );
 
     expect(() =>

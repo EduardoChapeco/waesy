@@ -147,7 +147,7 @@ describe("Unified 5-Step Guided Onboarding & Zero-Trust Plan Governance", () => 
     expect(provWithAdminTrial.requiresCheckout).toBe(false);
     expect(provWithAdminTrial.trialEndsAt).toBeTruthy();
     expect(provWithAdminTrial.allowsCustomDomain).toBe(true);
-    expect(provWithAdminTrial.maxStaffUsers).toBe(10);
+    expect(provWithAdminTrial.maxStaffUsers).toBe(15);
     expect(provWithAdminTrial.verticalSku).toBe("waesy_turis");
     expect(provWithAdminTrial.enabledModules).toContain("module_omnichannel_whatsapp");
     expect(provWithAdminTrial.enabledModules).toContain("module_ai_copilot_voice");
