@@ -251,6 +251,20 @@ export const redeemStaffMagicLinkForAuthenticatedUser = createServerFn({ method:
       { db },
     );
 
+    const { data: existingProfile } = await db
+      .from("profiles")
+      .select("id")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (!existingProfile) {
+      await db.from("profiles").insert({
+        id: userId,
+        full_name: consumed.fullName,
+        role: consumed.role,
+      });
+    }
+
     const { error: memberErr } = await db.from("workspace_members").upsert(
       {
         profile_id: userId,

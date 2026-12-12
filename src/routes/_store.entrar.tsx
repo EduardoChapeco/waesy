@@ -83,7 +83,12 @@ export const Route = createFileRoute("/_store/entrar")({
           typeof window !== "undefined"
             ? (await import("@/lib/vertical-subsystems")).resolveSubsystemFromHost(window.location.host)?.id
             : undefined;
-        const isDedicatedPortal = Boolean(hostSubId && hostSubId !== "waesy" && hostSubId !== "explorer");
+        if (hostSubId === "admin" && isMaster) {
+          throw redirect({ to: "/admin-master" });
+        }
+        const isDedicatedPortal = Boolean(
+          hostSubId && hostSubId !== "waesy" && hostSubId !== "explorer" && hostSubId !== "admin",
+        );
         const onboardingTarget = isDedicatedPortal ? `/onboarding/empresa?vertical=${hostSubId}` : "/";
         const membershipsCount = Array.isArray((session as any)?.memberships)
           ? (session as any).memberships.length
@@ -402,17 +407,21 @@ function StepByStepAuthPage() {
      : null;
  const isDedicatedPortal = Boolean(
    hostSub &&
+   hostSub.id !== "admin" &&
    (hostSub.category === "vertical_workspace" || hostSub.category === "saas_brand"),
  );
- const fallbackDest = hasStore
-   ? "/workspace"
-   : isMaster
-     ? isDedicatedPortal
+ const fallbackDest =
+   hostSub?.id === "admin" && isMaster
+     ? "/admin-master"
+     : hasStore
        ? "/workspace"
-       : "/admin-master"
-     : isDedicatedPortal
-       ? `/onboarding/empresa?vertical=${hostSub!.id}`
-       : "/";
+       : isMaster
+         ? isDedicatedPortal
+           ? "/workspace"
+           : "/admin-master"
+         : isDedicatedPortal
+           ? `/onboarding/empresa?vertical=${hostSub!.id}`
+           : "/";
  const destination = returnUrl && returnUrl !== "/entrar" && returnUrl !== "/" ? returnUrl : fallbackDest;
  await router.invalidate();
  navigate({ to: destination as any, replace: true });

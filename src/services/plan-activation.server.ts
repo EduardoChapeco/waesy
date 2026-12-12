@@ -24,7 +24,7 @@ export function parsePlanUpgradeIntentFromInvoice(
   const parsedCycle: "monthly" | "annual" =
     cycleMatch?.[1]?.toLowerCase() === "annual" ? "annual" : "monthly";
 
-  const tierMatch = rawNotes.match(/upgrade_target_tier:(starter|professional|pro|enterprise)/i);
+  const tierMatch = rawNotes.match(/upgrade_target_tier:(basic|ultra_basic|starter|professional|pro|enterprise)/i);
   if (tierMatch?.[1]) {
     const rawTier = tierMatch[1].toLowerCase();
     const targetTier: StorePlanTier = rawTier === "pro" ? "professional" : (rawTier as StorePlanTier);
@@ -78,7 +78,13 @@ export function parsePlanUpgradeIntentFromInvoice(
         };
       }
       const pendingTier = String(pendingUpgrade.target_tier || "").toLowerCase();
-      if (pendingTier === "starter" || pendingTier === "professional" || pendingTier === "enterprise") {
+      if (
+        pendingTier === "basic" ||
+        pendingTier === "ultra_basic" ||
+        pendingTier === "starter" ||
+        pendingTier === "professional" ||
+        pendingTier === "enterprise"
+      ) {
         return {
           kind: "tier",
           targetTier: pendingTier as StorePlanTier,

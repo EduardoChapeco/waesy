@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 import type { BrandedAppTemplateId } from "@/types/branded-app";
 import type { MagicOnboardingResult } from "@/services/magic-onboarding.functions";
 import { buildDefaultStoreBiolinks } from "@/lib/onboarding/company-autofill";
+import { BRANDED_APP_NATIVE_TEMPLATES } from "@/lib/branded-app-templates-library";
+import { buildDefaultTabsForTemplate } from "@/lib/branded-app-defaults";
 
 const MOBILE_STAGE_WIDTH = 390;
 const DESKTOP_STAGE_WIDTH = 1280;
@@ -225,141 +227,164 @@ export function LiveCompanyPreview({
                 </div>
               )}
 
-              <div
-                className={cn(
-                  "relative p-4 text-primary-foreground space-y-3",
-                  viewportMode === "desktop" && "p-8",
-                  !brandColors.primary && "bg-primary"
-                )}
-                style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
-              >
-                {bannerUrl && (
-                  <div className="w-full aspect-21/9 rounded-xl overflow-hidden bg-background/10">
-                    <img src={bannerUrl} alt="Capa do App" className="size-full object-cover" />
-                  </div>
-                )}
-
-                <div className="flex items-center gap-3">
-                  <div className="size-14 rounded-2xl bg-background p-2 flex items-center justify-center shrink-0 overflow-hidden">
+              {/* Cabeçalho Real do App Próprio (Alinhado com /app/:slug & App Studio) */}
+              <div className="px-4 py-3 bg-background border-b border-border/60 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="size-10 rounded-xl overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                     {logoUrl ? (
-                      <img src={logoUrl} alt={name || "Logo"} className="max-w-full max-h-full object-contain" />
+                      <img src={logoUrl} alt={name || "Logo"} className="size-full object-cover" />
                     ) : (
-                      <span className="text-lg font-bold text-foreground">
+                      <span
+                        className="size-full flex items-center justify-center text-sm font-bold text-primary-foreground"
+                        style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
+                      >
                         {name ? name.charAt(0).toUpperCase() : "W"}
                       </span>
                     )}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 style={headingStyle} className="text-sm font-semibold truncate leading-tight">
+                  <div className="min-w-0">
+                    <h3 style={headingStyle} className="text-sm font-semibold text-foreground truncate leading-tight">
                       {name || "Nome da Sua Empresa"}
                     </h3>
-                    <p className="text-xs opacity-90 line-clamp-2 mt-1">
-                      {tagline || categoryLabel}
-                    </p>
-                    <p className="text-xs opacity-80 flex items-center gap-1 mt-1 truncate">
+                    <p className="text-2xs text-muted-foreground uppercase tracking-wide flex items-center gap-1 mt-1 truncate">
                       <MapPin className="size-3 shrink-0" />
                       <span>{city || "Cidade"}, {state}</span>
                     </p>
                   </div>
                 </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="size-8 rounded-lg border border-border/60 bg-background flex items-center justify-center text-muted-foreground">
+                    <ExternalLink className="size-3.5" />
+                  </span>
+                </div>
               </div>
 
-              <div className="p-4 space-y-4">
-                <div className="flex items-center gap-2">
-                  {(appTemplateId === "tourism_cvc"
-                    ? ["Pacotes", "Voos", "Cotar"]
-                    : appTemplateId === "delivery_ifood"
-                    ? ["Cardápio", "Delivery", "Retirada"]
-                    : appTemplateId === "events_sympla"
-                    ? ["Ingressos", "Agenda", "VIP"]
-                    : appTemplateId === "services_agenda"
-                    ? ["Agendar", "Serviços", "Orçamento"]
-                    : ["Catálogo", "Ofertas", "Contato"]
-                  ).map((chip, idx) => (
-                    <div
-                      key={chip}
-                      className={cn(
-                        "flex-1 px-2 py-2 rounded-xl text-center text-xs font-semibold truncate",
-                        idx === 0
-                          ? "bg-primary/10 text-primary"
-                          : "bg-muted/50 text-foreground"
-                      )}
-                      style={
-                        idx === 0 && brandColors.accent
-                          ? { color: brandColors.accent }
-                          : undefined
-                      }
-                    >
-                      {chip}
-                    </div>
-                  ))}
+              {/* Capa 21:9 Full-Bleed (Sem moldura colorida ao redor) */}
+              {bannerUrl && (
+                <div className="w-full aspect-21/9 overflow-hidden bg-muted">
+                  <img src={bannerUrl} alt="Capa do App" className="size-full object-cover" />
                 </div>
+              )}
 
-                {(bio || aiResult?.brand_dna?.archetype) && (
-                  <div className="p-3 rounded-xl bg-muted/30 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-muted-foreground">
-                        Sobre a Marca
-                      </span>
-                      {aiResult?.brand_dna?.archetype && (
-                        <Badge variant="outline" className="text-xs">
-                          {aiResult.brand_dna.archetype}
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground whitespace-pre-line break-words leading-relaxed">
-                      {bio}
-                    </p>
-                  </div>
-                )}
+              {/* Corpo do Template Nativo Real */}
+              {(() => {
+                const nativeTemplateIdMap: Partial<Record<BrandedAppTemplateId, string>> = {
+                  tourism_cvc: "tpl_tourism_ota_pro",
+                  delivery_ifood: "tpl_delivery_ifood_pro",
+                  services_agenda: "tpl_beauty_clinic_pro",
+                  digital_magazine: "tpl_editorial_magazine_pro",
+                  news_portal: "tpl_editorial_magazine_pro",
+                  ecommerce_retail: "tpl_waesy_super_vitrine",
+                };
+                const matchedTpl = BRANDED_APP_NATIVE_TEMPLATES.find(
+                  (t) => t.id === nativeTemplateIdMap[appTemplateId],
+                );
+                const heroSec = matchedTpl?.sections?.[0];
+                const nextSections = matchedTpl?.sections?.slice(1, 3) || [];
+                const defaultTabs = buildDefaultTabsForTemplate(appTemplateId).slice(0, 4);
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground">Destaques do App</span>
-                    <span className="text-xs text-muted-foreground">
-                      {activeProducts.length > 0 ? `${activeProducts.length} ofertas` : "Catálogo"}
-                    </span>
-                  </div>
-                  {activeProducts.length > 0 ? (
-                    <div className="divide-y divide-border/60">
-                      {activeProducts.slice(0, 3).map((prod, i) => (
-                        <div
-                          key={`app-prod-${i}`}
-                          className="py-2 flex items-center justify-between gap-2"
+                return (
+                  <>
+                    <div className="p-4 space-y-4">
+                      {/* Hero Card idêntico ao App Próprio */}
+                      <div className="rounded-xl border border-border/60 bg-card p-4 space-y-3">
+                        <Badge
+                          variant="secondary"
+                          className="text-2xs"
+                          style={
+                            brandColors.primary
+                              ? { backgroundColor: `${brandColors.primary}15`, color: brandColors.primary }
+                              : undefined
+                          }
                         >
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-foreground truncate">{prod.name}</p>
-                            <p className="text-xs text-muted-foreground truncate">
-                              {prod.description || categoryLabel}
-                            </p>
-                          </div>
-                          <span className="text-xs font-mono font-semibold text-primary shrink-0">
-                            {prod.price_cents > 0
-                              ? (prod.price_cents / 100).toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })
-                              : "Consultar"}
+                          {heroSec?.config?.badge || categoryLabel}
+                        </Badge>
+                        <div className="space-y-1">
+                          <h4 style={headingStyle} className="text-sm font-semibold text-foreground">
+                            {tagline || heroSec?.title || name || "Experiência Oficial"}
+                          </h4>
+                          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                            {bio || heroSec?.config?.subtitle || "Confira destaques, ofertas e atendimento direto pelo aplicativo oficial."}
+                          </p>
+                        </div>
+                        <div
+                          className={cn(
+                            "h-10 px-4 rounded-xl inline-flex items-center justify-center text-xs font-semibold text-primary-foreground",
+                            !brandColors.primary && "bg-primary",
+                          )}
+                          style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
+                        >
+                          {heroSec?.config?.ctaLabel || "Explorar Catálogo →"}
+                        </div>
+                      </div>
+
+                      {/* Seções do Template + Ofertas */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-foreground">
+                            {nextSections[0]?.title || "Destaques do App"}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {activeProducts.length > 0 ? `${activeProducts.length} itens` : matchedTpl?.badge || "Catálogo"}
                           </span>
                         </div>
-                      ))}
+                        {activeProducts.length > 0 ? (
+                          <div className="divide-y divide-border/60 border border-border/50 rounded-xl px-3">
+                            {activeProducts.slice(0, 3).map((prod, i) => (
+                              <div
+                                key={`app-prod-${i}`}
+                                className="py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-foreground truncate">{prod.name}</p>
+                                  <p className="text-xs text-muted-foreground truncate">
+                                    {prod.description || categoryLabel}
+                                  </p>
+                                </div>
+                                <span className="text-xs font-mono font-semibold text-primary shrink-0">
+                                  {prod.price_cents > 0
+                                    ? (prod.price_cents / 100).toLocaleString("pt-BR", {
+                                        style: "currency",
+                                        currency: "BRL",
+                                      })
+                                    : "Consultar"}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            {nextSections.map((sec, idx) => (
+                              <div key={`sec-prev-${idx}`} className="p-3 rounded-xl border border-border/50 bg-muted/20">
+                                <span className="text-2xs font-medium text-foreground block truncate">{sec.title}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <p className="py-3 text-center text-xs text-muted-foreground">
-                      Adicione ofertas ou importe seu site para visualizar o catálogo.
-                    </p>
-                  )}
-                </div>
-              </div>
 
-              <div className="px-4 py-3 bg-muted/40 border-t border-border/60 flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                <span className="text-primary">Início</span>
-                <span>Vitrine</span>
-                <span>Sobre</span>
-                <span className="px-3 py-1 rounded-lg bg-primary text-primary-foreground">
-                  WhatsApp
-                </span>
-              </div>
+                    {/* Barra Inferior Real de Abas do App Próprio */}
+                    <div className="px-4 py-3 bg-background border-t border-border/60 flex items-center justify-between text-2xs font-semibold text-muted-foreground">
+                      {defaultTabs.map((tab, idx) => (
+                        <span
+                          key={tab.id}
+                          className={cn("truncate", idx === 0 && "text-primary")}
+                          style={idx === 0 && brandColors.primary ? { color: brandColors.primary } : undefined}
+                        >
+                          {tab.label}
+                        </span>
+                      ))}
+                      <span
+                        className="px-3 py-1 rounded-lg bg-primary text-primary-foreground shrink-0"
+                        style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
+                      >
+                        WhatsApp
+                      </span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -397,9 +422,9 @@ export function LiveCompanyPreview({
 
               <div className="p-5 space-y-5 text-center">
                 <div className="flex flex-col items-center space-y-3">
-                  <div className="size-20 rounded-full bg-muted/40 p-2 flex items-center justify-center overflow-hidden">
+                  <div className="size-20 rounded-full bg-muted/40 flex items-center justify-center overflow-hidden">
                     {logoUrl ? (
-                      <img src={logoUrl} alt={name || "Logo"} className="max-w-full max-h-full object-contain rounded-full" />
+                      <img src={logoUrl} alt={name || "Logo"} className="size-full object-cover" />
                     ) : (
                       <span className="text-xl font-bold text-foreground">
                         {name ? name.charAt(0).toUpperCase() : "W"}

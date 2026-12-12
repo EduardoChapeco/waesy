@@ -32,7 +32,14 @@ export type BrandVerticalId =
   | "passhub"
   | "lexcloud";
 
-export type SubscriptionTierId = "free" | "starter" | "pro" | "enterprise";
+export type SubscriptionTierId =
+  | "free"
+  | "basic"
+  | "ultra_basic"
+  | "starter"
+  | "pro"
+  | "enterprise"
+  | "master_full";
 
 export interface BrandEntityNomenclature {
   itemSingular: string;
@@ -103,11 +110,38 @@ export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, Subscriptio
       "marketing",
     ],
   },
+  basic: {
+    id: "basic",
+    name: "Básico Inicial",
+    tagline: "Entrada Comercial: Vitrine, pedidos e atendimento essencial por R$ 9,90/mês no anual.",
+    badgeLabel: "50% OFF Anual",
+    includedModules: [
+      "catalog",
+      "orders",
+      "reservations",
+      "support",
+      "marketing",
+    ],
+  },
+  ultra_basic: {
+    id: "ultra_basic",
+    name: "Ultra Básico",
+    tagline: "Operação Ágil: Catálogo, pedidos, entregas locais e suporte integrado.",
+    badgeLabel: "Custo-Benefício",
+    includedModules: [
+      "catalog",
+      "orders",
+      "reservations",
+      "crm",
+      "support",
+      "marketing",
+    ],
+  },
   starter: {
     id: "starter",
-    name: "Starter",
-    tagline: "Operação Rápida: Catálogo digital, recebimento PIX e atendimento imediato.",
-    badgeLabel: "Starter",
+    name: "Licença Padrão",
+    tagline: "Operação Completa: Catálogo digital, WhatsApp Omnichannel e CRM.",
+    badgeLabel: "Mais Popular",
     includedModules: [
       "catalog",
       "orders",
@@ -147,6 +181,39 @@ export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, Subscriptio
     name: "Enterprise",
     tagline: "Operação Completa & Automação: RH digital, BOM multi-nicho, IA autônoma e multi-filiais.",
     badgeLabel: "Enterprise",
+    includedModules: [
+      "catalog",
+      "orders",
+      "kds",
+      "tables",
+      "reservations",
+      "crm",
+      "proposals",
+      "quotes",
+      "boarding",
+      "fleet",
+      "contracts",
+      "financial",
+      "tasks",
+      "support",
+      "inventory",
+      "marketing",
+      "affiliates",
+      "couriers",
+      "simlab",
+      "hr",
+      "payroll",
+      "ged",
+      "copilot",
+      "fiscal",
+    ],
+    allowsAllModules: true,
+  },
+  master_full: {
+    id: "master_full",
+    name: "Modo Full (Admin Master)",
+    tagline: "Licença Total Cortesia: Todos os módulos liberados pelo Admin Master (R$ 0,00).",
+    badgeLabel: "Cortesia Master",
     includedModules: [
       "catalog",
       "orders",

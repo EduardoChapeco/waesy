@@ -221,5 +221,16 @@ describe("Onboarding Guiado por IA — Pipeline & Segurança", () => {
         "https://www.instagram.com/p/POST333/",
       ]);
     });
+
+    it("extrai chave Pix, formas de pagamento e horário de atendimento do HTML/Markdown (EARS-A04)", () => {
+      const facts = extractDeterministicFactsFromHtml(
+        "<p>Aceitamos Pix e Cartão de Crédito em até 6x. Chave Pix: financeiro@estudio.com.br</p>",
+        "Horário de atendimento: Seg a Sex 09h às 19h",
+      );
+      expect(facts.pixKey).toBe("financeiro@estudio.com.br");
+      expect(facts.paymentMethods).toContain("pix");
+      expect(facts.paymentMethods).toContain("credit_card");
+      expect(facts.workingHours).toContain("Seg a Sex");
+    });
   });
 });

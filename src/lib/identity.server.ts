@@ -10,6 +10,7 @@
 import { getSSRClient } from "@/lib/supabase-ssr.server";
 import { getServerClient } from "@/lib/supabase";
 import { type ServerIdentity, STAFF_ROLES, isPlatformAdminRole } from "@/lib/identity-core";
+import { getEnvVar } from "@/lib/env";
 import { getEvent } from "vinxi/http";
 import { getRequestHeader } from "@tanstack/start-server-core";
 import {
@@ -66,7 +67,10 @@ export function isBootstrapPlatformAdminEmail(email?: string | null): boolean {
   const normalizedEmail = (email || "").trim().toLowerCase();
   if (!normalizedEmail) return false;
   const allowlist = new Set(
-    [process.env.WAESY_MASTER_EMAILS, process.env.BOOTSTRAP_MASTER_EMAILS]
+    [
+      getEnvVar("WAESY_MASTER_EMAILS") ?? process.env.WAESY_MASTER_EMAILS,
+      getEnvVar("BOOTSTRAP_MASTER_EMAILS") ?? process.env.BOOTSTRAP_MASTER_EMAILS,
+    ]
       .filter(Boolean)
       .join(",")
       .split(",")

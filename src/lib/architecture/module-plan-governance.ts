@@ -18,7 +18,23 @@ import {
 
 export type { UnifiedNicheId, VerticalPlanSkuId };
 
-export type StorePlanTier = "free" | "starter" | "professional" | "enterprise";
+export type StorePlanTier =
+  | "free"
+  | "basic"
+  | "ultra_basic"
+  | "starter"
+  | "professional"
+  | "enterprise"
+  | "master_full";
+
+export const PUBLIC_STORE_PLAN_TIERS: readonly StorePlanTier[] = [
+  "free",
+  "basic",
+  "ultra_basic",
+  "starter",
+  "professional",
+  "enterprise",
+] as const;
 
 export type CommercialModuleId =
   | "module_omnichannel_whatsapp"
@@ -43,13 +59,19 @@ export interface CommercialModuleDefinition {
 export interface StorePlanDefinition {
   tier: StorePlanTier;
   name: string;
+  tagline: string;
+  badgeLabel?: string;
   monthlyPriceCents: number;
+  annualMonthlyPriceCents: number;
+  annualDiscountPercent: number;
   maxStaffUsers: number;
   maxWhatsAppInstances: number;
   includedModules: CommercialModuleId[];
   includedVerticalsCount: number;
   allowsCustomDomain: boolean;
   prioritySupport: boolean;
+  adminOnly?: boolean;
+  isLicenseGrant?: boolean;
 }
 
 export const COMMERCIAL_MODULE_CATALOG: Record<CommercialModuleId, CommercialModuleDefinition> = {
@@ -160,7 +182,11 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
   free: {
     tier: "free",
     name: "Gratuito",
+    tagline: "Vitrine pública, App Oficial e gestão inicial para validar sua operação.",
+    badgeLabel: "Inicial",
     monthlyPriceCents: 0,
+    annualMonthlyPriceCents: 0,
+    annualDiscountPercent: 0,
     maxStaffUsers: 1,
     maxWhatsAppInstances: 1,
     includedModules: [],
@@ -168,11 +194,45 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
     allowsCustomDomain: false,
     prioritySupport: false,
   },
+  basic: {
+    tier: "basic",
+    name: "Básico Inicial",
+    tagline: "Presença profissional com catálogo digital, pedidos e suporte essencial.",
+    badgeLabel: "50% OFF Anual",
+    monthlyPriceCents: 1990,
+    annualMonthlyPriceCents: 990,
+    annualDiscountPercent: 50,
+    maxStaffUsers: 2,
+    maxWhatsAppInstances: 1,
+    includedModules: [],
+    includedVerticalsCount: 1,
+    allowsCustomDomain: false,
+    prioritySupport: false,
+  },
+  ultra_basic: {
+    tier: "ultra_basic",
+    name: "Ultra Básico",
+    tagline: "Operação ágil com pedidos, despacho local e atendimento integrado.",
+    badgeLabel: "Custo-Benefício",
+    monthlyPriceCents: 4990,
+    annualMonthlyPriceCents: 3990,
+    annualDiscountPercent: 20,
+    maxStaffUsers: 3,
+    maxWhatsAppInstances: 1,
+    includedModules: ["module_food_delivery"],
+    includedVerticalsCount: 1,
+    allowsCustomDomain: false,
+    prioritySupport: false,
+  },
   starter: {
     tier: "starter",
-    name: "Starter",
+    name: "Licença Padrão",
+    tagline: "WhatsApp Omnichannel multi-atendentes, CRM e gestão comercial completa.",
+    badgeLabel: "Mais Popular",
     monthlyPriceCents: 9900,
-    maxStaffUsers: 3,
+    annualMonthlyPriceCents: 7900,
+    annualDiscountPercent: 20,
+    maxStaffUsers: 5,
     maxWhatsAppInstances: 2,
     includedModules: ["module_omnichannel_whatsapp"],
     includedVerticalsCount: 1,
@@ -181,9 +241,13 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
   },
   professional: {
     tier: "professional",
-    name: "Professional",
+    name: "Profissional",
+    tagline: "Copilot IA, ERP Financeiro, Studio Vertical e Domínio Próprio.",
+    badgeLabel: "Escala & IA",
     monthlyPriceCents: 24900,
-    maxStaffUsers: 10,
+    annualMonthlyPriceCents: 19900,
+    annualDiscountPercent: 20,
+    maxStaffUsers: 15,
     maxWhatsAppInstances: 5,
     includedModules: [
       "module_omnichannel_whatsapp",
@@ -198,7 +262,11 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
   enterprise: {
     tier: "enterprise",
     name: "Enterprise",
+    tagline: "Multi-unidades, Ads Booster, 50 instâncias e SLA prioritário.",
+    badgeLabel: "Multi-Unidades",
     monthlyPriceCents: 59900,
+    annualMonthlyPriceCents: 49900,
+    annualDiscountPercent: 17,
     maxStaffUsers: 999,
     maxWhatsAppInstances: 50,
     includedModules: [
@@ -213,7 +281,52 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
     allowsCustomDomain: true,
     prioritySupport: true,
   },
+  master_full: {
+    tier: "master_full",
+    name: "Modo Full (Admin Master)",
+    tagline: "Licença total liberada pelo Admin Master com todos os módulos e isenção.",
+    badgeLabel: "Cortesia Master R$ 0",
+    monthlyPriceCents: 0,
+    annualMonthlyPriceCents: 0,
+    annualDiscountPercent: 0,
+    maxStaffUsers: 999,
+    maxWhatsAppInstances: 999,
+    includedModules: [
+      "module_omnichannel_whatsapp",
+      "module_ai_copilot_voice",
+      "module_financial_erp",
+      "module_tourism_studio",
+      "module_food_delivery",
+      "module_ads_booster",
+    ],
+    includedVerticalsCount: 7,
+    allowsCustomDomain: true,
+    prioritySupport: true,
+    adminOnly: true,
+    isLicenseGrant: true,
+  },
 };
+
+export function getStorePlanPricing(
+  tier: StorePlanTier,
+  billingCycle: "monthly" | "annual" = "monthly",
+) {
+  const def = STORE_PLANS[tier] || STORE_PLANS.free;
+  const effectiveMonthlyPriceCents =
+    billingCycle === "annual" ? def.annualMonthlyPriceCents : def.monthlyPriceCents;
+  const annualTotalCents = def.annualMonthlyPriceCents * 12;
+  const savingsCentsPerYear = Math.max(0, (def.monthlyPriceCents - def.annualMonthlyPriceCents) * 12);
+  return {
+    monthlyPriceCents: def.monthlyPriceCents,
+    annualMonthlyPriceCents: def.annualMonthlyPriceCents,
+    effectiveMonthlyPriceCents,
+    annualTotalCents,
+    discountPercent: def.annualDiscountPercent,
+    savingsCentsPerYear,
+    isFree: def.monthlyPriceCents === 0,
+    isMasterGrant: Boolean(def.isLicenseGrant),
+  };
+}
 
 export interface VerticalPlanSkuDefinition {
   sku: VerticalPlanSkuId;
@@ -485,6 +598,13 @@ export function isStorePlanExempt(store: StoreGovernanceSubject | null | undefin
   if (store.is_platform_root) return true;
   if (store.subscription_status === "exempt") return true;
   if (
+    store.plan_tier === "master_full" ||
+    store.subscription_tier === "master_full" ||
+    store.settings?.plan_tier === "master_full"
+  ) {
+    return true;
+  }
+  if (
     (store as Record<string, any>).master_license === true ||
     store.settings?.master_license === true ||
     String(store.settings?.license_type || (store as Record<string, any>).license_type || "")
@@ -539,6 +659,7 @@ export function resolveStorePlanDefinition(store: StoreGovernanceSubject | null 
   }
 
   const rawTier = explicitTier;
+  if (rawTier === "master_full") return STORE_PLANS.master_full;
   if (rawTier === "waesy_max") return STORE_PLANS.enterprise;
   if (rawTier === "pro" || rawTier === "professional" || rawTier === "vertical_standalone") {
     return STORE_PLANS.professional;
@@ -827,9 +948,9 @@ export function calculateStorePlanChargeCents(
   billingCycle: "monthly" | "annual",
 ): number {
   const def = STORE_PLANS[tier] || STORE_PLANS.free;
-  if (def.monthlyPriceCents <= 0) return 0;
+  if (def.monthlyPriceCents <= 0 || def.isLicenseGrant) return 0;
   return billingCycle === "annual"
-    ? Math.round(def.monthlyPriceCents * 12 * 0.85)
+    ? def.annualMonthlyPriceCents * 12
     : def.monthlyPriceCents;
 }
 
@@ -845,6 +966,7 @@ export function calculateVerticalPlanChargeCents(
 }
 
 export function calculateStoreMonthlyPlanTotalCents(store: StoreGovernanceSubject | null | undefined): number {
+  if (isStorePlanExempt(store)) return 0;
   const plan = resolveStorePlanDefinition(store);
   const rawSku = (store?.vertical_sku || store?.settings?.vertical_sku || "") as VerticalPlanSkuId;
   const skuPlan = rawSku ? VERTICAL_PLAN_CATALOG[rawSku] : undefined;

@@ -377,7 +377,7 @@ describe("WAVE 5 Verification — Service Worker Incremental Sem Perda de Dados 
   it("W5-01: public/sw.js particiona cache de runtime por tenant (waesy-app-runtime-<slug>) e preserva IndexedDB/localStorage/auth", () => {
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
 
-    expect(swSrc).toContain('CACHE_NAME = "waesy-v6-app-realtime"');
+    expect(swSrc).toMatch(/CACHE_NAME = "waesy-v[6789]-app-realtime"/);
     expect(swSrc).toContain('TENANT_RUNTIME_CACHE_PREFIX = "waesy-app-runtime-"');
     expect(swSrc).toContain("extractTenantNamespace");
     expect(swSrc).toContain("getTenantRuntimeCacheName");

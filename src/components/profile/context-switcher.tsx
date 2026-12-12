@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies, purgeClientSessionResidue } from "@/lib/context-auth";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 
 export interface ContextMembership {
   store_id: string;
@@ -195,10 +196,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
   };
 
   // ── Rótulo & Ícone Ativo no Gatilho ──
-  const isPlatformAdmin =
-    (civilUser as any)?.role === "platform_admin" ||
-    (civilUser as any)?.role === "master" ||
-    (civilUser as any)?.role === "admin";
+  const isPlatformAdmin = isPlatformAdminSession(civilUser);
   const triggerLabel =
     currentContextType === "courier"
       ? "Waesy Go"

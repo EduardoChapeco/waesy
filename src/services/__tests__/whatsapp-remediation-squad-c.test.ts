@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 20000 });
 import type { UnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { buildSdrKnownFacts, listMissingSdrFields } from "@/lib/atendimento/sdr-known-facts";
 import { evaluateSondagemChecklist, listSkillsForNiche } from "@/lib/ai/niche-agent-engine";

@@ -49,7 +49,35 @@ const BrandVerticalEnum = z.enum([
   "waesy_studio",
 ]);
 
-const SubscriptionTierEnum = z.enum(["starter", "pro", "enterprise"]);
+const SubscriptionTierEnum = z.enum([
+  "free",
+  "basic",
+  "ultra_basic",
+  "starter",
+  "pro",
+  "professional",
+  "enterprise",
+  "master_full",
+]);
+
+function normalizeSubscriptionTierId(raw?: string | null, fallback: SubscriptionTierId = "free"): SubscriptionTierId {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "professional" || val === "pro") return "pro";
+  if (val === "basic") return "basic";
+  if (val === "ultra_basic") return "ultra_basic";
+  if (val === "starter") return "starter";
+  if (val === "enterprise") return "enterprise";
+  if (val === "master_full") return "master_full";
+  if (val === "free") return "free";
+  if (val === "vertical_standalone") return "enterprise";
+  return fallback;
+}
+
+function toCanonicalPlanTier(
+  tier: SubscriptionTierId,
+): "free" | "basic" | "ultra_basic" | "starter" | "professional" | "enterprise" | "master_full" {
+  return tier === "pro" ? "professional" : tier;
+}
 
 const GetGovernanceSchema = z.object({
   storeId: z.string().uuid().optional(),
@@ -102,7 +130,7 @@ export const getStoreMultiBrandGovernanceFn = createServerFn({ method: "GET" })
     const { data: store, error } = await db
       .from("stores")
       .select(
-        "id, name, publish_to_marketplace, waesy_marketplace_enabled, brand_origin, subscription_tier, enabled_modules, custom_domain, settings",
+        "id, name, publish_to_marketplace, waesy_marketplace_enabled, brand_origin, plan_tier, subscription_tier, enabled_modules, custom_domain, settings",
       )
       .eq("id", targetStoreId)
       .maybeSingle();
@@ -116,11 +144,13 @@ export const getStoreMultiBrandGovernanceFn = createServerFn({ method: "GET" })
       "waesy";
     const brandConfig = getBrandVerticalById(brandOriginRaw);
 
-    const tierRaw = (
-      (store.subscription_tier as string | null) ||
-      (settings.subscription_tier as string | null) ||
-      "enterprise"
-    ).toLowerCase() as SubscriptionTierId;
+    const tierRaw = normalizeSubscriptionTierId(
+      (store.plan_tier as string | null) ||
+        (store.subscription_tier as string | null) ||
+        (settings.plan_tier as string | null) ||
+        (settings.subscription_tier as string | null),
+      "free",
+    );
 
     const waesyMarketplaceEnabled =
       typeof store.waesy_marketplace_enabled === "boolean"
@@ -262,12 +292,6 @@ export const updateStoreBrandAndTierFn = createServerFn({ method: "POST" })
     }
 
     const brandConfig = getBrandVerticalById(brandOrigin);
-    const effectiveTier: SubscriptionTierId = subscriptionTier || "enterprise";
-    const resolvedModules =
-      Array.isArray(enabledModules) && enabledModules.length > 0
-        ? enabledModules
-        : getTierModules(effectiveTier, brandConfig.id);
-
     const sanitizedDomain = customDomain
       ? customDomain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "")
       : null;
@@ -275,13 +299,34 @@ export const updateStoreBrandAndTierFn = createServerFn({ method: "POST" })
     const db = getServerClient();
     const { data: currentStore } = await db
       .from("stores")
-      .select("settings")
+      .select("plan_tier, subscription_tier, enabled_modules, settings")
       .eq("id", targetStoreId)
       .maybeSingle();
 
+    const currentSettings = (currentStore?.settings as Record<string, any>) ?? {};
+    const effectiveTier = normalizeSubscriptionTierId(
+      subscriptionTier ||
+        (currentStore?.plan_tier as string | null) ||
+        (currentStore?.subscription_tier as string | null) ||
+        (currentSettings.plan_tier as string | null) ||
+        (currentSettings.subscription_tier as string | null),
+      "enterprise",
+    );
+    const canonicalPlanTier = toCanonicalPlanTier(effectiveTier);
+    const existingAddons = Array.isArray(currentSettings.active_modules) ? currentSettings.active_modules : [];
+    const resolvedModules = Array.from(
+      new Set([
+        ...(Array.isArray(enabledModules) && enabledModules.length > 0
+          ? enabledModules
+          : getTierModules(effectiveTier, brandConfig.id)),
+        ...existingAddons,
+      ]),
+    );
+
     const nextSettings = {
-      ...((currentStore?.settings as Record<string, any>) ?? {}),
+      ...currentSettings,
       brand_origin: brandConfig.id,
+      plan_tier: canonicalPlanTier,
       subscription_tier: effectiveTier,
       enabled_modules: resolvedModules,
       custom_domain: sanitizedDomain,
@@ -291,6 +336,7 @@ export const updateStoreBrandAndTierFn = createServerFn({ method: "POST" })
       .from("stores")
       .update({
         brand_origin: brandConfig.id,
+        plan_tier: canonicalPlanTier,
         subscription_tier: effectiveTier,
         enabled_modules: resolvedModules,
         custom_domain: sanitizedDomain,
@@ -302,11 +348,14 @@ export const updateStoreBrandAndTierFn = createServerFn({ method: "POST" })
       throw new Error(`Falha ao salvar vertical e plano da loja: ${error.message}`);
     }
 
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
+
     return {
       success: true,
       storeId: targetStoreId,
       brandOrigin: brandConfig.id,
       subscriptionTier: effectiveTier,
+      planTier: canonicalPlanTier,
       enabledModules: resolvedModules,
       customDomain: sanitizedDomain,
     };

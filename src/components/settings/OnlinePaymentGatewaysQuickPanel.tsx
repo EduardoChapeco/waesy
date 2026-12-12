@@ -223,7 +223,7 @@ export function OnlinePaymentGatewaysQuickPanel({
   return (
     <div className="pt-4 border-t border-border/40 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           <h3 className="text-xs font-bold text-foreground flex items-center gap-2">
             <Zap className="size-4 text-primary" />
             <span>APIs de Pagamento Online (Ativação Rápida)</span>
@@ -241,7 +241,7 @@ export function OnlinePaymentGatewaysQuickPanel({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-11 min-h-11 px-3 text-xs gap-1.5"
+            className="h-11 min-h-11 px-3 text-xs gap-2"
           >
             <Link to="/workspace/configuracoes/integracoes" search={{ tab: "payments_gateways" } as any}>
               <span>Hub Completo</span>
@@ -287,7 +287,7 @@ export function OnlinePaymentGatewaysQuickPanel({
                   variant={isExpanded ? "secondary" : "outline"}
                   size="sm"
                   onClick={() => setExpandedProvider(isExpanded ? null : gw.provider)}
-                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold shrink-0 gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold shrink-0 gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <KeyRound className="size-3.5" />
                   <span>{isExpanded ? "Fechar" : isConfigured ? "Gerenciar API" : "Ativar API"}</span>
@@ -364,7 +364,7 @@ export function OnlinePaymentGatewaysQuickPanel({
                       onClick={() => handleTest(gw, existing)}
                       className="h-11 min-h-11 px-3 text-xs rounded-lg cursor-pointer focus-visible:ring-2"
                     >
-                      {testingProvider === gw.provider && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
+                      {testingProvider === gw.provider && <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none mr-2" />}
                       Testar Conexão
                     </Button>
                     <Button
@@ -374,7 +374,7 @@ export function OnlinePaymentGatewaysQuickPanel({
                       onClick={() => handleSaveAndActivate(gw, existing, true)}
                       className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg cursor-pointer focus-visible:ring-2"
                     >
-                      {savingProvider === gw.provider && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
+                      {savingProvider === gw.provider && <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none mr-2" />}
                       Salvar e Ativar
                     </Button>
                   </div>

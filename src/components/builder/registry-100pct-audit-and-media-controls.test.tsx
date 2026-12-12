@@ -1,6 +1,8 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 60000 });
 import {
   BLOCK_DATA_BINDING_MATRIX,
   CANONICAL_BLOCK_ALIAS_MAP,

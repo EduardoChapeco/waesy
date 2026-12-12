@@ -103,6 +103,7 @@ import {
   type OnboardingChannelsConfigState,
   type OnboardingPaymentConfigState,
 } from "@/components/onboarding/sections/onboarding-channels-payments-section";
+import { OnboardingPlanPricingSection } from "@/components/onboarding/sections/onboarding-plan-pricing-section";
 import { useCompanyAutofill } from "@/hooks/use-company-autofill";
 import {
   formatCep,
@@ -2907,117 +2908,19 @@ export function FastCompanyOnboarding({
               </Badge>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(["free", "starter", "professional", "enterprise"] as const).map((tierId) => {
-                const planDef = STORE_PLANS[tierId];
-                const isSelected = selectedPlan === tierId;
-                const priceLabel =
-                  planDef.monthlyPriceCents === 0
-                    ? "R$ 0/mês"
-                    : billingCycle === "annual"
-                      ? `R$ ${Math.round((planDef.monthlyPriceCents * 0.85) / 100)}/mês`
-                      : `R$ ${Math.round(planDef.monthlyPriceCents / 100)}/mês`;
-                const nicheSpec = getUnifiedNicheSpec(selectedCat.niche);
-                const resolvedModules =
-                  planModulesByTier[tierId] ||
-                  planDef.includedModules
-                    .map((id) => COMMERCIAL_MODULE_CATALOG[id])
-                    .filter(
-                      (mod) =>
-                        mod &&
-                        (mod.applicableVerticals === "all" ||
-                          mod.applicableVerticals.includes(nicheSpec.macroVertical)),
-                    )
-                    .map((mod) => ({ id: mod.id, name: mod.name, tagline: mod.tagline }));
-                return (
-                  <button
-                    key={tierId}
-                    type="button"
-                    onClick={() => setSelectedPlan(tierId)}
-                    className={cn(
-                      "p-4 rounded-lg border text-left cursor-pointer transition-colors space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isSelected
-                        ? "border-primary bg-primary/5"
-                        : "border-border bg-background hover:bg-muted/40",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-foreground">{planDef.name}</span>
-                      <Badge variant={isSelected ? "default" : "secondary"} className="text-2xs">
-                        {priceLabel}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-snug">
-                      {tierId === "free"
-                        ? "Vitrine pública, App Oficial e gestão básica para validar sua operação."
-                        : tierId === "starter"
-                          ? "WhatsApp Omnichannel, CRM de clientes e catálogo ampliado."
-                          : tierId === "professional"
-                            ? "Copilot IA, ERP Financeiro, Studio Vertical e Domínio Próprio."
-                            : "Multi-unidades, Ads Booster, instâncias ilimitadas e SLA prioritário."}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <Badge variant="outline" className="text-3xs">
-                        Até {planDef.maxStaffUsers >= 100 ? "Ilimitados" : planDef.maxStaffUsers} membro(s)
-                      </Badge>
-                      <Badge variant="outline" className="text-3xs">
-                        {planDef.allowsCustomDomain ? "Domínio Próprio Incluso" : "Sem Domínio Próprio"}
-                      </Badge>
-                    </div>
-                    {resolvedModules.length > 0 && (
-                      <ul className="pt-2 border-t border-border/40 space-y-1">
-                        {resolvedModules.slice(0, 4).map((m) => (
-                          <li key={m.id} className="text-2xs text-muted-foreground flex items-center gap-1">
-                            <CheckCircle2 className="size-3 text-primary shrink-0" />
-                            <span className="truncate">{m.name}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {selectedPlan !== "free" && (
-              <div className="p-4 rounded-xl bg-muted/30 border border-border/70 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <span className="text-2xs font-semibold text-foreground block">Ciclo de Faturamento</span>
-                    <SegmentedControl
-                      fullWidth
-                      value={billingCycle}
-                      onChange={(val) => setBillingCycle(val as "monthly" | "annual")}
-                      options={[
-                        { id: "monthly", label: "Mensal" },
-                        { id: "annual", label: "Anual (-15%)" },
-                      ]}
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <span className="text-2xs font-semibold text-foreground block">Forma de Pagamento</span>
-                    <SegmentedControl
-                      fullWidth
-                      value={paymentMethod}
-                      onChange={(val) => setPaymentMethod(val as "pix" | "credit_card" | "trial")}
-                      options={[
-                        { id: "pix", label: "Pix Instantâneo" },
-                        { id: "credit_card", label: "Cartão de Crédito" },
-                        ...(adminTrialDays > 0
-                          ? [{ id: "trial", label: `Trial (${adminTrialDays}d)` }]
-                          : []),
-                      ]}
-                    />
-                  </div>
-                </div>
-                <p className="text-2xs text-muted-foreground">
-                  {paymentMethod === "trial" && adminTrialDays > 0
-                    ? `Período de avaliação de ${adminTrialDays} dias autorizado pela governança do Admin Master. Após o término, exige assinatura ativa.`
-                    : `Regra Zero-Trust: sua empresa é criada imediatamente e a fatura de ativação é gerada. Os módulos pagos (${STORE_PLANS[selectedPlan].name}) são liberados assim que o pagamento for confirmado.`}
-                </p>
-              </div>
-            )}
+            <OnboardingPlanPricingSection
+              niche={selectedCat.niche}
+              nicheLabel={selectedCat.label}
+              selectedPlan={selectedPlan}
+              onSelectPlan={setSelectedPlan}
+              billingCycle={billingCycle}
+              onBillingCycleChange={setBillingCycle}
+              paymentMethod={paymentMethod}
+              onPaymentMethodChange={setPaymentMethod}
+              adminTrialDays={adminTrialDays}
+              planModulesByTier={planModulesByTier}
+              isCondoModel={operationalModel === "condo_salon_partner"}
+            />
 
             <OnboardingChannelsPaymentsSection
               niche={selectedCat.niche}

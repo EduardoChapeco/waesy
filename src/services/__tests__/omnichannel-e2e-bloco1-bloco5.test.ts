@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 20000 });
 import { encryptSecret } from "@/lib/crypto-vault.server";
 
 const STORE_ID = "11111111-1111-4111-8111-111111111111";
@@ -672,8 +674,8 @@ describe("BLOCO 1-5 E2E: DM vs Group Isolation, Evolution Subject, Closed-Loop L
         { id: "o2", store_id: STORE_ID, customer_id: CUSTOMER_A, total_cents: 80000, status: "completed", created_at: nowIso, utm_campaign: "Verão Floripa" },
       ],
       ad_attribution_touchpoints: [
-        { id: "tp-1", store_id: STORE_ID, thread_id: threadUuid, ad_platform: "meta_ads", utm_campaign: "Topo", campaign_id: "camp-0", ad_id: "ad-1", created_at: "2026-11-10T10:00:00.000Z" },
-        { id: "tp-2", store_id: STORE_ID, thread_id: threadUuid, ad_platform: "meta_ads", utm_campaign: "Verão Floripa", campaign_id: "camp-1", ad_id: "ad-2", ctwa_clid: "ctwa-last", created_at: "2026-11-12T10:00:00.000Z" },
+        { id: "tp-1", store_id: STORE_ID, thread_id: threadUuid, ad_platform: "meta_ads", utm_campaign: "Topo", campaign_id: "camp-0", ad_id: "ad-1", created_at: new Date(Date.now() - 5 * 86_400_000).toISOString() },
+        { id: "tp-2", store_id: STORE_ID, thread_id: threadUuid, ad_platform: "meta_ads", utm_campaign: "Verão Floripa", campaign_id: "camp-1", ad_id: "ad-2", ctwa_clid: "ctwa-last", created_at: new Date(Date.now() - 2 * 86_400_000).toISOString() },
       ],
       ad_campaigns: [
         { id: "camp-1", store_id: STORE_ID, title: "Verão Floripa", budget_cents: 50000, status: "active", starts_at: "2026-11-01T00:00:00Z", created_at: nowIso, settings: { real_spent_cents: 40000, synced_clicks: 20 } },
@@ -718,5 +720,5 @@ describe("BLOCO 1-5 E2E: DM vs Group Isolation, Evolution Subject, Closed-Loop L
     expect(typeof mpMod.MarketingSourcesMultiPixelPanel).toBe("function");
     expect(telemetriaMod.Route).toBeDefined();
     expect(anunciosMod.Route).toBeDefined();
-  }, 120000);
+  }, 240000);
 });

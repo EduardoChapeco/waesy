@@ -48,7 +48,7 @@ describe("Resume Ecosystem & Job Matching Suite", () => {
   });
 
   describe("1. Listagem e Resiliência de Múltiplos Currículos", () => {
-    it("deve sintetizar currículo padrão a partir de profiles.resume_data quando tabela resumes estiver vazia", async () => {
+    it("deve retornar lista vazia honesta (B.33) quando tabela resumes estiver vazia", async () => {
       mockSupabase.from.mockImplementation((table: string) => {
         if (table === "resumes") {
           return {
@@ -82,11 +82,7 @@ describe("Resume Ecosystem & Job Matching Suite", () => {
       });
 
       const resumes = await listUserResumes();
-      expect(resumes).toHaveLength(1);
-      expect(resumes[0].title).toBe("Currículo Geral");
-      expect(resumes[0].is_default).toBe(true);
-      expect(resumes[0].data.headline).toBe("Coordenadora de Logística");
-      expect(resumes[0].data.skills).toContain("Gestão de Frotas");
+      expect(resumes).toEqual([]);
     });
   });
 

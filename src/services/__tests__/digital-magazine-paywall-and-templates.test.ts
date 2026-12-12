@@ -66,10 +66,11 @@ describe("Templates news_portal e digital_magazine no App Próprio", () => {
     expect(migSql).toContain("back_cover_image_url");
     expect(migSql).toContain("is_next_issue_promo");
 
-    const bffSrc = fs.readFileSync(
-      path.resolve("src/services/branded-app.functions.ts"),
-      "utf8",
-    );
+    const bffSrc = [
+      fs.readFileSync(path.resolve("src/services/branded-app.functions.ts"), "utf8"),
+      fs.readFileSync(path.resolve("src/lib/branded-app-sections-registry.ts"), "utf8"),
+      fs.readFileSync(path.resolve("src/lib/branded-app-templates-library.ts"), "utf8"),
+    ].join("\n");
     expect(bffSrc).toContain('"magazine_issues_rail"');
     expect(bffSrc).toContain('"magazine_subscription_cta"');
     expect(bffSrc).toContain('"magazine_next_issue_promo"');

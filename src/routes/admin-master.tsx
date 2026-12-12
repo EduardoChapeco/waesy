@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect, Link, isRedirect, useRouterState } from "@tanstack/react-router";
 import { Star } from "lucide-react";
 import { getProfile, getUserSession } from "@/services/auth.functions";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 import { SidebarSimple, SquaresFour } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import {
@@ -83,17 +84,7 @@ export const Route = createFileRoute("/admin-master")({
       if (!session) {
         throw redirect({ to: "/entrar", search: { returnUrl: "/admin-master" } });
       }
-      const role = String(session?.role || session?.user?.app_metadata?.role || "").toLowerCase();
-      const isAdmin = Boolean(
-        session?.isMaster ||
-          session?.isPlatformAdmin ||
-          role === "platform_admin" ||
-          role === "master" ||
-          role === "admin_master" ||
-          role === "superadmin" ||
-          session?.user?.app_metadata?.is_master,
-      );
-      if (!isAdmin) {
+      if (!isPlatformAdminSession(session)) {
         throw redirect({ to: "/entrar", search: { returnUrl: "/admin-master" } });
       }
     } catch (e: any) {

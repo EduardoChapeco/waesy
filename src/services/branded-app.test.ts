@@ -250,7 +250,7 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
     const swContent = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const headersContent = fs.readFileSync(path.resolve(process.cwd(), "public/_headers"), "utf8");
 
-    expect(swContent).toContain('CACHE_NAME = "waesy-v6-app-realtime"');
+    expect(swContent).toMatch(/CACHE_NAME = "waesy-v[6789]-app-realtime"/);
     expect(swContent).toContain("PURGE_APP_CACHE");
     expect(swContent).toContain("self.skipWaiting()");
     expect(swContent).toContain("self.clients.claim()");

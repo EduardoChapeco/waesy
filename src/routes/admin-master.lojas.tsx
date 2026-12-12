@@ -92,8 +92,11 @@ function MasterLojasPage() {
  const handleOpenPlanModal = (store: any) => {
    setSelectedStoreForPlan(store);
    const caps = resolveStoreWorkspaceCapabilities(store);
-   const tier = (store.plan_tier || store.settings?.plan_tier || caps.tier || "free").toLowerCase() as StorePlanTier;
-   setSelectedTier(STORE_PLANS[tier] ? tier : "free");
+   const rawTier = String(
+     store.plan_tier || store.subscription_tier || store.settings?.plan_tier || caps.tier || "free",
+   ).toLowerCase();
+   const normalizedTier = (rawTier === "pro" ? "professional" : rawTier) as StorePlanTier;
+   setSelectedTier(STORE_PLANS[normalizedTier] ? normalizedTier : "free");
    setSelectedVerticalSku(caps.verticalSku);
    setActiveAddons(Array.isArray(store.settings?.active_modules) ? store.settings.active_modules : []);
    setPlanDialogOpen(true);
@@ -464,12 +467,14 @@ function MasterLojasPage() {
            <SelectContent>
              {Object.values(STORE_PLANS).map((p) => (
                <SelectItem key={p.tier} value={p.tier} className="text-xs py-2">
-                 <div className="flex items-center justify-between gap-4 w-full">
+                 <div className="flex items-center justify-between gap-3 w-full">
                    <span className="font-bold">{p.name}</span>
                    <span className="text-muted-foreground font-mono">
-                     {p.monthlyPriceCents === 0
-                       ? "Gratuito"
-                       : `R$ ${(p.monthlyPriceCents / 100).toFixed(2)}/mês`}
+                     {p.isLicenseGrant
+                       ? "R$ 0,00 (Licença Full)"
+                       : p.monthlyPriceCents === 0
+                         ? "Gratuito"
+                         : `R$ ${(p.monthlyPriceCents / 100).toFixed(2).replace(".", ",")}/mês${p.annualDiscountPercent > 0 ? ` • Anual R$ ${(p.annualMonthlyPriceCents / 100).toFixed(2).replace(".", ",")}` : ""}`}
                    </span>
                  </div>
                </SelectItem>
@@ -480,7 +485,15 @@ function MasterLojasPage() {
 
        {/* Detalhes do Tier Selecionado */}
        {STORE_PLANS[selectedTier] && (
-         <div className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-1 text-xs">
+         <div className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-2 text-xs">
+           <div className="flex items-center justify-between gap-2">
+             <span className="font-bold text-foreground">{STORE_PLANS[selectedTier].tagline}</span>
+             {STORE_PLANS[selectedTier].badgeLabel && (
+               <Badge variant="secondary" className="text-3xs shrink-0">
+                 {STORE_PLANS[selectedTier].badgeLabel}
+               </Badge>
+             )}
+           </div>
            <div className="flex items-center justify-between">
              <span className="font-semibold text-foreground">Usuários de Equipe Inclusos:</span>
              <span className="font-mono text-muted-foreground">
@@ -559,6 +572,8 @@ function MasterLojasPage() {
            <MultiBrandEcosystemGovernanceCard
              storeId={selectedStoreForPlan.id}
              mode="admin-master"
+             hideTierSelector={true}
+             externalTier={selectedTier}
              onUpdated={() => router.invalidate()}
            />
          </div>

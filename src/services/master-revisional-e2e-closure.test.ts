@@ -291,7 +291,10 @@ describe("Master Revisional E2E Closure (Fases A–G)", () => {
     it("garante contrato postMessage Click-to-Edit, aba Aéreo + Hotel e modo Grupo >= 10", () => {
       const stageSrc = readSource("src/components/branded-app/branded-app-device-stage.tsx");
       const previewSrc = readSource("src/routes/app.preview.$slug.tsx");
-      const rendererSrc = readSource("src/components/branded-app/app-sections-renderer.tsx");
+      const rendererSrc = [
+        readSource("src/components/branded-app/app-sections-renderer.tsx"),
+        readSource("src/components/branded-app/renderers/BlocksLayoutWrapper.tsx"),
+      ].join("\n");
       const editorSrc = readSource("src/components/branded-app/branded-app-workspace-editor.tsx");
       expect(stageSrc).toContain("WAESY_APP_PREVIEW_SELECT_SECTION");
       expect(previewSrc).toContain("WAESY_APP_PREVIEW_SELECT_SECTION");

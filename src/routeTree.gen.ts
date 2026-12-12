@@ -474,6 +474,8 @@ import { Route as WorkspaceCatalogoProdutosIdRouteImport } from './routes/worksp
 import { Route as WorkspaceCatalogoProdutosNovoRouteImport } from './routes/workspace.catalogo.produtos.novo'
 import { Route as WorkspaceCmsPaginasIndexRouteImport } from './routes/workspace.cms.paginas.index'
 import { Route as WorkspaceConfiguracoesFretesCotacoesRouteImport } from './routes/workspace.configuracoes.fretes.cotacoes'
+import { Route as WorkspaceConfiguracoesPlanosEscolherRouteImport } from './routes/workspace.configuracoes.planos.escolher'
+import { Route as WorkspaceConfiguracoesPlanosModulosRouteImport } from './routes/workspace.configuracoes.planos.modulos'
 import { Route as WorkspaceContratosIdEditorRouteImport } from './routes/workspace.contratos.$id.editor'
 import { Route as WorkspaceEventosIdCheckinRouteImport } from './routes/workspace.eventos.$id.checkin'
 import { Route as WorkspaceEventosIdSubpaineisRouteImport } from './routes/workspace.eventos.$id.subpaineis'
@@ -2955,6 +2957,18 @@ const WorkspaceConfiguracoesFretesCotacoesRoute =
     path: '/configuracoes/fretes/cotacoes',
     getParentRoute: () => WorkspaceRoute,
   } as any)
+const WorkspaceConfiguracoesPlanosEscolherRoute =
+  WorkspaceConfiguracoesPlanosEscolherRouteImport.update({
+    id: '/escolher',
+    path: '/escolher',
+    getParentRoute: () => WorkspaceConfiguracoesPlanosRoute,
+  } as any)
+const WorkspaceConfiguracoesPlanosModulosRoute =
+  WorkspaceConfiguracoesPlanosModulosRouteImport.update({
+    id: '/modulos',
+    path: '/modulos',
+    getParentRoute: () => WorkspaceConfiguracoesPlanosRoute,
+  } as any)
 const WorkspaceContratosIdEditorRoute =
   WorkspaceContratosIdEditorRouteImport.update({
     id: '/contratos/$id/editor',
@@ -3419,7 +3433,7 @@ export interface FileRoutesByFullPath {
   '/workspace/configuracoes/inteligencia-artificial': typeof WorkspaceConfiguracoesInteligenciaArtificialRoute
   '/workspace/configuracoes/loja': typeof WorkspaceConfiguracoesLojaRoute
   '/workspace/configuracoes/parceiros': typeof WorkspaceConfiguracoesParceirosRoute
-  '/workspace/configuracoes/planos': typeof WorkspaceConfiguracoesPlanosRoute
+  '/workspace/configuracoes/planos': typeof WorkspaceConfiguracoesPlanosRouteWithChildren
   '/workspace/configuracoes/privacidade-loja': typeof WorkspaceConfiguracoesPrivacidadeLojaRoute
   '/workspace/configuracoes/pwa': typeof WorkspaceConfiguracoesPwaRoute
   '/workspace/configuracoes/sessoes': typeof WorkspaceConfiguracoesSessoesRoute
@@ -3585,6 +3599,8 @@ export interface FileRoutesByFullPath {
   '/workspace/catalogo/produtos/$id': typeof WorkspaceCatalogoProdutosIdRoute
   '/workspace/catalogo/produtos/novo': typeof WorkspaceCatalogoProdutosNovoRoute
   '/workspace/configuracoes/fretes/cotacoes': typeof WorkspaceConfiguracoesFretesCotacoesRoute
+  '/workspace/configuracoes/planos/escolher': typeof WorkspaceConfiguracoesPlanosEscolherRoute
+  '/workspace/configuracoes/planos/modulos': typeof WorkspaceConfiguracoesPlanosModulosRoute
   '/workspace/contratos/$id/editor': typeof WorkspaceContratosIdEditorRoute
   '/workspace/eventos/$id/checkin': typeof WorkspaceEventosIdCheckinRoute
   '/workspace/eventos/$id/subpaineis': typeof WorkspaceEventosIdSubpaineisRoute
@@ -3905,7 +3921,7 @@ export interface FileRoutesByTo {
   '/workspace/configuracoes/inteligencia-artificial': typeof WorkspaceConfiguracoesInteligenciaArtificialRoute
   '/workspace/configuracoes/loja': typeof WorkspaceConfiguracoesLojaRoute
   '/workspace/configuracoes/parceiros': typeof WorkspaceConfiguracoesParceirosRoute
-  '/workspace/configuracoes/planos': typeof WorkspaceConfiguracoesPlanosRoute
+  '/workspace/configuracoes/planos': typeof WorkspaceConfiguracoesPlanosRouteWithChildren
   '/workspace/configuracoes/privacidade-loja': typeof WorkspaceConfiguracoesPrivacidadeLojaRoute
   '/workspace/configuracoes/pwa': typeof WorkspaceConfiguracoesPwaRoute
   '/workspace/configuracoes/sessoes': typeof WorkspaceConfiguracoesSessoesRoute
@@ -4071,6 +4087,8 @@ export interface FileRoutesByTo {
   '/workspace/catalogo/produtos/$id': typeof WorkspaceCatalogoProdutosIdRoute
   '/workspace/catalogo/produtos/novo': typeof WorkspaceCatalogoProdutosNovoRoute
   '/workspace/configuracoes/fretes/cotacoes': typeof WorkspaceConfiguracoesFretesCotacoesRoute
+  '/workspace/configuracoes/planos/escolher': typeof WorkspaceConfiguracoesPlanosEscolherRoute
+  '/workspace/configuracoes/planos/modulos': typeof WorkspaceConfiguracoesPlanosModulosRoute
   '/workspace/contratos/$id/editor': typeof WorkspaceContratosIdEditorRoute
   '/workspace/eventos/$id/checkin': typeof WorkspaceEventosIdCheckinRoute
   '/workspace/eventos/$id/subpaineis': typeof WorkspaceEventosIdSubpaineisRoute
@@ -4402,7 +4420,7 @@ export interface FileRoutesById {
   '/workspace/configuracoes/inteligencia-artificial': typeof WorkspaceConfiguracoesInteligenciaArtificialRoute
   '/workspace/configuracoes/loja': typeof WorkspaceConfiguracoesLojaRoute
   '/workspace/configuracoes/parceiros': typeof WorkspaceConfiguracoesParceirosRoute
-  '/workspace/configuracoes/planos': typeof WorkspaceConfiguracoesPlanosRoute
+  '/workspace/configuracoes/planos': typeof WorkspaceConfiguracoesPlanosRouteWithChildren
   '/workspace/configuracoes/privacidade-loja': typeof WorkspaceConfiguracoesPrivacidadeLojaRoute
   '/workspace/configuracoes/pwa': typeof WorkspaceConfiguracoesPwaRoute
   '/workspace/configuracoes/sessoes': typeof WorkspaceConfiguracoesSessoesRoute
@@ -4568,6 +4586,8 @@ export interface FileRoutesById {
   '/workspace/catalogo/produtos/$id': typeof WorkspaceCatalogoProdutosIdRoute
   '/workspace/catalogo/produtos/novo': typeof WorkspaceCatalogoProdutosNovoRoute
   '/workspace/configuracoes/fretes/cotacoes': typeof WorkspaceConfiguracoesFretesCotacoesRoute
+  '/workspace/configuracoes/planos/escolher': typeof WorkspaceConfiguracoesPlanosEscolherRoute
+  '/workspace/configuracoes/planos/modulos': typeof WorkspaceConfiguracoesPlanosModulosRoute
   '/workspace/contratos/$id/editor': typeof WorkspaceContratosIdEditorRoute
   '/workspace/eventos/$id/checkin': typeof WorkspaceEventosIdCheckinRoute
   '/workspace/eventos/$id/subpaineis': typeof WorkspaceEventosIdSubpaineisRoute
@@ -5065,6 +5085,8 @@ export interface FileRouteTypes {
     | '/workspace/catalogo/produtos/$id'
     | '/workspace/catalogo/produtos/novo'
     | '/workspace/configuracoes/fretes/cotacoes'
+    | '/workspace/configuracoes/planos/escolher'
+    | '/workspace/configuracoes/planos/modulos'
     | '/workspace/contratos/$id/editor'
     | '/workspace/eventos/$id/checkin'
     | '/workspace/eventos/$id/subpaineis'
@@ -5551,6 +5573,8 @@ export interface FileRouteTypes {
     | '/workspace/catalogo/produtos/$id'
     | '/workspace/catalogo/produtos/novo'
     | '/workspace/configuracoes/fretes/cotacoes'
+    | '/workspace/configuracoes/planos/escolher'
+    | '/workspace/configuracoes/planos/modulos'
     | '/workspace/contratos/$id/editor'
     | '/workspace/eventos/$id/checkin'
     | '/workspace/eventos/$id/subpaineis'
@@ -6047,6 +6071,8 @@ export interface FileRouteTypes {
     | '/workspace/catalogo/produtos/$id'
     | '/workspace/catalogo/produtos/novo'
     | '/workspace/configuracoes/fretes/cotacoes'
+    | '/workspace/configuracoes/planos/escolher'
+    | '/workspace/configuracoes/planos/modulos'
     | '/workspace/contratos/$id/editor'
     | '/workspace/eventos/$id/checkin'
     | '/workspace/eventos/$id/subpaineis'
@@ -9421,6 +9447,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceConfiguracoesFretesCotacoesRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/configuracoes/planos/escolher': {
+      id: '/workspace/configuracoes/planos/escolher'
+      path: '/escolher'
+      fullPath: '/workspace/configuracoes/planos/escolher'
+      preLoaderRoute: typeof WorkspaceConfiguracoesPlanosEscolherRouteImport
+      parentRoute: typeof WorkspaceConfiguracoesPlanosRoute
+    }
+    '/workspace/configuracoes/planos/modulos': {
+      id: '/workspace/configuracoes/planos/modulos'
+      path: '/modulos'
+      fullPath: '/workspace/configuracoes/planos/modulos'
+      preLoaderRoute: typeof WorkspaceConfiguracoesPlanosModulosRouteImport
+      parentRoute: typeof WorkspaceConfiguracoesPlanosRoute
+    }
     '/workspace/contratos/$id/editor': {
       id: '/workspace/contratos/$id/editor'
       path: '/contratos/$id/editor'
@@ -10210,6 +10250,24 @@ const WorkspaceCatalogoColecoesRouteWithChildren =
     WorkspaceCatalogoColecoesRouteChildren,
   )
 
+interface WorkspaceConfiguracoesPlanosRouteChildren {
+  WorkspaceConfiguracoesPlanosEscolherRoute: typeof WorkspaceConfiguracoesPlanosEscolherRoute
+  WorkspaceConfiguracoesPlanosModulosRoute: typeof WorkspaceConfiguracoesPlanosModulosRoute
+}
+
+const WorkspaceConfiguracoesPlanosRouteChildren: WorkspaceConfiguracoesPlanosRouteChildren =
+  {
+    WorkspaceConfiguracoesPlanosEscolherRoute:
+      WorkspaceConfiguracoesPlanosEscolherRoute,
+    WorkspaceConfiguracoesPlanosModulosRoute:
+      WorkspaceConfiguracoesPlanosModulosRoute,
+  }
+
+const WorkspaceConfiguracoesPlanosRouteWithChildren =
+  WorkspaceConfiguracoesPlanosRoute._addFileChildren(
+    WorkspaceConfiguracoesPlanosRouteChildren,
+  )
+
 interface WorkspaceEventosIdRouteChildren {
   WorkspaceEventosIdCheckinRoute: typeof WorkspaceEventosIdCheckinRoute
   WorkspaceEventosIdSubpaineisRoute: typeof WorkspaceEventosIdSubpaineisRoute
@@ -10316,7 +10374,7 @@ interface WorkspaceRouteChildren {
   WorkspaceConfiguracoesInteligenciaArtificialRoute: typeof WorkspaceConfiguracoesInteligenciaArtificialRoute
   WorkspaceConfiguracoesLojaRoute: typeof WorkspaceConfiguracoesLojaRoute
   WorkspaceConfiguracoesParceirosRoute: typeof WorkspaceConfiguracoesParceirosRoute
-  WorkspaceConfiguracoesPlanosRoute: typeof WorkspaceConfiguracoesPlanosRoute
+  WorkspaceConfiguracoesPlanosRoute: typeof WorkspaceConfiguracoesPlanosRouteWithChildren
   WorkspaceConfiguracoesPrivacidadeLojaRoute: typeof WorkspaceConfiguracoesPrivacidadeLojaRoute
   WorkspaceConfiguracoesPwaRoute: typeof WorkspaceConfiguracoesPwaRoute
   WorkspaceConfiguracoesSessoesRoute: typeof WorkspaceConfiguracoesSessoesRoute
@@ -10519,7 +10577,8 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
     WorkspaceConfiguracoesInteligenciaArtificialRoute,
   WorkspaceConfiguracoesLojaRoute: WorkspaceConfiguracoesLojaRoute,
   WorkspaceConfiguracoesParceirosRoute: WorkspaceConfiguracoesParceirosRoute,
-  WorkspaceConfiguracoesPlanosRoute: WorkspaceConfiguracoesPlanosRoute,
+  WorkspaceConfiguracoesPlanosRoute:
+    WorkspaceConfiguracoesPlanosRouteWithChildren,
   WorkspaceConfiguracoesPrivacidadeLojaRoute:
     WorkspaceConfiguracoesPrivacidadeLojaRoute,
   WorkspaceConfiguracoesPwaRoute: WorkspaceConfiguracoesPwaRoute,

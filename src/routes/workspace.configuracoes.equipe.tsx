@@ -1143,7 +1143,6 @@ export default function WorkspaceTeamPage() {
  </div>
  )}
  </div>
- <WorkspaceCondoMagicLinksPanel />
  </TabsContent>
 
  {showPartnerLaw && (

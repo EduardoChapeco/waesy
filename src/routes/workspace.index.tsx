@@ -207,11 +207,19 @@ export default function WorkspaceDashboardPage() {
 
   // Mapeia os atalhos de canais e vitrine de forma estritamente contextual por nicho
   const getContextualChannelLinks = () => {
-    if (unifiedNicheId === "automotive" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair") {
+    if (unifiedNicheId === "automotive" || semantics.nicheId === "tech_repair") {
       return [
         { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
-        { label: "Veículos & Itens", path: "/workspace/catalogo/produtos", icon: CarFront },
+        { label: "Peças & Itens", path: "/workspace/catalogo/produtos", icon: Package },
         { label: "Orçamentos", path: "/workspace/orcamentos", icon: FileText },
+        { label: "Clientes", path: "/workspace/clientes", icon: Users },
+      ];
+    }
+    if (semantics.nicheId === "vehicles") {
+      return [
+        { label: "Veículos", path: "/workspace/catalogo/produtos", icon: CarFront },
+        { label: "Propostas", path: "/workspace/orcamentos", icon: FileText },
+        { label: "Funil CRM", path: "/workspace/crm", icon: Layers },
         { label: "Clientes", path: "/workspace/clientes", icon: Users },
       ];
     }
@@ -226,8 +234,9 @@ export default function WorkspaceDashboardPage() {
     if (unifiedNicheId === "beauty_salon" || unifiedNicheId === "barbershop" || unifiedNicheId === "aesthetics_clinic") {
       return [
         { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
+        { label: "Profissionais", path: "/workspace/agenda/recursos", icon: Users },
         { label: "Serviços", path: "/workspace/agenda/servicos", icon: Layers },
-        { label: "Comandas", path: "/workspace/pdv/comandas", icon: CreditCard },
+        { label: "Caixa PDV", path: "/workspace/pdv", icon: CreditCard },
         { label: "Pacotes", path: "/workspace/pacotes", icon: Ticket },
       ];
     }

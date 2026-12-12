@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { assertStoreAccess, getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
+import { getTierModules } from "@/lib/multi-brand-engine";
 import { buildPlatformInvoiceInsertRow } from "./billing.functions";
 import { resolveUnifiedNicheId, type VerticalPlanSkuId } from "@/lib/niches/niche-ssot";
 import {
@@ -146,7 +147,7 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
       monthlyTotalCents: calculateStoreMonthlyPlanTotalCents(store),
       invoices: invoicesRes.data || [],
       modules: modulesStatus,
-      availablePlans: Object.values(STORE_PLANS),
+      availablePlans: Object.values(STORE_PLANS).filter((p) => !p.adminOnly),
       availableVerticalPlans: getScopedVerticalPlansForStore(store),
     };
   });
@@ -213,6 +214,7 @@ export const toggleStoreModuleAddon = createServerFn({ method: "POST" })
       .eq("id", storeId);
 
     if (updateError) throw updateError;
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
     const addonDef = COMMERCIAL_MODULE_CATALOG[moduleId];
     const exempt = isStorePlanExempt(store);
@@ -243,7 +245,15 @@ export const updateStorePlanTier = createServerFn({ method: "POST" })
   .validator(
     z.object({
       storeId: z.string().uuid(),
-      planTier: z.enum(["free", "starter", "professional", "enterprise"]),
+      planTier: z.enum([
+        "free",
+        "basic",
+        "ultra_basic",
+        "starter",
+        "professional",
+        "enterprise",
+        "master_full",
+      ]),
     })
   )
   .handler(async ({ data: { storeId, planTier } }) => {
@@ -258,13 +268,28 @@ export const updateStorePlanTier = createServerFn({ method: "POST" })
 
     if (!store) throw new Error("Loja não encontrada.");
 
-    const exempt = isStorePlanExempt(store);
     const planDef = STORE_PLANS[planTier];
+    const isMasterGrant = Boolean(planDef.isLicenseGrant);
+    const exempt = isMasterGrant || isStorePlanExempt(store);
+    const subscriptionTier = planTier === "professional" ? "pro" : planTier;
     const currentSettings = (store.settings && typeof store.settings === "object" ? store.settings : {}) as Record<string, any>;
+    const existingAddons = Array.isArray(currentSettings.active_modules) ? currentSettings.active_modules : [];
+    const brandOrigin = (currentSettings.brand_origin as string | undefined) || "waesy";
+    const mergedModules = Array.from(
+      new Set([
+        ...planDef.includedModules,
+        ...getTierModules(subscriptionTier, brandOrigin),
+        ...existingAddons,
+      ]),
+    );
     const nextSettings = {
       ...currentSettings,
       plan_tier: planTier,
+      subscription_tier: subscriptionTier,
+      enabled_modules: mergedModules,
       subscription_status: exempt ? "exempt" : "active",
+      master_license: isMasterGrant ? true : Boolean(currentSettings.master_license),
+      all_modules_enabled: isMasterGrant ? true : Boolean(currentSettings.all_modules_enabled),
       updated_at: new Date().toISOString(),
     };
 
@@ -272,13 +297,15 @@ export const updateStorePlanTier = createServerFn({ method: "POST" })
       .from("stores")
       .update({
         plan_tier: planTier,
-        subscription_tier: planTier === "professional" ? "pro" : planTier,
+        subscription_tier: subscriptionTier,
         subscription_status: exempt ? "exempt" : "active",
+        enabled_modules: mergedModules,
         settings: nextSettings,
       })
       .eq("id", storeId);
 
     if (error) throw error;
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
     if (!exempt && planDef.monthlyPriceCents > 0) {
       await db.from("platform_invoices").insert(
@@ -369,6 +396,7 @@ export const updateStoreVerticalSubscription = createServerFn({ method: "POST" }
       .eq("id", data.storeId);
 
     if (updateErr) throw new Error("Erro ao ativar plano vertical: " + updateErr.message);
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
     const priceCents = data.billingCycle === "annual" ? skuDef.annualPriceCents : skuDef.monthlyPriceCents;
     if (!exempt && nextStatus === "active" && priceCents > 0) {
@@ -424,7 +452,7 @@ export const requestStorePlanCheckout = createServerFn({ method: "POST" })
 
     if (data.targetType === "tier") {
       const tier = data.targetId as StorePlanTier;
-      if (!(tier in STORE_PLANS) || tier === "free") {
+      if (!(tier in STORE_PLANS) || tier === "free" || STORE_PLANS[tier]?.adminOnly) {
         throw new Error("Plano selecionado inválido para checkout.");
       }
       intent = { kind: "tier", targetTier: tier, billingCycle: data.billingCycle };

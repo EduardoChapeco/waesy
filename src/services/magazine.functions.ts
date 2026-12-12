@@ -103,14 +103,15 @@ export async function checkReaderAccessToStoreContent(
 ): Promise<{ hasAccess: boolean; userId: string | null; reason: "member" | "subscriber" | "admin" | "locked" }> {
   try {
     const identity = await getServerIdentity();
-    if (!identity.id) {
+    const userId = identity.id || (identity as { user_id?: string | null }).user_id || null;
+    if (!userId) {
       return { hasAccess: false, userId: null, reason: "locked" };
     }
     if (isPlatformAdminIdentity(identity)) {
-      return { hasAccess: true, userId: identity.id, reason: "admin" };
+      return { hasAccess: true, userId, reason: "admin" };
     }
     if (identity.store_id && identity.store_id === storeId) {
-      return { hasAccess: true, userId: identity.id, reason: "member" };
+      return { hasAccess: true, userId, reason: "member" };
     }
 
     const supabase = getServerClient();
@@ -118,12 +119,12 @@ export async function checkReaderAccessToStoreContent(
       .from("workspace_members")
       .select("id")
       .eq("store_id", storeId)
-      .eq("profile_id", identity.id)
+      .eq("profile_id", userId)
       .limit(1)
       .maybeSingle();
 
     if (member) {
-      return { hasAccess: true, userId: identity.id, reason: "member" };
+      return { hasAccess: true, userId, reason: "member" };
     }
 
     const nowIso = new Date().toISOString();
@@ -131,17 +132,17 @@ export async function checkReaderAccessToStoreContent(
       .from("news_reader_subscriptions")
       .select("id, expires_at")
       .eq("store_id", storeId)
-      .eq("user_id", identity.id)
+      .eq("user_id", userId)
       .eq("status", "active")
       .gt("expires_at", nowIso)
       .limit(1)
       .maybeSingle();
 
     if (sub) {
-      return { hasAccess: true, userId: identity.id, reason: "subscriber" };
+      return { hasAccess: true, userId, reason: "subscriber" };
     }
 
-    return { hasAccess: false, userId: identity.id, reason: "locked" };
+    return { hasAccess: false, userId, reason: "locked" };
   } catch {
     return { hasAccess: false, userId: null, reason: "locked" };
   }

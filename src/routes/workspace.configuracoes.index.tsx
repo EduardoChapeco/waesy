@@ -1828,7 +1828,6 @@ function WorkspaceConfiguracoesContent({
  </div>
  </div>
  </Card>
- <WorkspaceLocationsPanel />
  </TabsContent>
 
  {/* ABA 3: Horários de Atendimento */}
@@ -2061,10 +2060,10 @@ function WorkspaceConfiguracoesContent({
  </p>
  </div>
  <a
- href="/workspace/financeiro/pagamentos?tab=policy"
+ href="/workspace/financeiro/pagamentos?tab=methods"
  className="inline-flex items-center justify-center h-11 min-h-11 px-4 rounded-lg border border-primary/40 bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
  >
- Central Global & Canais
+ Formas de Recebimento (Financeiro)
  </a>
  </div>
 

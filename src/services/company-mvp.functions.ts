@@ -920,6 +920,7 @@ export const FastRegisterCompanySchema = z.object({
       enableEmail: z.boolean().default(true),
     })
     .optional(),
+  workingHoursText: z.string().max(160).optional(),
   attribution: z.record(z.unknown()).optional(),
 });
 
@@ -1159,7 +1160,7 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       selected_plan_intent: planDecision.requestedTier,
       is_address_public: true,
       coverage_cities: [data.city],
-      working_hours: null,
+      working_hours: data.workingHoursText ? { summary: data.workingHoursText } : null,
       created_via: "unified_5step_onboarding",
       operational_model: data.operationalModel || "single",
       requested_modules: data.selectedModules || planDecision.enabledModules,

@@ -143,7 +143,7 @@ function AdminAppointmentsPage() {
  setCompanionData({
  niche: "service" as const,
  title: serviceTitle,
- subtitle: `Profissional / Especialista: ${resourceName}`,
+ subtitle: `Profissional: ${resourceName}`,
  code: `AGE-${(appt.id || "").slice(0, 6).toUpperCase()}`,
  companyName: appt.store?.name || "Espaço de Atendimento",
  companyLogoUrl: appt.store?.logo_url,
@@ -353,7 +353,7 @@ function AdminAppointmentsPage() {
     <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9">
      <Link to="/workspace/agenda/recursos">
       <Users className="size-3.5 text-primary" />
-      <span>Profissionais e Salas</span>
+      <span>Profissionais</span>
      </Link>
     </Button>
    </div>
@@ -379,7 +379,7 @@ function AdminAppointmentsPage() {
                 <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3">Data / Hora</TableHead>
                 <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3">Cliente</TableHead>
                 <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3">Serviço</TableHead>
-                <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3">Profissional / Sala</TableHead>
+                <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3">Profissional</TableHead>
                 <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3">Valor</TableHead>
                 <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3 text-center">Status</TableHead>
                 <TableHead className="font-bold text-xs uppercase tracking-wider text-muted-foreground py-3 text-right">Ações</TableHead>

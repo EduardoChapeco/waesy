@@ -1558,6 +1558,23 @@ function UnifiedIntegrationsHubPage() {
 
         {/* 0. ABA GATEWAYS & MEIOS DE PAGAMENTO */}
         <TabsContent value="payments_gateways" className="space-y-4 outline-none">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 px-4 py-3">
+            <p className="text-xs text-muted-foreground">
+              Defina quais meios de pagamento (PIX, Cartão, Boleto, Dinheiro) ficam ativos no Checkout, App, PDV e Agendamento.
+            </p>
+            <Button
+              asChild
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0"
+            >
+              <Link to="/workspace/configuracoes" search={{ tab: "checkout" } as any}>
+                <CreditCard className="size-4" />
+                <span>Configurar Meios & Canais</span>
+              </Link>
+            </Button>
+          </div>
 
           <div className="grid lg:grid-cols-2 gap-6">
             <IntegrationCard

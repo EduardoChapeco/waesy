@@ -804,10 +804,10 @@ export const provisionBusiness = createServerFn({ method: "POST" })
  throw new Error("Sessão não autenticada. Faça login para cadastrar sua empresa.");
  }
 
- // 0.1 Garantir existência de profile no banco com role 'owner'
+ // 0.1 Garantir existência de profile no banco preservando role global/admin existente
  const { data: existingProfile } = await db
  .from("profiles")
- .select("id, full_name")
+ .select("id, full_name, role")
  .eq("id", userId)
  .maybeSingle();
 
@@ -816,7 +816,7 @@ export const provisionBusiness = createServerFn({ method: "POST" })
  id: userId,
  role: "owner",
  });
- } else {
+ } else if (!existingProfile.role || existingProfile.role === "customer") {
  await db.from("profiles").update({ role: "owner" }).eq("id", userId);
  }
 

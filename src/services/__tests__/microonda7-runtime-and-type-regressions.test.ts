@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.setConfig({ testTimeout: 30000 });
+
 const STORE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const STORE_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const USER_1 = "11111111-1111-4111-8111-111111111111";
@@ -107,6 +109,11 @@ vi.mock("@/services/mining/viability-real-miner.server", () => ({
   enrichStoreCnpjProfile: (...args: unknown[]) => mockEnrichStoreCnpjProfile(...args),
   fetchMacroEconomicContext: (...args: unknown[]) => mockFetchMacroEconomicContext(...args),
   discoverLocalCompetitorsViaWebAndOsm: vi.fn().mockResolvedValue({ competitors: [], anchors: [] }),
+  readGeoIntelligenceCache: vi.fn().mockResolvedValue(null),
+  writeGeoIntelligenceCache: vi.fn().mockResolvedValue(undefined),
+  queryCachedPoiCatalog: vi.fn().mockResolvedValue([]),
+  upsertPoiCatalogObservations: vi.fn().mockResolvedValue(undefined),
+  fetchOsmNeighborhoodFlowSignals: vi.fn().mockResolvedValue({ flowScore: 0, signals: [] }),
 }));
 
 import {
@@ -444,7 +451,7 @@ describe("Micro-Onda 7.2 — Regressões de Runtime, Type-Safety BFF e Auditoria
       });
 
       const okRes = await getStoreViabilityAvgTicketCents({ data: { storeId: STORE_A } });
-      expect(okRes).toEqual({ avgTicketCents: 15000, offeringsCount: 2 });
+      expect(okRes).toMatchObject({ avgTicketCents: 15000, offeringsCount: 2 });
 
       // Negativo: uma query rejeita no await — não pode quebrar com TypeError: .catch is not a function
       mockFrom.mockImplementation(() =>

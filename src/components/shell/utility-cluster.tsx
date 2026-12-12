@@ -14,6 +14,7 @@ import { useCartContext } from "@/lib/cart-context";
 import { useQuery } from "@tanstack/react-query";
 import { getMyCreatorProfilesList } from "@/services/affiliates.functions";
 import { GlobalMenuHub } from "@/components/shell/global-menu-hub";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 import { toast } from "sonner";
 
 export interface UtilityClusterProps {
@@ -70,13 +71,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
     "membro";
   const userAvatar = session?.avatarUrl || session?.avatar_url || userMeta?.avatar_url || session?.user?.avatar_url || session?.profile?.avatar_url || "";
   const userInitial = userName.charAt(0).toUpperCase();
-  const isPlatformAdmin =
-    session?.isPlatformAdmin === true ||
-    session?.role === "platform_admin" ||
-    session?.role === "master" ||
-    session?.role === "superadmin" ||
-    session?.user?.app_metadata?.role === "platform_admin" ||
-    Boolean(session?.user?.app_metadata?.is_master);
+  const isPlatformAdmin = isPlatformAdminSession(session);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -315,6 +310,20 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
 
                 {/* Conteúdo Contextual do Drawer com Alvo de Toque Canônico de 44px */}
                 <div className="flex-1 overflow-y-auto p-3 space-y-1">
+                  {isPlatformAdmin && activeContext !== "civil" && (
+                    <Link
+                      to="/admin-master"
+                      onClick={() => setIsAccountOpen(false)}
+                      className="w-full h-11 min-h-11 px-3 mb-2 rounded-lg flex items-center justify-between bg-foreground text-background hover:bg-foreground/90 transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <div className="flex items-center gap-3">
+                        <ShieldAlert className="size-4 shrink-0" />
+                        <span>Painel Global Master</span>
+                      </div>
+                      <ArrowUpRight className="size-4 shrink-0" />
+                    </Link>
+                  )}
+
                   {/* ── CONTEXTO 1: MODO CRIADOR ATIVO ── */}
                   {activeContext === "creator" && (
                     <>

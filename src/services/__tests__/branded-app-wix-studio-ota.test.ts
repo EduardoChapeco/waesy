@@ -166,7 +166,10 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(runtime.bodyFont).toBe(editorial.bodyFont);
 
     // Verifica que BrandedAppWorkspaceEditor propaga textColor, themeId e fontes nas deps de livePreviewBundle
-    const editorSrc = readRepoFile("src/components/branded-app/branded-app-workspace-editor.tsx");
+    const editorSrc = [
+      readRepoFile("src/components/branded-app/branded-app-workspace-editor.tsx"),
+      readRepoFile("src/components/branded-app/studio/BrandedAppStudioRail.tsx"),
+    ].join("\n");
     expect(editorSrc).toContain("themeHeadingFont");
     expect(editorSrc).toContain("themeBodyFont");
     expect(editorSrc).toContain("Usar Brand Kit Oficial");
@@ -174,7 +177,10 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
   });
 
   it("3. BrandedAppWorkspaceEditor usa layout Fullpage estilo OmniBuilder (Imersão sem WorkspaceShell + Rail + Drawer espaçoso + Stage SEMPRE visível) e Click-to-Edit bidirecional", () => {
-    const editorSrc = readRepoFile("src/components/branded-app/branded-app-workspace-editor.tsx");
+    const editorSrc = [
+      readRepoFile("src/components/branded-app/branded-app-workspace-editor.tsx"),
+      readRepoFile("src/components/branded-app/studio/BrandedAppStudioRail.tsx"),
+    ].join("\n");
     const stageSrc = readRepoFile("src/components/branded-app/branded-app-device-stage.tsx");
     const telemetrySrc = readRepoFile("src/components/branded-app/studio/branded-app-telemetry-panel.tsx");
     const workspaceRouteSrc = readRepoFile("src/routes/workspace.tsx");
@@ -218,7 +224,7 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(editorSrc).toContain("waesy-app-studio-rail");
     expect(editorSrc).toContain("waesy-app-studio-drawer");
     expect(editorSrc).toContain("waesy-app-studio-stage");
-    expect(editorSrc).toContain('label: "Design & Tema"');
+    expect(editorSrc).toContain('label: "Design & Modelos"');
     expect(editorSrc).toContain('label: "Seções"');
     expect(editorSrc).toContain('label: "Abas"');
     expect(editorSrc).toContain('label: "Domínio & Config"');
@@ -256,7 +262,10 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
   });
 
   it("4. Ausência de cabeçalho triplo e zero badge 'Waesy' visível em BrandedAppShell e PwaSplashPreview", () => {
-    const shellSrc = readRepoFile("src/components/branded-app/branded-app-shell.tsx");
+    const shellSrc = [
+      readRepoFile("src/components/branded-app/branded-app-shell.tsx"),
+      readRepoFile("src/components/branded-app/BrandedAppBottomNav.tsx"),
+    ].join("\n");
     const splashSrc = readRepoFile("src/components/pwa/PwaSplashPreview.tsx");
 
     // Estritamente 1 <header> em todo o BrandedAppShell (zero cabeçalho duplo/triplo)
@@ -416,7 +425,10 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(searchPanelSrc).toContain("buildWhatsappFallbackUrl");
     expect(searchPanelSrc).not.toContain("InfoTravel &amp; Wooba GDS em Tempo Real");
 
-    const rendererSrc = readRepoFile("src/components/branded-app/app-sections-renderer.tsx");
+    const rendererSrc = [
+      readRepoFile("src/components/branded-app/app-sections-renderer.tsx"),
+      readRepoFile("src/components/branded-app/renderers/BlocksLayoutWrapper.tsx"),
+    ].join("\n");
     expect(rendererSrc).toContain("EventsSymplaSection");
     expect(rendererSrc).toContain("Meus Ingressos QR");
     expect(rendererSrc).toContain("Esta semana");

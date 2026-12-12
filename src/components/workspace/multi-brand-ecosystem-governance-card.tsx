@@ -48,12 +48,16 @@ import {
 interface MultiBrandEcosystemGovernanceCardProps {
   storeId?: string;
   mode?: "workspace" | "admin-master";
+  hideTierSelector?: boolean;
+  externalTier?: "free" | "basic" | "ultra_basic" | "starter" | "professional" | "enterprise" | "master_full";
   onUpdated?: () => void;
 }
 
 export function MultiBrandEcosystemGovernanceCard({
   storeId,
   mode = "workspace",
+  hideTierSelector = false,
+  externalTier,
   onUpdated,
 }: MultiBrandEcosystemGovernanceCardProps) {
   const isAdminMasterMode = mode === "admin-master";
@@ -121,17 +125,22 @@ export function MultiBrandEcosystemGovernanceCard({
 
   const handleSaveBrandAndTier = async () => {
     setIsSavingBrand(true);
+    const effectiveTier: SubscriptionTierId = externalTier
+      ? externalTier === "professional"
+        ? "pro"
+        : externalTier
+      : selectedTier;
     try {
       await updateStoreBrandAndTierFn({
         data: {
           storeId: governance?.storeId || storeId,
           brandOrigin: selectedBrand,
-          subscriptionTier: selectedTier,
+          subscriptionTier: effectiveTier,
           customDomain: customDomain.trim() || null,
         },
       });
       const brandObj = getBrandVerticalById(selectedBrand);
-      toast.success(`Sistema configurado na vertical ${brandObj.brandName} (${selectedTier.toUpperCase()}).`);
+      toast.success(`Vertical configurada para ${brandObj.brandName} (${effectiveTier.toUpperCase()}).`);
       await loadGovernance();
       onUpdated?.();
     } catch (err: any) {
@@ -317,44 +326,48 @@ export function MultiBrandEcosystemGovernanceCard({
             <div>
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                 <ShieldCheck className="size-4 text-primary" />
-                <span>Camada de Plano & Domínio White-Label</span>
+                <span>{hideTierSelector ? "Domínio Próprio & White-Label" : "Camada de Plano & Domínio White-Label"}</span>
               </h3>
               <p className="text-xs text-muted-foreground">
-                Define quais módulos operacionais ficam visíveis no menu lateral para simplificar a rotina da equipe.
+                {hideTierSelector
+                  ? "Configure domínio próprio ou subdomínio white-label para a operação da loja."
+                  : "Define quais módulos operacionais ficam visíveis no menu lateral para simplificar a rotina da equipe."}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {SUBSCRIPTION_TIER_LIST.map((tier) => {
-                const isSelected = selectedTier === tier.id;
-                return (
-                  <button
-                    key={tier.id}
-                    type="button"
-                    onClick={() => setSelectedTier(tier.id)}
-                    className={cn(
-                      "p-4 rounded-lg text-left transition-colors flex flex-col justify-between gap-2 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isSelected
-                        ? "bg-primary/10 ring-1 ring-primary text-foreground"
-                        : "bg-muted/20 hover:bg-muted/40 text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                        <Layers className="size-3.5 text-primary" />
-                        Plano {tier.name}
-                      </span>
-                      <Badge variant="outline" className="text-xs font-mono">
-                        {tier.includedModules.length} módulos
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {tier.tagline}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+            {!hideTierSelector && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {SUBSCRIPTION_TIER_LIST.map((tier) => {
+                  const isSelected = selectedTier === tier.id;
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => setSelectedTier(tier.id)}
+                      className={cn(
+                        "p-4 rounded-lg text-left transition-colors flex flex-col justify-between gap-2 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isSelected
+                          ? "bg-primary/10 ring-1 ring-primary text-foreground"
+                          : "bg-muted/20 hover:bg-muted/40 text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-2">
+                          <Layers className="size-3.5 text-primary" />
+                          Plano {tier.name}
+                        </span>
+                        <Badge variant="outline" className="text-xs font-mono">
+                          {tier.includedModules.length} módulos
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        {tier.tagline}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-end pt-2">
               <div className="space-y-2">
@@ -384,7 +397,7 @@ export function MultiBrandEcosystemGovernanceCard({
                   ) : (
                     <CheckCircle2 className="size-4 text-primary" />
                   )}
-                  <span>Aplicar Vertical & Plano</span>
+                  <span>{hideTierSelector ? "Aplicar Vertical & Domínio" : "Aplicar Vertical & Plano"}</span>
                 </Button>
               </div>
             </div>

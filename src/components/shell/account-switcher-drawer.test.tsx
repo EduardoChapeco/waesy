@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { drawerStore } from "@/lib/drawer-store";
 
 // Mock @tanstack/react-router
@@ -56,8 +57,11 @@ describe("AccountSwitcherDrawer & Global Drawer Store", () => {
       },
     };
 
+    const queryClient = new QueryClient();
     const html = renderToStaticMarkup(
-      <AccountSwitcherDrawer session={mockSession} userRole="platform_admin" />
+      <QueryClientProvider client={queryClient}>
+        <AccountSwitcherDrawer session={mockSession} userRole="platform_admin" />
+      </QueryClientProvider>
     );
 
     // Header & identity
@@ -95,8 +99,11 @@ describe("AccountSwitcherDrawer & Global Drawer Store", () => {
 
   it("renders logged-out prompt when session is null", () => {
     drawerStore.openAccountSwitcher();
+    const queryClient = new QueryClient();
     const html = renderToStaticMarkup(
-      <AccountSwitcherDrawer session={null} />
+      <QueryClientProvider client={queryClient}>
+        <AccountSwitcherDrawer session={null} />
+      </QueryClientProvider>
     );
 
     expect(html).toContain("Identifique-se no Waesy");

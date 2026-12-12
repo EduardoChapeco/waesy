@@ -1,31 +1,20 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-12-11T01:53:02.411Z",
-  "inspectedFiles": 2626,
-  "totalViolations": 6,
+  "timestamp": "2026-12-12T12:49:34.493Z",
+  "inspectedFiles": 2635,
+  "totalViolations": 0,
   "summary": {
-    "totalViolations": 6,
+    "totalViolations": 0,
     "bySeverity": {
       "P0": 0,
-      "P1": 6,
+      "P1": 0,
       "P2": 0,
       "P3": 0
     },
-    "byRule": {
-      "DL-03": 5,
-      "DL-28": 1
-    },
-    "byModule": {
-      "components/app": {
-        "total": 6,
-        "P0": 0,
-        "P1": 6,
-        "P2": 0,
-        "P3": 0
-      }
-    },
-    "filesWithViolations": 1,
-    "filesCount": 2626
+    "byRule": {},
+    "byModule": {},
+    "filesWithViolations": 0,
+    "filesCount": 2635
   },
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -331,72 +320,5 @@
       }
     ]
   },
-  "violationsSample": [
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/settings/OnlinePaymentGatewaysQuickPanel.tsx",
-      "module": "components/app",
-      "line": 226,
-      "column": 25,
-      "severity": "P1",
-      "match": "space-y-0.5",
-      "message": "Espaçamento \"space-y-0.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/settings/OnlinePaymentGatewaysQuickPanel.tsx",
-      "module": "components/app",
-      "line": 244,
-      "column": 51,
-      "severity": "P1",
-      "match": "gap-1.5",
-      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/settings/OnlinePaymentGatewaysQuickPanel.tsx",
-      "module": "components/app",
-      "line": 290,
-      "column": 91,
-      "severity": "P1",
-      "match": "gap-1.5",
-      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/settings/OnlinePaymentGatewaysQuickPanel.tsx",
-      "module": "components/app",
-      "line": 367,
-      "column": 101,
-      "severity": "P1",
-      "match": "mr-1.5",
-      "message": "Espaçamento \"mr-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/settings/OnlinePaymentGatewaysQuickPanel.tsx",
-      "module": "components/app",
-      "line": 377,
-      "column": 100,
-      "severity": "P1",
-      "match": "mr-1.5",
-      "message": "Espaçamento \"mr-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-28",
-      "rule": "DL-28",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/settings/OnlinePaymentGatewaysQuickPanel.tsx",
-      "module": "components/app",
-      "line": 1,
-      "column": 1,
-      "severity": "P1",
-      "match": "animate-* sem motion-reduce",
-      "message": "Animação ativa sem tratamento para preferências de movimento reduzido (motion-reduce:transition-none)."
-    }
-  ]
+  "violationsSample": []
 }

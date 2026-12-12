@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { UserPlus, Settings2, Users, Trash2, CheckCircle2, Clock, Calendar, Plus, X } from "lucide-react";
+import { useState, useMemo } from "react";
+import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck } from "lucide-react";
 
 import { PageHeader } from "@/components/commerce/page-header";
 import { listResources, saveResource, deleteResource } from "@/services/booking.functions";
@@ -9,13 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
+import { useNicheTranslation } from "@/hooks/use-niche-translation";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/agenda/recursos")({
-  head: () => ({ meta: [{ title: "Recursos" }] }),
+  head: () => ({ meta: [{ title: "Profissionais e Espaços | Workspace Waesy" }] }),
   component: AdminResourcesPage,
 });
 
@@ -37,15 +39,70 @@ interface AvailabilitySlot {
 
 function AdminResourcesPage() {
   const queryClient = useQueryClient();
-  const { data: resourcesRes, isLoading } = useQuery({
+  const routeCtx = Route.useRouteContext() as any;
+  const { nicheId } = useNicheTranslation(routeCtx?.store ?? routeCtx?.activeStore);
+
+  const nicheCopy = useMemo(() => {
+    if (nicheId === "barbershop") {
+      return {
+        plural: "Barbeiros",
+        singular: "Barbeiro",
+        newLabel: "Novo Barbeiro",
+        emptyTitle: "Nenhum Barbeiro Cadastrado",
+        emptyAction: "Cadastrar Primeiro Barbeiro",
+        placeholder: "Ex: João Silva, Lucas (Barbeiro Sênior)",
+      };
+    }
+    if (["aesthetics_clinic", "healthcare", "dental", "psychology"].includes(nicheId)) {
+      return {
+        plural: "Especialistas",
+        singular: "Especialista",
+        newLabel: "Novo Especialista",
+        emptyTitle: "Nenhum Especialista Cadastrado",
+        emptyAction: "Cadastrar Primeiro Especialista",
+        placeholder: "Ex: Dra. Camila, Dr. Roberto",
+      };
+    }
+    if (nicheId === "beauty_salon") {
+      return {
+        plural: "Profissionais",
+        singular: "Profissional",
+        newLabel: "Novo Profissional",
+        emptyTitle: "Nenhum Profissional Cadastrado",
+        emptyAction: "Cadastrar Primeiro Profissional",
+        placeholder: "Ex: Ana Paula (Colorista), Carla (Manicure)",
+      };
+    }
+    return {
+      plural: "Profissionais",
+      singular: "Profissional",
+      newLabel: "Novo Profissional",
+      emptyTitle: "Nenhum Profissional Cadastrado",
+      emptyAction: "Cadastrar Primeiro Profissional",
+      placeholder: "Ex: Ana Paula, Carlos Eduardo",
+    };
+  }, [nicheId]);
+
+  const { data: resourcesRes, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-booking-resources"],
     queryFn: () => listResources(),
   });
 
   const resources = resourcesRes?.data || [];
+  const professionals = useMemo(
+    () => resources.filter((r: any) => !r.resource_type || r.resource_type === "person"),
+    [resources],
+  );
+  const physicalSpaces = useMemo(
+    () => resources.filter((r: any) => r.resource_type === "room" || r.resource_type === "equipment"),
+    [resources],
+  );
+
+  const [activeTab, setActiveTab] = useState<"professionals" | "spaces">("professionals");
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalKind, setModalKind] = useState<"person" | "space">("person");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [resourceType, setResourceType] = useState<"person" | "room" | "equipment">("person");
@@ -59,26 +116,42 @@ function AdminResourcesPage() {
     { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
   ]);
 
-  const openNewResourceModal = () => {
+  const defaultWeekdays: AvailabilitySlot[] = [
+    { day_of_week: 1, start_time: "08:00", end_time: "18:00" },
+    { day_of_week: 2, start_time: "08:00", end_time: "18:00" },
+    { day_of_week: 3, start_time: "08:00", end_time: "18:00" },
+    { day_of_week: 4, start_time: "08:00", end_time: "18:00" },
+    { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
+  ];
+
+  const openNewProfessionalModal = () => {
     setSelectedId(null);
+    setModalKind("person");
     setName("");
     setResourceType("person");
     setCapacity(1);
     setStatus("active");
-    setAvailabilities([
-      { day_of_week: 1, start_time: "08:00", end_time: "18:00" },
-      { day_of_week: 2, start_time: "08:00", end_time: "18:00" },
-      { day_of_week: 3, start_time: "08:00", end_time: "18:00" },
-      { day_of_week: 4, start_time: "08:00", end_time: "18:00" },
-      { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
-    ]);
+    setAvailabilities(defaultWeekdays);
+    setIsModalOpen(true);
+  };
+
+  const openNewSpaceModal = () => {
+    setSelectedId(null);
+    setModalKind("space");
+    setName("");
+    setResourceType("room");
+    setCapacity(1);
+    setStatus("active");
+    setAvailabilities(defaultWeekdays);
     setIsModalOpen(true);
   };
 
   const openEditResourceModal = (res: any) => {
+    const isPerson = !res.resource_type || res.resource_type === "person";
     setSelectedId(res.id);
+    setModalKind(isPerson ? "person" : "space");
     setName(res.name || "");
-    setResourceType(res.resource_type || "person");
+    setResourceType(isPerson ? "person" : res.resource_type === "equipment" ? "equipment" : "room");
     setCapacity(res.capacity || 1);
     setStatus(res.status || "active");
     const rawAvail = res.booking_resource_availabilities || [];
@@ -98,12 +171,18 @@ function AdminResourcesPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!name.trim()) throw new Error("O nome do recurso é obrigatório.");
+      if (!name.trim()) {
+        throw new Error(
+          modalKind === "person"
+            ? `O nome do ${nicheCopy.singular.toLowerCase()} é obrigatório.`
+            : "O nome da sala ou equipamento é obrigatório.",
+        );
+      }
       return saveResource({
         data: {
           id: selectedId || undefined,
           name: name.trim(),
-          resource_type: resourceType,
+          resource_type: modalKind === "person" ? "person" : resourceType === "equipment" ? "equipment" : "room",
           capacity: Number(capacity) || 1,
           status,
           availabilities,
@@ -111,12 +190,13 @@ function AdminResourcesPage() {
       });
     },
     onSuccess: () => {
-      toast.success(selectedId ? "Recurso atualizado com sucesso!" : "Recurso criado com sucesso!");
+      const entityLabel = modalKind === "person" ? nicheCopy.singular : "Espaço / Equipamento";
+      toast.success(selectedId ? `${entityLabel} atualizado com sucesso!` : `${entityLabel} cadastrado com sucesso!`);
       queryClient.invalidateQueries({ queryKey: ["admin-booking-resources"] });
       setIsModalOpen(false);
     },
     onError: (err: any) => {
-      toast.error(err?.message || "Erro ao salvar recurso.");
+      toast.error(err?.message || "Erro ao salvar cadastro.");
     },
   });
 
@@ -125,12 +205,12 @@ function AdminResourcesPage() {
       return deleteResource({ data: { id } });
     },
     onSuccess: () => {
-      toast.success("Recurso excluído com sucesso!");
+      toast.success("Cadastro excluído com sucesso!");
       queryClient.invalidateQueries({ queryKey: ["admin-booking-resources"] });
       setIsModalOpen(false);
     },
     onError: (err: any) => {
-      toast.error(err?.message || "Erro ao excluir recurso.");
+      toast.error(err?.message || "Erro ao excluir cadastro.");
     },
   });
 
@@ -179,156 +259,247 @@ function AdminResourcesPage() {
     return days[day];
   };
 
+  const renderResourceGrid = (items: any[], kind: "person" | "space") => (
+    <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+      {items.map((res: any) => (
+        <div
+          key={res.id}
+          className="flex flex-col h-full relative group p-6 bg-card hover:border-primary/50 transition-colors rounded-lg border border-border shadow-xs"
+        >
+          <div className="flex justify-between items-start mb-4">
+            <div>
+              <h3 className="font-bold text-lg leading-tight text-foreground">{res.name}</h3>
+              <p className="text-xs text-muted-foreground font-semibold mt-1">
+                {kind === "person"
+                  ? nicheCopy.singular
+                  : res.resource_type === "room"
+                    ? "Sala / Cabine"
+                    : "Equipamento / Aparelho"}
+              </p>
+            </div>
+            <Badge variant={res.status === "active" ? "default" : "secondary"} className="rounded-lg text-xs">
+              {res.status === "active" ? "Ativo" : "Inativo"}
+            </Badge>
+          </div>
+
+          <div className="space-y-3 mb-6">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              {kind === "person" ? (
+                <Users className="size-4 text-primary" />
+              ) : (
+                <Building2 className="size-4 text-primary" />
+              )}
+              <span>
+                {res.capacity <= 1
+                  ? "1 atendimento por horário"
+                  : `Até ${res.capacity} atendimentos simultâneos`}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-auto border-t border-border/50 pt-4">
+            <h4 className="text-xs font-bold text-muted-foreground mb-2">
+              {kind === "person" ? "Grade de Atendimento" : "Disponibilidade"}
+            </h4>
+
+            {res.booking_resource_availabilities?.length > 0 ? (
+              <div className="space-y-2">
+                {res.booking_resource_availabilities.map((avail: any) => (
+                  <div
+                    key={avail.id}
+                    className="flex justify-between items-center text-xs p-2 rounded-lg bg-muted/40 font-mono"
+                  >
+                    <span className="font-semibold text-foreground font-sans">{getDayName(avail.day_of_week)}</span>
+                    <span className="text-muted-foreground">
+                      {avail.start_time.slice(0, 5)} - {avail.end_time.slice(0, 5)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground italic">Grade livre / sem restrição.</p>
+            )}
+          </div>
+
+          <div className="absolute top-4 right-4 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex gap-2">
+            <Button
+              size="icon"
+              variant="secondary"
+              onClick={() => openEditResourceModal(res)}
+              className="min-h-11 min-w-11 sm:size-8 rounded-lg cursor-pointer shadow-xs"
+              title={kind === "person" ? `Editar ${nicheCopy.singular}` : "Editar Sala / Equipamento"}
+            >
+              <Settings2 className="size-4" />
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Agenda & Agendamentos"
-        title="Recursos"
+        eyebrow="Agenda & Escalas"
+        title={activeTab === "professionals" ? nicheCopy.plural : "Salas & Equipamentos"}
         actions={
-          <Button onClick={openNewResourceModal} className="rounded-lg font-bold text-xs gap-2">
-            <UserPlus className="size-4" />
-            Novo Recurso
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline" className="rounded-lg font-semibold text-xs gap-2 h-11 min-h-11">
+              <Link to="/workspace/configuracoes/equipe">
+                <ShieldCheck className="size-4" />
+                <span>Equipe & Permissões</span>
+              </Link>
+            </Button>
+            <Button
+              onClick={activeTab === "professionals" ? openNewProfessionalModal : openNewSpaceModal}
+              className="rounded-lg font-bold text-xs gap-2 h-11 min-h-11"
+            >
+              {activeTab === "professionals" ? (
+                <>
+                  <UserPlus className="size-4" />
+                  <span>{nicheCopy.newLabel}</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="size-4" />
+                  <span>Nova Sala / Equipamento</span>
+                </>
+              )}
+            </Button>
+          </div>
         }
       />
 
       {isLoading ? (
         <div className="h-40 flex items-center justify-center text-muted-foreground text-sm">
-          Carregando recursos...
+          Carregando escalas...
         </div>
-      ) : resources.length === 0 ? (
-        <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-          title="Nenhum Recurso Cadastrado"
-          action={
-            <Button onClick={openNewResourceModal} className="rounded-lg font-bold text-xs">
-              Cadastrar Primeiro Recurso
-            </Button>
-          }
+      ) : isError ? (
+        <ErrorState
+          title="Erro ao carregar agenda"
+          description="Não foi possível carregar os profissionais e espaços cadastrados."
+          onRetry={() => refetch()}
         />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-          {resources.map((res: any) => (
-            <div
-              key={res.id}
-              className="flex flex-col h-full relative group p-6 bg-card hover:border-primary/50 transition-colors rounded-lg border border-border shadow-xs"
-            >
-              <div className="flex justify-between items-start mb-4">
-                <div>
-                  <h3 className="font-bold text-lg leading-tight text-foreground">{res.name}</h3>
-                  <p className="text-xs text-muted-foreground font-semibold mt-1">
-                    {res.resource_type === "person"
-                      ? "Profissional"
-                      : res.resource_type === "room"
-                      ? "Sala / Espaço"
-                      : "Equipamento"}
-                  </p>
-                </div>
-                <Badge variant={res.status === "active" ? "default" : "secondary"} className="rounded-lg text-xs">
-                  {res.status === "active" ? "Ativo" : "Inativo"}
-                </Badge>
-              </div>
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "professionals" | "spaces")} className="space-y-6">
+          <TabsList className="h-11 p-1 rounded-lg">
+            <TabsTrigger value="professionals" className="h-9 px-4 text-xs font-bold gap-2 rounded-md">
+              <Users className="size-3.5" />
+              <span>{nicheCopy.plural}</span>
+              <Badge variant="secondary" className="text-2xs px-2 py-0">
+                {professionals.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="spaces" className="h-9 px-4 text-xs font-bold gap-2 rounded-md">
+              <Building2 className="size-3.5" />
+              <span>Salas & Equipamentos</span>
+              <Badge variant="secondary" className="text-2xs px-2 py-0">
+                {physicalSpaces.length}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
 
-              <div className="space-y-3 mb-6">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Users className="size-4 text-primary" />
-                  <span>
-                    Capacidade: <strong className="text-foreground">{res.capacity}</strong> atendimento(s) simultâneo(s)
-                  </span>
-                </div>
-              </div>
+          <TabsContent value="professionals" className="mt-0">
+            {professionals.length === 0 ? (
+              <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+                title={nicheCopy.emptyTitle}
+                action={
+                  <Button onClick={openNewProfessionalModal} className="rounded-lg font-bold text-xs h-11 min-h-11">
+                    {nicheCopy.emptyAction}
+                  </Button>
+                }
+              />
+            ) : (
+              renderResourceGrid(professionals, "person")
+            )}
+          </TabsContent>
 
-              <div className="mt-auto border-t border-border/50 pt-4">
-                <h4 className="text-xs font-bold text-muted-foreground mb-2">
-                  Grade de Atendimento
-                </h4>
-
-                {res.booking_resource_availabilities?.length > 0 ? (
-                  <div className="space-y-2">
-                    {res.booking_resource_availabilities.map((avail: any) => (
-                      <div
-                        key={avail.id}
-                        className="flex justify-between items-center text-xs p-2 rounded-lg bg-muted/40 font-mono"
-                      >
-                        <span className="font-semibold text-foreground font-sans">{getDayName(avail.day_of_week)}</span>
-                        <span className="text-muted-foreground">
-                          {avail.start_time.slice(0, 5)} - {avail.end_time.slice(0, 5)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground italic">Grade livre / sem restrição.</p>
-                )}
-              </div>
-
-              {/* Botão de Edição Rápida */}
-              <div className="absolute top-4 right-4 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex gap-2">
-                <Button
-                  size="icon"
-                  variant="secondary"
-                  onClick={() => openEditResourceModal(res)}
-                  className="min-h-11 min-w-11 sm:size-8 rounded-lg cursor-pointer shadow-xs"
-                  title="Editar Recurso"
-                >
-                  <Settings2 className="size-4" />
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
+          <TabsContent value="spaces" className="mt-0">
+            {physicalSpaces.length === 0 ? (
+              <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+                title="Nenhuma Sala ou Equipamento Cadastrado"
+                action={
+                  <Button onClick={openNewSpaceModal} className="rounded-lg font-bold text-xs h-11 min-h-11">
+                    Cadastrar Sala ou Equipamento
+                  </Button>
+                }
+              />
+            ) : (
+              renderResourceGrid(physicalSpaces, "space")
+            )}
+          </TabsContent>
+        </Tabs>
       )}
 
-      {/* ── Dialog de Criação / Edição de Recurso ── */}
+      {/* ── Dialog de Criação / Edição (Profissional ou Sala/Equipamento) ── */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent size="lg" className="rounded-lg max-w-xl max-h-(--spacing-screen-90,90vh) overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">
-              {selectedId ? "Editar Recurso da Agenda" : "Novo Recurso da Agenda"}
+              {modalKind === "person"
+                ? selectedId
+                  ? `Editar ${nicheCopy.singular}`
+                  : nicheCopy.newLabel
+                : selectedId
+                  ? "Editar Sala ou Equipamento"
+                  : "Nova Sala ou Equipamento"}
             </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {modalKind === "person"
+                ? "Defina o nome e os horários de atendimento disponíveis na agenda online."
+                : "Cadastre cabines, cadeiras, salas ou aparelhos com disponibilidade própria."}
+            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-5 py-3">
             <div className="space-y-2">
               <Label htmlFor="resource-name" className="text-xs font-semibold">
-                Nome do Recurso / Profissional *
+                {modalKind === "person"
+                  ? `Nome do ${nicheCopy.singular} *`
+                  : "Nome da Sala ou Equipamento *"}
               </Label>
               <Input
                 id="resource-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Dr. Roberto, Sala 02, Cadeira 01..."
-                className="rounded-lg text-xs"
+                placeholder={
+                  modalKind === "person"
+                    ? nicheCopy.placeholder
+                    : "Ex: Cabine 01, Sala de Estética, Lavatório 02..."
+                }
+                className="rounded-lg text-xs h-11 min-h-11"
                 autoFocus
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-2">
-                <Label className="text-xs font-semibold">Tipo de Recurso</Label>
-                <Select
-                  value={resourceType}
-                  onValueChange={(val: any) => setResourceType(val)}
-                >
-                  <SelectTrigger className="rounded-lg text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-lg">
-                    <SelectItem value="person">Profissional / Atendente</SelectItem>
-                    <SelectItem value="room">Sala / Espaço Físico</SelectItem>
-                    <SelectItem value="equipment">Equipamento / Máquina</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className={modalKind === "space" ? "grid grid-cols-1 sm:grid-cols-3 gap-3" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
+              {modalKind === "space" && (
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Tipo de Espaço</Label>
+                  <Select
+                    value={resourceType === "equipment" ? "equipment" : "room"}
+                    onValueChange={(val: any) => setResourceType(val)}
+                  >
+                    <SelectTrigger className="rounded-lg text-xs h-11 min-h-11">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-lg">
+                      <SelectItem value="room">Sala / Cabine</SelectItem>
+                      <SelectItem value="equipment">Equipamento / Aparelho</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <div className="space-y-2">
-                <Label className="text-xs font-semibold">Capacidade Simultânea</Label>
+                <Label className="text-xs font-semibold">Atendimentos Simultâneos</Label>
                 <Input
                   type="number"
                   min={1}
                   max={99}
                   value={capacity}
                   onChange={(e) => setCapacity(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="rounded-lg text-xs font-mono"
+                  className="rounded-lg text-xs font-mono h-11 min-h-11"
                 />
               </div>
 
@@ -338,7 +509,7 @@ function AdminResourcesPage() {
                   value={status}
                   onValueChange={(val: any) => setStatus(val)}
                 >
-                  <SelectTrigger className="rounded-lg text-xs">
+                  <SelectTrigger className="rounded-lg text-xs h-11 min-h-11">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg">
@@ -353,9 +524,13 @@ function AdminResourcesPage() {
             <div className="space-y-3 border-t border-border/60 pt-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-xs font-bold text-foreground">Grade Semanal de Atendimento</h4>
+                  <h4 className="text-xs font-bold text-foreground">
+                    {modalKind === "person" ? "Grade Semanal de Atendimento" : "Grade Semanal de Disponibilidade"}
+                  </h4>
                   <p className="text-xs text-muted-foreground">
-                    Marque os dias e defina os horários em que este recurso pode receber agendamentos.
+                    {modalKind === "person"
+                      ? "Marque os dias e horários em que este profissional atende."
+                      : "Marque os dias e horários em que este espaço está disponível."}
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -364,7 +539,7 @@ function AdminResourcesPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => applyPreset("weekdays")}
-                    className="text-xs h-7 rounded-lg px-2 min-h-11 sm:min-h-0"
+                    className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2"
                   >
                     Seg-Sex
                   </Button>
@@ -373,7 +548,7 @@ function AdminResourcesPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => applyPreset("allweek")}
-                    className="text-xs h-7 rounded-lg px-2 min-h-11 sm:min-h-0"
+                    className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2"
                   >
                     Todos
                   </Button>
@@ -438,10 +613,10 @@ function AdminResourcesPage() {
                   deleteMutation.mutate(selectedId);
                 }}
                 disabled={deleteMutation.isPending}
-                className="rounded-lg text-xs gap-2"
+                className="rounded-lg text-xs gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0"
               >
                 <Trash2 className="size-3.5" />
-                Excluir Recurso
+                {modalKind === "person" ? `Excluir ${nicheCopy.singular}` : "Excluir"}
               </Button>
             ) : <div />}
 
@@ -451,7 +626,7 @@ function AdminResourcesPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setIsModalOpen(false)}
-                className="rounded-lg text-xs"
+                className="rounded-lg text-xs h-11 min-h-11 sm:h-9 sm:min-h-0"
               >
                 Cancelar
               </Button>
@@ -460,9 +635,15 @@ function AdminResourcesPage() {
                 size="sm"
                 onClick={() => saveMutation.mutate()}
                 disabled={saveMutation.isPending}
-                className="rounded-lg text-xs font-bold px-4"
+                className="rounded-lg text-xs font-bold px-4 h-11 min-h-11 sm:h-9 sm:min-h-0"
               >
-                {saveMutation.isPending ? "Salvando..." : selectedId ? "Salvar Alterações" : "Criar Recurso"}
+                {saveMutation.isPending
+                  ? "Salvando..."
+                  : selectedId
+                    ? "Salvar Alterações"
+                    : modalKind === "person"
+                      ? `Cadastrar ${nicheCopy.singular}`
+                      : "Cadastrar Espaço"}
               </Button>
             </div>
           </DialogFooter>

@@ -375,7 +375,7 @@ export const createTravelContract = createServerFn({ method: "POST" })
 	 }
 
 	 // Injeta anexo informativo de taxas locais, escalas e vistos da proposta no contrato emitido (não-bloqueante)
-	 try {
+	 if (input.proposalId) try {
 	   const { data: propData } = await supabase
 	     .from("travel_proposals")
 	     .select("destination, destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")
@@ -483,7 +483,7 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 }
 
 	 // Injeta anexo informativo de taxas locais, escalas e vistos da proposta no contrato emitido (não-bloqueante)
-	 try {
+	 if (input.proposalId) try {
 	   const { data: propData } = await supabase
 	     .from("travel_proposals")
 	     .select("destination, destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")

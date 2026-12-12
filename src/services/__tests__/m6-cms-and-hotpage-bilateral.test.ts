@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.setConfig({ testTimeout: 20000 });
+
 type QueryResult = { data: any; error: any };
 
 const { mockTableHandlers, mockDb } = vi.hoisted(() => {

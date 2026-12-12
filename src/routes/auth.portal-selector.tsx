@@ -21,6 +21,7 @@ import { getUserSession, signOutFn } from "@/services/auth.functions";
 import { getMyStoresList } from "@/services/store.functions";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies } from "@/lib/context-auth";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 
 export const Route = createFileRoute("/auth/portal-selector")({
@@ -45,15 +46,7 @@ export const Route = createFileRoute("/auth/portal-selector")({
         });
       }
 
-      const isMaster = Boolean(
-        session?.isMaster ||
-        session?.isPlatformAdmin ||
-        session?.user?.app_metadata?.is_master ||
-        session?.role === "platform_admin" ||
-        session?.role === "master" ||
-        session?.role === "admin_master" ||
-        session?.role === "superadmin"
-      );
+      const isMaster = isPlatformAdminSession(session);
 
       const stores = await getMyStoresList();
       return { session, stores, isMaster };

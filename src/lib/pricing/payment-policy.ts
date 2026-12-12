@@ -98,7 +98,10 @@ export const ChannelPolicySchema = z.object({
 export const GlobalPaymentPolicySchema = z.object({
   version: z.literal(2).default(2),
   processing_mode: z.enum(["platform_gateway", "direct_store"]).default("platform_gateway"),
-  active_gateway_provider: z.enum(["asaas", "mercado_pago", "paypal"]).nullable().default(null),
+  active_gateway_provider: z
+    .enum(["asaas", "mercado_pago", "mercadopago", "pagar_me", "stripe", "paypal"])
+    .nullable()
+    .default(null),
   pix_key: z.string().max(140).nullable().default(null),
   pix_receiver_name: z.string().max(100).nullable().default(null),
   payment_instructions: z.string().max(600).nullable().default(null),

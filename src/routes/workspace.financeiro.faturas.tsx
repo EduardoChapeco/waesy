@@ -22,6 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { getStoreInvoicesList, submitStoreInvoicePaymentProof, initiateStoreInvoicePayment, type StoreInvoiceDTO } from "@/services/invoices.functions";
 import { getStoreBillingStatement } from "@/services/billing-ledger.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
+import { SubscriptionModuleNav } from "@/components/workspace/billing/SubscriptionModuleNav";
 
 export const Route = createFileRoute("/workspace/financeiro/faturas")({
   head: () => ({
@@ -83,6 +84,8 @@ function WorkspaceFaturasPage() {
     invoices.forEach((inv) => {
       if (inv.status === "paid") {
         paidCount++;
+      } else if (inv.status === "cancelled" || (inv.status as string) === "canceled") {
+        // Faturas canceladas não compõem saldo em aberto
       } else {
         pendingCount++;
         pendingCents += inv.total_payable_cents || inv.amount_cents;
@@ -210,6 +213,7 @@ function WorkspaceFaturasPage() {
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+      <SubscriptionModuleNav openInvoicesCount={kpis.pendingCount} />
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-4">
         <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
           Faturas

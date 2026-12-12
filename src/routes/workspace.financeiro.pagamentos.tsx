@@ -13,6 +13,7 @@ import { getGlobalPaymentPolicy } from "@/services/store.functions";
 import { GlobalPaymentPolicyPanel } from "@/components/finance/GlobalPaymentPolicyPanel";
 import { CashSafesAndWorkingCapitalPanel } from "@/components/finance/CashSafesAndWorkingCapitalPanel";
 import { FinancialAccountsManagerPanel } from "@/components/finance/FinancialAccountsManagerPanel";
+import { PaymentMethodsConfigPanel } from "@/components/finance/PaymentMethodsConfigPanel";
 import { createDefaultGlobalPaymentPolicy, type GlobalPaymentPolicy } from "@/lib/pricing/payment-policy";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
@@ -59,12 +60,13 @@ function AdminPaymentsPage() {
   const [globalPolicy, setGlobalPolicy] = useState<GlobalPaymentPolicy>(
     loaderData?.policy || createDefaultGlobalPaymentPolicy(),
   );
-  const [activeTab, setActiveTab] = useState<"ledger" | "policy" | "cofres" | "contas">(() => {
+  const [activeTab, setActiveTab] = useState<"ledger" | "policy" | "cofres" | "contas" | "methods">(() => {
     if (typeof window !== "undefined") {
       const tabParam = new URLSearchParams(window.location.search).get("tab");
       if (tabParam === "policy") return "policy";
       if (tabParam === "cofres") return "cofres";
       if (tabParam === "contas") return "contas";
+      if (tabParam === "methods") return "methods";
     }
     return "ledger";
   });
@@ -294,9 +296,22 @@ function AdminPaymentsPage() {
         >
           Contas & Caixas
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("methods")}
+          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            activeTab === "methods"
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-border bg-card text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Formas de Recebimento
+        </button>
       </div>
 
-      {activeTab === "contas" ? (
+      {activeTab === "methods" ? (
+        <PaymentMethodsConfigPanel />
+      ) : activeTab === "contas" ? (
         <FinancialAccountsManagerPanel />
       ) : activeTab === "cofres" ? (
         <CashSafesAndWorkingCapitalPanel />

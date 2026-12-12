@@ -47,6 +47,16 @@ function traceHomeQuery<T>(
 
 export const Route = createFileRoute("/_store/")({
   staleTime: 15_000,
+  beforeLoad: async () => {
+    if (typeof window !== "undefined") {
+      const { resolveSubsystemFromHost } = await import("@/lib/vertical-subsystems");
+      const sub = resolveSubsystemFromHost(window.location.hostname);
+      if (sub?.id === "admin") {
+        const { redirect } = await import("@tanstack/react-router");
+        throw redirect({ to: "/admin-master" });
+      }
+    }
+  },
   head: () => ({
     meta: [
       {

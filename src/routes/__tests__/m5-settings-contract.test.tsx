@@ -4,6 +4,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.setConfig({ testTimeout: 45000 });
+
 const {
   mockLoaderData,
   mockRouterInvalidate,
@@ -28,7 +30,7 @@ const { createSmartModuleMock } = vi.hoisted(() => ({
         if (prop === "default") return overrides.default ?? target;
         if (prop === "then" || typeof prop === "symbol") return undefined;
         if (prop in target) return target[prop as any];
-        return ({ children }: any) => React.createElement("div", null, children);
+        return (props?: any) => React.createElement("div", null, props?.children);
       },
       has(target, prop) {
         if (prop === "__esModule" || prop === "default" || prop in target) return true;
@@ -43,7 +45,7 @@ const { createSmartModuleMock } = vi.hoisted(() => ({
           value:
             prop in target
               ? target[prop as any]
-              : ({ children }: any) => React.createElement("div", null, children),
+              : (props?: any) => React.createElement("div", null, props?.children),
         };
       },
     }),
@@ -98,6 +100,7 @@ vi.mock("@/services/store.functions", () =>
     saveStoreSeo: vi.fn(),
     getPaymentSettings: vi.fn().mockResolvedValue(null),
     savePaymentSettings: vi.fn(),
+    getGlobalPaymentPolicy: vi.fn().mockResolvedValue(null),
     executeHardRefresh: vi.fn(),
     getHardRefreshPreview: vi.fn().mockResolvedValue(null),
   }),

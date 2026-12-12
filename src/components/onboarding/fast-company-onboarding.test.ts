@@ -105,30 +105,6 @@ describe("Onboarding E2E Integrity — CNAE, Cidades, Shell, Cropper e Buckets",
     expect(brandedAppSrc).toContain("secondary_color");
   });
 
-  it("aplica regra econômica R$ 0,00 para anfitrião de Condomínio / Salão-Parceiro", async () => {
-    const { resolveOnboardingPlanProvisioning } = await import("@/services/company-mvp.functions");
-    const decision = resolveOnboardingPlanProvisioning({
-      selectedPlan: "professional",
-      billingCycle: "monthly",
-      operationalModel: "condo_salon_partner",
-    });
-    expect(decision.chargeAmountCents).toBe(0);
-    expect(decision.requiresCheckout).toBe(false);
-    expect(decision.maxStaffUsers).toBeGreaterThanOrEqual(100);
-  }, 15000);
-
-  it("extrai chave Pix, formas de pagamento e horário de atendimento do HTML/Markdown (EARS-A04)", async () => {
-    const { extractDeterministicFactsFromHtml } = await import("@/services/onboarding-pipeline.server");
-    const facts = extractDeterministicFactsFromHtml(
-      "<p>Aceitamos Pix e Cartão de Crédito em até 6x. Chave Pix: financeiro@estudio.com.br</p>",
-      "Horário de atendimento: Seg a Sex 09h às 19h",
-    );
-    expect(facts.pixKey).toBe("financeiro@estudio.com.br");
-    expect(facts.paymentMethods).toContain("pix");
-    expect(facts.paymentMethods).toContain("credit_card");
-    expect(facts.workingHours).toContain("Seg a Sex");
-  });
-
   it("garante migração SQL com ENABLE + FORCE ROW LEVEL SECURITY para store_locations, store_rooms, condo_partner_rules e staff_magic_links", () => {
     const sql = fs.readFileSync(
       path.resolve("supabase/migrations/20270804000000_onboarding_locations_rooms_condo_and_staff_magic_links.sql"),

@@ -123,7 +123,7 @@ export const MODULE_REGISTRY: Record<NicheModuleKey, ModuleDefinition> = {
     routes: ["/workspace/turismo/cotacoes"],
     permissions: ["owner", "admin", "manager", "seller"],
     dependencies: [],
-    defaultEnabledNiches: ["tourism", "services"],
+    defaultEnabledNiches: ["tourism"],
   },
   boarding: {
     id: "boarding",

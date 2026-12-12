@@ -191,12 +191,13 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
     expect(orphanedInSidebar).toEqual([]);
     expect(orphanedInAllTools).toEqual([]);
 
-    // Verify every sidebar route path exists in routeTree.gen.ts
+    // Verify every sidebar route path exists in routeTree.gen.ts (ignoring query params)
     for (const navPath of allSidebarPaths) {
+      const basePath = navPath.split("?")[0];
       expect(
-        routeTreeSource.includes(`'${navPath}'`) ||
-          routeTreeSource.includes(`'${navPath}/'`),
-        `Sidebar path "${navPath}" does not exist in src/routeTree.gen.ts`,
+        routeTreeSource.includes(`'${basePath}'`) ||
+          routeTreeSource.includes(`'${basePath}/'`),
+        `Sidebar path "${navPath}" (base "${basePath}") does not exist in src/routeTree.gen.ts`,
       ).toBe(true);
     }
   });
@@ -397,6 +398,12 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
     expect(allSalonPaths).not.toContain("/workspace/logistica/tabelas");
     expect(allSalonPaths).not.toContain("/workspace/logistica/faturas");
     expect(allSalonPaths).not.toContain("/workspace/configuracoes/fretes/cotacoes");
+    expect(allSalonPaths).not.toContain("/workspace/b2b");
+    expect(allSalonPaths).not.toContain("/workspace/licitacoes");
+    expect(allSalonPaths).not.toContain("/workspace/empresa/viagens");
+    expect(allSalonPaths).not.toContain("/workspace/marketing/patrocinadores");
+    expect(allSalonPaths).not.toContain("/workspace/integracoes/marketplaces");
+    expect(allSalonPaths.filter((p) => p === "/workspace/pdv")).toHaveLength(1);
 
     for (const serviceNiche of [
       "beauty_salon",
@@ -410,6 +417,10 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
       const paths = getSidebarConfig(serviceNiche).flatMap((g) => g.items.map((i) => i.path));
       expect(paths, `Niche "${serviceNiche}" missing /workspace/agenda`).toContain("/workspace/agenda");
       expect(paths, `Niche "${serviceNiche}" leaked /workspace/logistica/pudo`).not.toContain("/workspace/logistica/pudo");
+      if (serviceNiche !== "organizations") {
+        expect(paths, `Niche "${serviceNiche}" leaked /workspace/licitacoes`).not.toContain("/workspace/licitacoes");
+        expect(paths, `Niche "${serviceNiche}" leaked /workspace/b2b`).not.toContain("/workspace/b2b");
+      }
     }
 
     const lawFirmPaths = getSidebarConfig("law_firm").flatMap((g) => g.items.map((i) => i.path));
@@ -423,6 +434,20 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
     const marketPaths = getSidebarConfig("market_perishables").flatMap((g) => g.items.map((i) => i.path));
     expect(marketPaths).toContain("/workspace/catalogo/produtos");
     expect(marketPaths).not.toContain("/workspace/logistica/pudo");
+
+    for (const highValueOrProNiche of ["real_estate", "vehicles", "law_firm", "accounting", "wholesale", "rental"]) {
+      const paths = getSidebarConfig(highValueOrProNiche).flatMap((g) => g.items.map((i) => i.path));
+      expect(paths, `Niche "${highValueOrProNiche}" should not expose /workspace/pdv`).not.toContain("/workspace/pdv");
+      if (highValueOrProNiche === "real_estate" || highValueOrProNiche === "vehicles") {
+        expect(paths, `Niche "${highValueOrProNiche}" leaked /workspace/licitacoes`).not.toContain("/workspace/licitacoes");
+        expect(paths, `Niche "${highValueOrProNiche}" leaked /workspace/b2b`).not.toContain("/workspace/b2b");
+      }
+    }
+
+    for (const nonTourismNiche of ["beauty_salon", "gastronomy", "retail", "real_estate", "vehicles", "automotive", "law_firm", "accounting"]) {
+      const groups = resolveWorkspaceNavigation({ niche: nonTourismNiche });
+      expect(groups.some((g) => g.id === "tourism-strategy"), `Niche "${nonTourismNiche}" leaked tourism-strategy`).toBe(false);
+    }
   });
 });
 

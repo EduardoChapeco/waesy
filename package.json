@@ -15,7 +15,7 @@
     "lint:design:update-baseline": "node scripts/design-lint.mjs --update-baseline",
     "format": "prettier --write .",
     "changelog:generate": "node scripts/generate-changelog.mjs",
-    "typecheck": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit --project tsconfig.json",
+    "typecheck": "node --max-old-space-size=12288 ./node_modules/typescript/bin/tsc --noEmit --incremental false --project tsconfig.json",
     "test": "vitest run",
     "test:e2e:travel": "vitest run src/services/travel-pipeline-e2e.test.ts",
     "audit:all": "node scripts/audit/audit-all.mjs",

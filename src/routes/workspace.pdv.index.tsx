@@ -59,6 +59,7 @@ import { listPriceTables, type PriceTableDTO } from "@/services/price-tables.fun
 import { getStoreFloorPlan } from "@/services/reservations.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
 
@@ -402,8 +403,23 @@ function PdvTerminal() {
  return baseCents;
  };
 
- // Múltiplos pagamentos no checkout
- const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<"cash" | "pix" | "credit" | "debit" | "other">("cash");
+ // Múltiplos pagamentos no checkout (respeita a política global do canal PDV)
+ const pdvPaymentMethods = useMemo(() => {
+   const policy = resolveStorePaymentPolicy(store);
+   const pdvMethods = policy.channels.pdv.methods;
+   const all = [
+     { id: "cash", label: "Dinheiro", icon: Banknote, enabled: pdvMethods.cash.enabled },
+     { id: "pix", label: "PIX", icon: QrCode, enabled: pdvMethods.pix.enabled },
+     { id: "debit", label: "Débito", icon: CreditCard, enabled: pdvMethods.debit_card.enabled },
+     { id: "credit", label: "Crédito", icon: CreditCard, enabled: pdvMethods.credit_card.enabled },
+   ];
+   const active = all.filter((m) => m.enabled);
+   return active.length > 0 ? active : all;
+ }, [store]);
+
+ const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<"cash" | "pix" | "credit" | "debit" | "other">(
+   () => (pdvPaymentMethods[0]?.id as any) || "cash",
+ );
  const [splitPayments, setSplitPayments] = useState<SplitPayment[]>([]);
  const [paymentAmountInput, setPaymentAmountInput] = useState("");
  const [discountInput, setDiscountInput] = useState("");
@@ -1752,12 +1768,7 @@ function PdvTerminal() {
 
  {/* Seletor de Meio de Pagamento */}
  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
- {[
- { id: "cash", label: "Dinheiro", icon: Banknote },
- { id: "pix", label: "PIX", icon: QrCode },
- { id: "debit", label: "Débito", icon: CreditCard },
- { id: "credit", label: "Crédito", icon: CreditCard },
- ].map((m) => {
+ {pdvPaymentMethods.map((m) => {
  const Icon = m.icon;
  const active = selectedPaymentMethod === m.id;
  return (

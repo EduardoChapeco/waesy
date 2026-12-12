@@ -390,9 +390,23 @@ export async function provisionDefaultBrandedAppForStore(params: {
     const matchedNativeTemplate = BRANDED_APP_NATIVE_TEMPLATES.find(
       (t) => t.id === nativeTemplateIdMap[templateId],
     );
-    const defaultSections = matchedNativeTemplate
+    const rawSections = matchedNativeTemplate
       ? materializeTemplateSectionsForApp(matchedNativeTemplate, params.storeId, "home")
       : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
+    const defaultSections = rawSections.map((sec, idx) => {
+      if (idx === 0) {
+        return {
+          ...sec,
+          title: params.tagline?.trim() || sec.title,
+          config: {
+            ...(sec.config || {}),
+            ...(resolvedCoverUrl ? { imageUrl: resolvedCoverUrl, bannerUrl: resolvedCoverUrl } : {}),
+            ...(brandSummary?.primaryColor ? { primaryColor: brandSummary.primaryColor } : {}),
+          },
+        };
+      }
+      return sec;
+    });
     await db.from("store_page_sections").insert(
       defaultSections.map((sec, idx) => ({
         store_id: params.storeId,

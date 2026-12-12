@@ -1,5 +1,25 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-640: Auditoria e Alinhamento End-to-End de Todas as Verticais e 21 Nichos (Navegação, Registro de Módulos, AllTools e Dashboards Polimórficos)
+- **Data (ISO):** 2026-12-11
+- **ID da Decisão:** DEC-640
+- **Contexto:** Auditoria transversal das 7 verticais e 21 nichos identificou: (1) `GROUP_TURISMO_STRATEGY` compartilhado (e re-injetado via fallback) em todos os nichos não-turismo; (2) `GROUP_B2B_PROCUREMENT` (`Compras B2B`, `Licitações`, `Viagens da Empresa`) vazando em `real_estate` e `vehicles`; (3) `/workspace/pdv` exposto em verticais não-balcão (`real_estate`, `vehicles`, `law_firm`, `accounting`, `wholesale`, `rental`), incluindo colisão de `vehicles` no ramo `automotive` de `resolveWorkspaceNavigation`; (4) `Patrocinadores` e `Canais de Venda Externos` expostos em serviços/saúde/jurídico/imobiliário/oficina; (5) `MODULE_REGISTRY.quotes` (`/workspace/turismo/cotacoes`) habilitado para `"services"`; (6) `WorkspaceAllToolsDialog` exibindo ferramentas de outras verticais e caindo no fallback de varejo; (7) `PolymorphicDashboardRenderer` roteando `beauty_salon`/`barbershop`/`aesthetics_clinic`/`healthcare`/`dental`/`psychology`/`vet_petshop` para `CommerceGastroDashboard` e `automotive` para `HighValueLeadsDashboard`; e (8) atalho `/workspace/pdv/comandas` (mesas) em `workspace.index.tsx` para beleza.
+- **Decisão Adotada:**
+  1. **Navegação & Módulos (`src/lib/workspace-navigation.ts`, `src/lib/module-registry.ts`):** Criados `GROUP_STRATEGY_PLANNING` (`marketing-strategy`), `GROUP_HIGH_VALUE_COMMERCIAL` e `GROUP_PROFESSIONAL_COMMERCIAL` (sem `/workspace/pdv`); corrigido fallback de estratégia e desambiguação `automotive` vs `vehicles`; removido `"services"` de `MODULE_REGISTRY.quotes.defaultEnabledNiches`.
+  2. **Catálogo & Dashboards (`workspace-all-tools-dialog.tsx`, `PolymorphicDashboardRenderer.tsx`, `workspace.index.tsx`):** `WorkspaceAllToolsDialog` agora filtra `SECTOR_TOOL_GROUPS` pelas rotas resolvidas da loja ativa e adapta `getFrequentToolsForNiche` para todas as verticais; `PolymorphicDashboardRenderer` roteia corretamente todas as verticais de agendamento (`AppointmentServicesDashboard`), alto valor (`HighValueLeadsDashboard`) e OS/profissionais (`TechnicalAndProfessionalDashboard`); corrigidos atalhos da home para beleza e veículos.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.11), `docs/specs/SPEC-ALL-VERTICALS-E2E-ALIGNMENT.md`, skill `niche-matrix`.
+- **Consequências:** `26/26` testes Vitest aprovados em `workspace-navigation-pillars.test.ts`, `niche-isolation-and-routing.test.ts` e `niche-vertical-systems-e2e.test.ts`; `design-lint.mjs --ratchet` com `0` violações em `2.635` arquivos.
+
+## DEC-639: Alinhamento da Vertical Beleza & Separação E2E entre Profissionais e Salas/Equipamentos na Agenda
+- **Data (ISO):** 2026-12-11
+- **ID da Decisão:** DEC-639
+- **Contexto:** Na vertical de serviços/beleza (`beauty_salon`, `barbershop`, `aesthetics_clinic`), `resolveWorkspaceNavigation` compartilhava o bloco genérico de `services`/`organizations` com `GROUP_B2B_PROCUREMENT` (`Compras B2B`, `Licitações`, `Viagens da Empresa`), duplicação de `/workspace/pdv` e módulos externos irrelevantes (`Patrocinadores`, `Canais de Venda Externos`). Além disso, `/workspace/agenda/recursos` (rotulado `"Profissionais"`) misturava o cadastro de pessoas com salas/equipamentos no mesmo formulário `"Novo Recurso"`, propagando essa mistura para `manual-appointment-modal.tsx`, `booking-drawer-sheet.tsx` e `workspace.agenda.index.tsx`.
+- **Decisão Adotada:**
+  1. **Navegação por Vertical (`src/lib/workspace-navigation.ts`, `workspace-navigation-pillars.test.ts`):** Criados `GROUP_BEAUTY_COMMERCIAL` e `GROUP_BEAUTY_MARKETING_CAMPAIGNS`; removido `GROUP_B2B_PROCUREMENT` de `beauty_salon`, `barbershop`, `aesthetics_clinic`, `healthcare`, `dental` e `psychology`; eliminada duplicidade de `/workspace/pdv`.
+  2. **Separação E2E Profissionais vs Salas/Equipamentos (`workspace.agenda.recursos.tsx`, `workspace.agenda.index.tsx`, `manual-appointment-modal.tsx`, `booking-drawer-sheet.tsx`, `PolymorphicDashboardRenderer.tsx`):** Refatorada a tela `/workspace/agenda/recursos` em duas abas isoladas (`Profissionais`/`Barbeiros`/`Especialistas` com `resource_type="person"` fixo e `Salas & Equipamentos` com `room`/`equipment`), com tradução por nicho, link direto para `/workspace/configuracoes/equipe` e separação nas listas de agendamento manual e vitrine pública.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.11), `docs/specs/SPEC-BEAUTY-VERTICAL-PROFESSIONALS-REFACTOR.md`.
+- **Consequências:** `design-lint.mjs --ratchet` aprovado (`0` violações em `2.635` arquivos); testes de isolamento de nicho e navegação atualizados.
+
 ## DEC-638: Unificação E2E de Planos, Pendência de Onboarding, Checkout Self-Service e Ativação Pós-Pagamento
 - **Data (ISO):** 2026-12-10
 - **ID da Decisão:** DEC-638
