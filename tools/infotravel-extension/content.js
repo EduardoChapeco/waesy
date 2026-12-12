@@ -136,9 +136,54 @@
     }
   });
 
+  function parseRowSummaryMeta(tr) {
+    const text = (tr.innerText || '').trim();
+    const cells = Array.from(tr.querySelectorAll('td')).map((td) => (td.innerText || '').trim());
+    const upper = normalizeTextKey(text);
+    const totalMatch = text.match(/R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})/i);
+    const rowTotal = totalMatch ? totalMatch[1] : '';
+    const rowTotalCents = parseCurrencyCents(rowTotal);
+
+    const isCancelledOrExpired = /\b(CANCELAD[OA]|EXPIRAD[OA]|ESTORNAD[OA]|NEGAD[OA]|REJEITAD[OA]|EXCLUID[OA])\b/.test(upper);
+    const isEmptyType = /\bVAZIO\b/.test(upper);
+    const isZeroValue = rowTotal !== '' && rowTotalCents === 0;
+
+    let rowTipo = '';
+    const tipoMatch = text.match(/\b(Pacote\s+a[eé]reo|Pacote|Servi[çc]os|Bilhete\s+a[eé]reo|Hotel|Hospedagem|A[eé]reo|Cruzeiro|Seguro|Transfer|Vazio)\b/i);
+    if (tipoMatch) rowTipo = tipoMatch[1].trim();
+
+    let rowStatus = '';
+    if (/\bCONFIRMADO|CONFIRMADA\b/.test(upper)) rowStatus = 'Confirmado';
+    else if (/\bCANCELADO|CANCELADA\b/.test(upper)) rowStatus = 'Cancelado';
+    else if (/\bEXPIRADO|EXPIRADA\b/.test(upper)) rowStatus = 'Expirado';
+    else if (/\bPENDENTE|AGUARDANDO\b/.test(upper)) rowStatus = 'Pendente';
+
+    let rowStatusPagto = '';
+    if (/\bPAGO|LIQUIDADO|QUITADO\b/.test(upper)) rowStatusPagto = 'Pago';
+    else if (/\bCANCELADO\b/.test(upper)) rowStatusPagto = 'Cancelado';
+    else if (/\bPENDENTE\b/.test(upper)) rowStatusPagto = 'Pendente';
+
+    const skipReason = isCancelledOrExpired
+      ? `Status ${rowStatus || 'Cancelado/Expirado'}`
+      : isEmptyType && isZeroValue
+        ? 'Registro Vazio (R$ 0,00)'
+        : '';
+
+    return {
+      rowTipo,
+      rowStatus,
+      rowStatusPagto,
+      rowTotal,
+      rowTotalCents,
+      skipReason,
+      cellsCount: cells.length,
+    };
+  }
+
   function findReservationRows() {
     const tableRows = Array.from(document.querySelectorAll('.ui-datatable-data tr, table tbody tr'));
     const validRows = [];
+    const skippedRows = [];
     const seenIds = new Set();
 
     for (const tr of tableRows) {
@@ -149,12 +194,19 @@
       const matchId = sanitized.match(/\b(\d{6,9})\b/);
       if (matchId && !seenIds.has(matchId[1])) {
         seenIds.add(matchId[1]);
+        const rowMeta = parseRowSummaryMeta(tr);
+        if (rowMeta.skipReason) {
+          skippedRows.push({ id: matchId[1], reason: rowMeta.skipReason, rowTotal: rowMeta.rowTotal });
+          continue;
+        }
         validRows.push({
           id: matchId[1],
           element: tr,
+          rowMeta,
         });
       }
     }
+    validRows._skippedRows = skippedRows;
     return validRows;
   }
 
@@ -281,8 +333,15 @@
     while (isSyncRunning) {
       const validRows = findReservationRows();
 
+      if (validRows._skippedRows && validRows._skippedRows.length > 0) {
+        notifyLog(
+          `Ignoradas ${validRows._skippedRows.length} reserva(s) cancelada(s)/expirada(s)/vazia(s): ${validRows._skippedRows.map((s) => `#${s.id} (${s.reason})`).join(', ')}`,
+          'warn',
+        );
+      }
+
       if (validRows.length === 0) {
-        notifyLog('Nenhuma tabela de reservas visível na tela. Realize a busca de reservas na operadora.', 'warn');
+        notifyLog('Nenhuma reserva válida (ativa/confirmada) visível na página atual.', 'warn');
         await waitDelay(3000);
         continue;
       }
@@ -291,10 +350,13 @@
         if (!isSyncRunning) break;
         if (processedSet.has(item.id)) continue;
 
-        notifyLog(`Acessando reserva ${item.id} (${detectOperatorSlug().toUpperCase()})...`, 'info');
+        notifyLog(
+          `Acessando reserva #${item.id} (${item.rowMeta?.rowTipo || 'Reserva'} | ${item.rowMeta?.rowStatus || 'Ativa'} | R$ ${item.rowMeta?.rowTotal || '...'})...`,
+          'info',
+        );
 
         const actionBtn = item.element.querySelector(
-          '.ui-icon-search, .fa-search, .fa-eye, [title*="Visualizar"], [title*="Detalhe"], [title*="Abrir"], a, button',
+          '.ui-icon-search, .fa-search, .lucide-search, .fa-eye, [title*="Visualizar"], [title*="Detalhe"], [title*="Abrir"], a, button',
         );
 
         if (actionBtn) {
@@ -304,11 +366,20 @@
           if (firstTd) firstTd.click();
         }
 
-        const rootEl = await waitForReservationPanel(item.id, 8000);
+        const rootEl = await waitForReservationPanel(item.id, 12000);
         const loadDelay = getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds);
         await waitDelay(loadDelay);
 
-        const reservationData = await extractReservationDetailsComplete(item.id, rootEl);
+        const reservationData = await extractReservationDetailsComplete(item.id, rootEl, item.rowMeta);
+
+        // Pula também se dentro do detalhe a reserva constar como Cancelada/Expirada
+        if (/cancelad|expirad|estornad/i.test(String(reservationData.status || ''))) {
+          processedSet.add(item.id);
+          notifyLog(`Ignorada reserva #${item.id} (detalhe retornou status "${reservationData.status}").`, 'warn');
+          closeCurrentReservationTab(item.id);
+          await waitDelay(getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds));
+          continue;
+        }
 
         chrome.runtime.sendMessage({
           type: 'NEW_RESERVATION_DATA',
@@ -317,9 +388,13 @@
 
         processedSet.add(item.id);
 
+        const alertTag =
+          reservationData.inconsistencias && reservationData.inconsistencias.length > 0
+            ? ` | ⚠ ${reservationData.inconsistencias.length} alerta(s)`
+            : '';
         notifyLog(
-          `✓ Reserva ${item.id} gravada (+${reservationData.passageiros?.length || 1} pax, ${reservationData.boletos?.length || 0} boletos, ${reservationData.documentos?.length || 0} docs) | R$ ${reservationData.valorTotal || '0,00'}`,
-          'success',
+          `✓ Reserva ${item.id} gravada (+${reservationData.passageiros?.length || 1} pax, ${reservationData.boletos?.length || 0} boletos, ${reservationData.documentos?.length || 0} docs) | R$ ${reservationData.valorTotal || '0,00'}${alertTag}`,
+          reservationData.inconsistencias?.length ? 'warn' : 'success',
         );
 
         closeCurrentReservationTab(item.id);
@@ -768,7 +843,7 @@
     return docs;
   }
 
-  async function extractReservationDetailsComplete(resId, rootEl) {
+  async function extractReservationDetailsComplete(resId, rootEl, rowMeta = null) {
     const scopeEl = rootEl || getActiveReservationRoot(resId);
     const mergedTexts = [];
     const mergedPassengers = new Map();
@@ -855,7 +930,7 @@
       }
     }
 
-    const base = extractReservationDetails(resId, scopeEl, mergedTexts.join('\n'));
+    const base = extractReservationDetails(resId, scopeEl, mergedTexts.join('\n'), rowMeta);
     if (mergedPassengers.size > 0) {
       base.passageiros = Array.from(mergedPassengers.values());
       if (!base.passageiros.some((p) => p.titular)) {
@@ -876,10 +951,40 @@
         codigoConfirmacao: d.codigoConfirmacao || base.localizador,
       }));
     }
+
+    // Diagnóstico determinístico de inconsistências da extração
+    const inconsistencias = [];
+    const detailCents = parseCurrencyCents(base.valorTotal);
+    const tableCents = rowMeta?.rowTotalCents || 0;
+    if (detailCents === 0 && tableCents > 0) {
+      base.valorTotal = rowMeta.rowTotal;
+      inconsistencias.push('Valor total preenchido pela tabela de busca (não localizado no detalhe).');
+    } else if (detailCents > 0 && tableCents > 0 && Math.abs(detailCents - tableCents) > 100) {
+      inconsistencias.push(`Divergência de valor: tabela R$ ${rowMeta.rowTotal} vs detalhe R$ ${base.valorTotal}.`);
+    } else if (detailCents === 0 && tableCents === 0) {
+      inconsistencias.push('Valor total zerado (R$ 0,00) em reserva ativa.');
+    }
+    if (!base.passageiros || base.passageiros.length === 0) {
+      inconsistencias.push('Nenhum passageiro estruturado identificado no detalhe.');
+    } else {
+      const missingDocsCount = base.passageiros.filter((p) => !p.cpf && !p.rg && !p.passaporte).length;
+      if (missingDocsCount > 0) {
+        inconsistencias.push(`${missingDocsCount} de ${base.passageiros.length} passageiro(s) sem CPF/RG/Passaporte.`);
+      }
+      if (base.passageiros.length === 1 && Math.max(detailCents, tableCents) >= 1500000) {
+        inconsistencias.push('Reserva de alto valor (>= R$ 15.000) com apenas 1 passageiro extraído — conferir aba Passageiros.');
+      }
+    }
+    if (!base.checkIn) {
+      inconsistencias.push('Data de embarque/check-in não identificada.');
+    }
+    base.tipoProduto = rowMeta?.rowTipo || base.tipoProduto || '';
+    base.inconsistencias = inconsistencias;
+
     return base;
   }
 
-  function extractReservationDetails(resId, rootEl, extraMergedText = '') {
+  function extractReservationDetails(resId, rootEl, extraMergedText = '', rowMeta = null) {
     const scopeEl = rootEl || getActiveReservationRoot(resId);
     const bodyText = [scopeEl?.innerText || document.body.innerText || '', extraMergedText].filter(Boolean).join('\n');
     const operatorSlug = detectOperatorSlug();
@@ -995,12 +1100,13 @@
     return {
       id: resId,
       operatorSlug,
-      status: status || 'Confirmada',
+      tipoProduto: rowMeta?.rowTipo || '',
+      status: status || rowMeta?.rowStatus || 'Confirmada',
       criacao,
       checkIn,
       checkOut,
       localizador,
-      valorTotal: valorTotal || '0,00',
+      valorTotal: valorTotal || rowMeta?.rowTotal || '0,00',
       taxas,
       impostos,
       comissao,

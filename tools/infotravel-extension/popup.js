@@ -647,7 +647,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         lines.push(``);
         lines.push(`| Campo | Valor |`);
         lines.push(`|---|---|`);
-        lines.push(`| **Status** | ${r.status || "-"} |`);
+        lines.push(`| **Status** | ${r.status || "-"} ${r.tipoProduto ? `(${r.tipoProduto})` : ""} |`);
         lines.push(`| **Localizador** | ${r.localizador || r.id} |`);
         lines.push(`| **Período** | ${r.checkIn || "-"} a ${r.checkOut || "-"} |`);
         lines.push(`| **Acomodação / Regime** | ${r.acomodacao || "-"} ${r.regimeAlimentar ? `(${r.regimeAlimentar})` : ""} |`);
@@ -655,6 +655,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         lines.push(`| **Comissão** | R$ ${r.comissao || "0,00"} |`);
         lines.push(`| **Pagamento** | ${r.formaPagto || "-"} (${r.parcelamento || "1x"}) — ${r.statusPagto || "-"} |`);
         lines.push(`| **Contato Titular** | ${r.contato || "-"} · ${r.email || "-"} · ${r.telefone || "-"} |`);
+        if (Array.isArray(r.inconsistencias) && r.inconsistencias.length > 0) {
+          lines.push(`| **Inconsistências / Alertas** | ${r.inconsistencias.join(" ; ")} |`);
+        }
         lines.push(``);
         lines.push(`### Viajantes (${(r.passageiros || []).length})`);
         lines.push(`| Nome | Tipo | Nascimento | Idade | CPF | RG / Passaporte | Quarto | Assento | Titular |`);
