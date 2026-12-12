@@ -306,4 +306,71 @@ describe("Ondas 1–5 (SPEC-001) — Turismo Piloto Chapecó & Copilot Agêntico
     );
     expect(invalidated.every((m) => m.status === "invalidated_by_reaccommodation")).toBe(true);
   });
+
+  it("Ondas 4–5 (MCP Tools & BFF Exports): registra e executa as 3 novas ferramentas tipadas do Copilot sem efeitos externos", async () => {
+    const names = getAllMcpTools().map((t) => t.name);
+    expect(names).toContain("tourism_prepare_traveler_pack_art");
+    expect(names).toContain("tourism_project_trello_boarding_card");
+    expect(names).toContain("tourism_evaluate_flight_checkin");
+
+    const checkinRes = await MCP_REGISTRY_DB_HANDLERS.tourism_evaluate_flight_checkin(
+      {} as any,
+      {
+        storeId: TENANT_A_CHAPECO,
+        airlineCode: "LA",
+        departureAtUtc: "2026-12-13T12:00:00Z",
+        isInternational: false,
+        alreadyCheckedInByAirline: false,
+        passengerDataConfirmedForLatamAuto: true,
+      },
+    );
+    expect(checkinRes.mode).toBe("read_only_policy_evaluation");
+    expect(checkinRes.evaluation.latamAutoCheckinEligible).toBe(true);
+
+    const makeTripDb = () => ({
+      from: (table: string) => {
+        const builder: any = {
+          select: () => builder,
+          eq: () => builder,
+          maybeSingle: async () =>
+            table === "tourism_trips"
+              ? {
+                  data: {
+                    id: TRIP_A_ID,
+                    title: "Maragogi Família",
+                    destination_city: "Maragogi — Localizador: QWER12",
+                    travel_start_date: "2026-12-20",
+                    travel_end_date: "2026-12-25",
+                    status: "confirmed",
+                    notes: "CPF 123.456.789-00",
+                  },
+                  error: null,
+                }
+              : { data: null, error: null },
+          then: (resolve: (v: any) => void) =>
+            resolve({
+              data: table === "trip_confirmation_items" ? [{ locator_code: "QWER12", provider_name: "Orinter" }] : [],
+              error: null,
+            }),
+        };
+        return builder;
+      },
+    });
+
+    const artRes = await MCP_REGISTRY_DB_HANDLERS.tourism_prepare_traveler_pack_art(
+      { supabase: makeTripDb() } as any,
+      { storeId: TENANT_A_CHAPECO, tripId: TRIP_A_ID },
+    );
+    expect(artRes.mode).toBe("draft_sanitized_no_external_effects");
+    expect(artRes.art.destination).not.toContain("QWER12");
+    expect(artRes.art.highlights.join(" ")).not.toContain("123.456.789-00");
+
+    const trelloRes = await MCP_REGISTRY_DB_HANDLERS.tourism_project_trello_boarding_card(
+      { supabase: makeTripDb() } as any,
+      { storeId: TENANT_A_CHAPECO, tripId: TRIP_A_ID },
+    );
+    expect(trelloRes.mode).toBe("dry_run_projection_no_external_write");
+    expect(trelloRes.projection.externalProjectionKey).toBe(`waesy:trip:${TENANT_A_CHAPECO}:${TRIP_A_ID}`);
+    expect(trelloRes.projection.action).toBe("create_card");
+  });
 });

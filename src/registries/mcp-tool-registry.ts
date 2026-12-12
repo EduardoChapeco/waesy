@@ -459,6 +459,89 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: MCP_REGISTRY_DB_HANDLERS.tourism_get_trip_reconciliation_brief,
   },
 
+  tourism_prepare_traveler_pack_art: {
+    name: "tourism_prepare_traveler_pack_art",
+    module: "tourism",
+    description:
+      "Gera rascunho sanitizado de arte compartilhável da viagem removendo localizador/PNR, QR code, CPF, passaporte, telefone e e-mail (zero efeito externo).",
+    tier: "store_staff",
+    requiredScope: "store:tourism:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      tripId: z.string().uuid(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da agência/loja autorizada" },
+        tripId: { type: "string", description: "UUID da viagem turística" },
+      },
+      required: ["storeId", "tripId"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_prepare_traveler_pack_art,
+  },
+
+  tourism_project_trello_boarding_card: {
+    name: "tourism_project_trello_boarding_card",
+    module: "tourism",
+    description:
+      "Calcula projeção operacional unidirecional e idempotente (dry-run) de um cartão de embarque Trello a partir da ficha soberana do Waesy sem duplicar cartões nem executar escrita externa.",
+    tier: "store_staff",
+    requiredScope: "store:tourism:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      tripId: z.string().uuid(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da agência/loja autorizada" },
+        tripId: { type: "string", description: "UUID da viagem turística" },
+      },
+      required: ["storeId", "tripId"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_project_trello_boarding_card,
+  },
+
+  tourism_evaluate_flight_checkin: {
+    name: "tourism_evaluate_flight_checkin",
+    module: "tourism",
+    description:
+      "Avalia janela de check-in ida/volta por companhia e trecho (incluindo consulta prévia e elegibilidade LATAM auto-check-in) sem executar check-in nem escolha paga.",
+    tier: "store_staff",
+    requiredScope: "store:tourism:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      airlineCode: z.string().trim().min(2).max(3),
+      departureAtUtc: z.string().datetime(),
+      isInternational: z.boolean().default(false),
+      alreadyCheckedInByAirline: z.boolean().default(false),
+      passengerDataConfirmedForLatamAuto: z.boolean().default(false),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da agência/loja autorizada" },
+        airlineCode: { type: "string", description: "Código IATA da companhia aérea (ex.: LA, G3, AD)" },
+        departureAtUtc: { type: "string", description: "Data/hora UTC de partida do trecho (ISO 8601)" },
+        isInternational: { type: "boolean", description: "Se o trecho é internacional" },
+        alreadyCheckedInByAirline: { type: "boolean", description: "Se consulta prévia indicou check-in já realizado" },
+        passengerDataConfirmedForLatamAuto: { type: "boolean", description: "Se dados do passageiro foram confirmados para LATAM auto check-in" },
+      },
+      required: ["storeId", "airlineCode", "departureAtUtc"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_evaluate_flight_checkin,
+  },
+
   tourism_list_proposals: {
     name: "tourism_list_proposals",
     module: "tourism",
