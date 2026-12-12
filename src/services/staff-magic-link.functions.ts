@@ -234,8 +234,7 @@ export const consumeStaffMagicLink = createServerFn({ method: "POST" })
 export const redeemStaffMagicLinkForAuthenticatedUser = createServerFn({ method: "POST" })
   .validator(z.object({ token: z.string().min(32), expectedStoreId: z.string().uuid().optional() }))
   .handler(async ({ data }) => {
-    const { getSSRClient } = await import("@/lib/supabase");
-    const { clearIdentityCache } = await import("@/lib/server-access");
+    const { getSSRClient, clearIdentityCache } = await import("@/lib/server-access");
     const { setCookie } = await import("@tanstack/react-start/server");
 
     const ssr = await getSSRClient();

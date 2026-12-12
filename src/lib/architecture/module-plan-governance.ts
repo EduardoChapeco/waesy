@@ -509,9 +509,12 @@ export const VERTICAL_PLAN_CATALOG: Record<VerticalPlanSkuId, VerticalPlanSkuDef
 
 const TIER_DEFAULT_CATALOG_LIMITS: Record<StorePlanTier, { maxCatalogItems: number; maxMonthlyAiCalls: number }> = {
   free: { maxCatalogItems: 40, maxMonthlyAiCalls: 100 },
+  basic: { maxCatalogItems: 80, maxMonthlyAiCalls: 250 },
+  ultra_basic: { maxCatalogItems: 150, maxMonthlyAiCalls: 400 },
   starter: { maxCatalogItems: 250, maxMonthlyAiCalls: 600 },
   professional: { maxCatalogItems: 1000, maxMonthlyAiCalls: 2500 },
   enterprise: { maxCatalogItems: 50000, maxMonthlyAiCalls: 25000 },
+  master_full: { maxCatalogItems: 100000, maxMonthlyAiCalls: 100000 },
 };
 
 /**

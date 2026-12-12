@@ -391,7 +391,10 @@ export async function provisionDefaultBrandedAppForStore(params: {
       (t) => t.id === nativeTemplateIdMap[templateId],
     );
     const rawSections = matchedNativeTemplate
-      ? materializeTemplateSectionsForApp(matchedNativeTemplate, params.storeId, "home")
+      ? materializeTemplateSectionsForApp(matchedNativeTemplate, {
+          storeId: params.storeId,
+          tabId: "home",
+        })
       : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
     const defaultSections = rawSections.map((sec, idx) => {
       if (idx === 0) {

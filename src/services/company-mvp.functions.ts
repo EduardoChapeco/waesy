@@ -23,7 +23,15 @@ import { getIbgeMarketIntelligence } from "./ibge-market-intelligence.functions"
 import { executeUnifiedAiCall, hasActiveAiProvider } from "./api-orchestrator.functions";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 
-export type OnboardingSelectedPlanInput = "free" | "starter" | "professional" | "pro" | "enterprise";
+export type OnboardingSelectedPlanInput =
+  | "free"
+  | "basic"
+  | "ultra_basic"
+  | "starter"
+  | "professional"
+  | "pro"
+  | "enterprise"
+  | "master_full";
 
 export interface OnboardingPlanProvisioningDecision {
   requestedTier: StorePlanTier;
@@ -58,11 +66,17 @@ export function resolveOnboardingPlanProvisioning(params: {
   const requestedTier: StorePlanTier =
     rawPlan === "pro" || rawPlan === "professional"
       ? "professional"
-      : rawPlan === "starter"
-        ? "starter"
-        : rawPlan === "enterprise"
-          ? "enterprise"
-          : "free";
+      : rawPlan === "basic"
+        ? "basic"
+        : rawPlan === "ultra_basic"
+          ? "ultra_basic"
+          : rawPlan === "starter"
+            ? "starter"
+            : rawPlan === "enterprise"
+              ? "enterprise"
+              : rawPlan === "master_full"
+                ? "master_full"
+                : "free";
   const billingCycle: "monthly" | "annual" = params.billingCycle === "annual" ? "annual" : "monthly";
   const requestedDef = STORE_PLANS[requestedTier];
   const chargeAmountCents =
@@ -757,7 +771,9 @@ export const FastRegisterCompanySchema = z.object({
         .optional(),
     })
     .optional(),
-  selectedPlan: z.enum(["free", "starter", "professional", "pro", "enterprise"]).optional(),
+  selectedPlan: z
+    .enum(["free", "basic", "ultra_basic", "starter", "professional", "pro", "enterprise", "master_full"])
+    .optional(),
   billingCycle: z.enum(["monthly", "annual"]).optional(),
   paymentMethod: z.enum(["pix", "credit_card", "trial"]).optional(),
   bio: z.string().optional(),

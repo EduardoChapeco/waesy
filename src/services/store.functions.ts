@@ -907,6 +907,7 @@ export const getPaymentSettings = createServerFn({ method: "GET" }).handler(
 );
 
 export const savePaymentSettingsSchema = z.object({
+ payment_processing_mode: z.enum(["platform_gateway", "direct_store"]).optional(),
  pix_key: z.string().max(255).optional().or(z.literal("")),
  payment_instructions: z.string().max(1000).optional().or(z.literal("")),
  pix_discount_percentage: z.number().min(0).max(100).optional().default(0),

@@ -88,6 +88,7 @@ export interface MagicOnboardingResult {
     title: string;
     swot_strengths: string[];
     swot_opportunities: string[];
+    ideal_customer_profile?: string;
   };
   products_created_count: number;
 }
