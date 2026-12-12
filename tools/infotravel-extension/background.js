@@ -333,9 +333,24 @@ async function syncAllStoredReservationsToCloud(explicitList) {
   };
 }
 
-async function handleNewReservation(reservation) {
+let reservationWriteChain = Promise.resolve();
+
+function isValidConfirmedReservation(r) {
+  const st = String(r?.status || "").toLowerCase();
+  if (/cancelad|expirad|estornad|negad|rejeitad|vazio/.test(st)) return false;
+  return true;
+}
+
+function handleNewReservation(reservation) {
+  const run = reservationWriteChain.then(() => _handleNewReservationSerial(reservation));
+  reservationWriteChain = run.catch(() => {});
+  return run;
+}
+
+async function _handleNewReservationSerial(reservation) {
   const data = await chrome.storage.local.get([
     "reservasColetadas",
+    "alertasExpiradas",
     "totalPassageiros",
     "totalVendas",
     "totalComissao",
@@ -343,14 +358,22 @@ async function handleNewReservation(reservation) {
     "waesyToken",
   ]);
 
-  const list = data.reservasColetadas || [];
-  const existingIdx = list.findIndex((r) => r.id === reservation.id);
-
-  if (existingIdx >= 0) {
-    list[existingIdx] = reservation;
-  } else {
-    list.push(reservation);
+  const incomingId = String(reservation.id || "").trim();
+  const rawList = Array.isArray(data.reservasColetadas) ? data.reservasColetadas : [];
+  // Deduplica estritamente por ID e remove qualquer resíduo cancelado/expirado da soma de vendas
+  const byId = new Map();
+  for (const item of rawList) {
+    const key = String(item?.id || "").trim();
+    if (key && isValidConfirmedReservation(item)) {
+      byId.set(key, { ...item, id: key });
+    }
   }
+
+  if (incomingId && isValidConfirmedReservation(reservation)) {
+    byId.set(incomingId, { ...reservation, id: incomingId });
+  }
+
+  const list = Array.from(byId.values());
 
   let paxCount = 0;
   let sumVendas = 0;

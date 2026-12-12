@@ -624,10 +624,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   // 10b. Exportar Markdown (.md) completo com ficha de reservas e tabela de todos os viajantes
   if (exportMdBtn) {
     exportMdBtn.addEventListener("click", async () => {
-      const data = await chrome.storage.local.get(["reservasColetadas"]);
+      const data = await chrome.storage.local.get(["reservasColetadas", "alertasExpiradas"]);
       const reservas = data.reservasColetadas || [];
+      const expiradas = data.alertasExpiradas || [];
 
-      if (reservas.length === 0) {
+      if (reservas.length === 0 && expiradas.length === 0) {
         showBanner("Nenhuma reserva coletada ainda para exportar.", "warn");
         return;
       }
@@ -636,10 +637,21 @@ document.addEventListener("DOMContentLoaded", async () => {
       const lines = [
         `# Reservas Extraídas — Waesy Sync (${new Date().toISOString().slice(0, 10)})`,
         ``,
-        `- **Total de Reservas:** ${reservas.length}`,
+        `- **Reservas Válidas (Confirmadas):** ${reservas.length}`,
         `- **Total de Passageiros (PAX):** ${totalPax}`,
+        `- **Alertas de Atenção (Expiradas — fora da soma):** ${expiradas.length}`,
         ``,
       ];
+
+      if (expiradas.length > 0) {
+        lines.push(`## ⚠ Atenção — Reservas Expiradas (Verificar se Esqueceu de Emitir)`);
+        lines.push(`| ID | Operadora | Tipo | Valor | Aviso |`);
+        lines.push(`|---|---|---|---|---|`);
+        for (const ex of expiradas) {
+          lines.push(`| #${ex.id} | ${(ex.operatorSlug || "infotravel").toUpperCase()} | ${ex.tipoProduto || "-"} | R$ ${ex.valorTotal || "0,00"} | ${ex.motivo || "Verificar emissão"} |`);
+        }
+        lines.push(``);
+      }
 
       for (const r of reservas) {
         lines.push(`---`);

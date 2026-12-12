@@ -95,9 +95,23 @@
     }
   });
 
+  function isCurrentFrameActiveInTop() {
+    if (window === window.top) return true;
+    try {
+      const fe = window.frameElement;
+      if (!fe) return true;
+      const panel = fe.closest('.tab-iframes, .ui-tabs-panel');
+      if (panel && panel.getAttribute('aria-hidden') === 'true') return false;
+      const style = window.top.getComputedStyle(panel || fe);
+      return style.display !== 'none' && style.visibility !== 'hidden';
+    } catch {
+      return true;
+    }
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message.action === 'PING_INFOTRAVEL') {
-      const hasRows = findReservationRows().length > 0;
+      const hasRows = isCurrentFrameActiveInTop() && findReservationRows().length > 0;
       sendResponse({
         isInfotravel: isInfotravelDom(),
         operatorSlug: detectOperatorSlug(),
@@ -111,6 +125,10 @@
       if (isAuthOrLoginPage()) {
         sendResponse({ status: 'Faça login no portal antes de iniciar a sincronização.' });
         return true;
+      }
+      // Só o iframe ATIVO que contém a tabela de busca inicia o loop (evita execução duplicada em 2 abas "Buscar reservas")
+      if (!isCurrentFrameActiveInTop() || findReservationRows().length === 0) {
+        return false;
       }
       if (isSyncRunning) {
         sendResponse({ status: 'Sincronização já está em andamento.' });
@@ -144,7 +162,8 @@
     const rowTotal = totalMatch ? totalMatch[1] : '';
     const rowTotalCents = parseCurrencyCents(rowTotal);
 
-    const isCancelledOrExpired = /\b(CANCELAD[OA]|EXPIRAD[OA]|ESTORNAD[OA]|NEGAD[OA]|REJEITAD[OA]|EXCLUID[OA])\b/.test(upper);
+    const isCancelled = /\b(CANCELAD[OA]|ESTORNAD[OA]|NEGAD[OA]|REJEITAD[OA]|EXCLUID[OA])\b/.test(upper);
+    const isExpired = /\b(EXPIRAD[OA])\b/.test(upper);
     const isEmptyType = /\bVAZIO\b/.test(upper);
     const isZeroValue = rowTotal !== '' && rowTotalCents === 0;
 
@@ -154,8 +173,8 @@
 
     let rowStatus = '';
     if (/\bCONFIRMADO|CONFIRMADA\b/.test(upper)) rowStatus = 'Confirmado';
-    else if (/\bCANCELADO|CANCELADA\b/.test(upper)) rowStatus = 'Cancelado';
-    else if (/\bEXPIRADO|EXPIRADA\b/.test(upper)) rowStatus = 'Expirado';
+    else if (isExpired) rowStatus = 'Expirado';
+    else if (isCancelled) rowStatus = 'Cancelado';
     else if (/\bPENDENTE|AGUARDANDO\b/.test(upper)) rowStatus = 'Pendente';
 
     let rowStatusPagto = '';
@@ -163,11 +182,13 @@
     else if (/\bCANCELADO\b/.test(upper)) rowStatusPagto = 'Cancelado';
     else if (/\bPENDENTE\b/.test(upper)) rowStatusPagto = 'Pendente';
 
-    const skipReason = isCancelledOrExpired
-      ? `Status ${rowStatus || 'Cancelado/Expirado'}`
-      : isEmptyType && isZeroValue
-        ? 'Registro Vazio (R$ 0,00)'
-        : '';
+    const skipReason = isExpired
+      ? 'ATENÇÃO: Expirado (não conta em vendas — verificar se esqueceu de emitir)'
+      : isCancelled
+        ? `Cancelado (${rowTipo || 'Reserva'})`
+        : isEmptyType && isZeroValue
+          ? 'Registro Vazio (R$ 0,00)'
+          : '';
 
     return {
       rowTipo,
@@ -175,6 +196,7 @@
       rowStatusPagto,
       rowTotal,
       rowTotalCents,
+      isExpired,
       skipReason,
       cellsCount: cells.length,
     };
@@ -196,7 +218,13 @@
         seenIds.add(matchId[1]);
         const rowMeta = parseRowSummaryMeta(tr);
         if (rowMeta.skipReason) {
-          skippedRows.push({ id: matchId[1], reason: rowMeta.skipReason, rowTotal: rowMeta.rowTotal });
+          skippedRows.push({
+            id: matchId[1],
+            reason: rowMeta.skipReason,
+            rowTotal: rowMeta.rowTotal,
+            rowTipo: rowMeta.rowTipo,
+            isExpired: rowMeta.isExpired,
+          });
           continue;
         }
         validRows.push({
@@ -334,10 +362,35 @@
       const validRows = findReservationRows();
 
       if (validRows._skippedRows && validRows._skippedRows.length > 0) {
-        notifyLog(
-          `Ignoradas ${validRows._skippedRows.length} reserva(s) cancelada(s)/expirada(s)/vazia(s): ${validRows._skippedRows.map((s) => `#${s.id} (${s.reason})`).join(', ')}`,
-          'warn',
-        );
+        const expiredList = validRows._skippedRows.filter((s) => s.isExpired);
+        const cancelledList = validRows._skippedRows.filter((s) => !s.isExpired);
+        if (expiredList.length > 0) {
+          chrome.storage.local.get(['alertasExpiradas'], (st) => {
+            const prev = Array.isArray(st.alertasExpiradas) ? st.alertasExpiradas : [];
+            const map = new Map(prev.map((x) => [String(x.id), x]));
+            for (const ex of expiredList) {
+              map.set(String(ex.id), {
+                id: String(ex.id),
+                operatorSlug: detectOperatorSlug(),
+                tipoProduto: ex.rowTipo || 'Reserva',
+                valorTotal: ex.rowTotal || '0,00',
+                motivo: 'Reserva expirada — atenção: verificar se o agente esqueceu de emitir.',
+                detectadoEm: new Date().toISOString(),
+              });
+            }
+            chrome.storage.local.set({ alertasExpiradas: Array.from(map.values()) });
+          });
+          notifyLog(
+            `⚠ ATENÇÃO (${expiredList.length} expirada(s) — fora da soma de vendas): ${expiredList.map((s) => `#${s.id}`).join(', ')} — conferir se o agente esqueceu de emitir.`,
+            'warn',
+          );
+        }
+        if (cancelledList.length > 0) {
+          notifyLog(
+            `Ignoradas ${cancelledList.length} reserva(s) cancelada(s)/vazia(s) (fora da soma): ${cancelledList.map((s) => `#${s.id} (${s.reason})`).join(', ')}`,
+            'info',
+          );
+        }
       }
 
       if (validRows.length === 0) {
