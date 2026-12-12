@@ -164,7 +164,59 @@
     return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetParent !== null;
   }
 
+  function getTopDocumentSafe() {
+    try {
+      if (window.top && window.top.document) return window.top.document;
+    } catch {
+      // cross-origin fallback
+    }
+    return document;
+  }
+
+  function getIframeDetailRootFromTop(resId) {
+    const topDoc = getTopDocumentSafe();
+    const panels = Array.from(topDoc.querySelectorAll('#tabs .tab-iframes, #tabs .ui-tabs-panel, .tab-iframes'));
+    const tabHeaders = Array.from(topDoc.querySelectorAll('#tabs .ui-tabs-nav li, .ui-tabs-nav li'));
+
+    // 1. Tenta achar aba cujo cabeçalho ou painel menciona resId ou é a aba ativa diferente da busca
+    const orderedPanels = [...panels].sort((a, b) => {
+      const aActive = a.getAttribute('aria-hidden') === 'false' && isElementVisible(a) ? 0 : 1;
+      const bActive = b.getAttribute('aria-hidden') === 'false' && isElementVisible(b) ? 0 : 1;
+      return aActive - bActive;
+    });
+
+    for (const panel of orderedPanels) {
+      if (panel.getAttribute('aria-hidden') === 'true') continue;
+      const iframe = panel.querySelector('iframe');
+      if (!iframe) continue;
+      try {
+        const iDoc = iframe.contentDocument;
+        if (!iDoc || !iDoc.body) continue;
+        // Ignora o próprio iframe da tabela de busca
+        if (iDoc === document) continue;
+        const txt = iDoc.body.innerText || '';
+        const hasResId = resId && txt.includes(resId);
+        const isNotSearchTable = !iDoc.querySelector('.ui-datatable-data') || /Passageir|H[oó]sped|Total da compra|Valor Total|Servi[çc]os|Localizador/i.test(txt);
+        const matchingHeader = tabHeaders.find(
+          (li) => li.getAttribute('aria-controls') === panel.id && (li.innerText || '').includes(resId),
+        );
+        if (matchingHeader || (hasResId && isNotSearchTable) || (txt.trim().length > 120 && isNotSearchTable)) {
+          return { doc: iDoc, root: iDoc.body, panelId: panel.id, isExternalIframe: true };
+        }
+      } catch {
+        // cross-origin iframe
+      }
+    }
+    return null;
+  }
+
   function getActiveReservationRoot(resId) {
+    // 0. Prioridade máxima no Infotravel 3.0 (FRT/Orinter/Incomum/Schultz): nova aba com <iframe> no window.top
+    const iframeHit = getIframeDetailRootFromTop(resId);
+    if (iframeHit) {
+      return iframeHit.root;
+    }
+
     const dialogs = Array.from(document.querySelectorAll('.ui-dialog'));
     for (const dlg of dialogs) {
       if (isElementVisible(dlg) && (dlg.innerText || '').includes(resId)) {
@@ -174,7 +226,7 @@
 
     const panels = Array.from(document.querySelectorAll('.ui-tabs-panel, .tab-pane'));
     for (const panel of panels) {
-      if (!panel.classList.contains('ui-helper-hidden') && isElementVisible(panel) && (panel.innerText || '').includes(resId)) {
+      if (!panel.classList.contains('ui-helper-hidden') && isElementVisible(panel) && (panel.innerText || '').includes(resId) && !panel.querySelector('.ui-datatable-data')) {
         return panel;
       }
     }
@@ -188,21 +240,34 @@
     return document.body;
   }
 
-  async function waitForReservationPanel(resId, maxMs = 8000) {
+  async function waitForReservationPanel(resId, maxMs = 12000) {
     const started = Date.now();
     while (Date.now() - started < maxMs) {
-      const root = getActiveReservationRoot(resId);
-      const txt = root?.innerText || '';
-      const hasDetailSignals =
-        root !== document.body ||
-        (/Total|Status|Contato|Passageiro|Hóspede|Hospede/i.test(txt) && txt.includes(resId));
-      const ajaxBusy = Boolean(
-        document.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])'),
-      );
-      if (hasDetailSignals && !ajaxBusy) {
-        return root;
+      const iframeHit = getIframeDetailRootFromTop(resId);
+      if (iframeHit) {
+        const iDoc = iframeHit.doc;
+        const ready = iDoc.readyState === 'complete';
+        const txt = iframeHit.root?.innerText || '';
+        const ajaxBusy = Boolean(
+          iDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])'),
+        );
+        if (ready && !ajaxBusy && txt.trim().length > 80 && (txt.includes(resId) || /Passageir|H[oó]sped|Total|Reserva|Localizador/i.test(txt))) {
+          return iframeHit.root;
+        }
       }
-      await waitDelay(250);
+
+      const root = getActiveReservationRoot(resId);
+      if (root && root !== document.body) {
+        const ownerDoc = root.ownerDocument || document;
+        const txt = root.innerText || '';
+        const ajaxBusy = Boolean(
+          ownerDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])'),
+        );
+        if (!ajaxBusy && txt.trim().length > 80) {
+          return root;
+        }
+      }
+      await waitDelay(300);
     }
     return getActiveReservationRoot(resId);
   }
@@ -749,13 +814,29 @@
       }
     };
 
+    // Expande accordions/linhas recolhidas dentro do detalhe da reserva (Infotravel 3.0)
+    if (scopeEl && scopeEl !== document.body) {
+      const togglers = Array.from(
+        scopeEl.querySelectorAll('.ui-row-toggler:not(.ui-icon-circle-triangle-s), .ui-accordion-header[aria-expanded="false"], .ui-fieldset-toggler'),
+      ).slice(0, 12);
+      for (const btn of togglers) {
+        try {
+          btn.click();
+          await waitDelay(250);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
     collectSnapshot(scopeEl);
 
     // Percorre sub-abas internas do detalhe da reserva (Passageiros, Serviços, Pagamentos/Boletos, Documentos/Contratos)
     if (scopeEl && scopeEl !== document.body) {
+      const ownerDoc = scopeEl.ownerDocument || document;
       const subTabs = Array.from(scopeEl.querySelectorAll('.ui-tabs-nav li a, .nav-tabs a, [role="tab"]')).filter((tab) => {
         const label = (tab.innerText || '').trim();
-        return /passageir|h[oó]sped|servi[çc]|voo|a[eé]reo|hotel|financeir|pagament|boleto|fatura|document|contrat|voucher|anexo|recibo/i.test(
+        return /passageir|h[oó]sped|pax|servi[çc]|voo|a[eé]reo|hotel|financeir|pagament|boleto|fatura|document|contrat|voucher|anexo|recibo|comiss|resumo/i.test(
           label,
         );
       });
@@ -765,7 +846,7 @@
         try {
           tab.click();
           await waitDelay(900 + Math.floor(Math.random() * 600));
-          const busy = document.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])');
+          const busy = ownerDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])');
           if (busy) await waitDelay(700);
           collectSnapshot(scopeEl);
         } catch {
@@ -827,7 +908,9 @@
     const valorTotal =
       getMatch(/Total da compra[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Total Geral[:\s]*R\$\s*([0-9.,]+)/i) ||
-      getMatch(/Valor Total[:\s]*R\$\s*([0-9.,]+)/i) ||
+      getMatch(/Valor Total(?:\s+da\s+Reserva)?[:\s]*R\$\s*([0-9.,]+)/i) ||
+      getMatch(/Total Bruto[:\s]*R\$\s*([0-9.,]+)/i) ||
+      getMatch(/Valor da Reserva[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Total[:\s]*R\$\s*([0-9.,]+)/i);
     const taxas = getMatch(/Taxas?[:\s]*R\$\s*([0-9.,]+)/i) || '0,00';
     const impostos = getMatch(/Impostos?[:\s]*R\$\s*([0-9.,]+)/i) || '0,00';
@@ -950,6 +1033,32 @@
   }
 
   function closeCurrentReservationTab(targetId) {
+    // 0. Fecha a aba do detalhe aberta no window.top (Infotravel 3.0 FRT/Orinter usa <span class="lucide-x" title="Fechar (Alt+W)">)
+    const topDoc = getTopDocumentSafe();
+    if (topDoc && topDoc !== document) {
+      const topTabs = Array.from(topDoc.querySelectorAll('#tabs .ui-tabs-nav li, .ui-tabs-nav li'));
+      for (const tab of topTabs) {
+        const label = (tab.innerText || '').trim();
+        const isSearchTab = /Buscar reservas|Pesquisar reservas/i.test(label);
+        if (isSearchTab) continue;
+        if (label.includes(targetId) || tab.classList.contains('ui-tabs-active') || tab.classList.contains('ui-state-active')) {
+          const closeBtn = tab.querySelector('.lucide-x, .ui-icon-close, .close, .fa-times, [title*="Fechar"]');
+          if (closeBtn) {
+            closeBtn.click();
+            return;
+          }
+        }
+      }
+      // Garante retorno visual à aba "Buscar reservas"
+      for (const tab of topTabs) {
+        if (/Buscar reservas|Pesquisar/i.test(tab.innerText || '')) {
+          const anchor = tab.querySelector('a') || tab;
+          anchor.click();
+          return;
+        }
+      }
+    }
+
     const visibleDialogs = Array.from(document.querySelectorAll('.ui-dialog'));
     for (const dlg of visibleDialogs) {
       if (isElementVisible(dlg) && (dlg.innerText || '').includes(targetId)) {

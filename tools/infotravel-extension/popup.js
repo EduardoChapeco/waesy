@@ -26,6 +26,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const testConnectionBtn = document.getElementById("testConnectionBtn");
   const testConnResult = document.getElementById("testConnResult");
   const exportCsvBtn = document.getElementById("exportCsvBtn");
+  const exportMdBtn = document.getElementById("exportMdBtn");
   const exportJsonBtn = document.getElementById("exportJsonBtn");
   const clearLogsBtn = document.getElementById("clearLogsBtn");
   const logBox = document.getElementById("logBox");
@@ -617,6 +618,72 @@ document.addEventListener("DOMContentLoaded", async () => {
       URL.revokeObjectURL(url);
       appendLog(`CSV exportado (${rows.length} linhas) para Downloads.`, "success");
       showBanner("CSV exportado com sucesso.", "success");
+    });
+  }
+
+  // 10b. Exportar Markdown (.md) completo com ficha de reservas e tabela de todos os viajantes
+  if (exportMdBtn) {
+    exportMdBtn.addEventListener("click", async () => {
+      const data = await chrome.storage.local.get(["reservasColetadas"]);
+      const reservas = data.reservasColetadas || [];
+
+      if (reservas.length === 0) {
+        showBanner("Nenhuma reserva coletada ainda para exportar.", "warn");
+        return;
+      }
+
+      const totalPax = reservas.reduce((acc, r) => acc + (Array.isArray(r.passageiros) && r.passageiros.length > 0 ? r.passageiros.length : 1), 0);
+      const lines = [
+        `# Reservas Extraídas — Waesy Sync (${new Date().toISOString().slice(0, 10)})`,
+        ``,
+        `- **Total de Reservas:** ${reservas.length}`,
+        `- **Total de Passageiros (PAX):** ${totalPax}`,
+        ``,
+      ];
+
+      for (const r of reservas) {
+        lines.push(`---`);
+        lines.push(`## Reserva #${r.id} — ${r.hotel || r.destino || "Pacote"} (${(r.operatorSlug || "infotravel").toUpperCase()})`);
+        lines.push(``);
+        lines.push(`| Campo | Valor |`);
+        lines.push(`|---|---|`);
+        lines.push(`| **Status** | ${r.status || "-"} |`);
+        lines.push(`| **Localizador** | ${r.localizador || r.id} |`);
+        lines.push(`| **Período** | ${r.checkIn || "-"} a ${r.checkOut || "-"} |`);
+        lines.push(`| **Acomodação / Regime** | ${r.acomodacao || "-"} ${r.regimeAlimentar ? `(${r.regimeAlimentar})` : ""} |`);
+        lines.push(`| **Valor Total** | R$ ${r.valorTotal || "0,00"} |`);
+        lines.push(`| **Comissão** | R$ ${r.comissao || "0,00"} |`);
+        lines.push(`| **Pagamento** | ${r.formaPagto || "-"} (${r.parcelamento || "1x"}) — ${r.statusPagto || "-"} |`);
+        lines.push(`| **Contato Titular** | ${r.contato || "-"} · ${r.email || "-"} · ${r.telefone || "-"} |`);
+        lines.push(``);
+        lines.push(`### Viajantes (${(r.passageiros || []).length})`);
+        lines.push(`| Nome | Tipo | Nascimento | Idade | CPF | RG / Passaporte | Quarto | Assento | Titular |`);
+        lines.push(`|---|---|---|---|---|---|---|---|---|`);
+        const paxList = Array.isArray(r.passageiros) && r.passageiros.length > 0 ? r.passageiros : [{ nome: r.contato || "N/A", tipo: "ADT", titular: true }];
+        for (const p of paxList) {
+          lines.push(
+            `| ${p.nome || "-"} | ${p.tipo || "ADT"} | ${p.nasc || p.birthDate || "-"} | ${p.idade || "-"} | ${p.cpf || "-"} | ${p.rg || p.passaporte || "-"} | ${p.quarto || "-"} | ${p.assento || "-"} | ${p.titular ? "Sim" : "Não"} |`,
+          );
+        }
+        if (Array.isArray(r.voos) && r.voos.length > 0) {
+          lines.push(``);
+          lines.push(`### Voos`);
+          for (const v of r.voos) {
+            lines.push(`- ${v.companhia || ""} ${v.origem || ""} → ${v.destino || ""} (${v.data || ""} ${v.horarioSaida || ""}-${v.horarioChegada || ""})`);
+          }
+        }
+        lines.push(``);
+      }
+
+      const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `reservas_waesy_sync_${new Date().toISOString().slice(0, 10)}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      appendLog(`Markdown (.md) exportado (${reservas.length} reservas / ${totalPax} pax).`, "success");
+      showBanner("Markdown (.md) exportado com sucesso.", "success");
     });
   }
 
