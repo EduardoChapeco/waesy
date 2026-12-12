@@ -4,7 +4,8 @@
   if (window.__waesyInfotravelContentLoaded) return;
   window.__waesyInfotravelContentLoaded = true;
 
-  console.log('[Waesy Sync] Content script ativo na página da operadora.');
+  const Core = window.WaesyCore;
+  console.log('[Waesy Sync] Content script v2.4.0 ativo na página da operadora.');
 
   let isSyncRunning = false;
   let pacingMinSeconds = 3;
@@ -157,47 +158,20 @@
   function parseRowSummaryMeta(tr) {
     const text = (tr.innerText || '').trim();
     const cells = Array.from(tr.querySelectorAll('td')).map((td) => (td.innerText || '').trim());
-    const upper = normalizeTextKey(text);
-    const totalMatch = text.match(/R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})/i);
-    const rowTotal = totalMatch ? totalMatch[1] : '';
-    const rowTotalCents = parseCurrencyCents(rowTotal);
-
-    const isCancelled = /\b(CANCELAD[OA]|ESTORNAD[OA]|NEGAD[OA]|REJEITAD[OA]|EXCLUID[OA])\b/.test(upper);
-    const isExpired = /\b(EXPIRAD[OA])\b/.test(upper);
-    const isEmptyType = /\bVAZIO\b/.test(upper);
-    const isZeroValue = rowTotal !== '' && rowTotalCents === 0;
-
-    let rowTipo = '';
-    const tipoMatch = text.match(/\b(Pacote\s+a[eé]reo|Pacote|Servi[çc]os|Bilhete\s+a[eé]reo|Hotel|Hospedagem|A[eé]reo|Cruzeiro|Seguro|Transfer|Vazio)\b/i);
-    if (tipoMatch) rowTipo = tipoMatch[1].trim();
-
-    let rowStatus = '';
-    if (/\bCONFIRMADO|CONFIRMADA\b/.test(upper)) rowStatus = 'Confirmado';
-    else if (isExpired) rowStatus = 'Expirado';
-    else if (isCancelled) rowStatus = 'Cancelado';
-    else if (/\bPENDENTE|AGUARDANDO\b/.test(upper)) rowStatus = 'Pendente';
-
-    let rowStatusPagto = '';
-    if (/\bPAGO|LIQUIDADO|QUITADO\b/.test(upper)) rowStatusPagto = 'Pago';
-    else if (/\bCANCELADO\b/.test(upper)) rowStatusPagto = 'Cancelado';
-    else if (/\bPENDENTE\b/.test(upper)) rowStatusPagto = 'Pendente';
-
-    const skipReason = isExpired
-      ? 'ATENÇÃO: Expirado (não conta em vendas — verificar se esqueceu de emitir)'
-      : isCancelled
-        ? `Cancelado (${rowTipo || 'Reserva'})`
-        : isEmptyType && isZeroValue
-          ? 'Registro Vazio (R$ 0,00)'
-          : '';
-
+    const parsed = Core.parseRowSummary(cells, text);
     return {
-      rowTipo,
-      rowStatus,
-      rowStatusPagto,
-      rowTotal,
-      rowTotalCents,
-      isExpired,
-      skipReason,
+      id: parsed.id,
+      rowTipo: parsed.tipo,
+      rowStatus: parsed.statusLabel,
+      rowStatusPagto: parsed.pagamento,
+      rowTotal: parsed.totalStr,
+      rowTotalCents: parsed.totalCents,
+      bucket: parsed.bucket,
+      countable: parsed.countable,
+      nivel: parsed.nivel,
+      motivo: parsed.motivo,
+      isExpired: parsed.bucket === 'expired',
+      skipReason: parsed.countable ? '' : parsed.motivo || parsed.bucket,
       cellsCount: cells.length,
     };
   }
@@ -212,27 +186,30 @@
       if (tr.offsetParent === null) continue;
       const text = (tr.innerText || '').trim();
       if (!text) continue;
-      const sanitized = text.replace(/\d{2}\/\d{2}\/\d{4}/g, ' ').replace(/R\$\s*[\d.,]+/g, ' ');
-      const matchId = sanitized.match(/\b(\d{6,9})\b/);
-      if (matchId && !seenIds.has(matchId[1])) {
-        seenIds.add(matchId[1]);
-        const rowMeta = parseRowSummaryMeta(tr);
-        if (rowMeta.skipReason) {
-          skippedRows.push({
-            id: matchId[1],
-            reason: rowMeta.skipReason,
-            rowTotal: rowMeta.rowTotal,
-            rowTipo: rowMeta.rowTipo,
-            isExpired: rowMeta.isExpired,
-          });
-          continue;
-        }
-        validRows.push({
-          id: matchId[1],
-          element: tr,
-          rowMeta,
+      const rowMeta = parseRowSummaryMeta(tr);
+      if (!rowMeta.id || seenIds.has(rowMeta.id)) continue;
+      seenIds.add(rowMeta.id);
+
+      if (!rowMeta.countable) {
+        skippedRows.push({
+          id: rowMeta.id,
+          bucket: rowMeta.bucket,
+          nivel: rowMeta.nivel,
+          motivo: rowMeta.motivo,
+          reason: rowMeta.skipReason,
+          rowTotal: rowMeta.rowTotal,
+          totalCents: rowMeta.rowTotalCents,
+          rowTipo: rowMeta.rowTipo,
+          status: rowMeta.rowStatus,
+          isExpired: rowMeta.isExpired,
         });
+        continue;
       }
+      validRows.push({
+        id: rowMeta.id,
+        element: tr,
+        rowMeta,
+      });
     }
     validRows._skippedRows = skippedRows;
     return validRows;
@@ -240,7 +217,8 @@
 
   function isElementVisible(el) {
     if (!el) return false;
-    const style = window.getComputedStyle(el);
+    const win = el.ownerDocument?.defaultView || window;
+    const style = win.getComputedStyle(el);
     return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetParent !== null;
   }
 
@@ -253,148 +231,189 @@
     return document;
   }
 
-  function getIframeDetailRootFromTop(resId) {
+  function captureBeforeOpenSnapshot() {
+    const topDoc = getTopDocumentSafe();
+    const topPanels = Array.from(topDoc.querySelectorAll('#tabs .tab-iframes, #tabs .ui-tabs-panel, .tab-iframes'));
+    const topDialogs = Array.from(topDoc.querySelectorAll('.ui-dialog')).filter(isElementVisible);
+    const localDialogs = Array.from(document.querySelectorAll('.ui-dialog')).filter(isElementVisible);
+    return {
+      topPanelIds: new Set(topPanels.map((p) => p.id).filter(Boolean)),
+      topTabCount: topDoc.querySelectorAll('#tabs .ui-tabs-nav li, .ui-tabs-nav li').length,
+      visibleDialogIds: new Set([...topDialogs, ...localDialogs].map((d) => d.id).filter(Boolean)),
+      searchUrl: window.location.href,
+      hadSearchTable: Boolean(document.querySelector('.ui-datatable-data')),
+    };
+  }
+
+  function findRowOpenTrigger(tr) {
+    // 1. Ícone de lupa/visualizar (sobe para o <a>/<button> pai se o ícone for <i>/<span>)
+    const icon = tr.querySelector('.lucide-search, .ui-icon-search, .fa-search, .fa-eye, [title*="Visualizar"], [title*="Detalhe"], [title*="Abrir"]');
+    if (icon) {
+      return icon.closest('a, button, [role="button"], [onclick]') || icon;
+    }
+    // 2. Última célula (coluna de ações na tabela FRT/Orinter)
+    const tds = Array.from(tr.querySelectorAll('td'));
+    const lastTd = tds[tds.length - 1];
+    if (lastTd) {
+      const actionInLast = lastTd.querySelector('a, button, [role="button"], [onclick], i, span');
+      if (actionInLast) return actionInLast.closest('a, button, [role="button"], [onclick]') || actionInLast;
+    }
+    // 3. Qualquer link/botão na linha ou primeira célula
+    return tr.querySelector('a[onclick], button[onclick], a, button') || tds[0] || null;
+  }
+
+  function findOpenedReservationDetail(resId, beforeSnap) {
     const topDoc = getTopDocumentSafe();
     const panels = Array.from(topDoc.querySelectorAll('#tabs .tab-iframes, #tabs .ui-tabs-panel, .tab-iframes'));
     const tabHeaders = Array.from(topDoc.querySelectorAll('#tabs .ui-tabs-nav li, .ui-tabs-nav li'));
 
-    // 1. Tenta achar aba cujo cabeçalho ou painel menciona resId ou é a aba ativa diferente da busca
-    const orderedPanels = [...panels].sort((a, b) => {
-      const aActive = a.getAttribute('aria-hidden') === 'false' && isElementVisible(a) ? 0 : 1;
-      const bActive = b.getAttribute('aria-hidden') === 'false' && isElementVisible(b) ? 0 : 1;
-      return aActive - bActive;
+    // 1. Nova aba/iframe no window.top (Infotravel 3.0 FRT/Orinter/Incomum/Schultz)
+    const candidatePanels = panels.filter((panel) => {
+      if (panel.getAttribute('aria-hidden') === 'true') return false;
+      const isNew = beforeSnap?.topPanelIds && panel.id && !beforeSnap.topPanelIds.has(panel.id);
+      const header = tabHeaders.find((li) => li.getAttribute('aria-controls') === panel.id);
+      const headerTxt = (header?.innerText || '').trim();
+      const headerMatchesRes = resId && headerTxt.includes(resId);
+      const headerIsNotSearch = headerTxt && !/^(Buscar reservas|Pesquisar reservas)$/i.test(headerTxt);
+      return isNew || headerMatchesRes || headerIsNotSearch;
     });
 
-    for (const panel of orderedPanels) {
-      if (panel.getAttribute('aria-hidden') === 'true') continue;
+    for (const panel of candidatePanels) {
       const iframe = panel.querySelector('iframe');
       if (!iframe) continue;
       try {
         const iDoc = iframe.contentDocument;
-        if (!iDoc || !iDoc.body) continue;
-        // Ignora o próprio iframe da tabela de busca
-        if (iDoc === document) continue;
-        const txt = iDoc.body.innerText || '';
-        const hasResId = resId && txt.includes(resId);
-        const isNotSearchTable = !iDoc.querySelector('.ui-datatable-data') || /Passageir|H[oó]sped|Total da compra|Valor Total|Servi[çc]os|Localizador/i.test(txt);
-        const matchingHeader = tabHeaders.find(
-          (li) => li.getAttribute('aria-controls') === panel.id && (li.innerText || '').includes(resId),
-        );
-        if (matchingHeader || (hasResId && isNotSearchTable) || (txt.trim().length > 120 && isNotSearchTable)) {
-          return { doc: iDoc, root: iDoc.body, panelId: panel.id, isExternalIframe: true };
-        }
+        if (!iDoc || !iDoc.body || iDoc === document) continue;
+        const iframeUrl = String(iDoc.location?.href || iframe.getAttribute('src') || '');
+        if (!iframeUrl || iframeUrl === 'about:blank') continue;
+        return {
+          root: iDoc.body,
+          ownerDoc: iDoc,
+          detailFound: true,
+          openMode: 'top_iframe_tab',
+          panelId: panel.id || '',
+          iframeUrl,
+        };
       } catch {
-        // cross-origin iframe
+        // cross-origin
       }
     }
+
+    // 2. Novo diálogo PrimeFaces (.ui-dialog) no document atual ou no window.top
+    const allDialogs = [
+      ...Array.from(document.querySelectorAll('.ui-dialog')),
+      ...(topDoc !== document ? Array.from(topDoc.querySelectorAll('.ui-dialog')) : []),
+    ];
+    for (const dlg of allDialogs) {
+      if (!isElementVisible(dlg)) continue;
+      const isNewDlg = !beforeSnap?.visibleDialogIds || !dlg.id || !beforeSnap.visibleDialogIds.has(dlg.id);
+      const txt = dlg.innerText || '';
+      if (txt.includes(resId) || (isNewDlg && /Passageir|H[oó]sped|Localizador|Total|Reserva/i.test(txt))) {
+        return {
+          root: dlg,
+          ownerDoc: dlg.ownerDocument || document,
+          detailFound: true,
+          openMode: 'dialog',
+          panelId: dlg.id || '',
+          iframeUrl: window.location.href,
+        };
+      }
+    }
+
+    // 3. Navegação in-place dentro do próprio iframe (tabela de busca sumiu ou URL mudou)
+    const searchTableStillHere = Boolean(document.querySelector('.ui-datatable-data'));
+    const urlChanged = beforeSnap?.searchUrl && window.location.href !== beforeSnap.searchUrl;
+    if ((beforeSnap?.hadSearchTable && !searchTableStillHere) || urlChanged) {
+      return {
+        root: document.body,
+        ownerDoc: document,
+        detailFound: true,
+        openMode: 'in_place',
+        panelId: '',
+        iframeUrl: window.location.href,
+      };
+    }
+
     return null;
   }
 
-  function getActiveReservationRoot(resId) {
-    // 0. Prioridade máxima no Infotravel 3.0 (FRT/Orinter/Incomum/Schultz): nova aba com <iframe> no window.top
-    const iframeHit = getIframeDetailRootFromTop(resId);
-    if (iframeHit) {
-      return iframeHit.root;
-    }
-
-    const dialogs = Array.from(document.querySelectorAll('.ui-dialog'));
-    for (const dlg of dialogs) {
-      if (isElementVisible(dlg) && (dlg.innerText || '').includes(resId)) {
-        return dlg;
-      }
-    }
-
-    const panels = Array.from(document.querySelectorAll('.ui-tabs-panel, .tab-pane'));
-    for (const panel of panels) {
-      if (!panel.classList.contains('ui-helper-hidden') && isElementVisible(panel) && (panel.innerText || '').includes(resId) && !panel.querySelector('.ui-datatable-data')) {
-        return panel;
-      }
-    }
-
-    for (const panel of panels) {
-      if (!panel.classList.contains('ui-helper-hidden') && isElementVisible(panel) && !panel.querySelector('.ui-datatable-data')) {
-        return panel;
-      }
-    }
-
-    return document.body;
-  }
-
-  async function waitForReservationPanel(resId, maxMs = 12000) {
+  async function waitForReservationPanel(resId, beforeSnap, maxMs = 14000) {
     const started = Date.now();
+    let lastCandidate = null;
     while (Date.now() - started < maxMs) {
-      const iframeHit = getIframeDetailRootFromTop(resId);
-      if (iframeHit) {
-        const iDoc = iframeHit.doc;
-        const ready = iDoc.readyState === 'complete';
-        const txt = iframeHit.root?.innerText || '';
+      const hit = findOpenedReservationDetail(resId, beforeSnap);
+      if (hit) {
+        lastCandidate = hit;
+        const ownerDoc = hit.ownerDoc || document;
+        const ready = ownerDoc.readyState === 'complete';
+        const txt = (hit.root?.innerText || '').trim();
+        const inputsCount = hit.root ? hit.root.querySelectorAll('input, select').length : 0;
         const ajaxBusy = Boolean(
-          iDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])'),
+          ownerDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"]), #j_idt300_start:not([style*="display: none"])'),
         );
-        if (ready && !ajaxBusy && txt.trim().length > 80 && (txt.includes(resId) || /Passageir|H[oó]sped|Total|Reserva|Localizador/i.test(txt))) {
-          return iframeHit.root;
-        }
-      }
-
-      const root = getActiveReservationRoot(resId);
-      if (root && root !== document.body) {
-        const ownerDoc = root.ownerDocument || document;
-        const txt = root.innerText || '';
-        const ajaxBusy = Boolean(
-          ownerDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])'),
-        );
-        if (!ajaxBusy && txt.trim().length > 80) {
-          return root;
+        if (ready && !ajaxBusy && (txt.length > 60 || inputsCount > 4)) {
+          return hit;
         }
       }
       await waitDelay(300);
     }
-    return getActiveReservationRoot(resId);
+    if (lastCandidate) return lastCandidate;
+    return {
+      root: null,
+      ownerDoc: document,
+      detailFound: false,
+      openMode: 'not_found',
+      panelId: '',
+      iframeUrl: window.location.href,
+    };
   }
 
   async function startExtractionLoop() {
     const processedData = await chrome.storage.local.get(['reservasColetadas']);
-    const processedSet = new Set((processedData.reservasColetadas || []).map((r) => String(r.id)));
+    // Só pula reservas já extraídas com completude no schema atual (força reextração de incompletas!)
+    const processedSet = new Set(
+      (processedData.reservasColetadas || [])
+        .filter((r) => r && r.extracaoCompleta === true && r.schemaVersion === Core.SCHEMA_VERSION)
+        .map((r) => String(r.id)),
+    );
 
-    notifyLog(`Total de reservas já no histórico: ${processedSet.size}`, 'info');
+    notifyLog(`Reservas já completas no histórico: ${processedSet.size}`, 'info');
 
     while (isSyncRunning) {
       const validRows = findReservationRows();
 
       if (validRows._skippedRows && validRows._skippedRows.length > 0) {
-        const expiredList = validRows._skippedRows.filter((s) => s.isExpired);
-        const cancelledList = validRows._skippedRows.filter((s) => !s.isExpired);
-        if (expiredList.length > 0) {
-          chrome.storage.local.get(['alertasExpiradas'], (st) => {
-            const prev = Array.isArray(st.alertasExpiradas) ? st.alertasExpiradas : [];
-            const map = new Map(prev.map((x) => [String(x.id), x]));
-            for (const ex of expiredList) {
-              map.set(String(ex.id), {
-                id: String(ex.id),
-                operatorSlug: detectOperatorSlug(),
-                tipoProduto: ex.rowTipo || 'Reserva',
-                valorTotal: ex.rowTotal || '0,00',
-                motivo: 'Reserva expirada — atenção: verificar se o agente esqueceu de emitir.',
-                detectadoEm: new Date().toISOString(),
-              });
-            }
-            chrome.storage.local.set({ alertasExpiradas: Array.from(map.values()) });
-          });
+        const alertsPayload = validRows._skippedRows.map((s) => ({
+          id: String(s.id),
+          bucket: s.bucket,
+          nivel: s.nivel,
+          tipoProduto: s.rowTipo || '',
+          operatorSlug: detectOperatorSlug(),
+          totalCents: s.totalCents || 0,
+          status: s.status || s.bucket,
+          motivo: s.motivo || s.reason || '',
+          detectadoEm: new Date().toISOString(),
+        }));
+        chrome.runtime.sendMessage({ type: 'RECORD_ALERT_ROWS', alerts: alertsPayload });
+
+        const attentionList = alertsPayload.filter((a) => a.nivel === 'atencao' || a.bucket === 'expired');
+        const ignoredList = alertsPayload.filter((a) => a.nivel === 'ignorada');
+        if (attentionList.length > 0) {
           notifyLog(
-            `⚠ ATENÇÃO (${expiredList.length} expirada(s) — fora da soma de vendas): ${expiredList.map((s) => `#${s.id}`).join(', ')} — conferir se o agente esqueceu de emitir.`,
+            `⚠ ATENÇÃO (${attentionList.length} fora da soma de vendas): ${attentionList.map((a) => `#${a.id} (${a.status} · ${Core.formatBrl(a.totalCents)})`).join(', ')}`,
             'warn',
           );
         }
-        if (cancelledList.length > 0) {
+        if (ignoredList.length > 0) {
           notifyLog(
-            `Ignoradas ${cancelledList.length} reserva(s) cancelada(s)/vazia(s) (fora da soma): ${cancelledList.map((s) => `#${s.id} (${s.reason})`).join(', ')}`,
+            `Ignoradas ${ignoredList.length} cancelada(s)/vazia(s) (fora da soma): ${ignoredList.map((a) => `#${a.id}`).join(', ')}`,
             'info',
           );
         }
       }
 
       if (validRows.length === 0) {
-        notifyLog('Nenhuma reserva válida (ativa/confirmada) visível na página atual.', 'warn');
+        notifyLog('Nenhuma reserva confirmada/válida visível na página atual.', 'warn');
         await waitDelay(3000);
         continue;
       }
@@ -404,35 +423,21 @@
         if (processedSet.has(item.id)) continue;
 
         notifyLog(
-          `Acessando reserva #${item.id} (${item.rowMeta?.rowTipo || 'Reserva'} | ${item.rowMeta?.rowStatus || 'Ativa'} | R$ ${item.rowMeta?.rowTotal || '...'})...`,
+          `Abrindo reserva #${item.id} (${item.rowMeta?.rowTipo || 'Reserva'} | ${item.rowMeta?.rowStatus || 'Confirmado'} | ${Core.formatBrl(item.rowMeta?.rowTotalCents || 0)})...`,
           'info',
         );
 
-        const actionBtn = item.element.querySelector(
-          '.ui-icon-search, .fa-search, .lucide-search, .fa-eye, [title*="Visualizar"], [title*="Detalhe"], [title*="Abrir"], a, button',
-        );
-
+        const beforeSnap = captureBeforeOpenSnapshot();
+        const actionBtn = findRowOpenTrigger(item.element);
         if (actionBtn) {
           actionBtn.click();
-        } else {
-          const firstTd = item.element.querySelector('td');
-          if (firstTd) firstTd.click();
         }
 
-        const rootEl = await waitForReservationPanel(item.id, 12000);
+        const openResult = await waitForReservationPanel(item.id, beforeSnap, 14000);
         const loadDelay = getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds);
         await waitDelay(loadDelay);
 
-        const reservationData = await extractReservationDetailsComplete(item.id, rootEl, item.rowMeta);
-
-        // Pula também se dentro do detalhe a reserva constar como Cancelada/Expirada
-        if (/cancelad|expirad|estornad/i.test(String(reservationData.status || ''))) {
-          processedSet.add(item.id);
-          notifyLog(`Ignorada reserva #${item.id} (detalhe retornou status "${reservationData.status}").`, 'warn');
-          closeCurrentReservationTab(item.id);
-          await waitDelay(getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds));
-          continue;
-        }
+        const reservationData = await extractReservationDetailsComplete(item.id, openResult, item.rowMeta);
 
         chrome.runtime.sendMessage({
           type: 'NEW_RESERVATION_DATA',
@@ -441,16 +446,19 @@
 
         processedSet.add(item.id);
 
+        const paxReal = Core.identifiedPax(reservationData).length;
         const alertTag =
           reservationData.inconsistencias && reservationData.inconsistencias.length > 0
             ? ` | ⚠ ${reservationData.inconsistencias.length} alerta(s)`
             : '';
         notifyLog(
-          `✓ Reserva ${item.id} gravada (+${reservationData.passageiros?.length || 1} pax, ${reservationData.boletos?.length || 0} boletos, ${reservationData.documentos?.length || 0} docs) | R$ ${reservationData.valorTotal || '0,00'}${alertTag}`,
-          reservationData.inconsistencias?.length ? 'warn' : 'success',
+          `✓ Reserva #${item.id} [${openResult.openMode}] (${paxReal} pax reais, ${reservationData.boletos?.length || 0} boletos, ${reservationData.documentos?.length || 0} docs) | ${Core.formatBrl(reservationData.totalCents || 0)}${alertTag}`,
+          reservationData.extracaoCompleta && paxReal > 0 ? 'success' : 'warn',
         );
 
-        closeCurrentReservationTab(item.id);
+        if (openResult.detailFound) {
+          closeCurrentReservationTab(item.id, openResult.panelId);
+        }
 
         const nextDelay = getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds);
         await waitDelay(nextDelay);
@@ -518,15 +526,35 @@
     return 'operator_confirmation';
   }
 
-  function extractPassengersFromScope(scopeEl, bodyText, contato) {
-    const byKey = new Map();
+  function getNodeTextWithInputs(node) {
+    if (!node) return '';
+    const baseText = (node.innerText || '').trim();
+    const vals = [];
+    const fields = node.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea, select');
+    for (const f of fields) {
+      let v = '';
+      if (f.tagName === 'SELECT') {
+        v = f.options?.[f.selectedIndex]?.text || f.value || '';
+      } else {
+        v = f.value || f.getAttribute('value') || '';
+      }
+      v = String(v).trim();
+      if (v && !baseText.includes(v)) vals.push(v);
+    }
+    return [baseText, ...vals].filter(Boolean).join(' ').trim();
+  }
 
-    const upsertPassenger = (raw) => {
+  function extractPassengersFromScope(scopeEl, bodyText, contato, diagCounter = null) {
+    const byKey = new Map();
+    const strategyHits = { table: 0, primefacesInputs: 0, cards: 0, regex: 0 };
+
+    const upsertPassenger = (raw, sourceStrategy) => {
       const nome = String(raw.nome || '').replace(/\s+/g, ' ').trim();
       if (!nome || nome.length < 3) return;
-      if (/^(ADT|CHD|INF|ADULTO|CRIAN|BEB|TOTAL|VALOR|STATUS|RESERVA|PAGAMENTO|BOLETO|HOTEL|QUARTO)/i.test(nome)) {
+      if (/^(ADT|CHD|INF|ADULTO|CRIAN|BEB|TOTAL|VALOR|STATUS|RESERVA|PAGAMENTO|BOLETO|HOTEL|QUARTO|CONFIRMADO|CANCELADO|EXPIRADO|PAGO|VAZIO|PACOTE|SERVI[ÇC]OS)/i.test(nome)) {
         return;
       }
+      if (/^\d+$/.test(nome.replace(/\s+/g, ''))) return;
       const cleanCpf = String(raw.cpf || '').replace(/\D/g, '');
       const validCpf = cleanCpf.length === 11 ? cleanCpf : '';
       const key = validCpf || normalizeTextKey(nome);
@@ -554,6 +582,10 @@
         return;
       }
 
+      if (sourceStrategy && strategyHits[sourceStrategy] !== undefined) {
+        strategyHits[sourceStrategy]++;
+      }
+
       byKey.set(key, {
         nome,
         tipo: raw.tipo || 'ADT',
@@ -570,24 +602,26 @@
         quarto: String(raw.quarto || '').trim(),
         assento: String(raw.assento || '').trim(),
         titular: Boolean(raw.titular || byKey.size === 0),
+        estimado: false,
       });
     };
 
-    // 1. Leitura estruturada de tabelas DOM (cada <tr> isolado evita vazamento de CPF entre passageiros)
+    // 1. Leitura estruturada de tabelas DOM (suporta texto E <input>/<select> dentro das células)
     if (scopeEl) {
       const tables = Array.from(scopeEl.querySelectorAll('table'));
       for (const table of tables) {
         const headerCells = Array.from(table.querySelectorAll('thead th, tr:first-child th')).map((th) =>
           normalizeTextKey(th.innerText || ''),
         );
-        const tableText = table.innerText || '';
+        const tableText = getNodeTextWithInputs(table);
         const looksLikePaxTable =
-          headerCells.some((h) => /PASSAGEIR|HOSPED|VIAJANT|NOME|PAX/.test(h)) ||
+          headerCells.some((h) => /PASSAGEIR|HOSPED|VIAJANT|NOME|PAX|SOBRENOME/.test(h)) ||
           /\b(ADT|CHD|INF)\b/i.test(tableText);
         if (!looksLikePaxTable) continue;
 
         const findCol = (rx) => headerCells.findIndex((h) => rx.test(h));
         const cNome = findCol(/NOME|PASSAGEIR|HOSPED|VIAJANT/);
+        const cSobrenome = findCol(/SOBRENOME|LAST\s*NAME/);
         const cTipo = findCol(/TIPO|FAIXA|CAT/);
         const cNasc = findCol(/NASC|BIRTH|DATA\s*DE\s*NASC/);
         const cCpf = findCol(/CPF/);
@@ -600,12 +634,14 @@
 
         const rows = Array.from(table.querySelectorAll('tbody tr'));
         for (const row of rows) {
-          const rowTxt = (row.innerText || '').trim();
+          const rowTxt = getNodeTextWithInputs(row);
           if (!rowTxt) continue;
-          const cells = Array.from(row.querySelectorAll('td')).map((td) => (td.innerText || '').trim());
+          const cells = Array.from(row.querySelectorAll('td')).map((td) => getNodeTextWithInputs(td));
           if (cells.length === 0) continue;
 
-          const nomeFromCol = cNome >= 0 ? cells[cNome] : '';
+          const firstPart = cNome >= 0 ? cells[cNome] : '';
+          const lastPart = cSobrenome >= 0 && cSobrenome !== cNome ? cells[cSobrenome] : '';
+          const nomeFromCol = [firstPart, lastPart].filter(Boolean).join(' ').trim();
           const fallbackName = cells.find(
             (c) =>
               /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{3,70}$/.test(c) &&
@@ -642,25 +678,97 @@
               ? 'INF'
               : 'ADT';
 
-          upsertPassenger({
-            nome,
-            tipo,
-            nasc: nascRaw,
-            cpf: cpfRaw,
-            rg: rgMatch,
-            passaporte: passaporteMatch,
-            validadeDocumento: validadeRaw,
-            email: emailRaw,
-            telefone: telRaw,
-            quarto: cQuarto >= 0 ? cells[cQuarto] : '',
-            assento: cAssento >= 0 ? cells[cAssento] : '',
-            titular: /titular|pagador|principal|respons[áa]vel/i.test(rowTxt),
-          });
+          upsertPassenger(
+            {
+              nome,
+              tipo,
+              nasc: nascRaw,
+              cpf: cpfRaw,
+              rg: rgMatch,
+              passaporte: passaporteMatch,
+              validadeDocumento: validadeRaw,
+              email: emailRaw,
+              telefone: telRaw,
+              quarto: cQuarto >= 0 ? cells[cQuarto] : '',
+              assento: cAssento >= 0 ? cells[cAssento] : '',
+              titular: /titular|pagador|principal|respons[áa]vel/i.test(rowTxt),
+            },
+            'table',
+          );
         }
+      }
+
+      // 2. Inputs indexados do PrimeFaces (ex.: frmReserva:dtPax:0:nome, frmReserva:dtPax:1:sobrenome, :0:cpf)
+      const groupedInputs = new Map();
+      const allFields = Array.from(scopeEl.querySelectorAll('input:not([type="hidden"]), select'));
+      for (const field of allFields) {
+        const keyAttr = String(field.id || field.name || '');
+        const idxMatch = keyAttr.match(/^(.*:\d+):([^:]+)$/);
+        if (!idxMatch) continue;
+        const prefix = idxMatch[1];
+        const leaf = idxMatch[2].toLowerCase();
+        const val =
+          field.tagName === 'SELECT'
+            ? String(field.options?.[field.selectedIndex]?.text || field.value || '').trim()
+            : String(field.value || field.getAttribute('value') || '').trim();
+        if (!val) continue;
+        if (!groupedInputs.has(prefix)) groupedInputs.set(prefix, {});
+        const bucket = groupedInputs.get(prefix);
+        if (/sobrenome|lastname/.test(leaf)) bucket.sobrenome = val;
+        else if (/nome|pax|passageiro|hospede/.test(leaf) && !/hotel|produto|empresa|agencia/.test(leaf)) bucket.nome = val;
+        else if (/cpf/.test(leaf)) bucket.cpf = val;
+        else if (/nasc|birth/.test(leaf)) bucket.nasc = val;
+        else if (/passap/.test(leaf)) bucket.passaporte = val;
+        else if (/\brg\b|doc/.test(leaf)) bucket.rg = val;
+        else if (/email|mail/.test(leaf)) bucket.email = val;
+        else if (/tel|cel|fone/.test(leaf)) bucket.telefone = val;
+        else if (/tipo|faixa/.test(leaf)) bucket.tipo = val;
+      }
+      for (const grp of groupedInputs.values()) {
+        const fullName = [grp.nome, grp.sobrenome].filter(Boolean).join(' ').trim();
+        if (fullName.length >= 3 && (grp.cpf || grp.nasc || grp.sobrenome || grp.rg || grp.passaporte)) {
+          const tipo = /CHD|CRIAN/i.test(grp.tipo || '') ? 'CHD' : /INF|BEB/i.test(grp.tipo || '') ? 'INF' : 'ADT';
+          upsertPassenger({ ...grp, nome: fullName, tipo }, 'primefacesInputs');
+        }
+      }
+
+      // 3. Cards / blocos repetidos de passageiros (Tailwind / PrimeFaces DataList / DataGrid / Panels)
+      const cardNodes = Array.from(
+        scopeEl.querySelectorAll('.ui-datalist-item, .ui-datagrid-column, .ui-panel-content, [class*="pax"], [class*="passageir"], [class*="hosped"]'),
+      ).slice(0, 120);
+      for (const card of cardNodes) {
+        if (card.querySelector('table')) continue;
+        const cardTxt = getNodeTextWithInputs(card);
+        if (!cardTxt || cardTxt.length > 900) continue;
+        if (!/(?:CPF|Nascimento|Passaporte|\bADT\b|\bCHD\b|\bINF\b|Passageiro\s*\d|H[oó]spede\s*\d)/i.test(cardTxt)) continue;
+        const nomeMatch =
+          cardTxt.match(/(?:Nome(?:\s+Completo)?|Passageiro\s*\d*|H[oó]spede\s*\d*)[:\s]+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{3,65})/i);
+        if (!nomeMatch) continue;
+        const cpfM = cardTxt.match(/CPF[:\s]*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i) || cardTxt.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b/);
+        const nascM = cardTxt.match(/(?:Nasc(?:imento)?|Data\s*de\s*Nasc)[:\s]*(\d{2}\/\d{2}\/\d{4})/i) || cardTxt.match(/(\d{2}\/\d{2}\/\d{4})/);
+        const rgM = cardTxt.match(/RG[:\s]*([A-Z0-9.-]{5,18})/i);
+        const passM = cardTxt.match(/Passaporte[:\s]*([A-Z]{1,3}\d{5,9})/i);
+        const emailM = cardTxt.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+        const telM = cardTxt.match(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}-?\d{4}/);
+        const tipo = /\bCHD\b|Crian[çc]a/i.test(cardTxt) ? 'CHD' : /\bINF\b|Beb[êe]/i.test(cardTxt) ? 'INF' : 'ADT';
+        upsertPassenger(
+          {
+            nome: nomeMatch[1].split(/\r?\n/)[0].trim(),
+            tipo,
+            cpf: cpfM ? cpfM[1] : '',
+            nasc: nascM ? nascM[1] : '',
+            rg: rgM ? rgM[1] : '',
+            passaporte: passM ? passM[1] : '',
+            email: emailM ? emailM[1] : '',
+            telefone: telM ? telM[0] : '',
+            titular: /titular|pagador|principal/i.test(cardTxt),
+          },
+          'cards',
+        );
       }
     }
 
-    // 2. Fallback textual segmentado por passageiro (sem cruzar fronteira entre passageiros!)
+    // 4. Fallback textual segmentado por passageiro (sem cruzar fronteira entre passageiros!)
     const paxRegex = /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{3,55})\s+(ADT|CHD|INF|Adulto|Crian[çc]a|Beb[êe])\s+(\d{2}\/\d{2}\/\d{4})/gi;
     const matches = [];
     let m;
@@ -683,20 +791,31 @@
           ? 'INF'
           : 'ADT';
 
-      upsertPassenger({
-        nome: cur.raw[1].trim(),
-        tipo,
-        nasc: cur.raw[3],
-        cpf: cpfMatch ? cpfMatch[1] : '',
-        rg: rgMatch ? rgMatch[1] : '',
-        passaporte: passMatch ? passMatch[1] : '',
-        email: emailMatch ? emailMatch[1] : '',
-        telefone: telMatch ? telMatch[0] : '',
-        titular: i === 0,
-      });
+      upsertPassenger(
+        {
+          nome: cur.raw[1].trim(),
+          tipo,
+          nasc: cur.raw[3],
+          cpf: cpfMatch ? cpfMatch[1] : '',
+          rg: rgMatch ? rgMatch[1] : '',
+          passaporte: passMatch ? passMatch[1] : '',
+          email: emailMatch ? emailMatch[1] : '',
+          telefone: telMatch ? telMatch[0] : '',
+          titular: i === 0,
+        },
+        'regex',
+      );
+    }
+
+    if (diagCounter) {
+      diagCounter.table = (diagCounter.table || 0) + strategyHits.table;
+      diagCounter.primefacesInputs = (diagCounter.primefacesInputs || 0) + strategyHits.primefacesInputs;
+      diagCounter.cards = (diagCounter.cards || 0) + strategyHits.cards;
+      diagCounter.regex = (diagCounter.regex || 0) + strategyHits.regex;
     }
 
     const list = Array.from(byKey.values());
+    // Honestidade: se nenhum passageiro real foi identificado, marca o titular como estimado (NÃO infla KPI de PAX!)
     if (list.length === 0 && contato) {
       list.push({
         nome: contato,
@@ -714,6 +833,7 @@
         quarto: '',
         assento: '',
         titular: true,
+        estimado: true,
       });
     }
     if (list.length > 0 && !list.some((p) => p.titular)) {
@@ -896,22 +1016,26 @@
     return docs;
   }
 
-  async function extractReservationDetailsComplete(resId, rootEl, rowMeta = null) {
-    const scopeEl = rootEl || getActiveReservationRoot(resId);
+  async function extractReservationDetailsComplete(resId, openResult, rowMeta = null) {
+    const detailFound = Boolean(openResult && openResult.detailFound && openResult.root);
+    const scopeEl = detailFound ? openResult.root : null;
     const mergedTexts = [];
     const mergedPassengers = new Map();
     const mergedBoletos = [];
     const mergedDocs = [];
     const seenDocUrls = new Set();
     const seenBoletoKeys = new Set();
+    const paxStrategies = { table: 0, primefacesInputs: 0, cards: 0, regex: 0 };
+    const subTabsClicked = [];
 
     const collectSnapshot = (el) => {
       if (!el) return;
-      const txt = el.innerText || '';
+      const txt = getNodeTextWithInputs(el);
       if (txt) mergedTexts.push(txt);
 
-      const snapPax = extractPassengersFromScope(el, txt, '');
+      const snapPax = extractPassengersFromScope(el, txt, '', paxStrategies);
       for (const p of snapPax) {
+        if (p.estimado) continue;
         const key = (p.cpf && p.cpf.length === 11 ? p.cpf : '') || normalizeTextKey(p.nome);
         const cur = mergedPassengers.get(key);
         if (!cur) {
@@ -940,13 +1064,32 @@
           mergedBoletos.push(b);
         }
       }
+
+      // Varre iframes aninhados de mesma origem dentro do detalhe
+      const nestedIframes = Array.from(el.querySelectorAll('iframe'));
+      for (const nf of nestedIframes) {
+        try {
+          if (nf.contentDocument?.body && nf.contentDocument !== el.ownerDocument) {
+            const nestedTxt = getNodeTextWithInputs(nf.contentDocument.body);
+            if (nestedTxt) mergedTexts.push(nestedTxt);
+            const nestedPax = extractPassengersFromScope(nf.contentDocument.body, nestedTxt, '', paxStrategies);
+            for (const p of nestedPax) {
+              if (p.estimado) continue;
+              const key = (p.cpf && p.cpf.length === 11 ? p.cpf : '') || normalizeTextKey(p.nome);
+              if (!mergedPassengers.has(key)) mergedPassengers.set(key, p);
+            }
+          }
+        } catch {
+          // cross-origin nested iframe
+        }
+      }
     };
 
-    // Expande accordions/linhas recolhidas dentro do detalhe da reserva (Infotravel 3.0)
-    if (scopeEl && scopeEl !== document.body) {
+    if (scopeEl) {
+      // Expande accordions/linhas recolhidas dentro do detalhe da reserva (Infotravel 3.0)
       const togglers = Array.from(
         scopeEl.querySelectorAll('.ui-row-toggler:not(.ui-icon-circle-triangle-s), .ui-accordion-header[aria-expanded="false"], .ui-fieldset-toggler'),
-      ).slice(0, 12);
+      ).slice(0, 16);
       for (const btn of togglers) {
         try {
           btn.click();
@@ -955,12 +1098,10 @@
           // ignore
         }
       }
-    }
 
-    collectSnapshot(scopeEl);
+      collectSnapshot(scopeEl);
 
-    // Percorre sub-abas internas do detalhe da reserva (Passageiros, Serviços, Pagamentos/Boletos, Documentos/Contratos)
-    if (scopeEl && scopeEl !== document.body) {
+      // Percorre sub-abas internas do detalhe da reserva (Passageiros, Serviços, Pagamentos/Boletos, Documentos/Contratos)
       const ownerDoc = scopeEl.ownerDocument || document;
       const subTabs = Array.from(scopeEl.querySelectorAll('.ui-tabs-nav li a, .nav-tabs a, [role="tab"]')).filter((tab) => {
         const label = (tab.innerText || '').trim();
@@ -972,6 +1113,7 @@
       for (const tab of subTabs) {
         if (!isSyncRunning) break;
         try {
+          subTabsClicked.push((tab.innerText || '').trim().slice(0, 40));
           tab.click();
           await waitDelay(900 + Math.floor(Math.random() * 600));
           const busy = ownerDoc.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])');
@@ -983,13 +1125,16 @@
       }
     }
 
-    const base = extractReservationDetails(resId, scopeEl, mergedTexts.join('\n'), rowMeta);
+    const base = extractReservationDetails(resId, scopeEl, mergedTexts.join('\n'), rowMeta, detailFound);
     if (mergedPassengers.size > 0) {
       base.passageiros = Array.from(mergedPassengers.values());
       if (!base.passageiros.some((p) => p.titular)) {
         base.passageiros[0].titular = true;
       }
+    } else if (!detailFound) {
+      base.passageiros = [];
     }
+
     if (mergedBoletos.length > 0) {
       base.boletos = mergedBoletos.map((b, idx) => ({
         ...b,
@@ -1005,41 +1150,46 @@
       }));
     }
 
-    // Diagnóstico determinístico de inconsistências da extração
-    const inconsistencias = [];
-    const detailCents = parseCurrencyCents(base.valorTotal);
+    // Valor soberano: se a tabela já trouxe o valor oficial da reserva, preserva-o e audita divergência
+    const detailCents = detailFound ? Core.parseMoneyToCents(base.valorDetalheRaw || '') : 0;
     const tableCents = rowMeta?.rowTotalCents || 0;
-    if (detailCents === 0 && tableCents > 0) {
-      base.valorTotal = rowMeta.rowTotal;
-      inconsistencias.push('Valor total preenchido pela tabela de busca (não localizado no detalhe).');
-    } else if (detailCents > 0 && tableCents > 0 && Math.abs(detailCents - tableCents) > 100) {
-      inconsistencias.push(`Divergência de valor: tabela R$ ${rowMeta.rowTotal} vs detalhe R$ ${base.valorTotal}.`);
-    } else if (detailCents === 0 && tableCents === 0) {
-      inconsistencias.push('Valor total zerado (R$ 0,00) em reserva ativa.');
-    }
-    if (!base.passageiros || base.passageiros.length === 0) {
-      inconsistencias.push('Nenhum passageiro estruturado identificado no detalhe.');
-    } else {
-      const missingDocsCount = base.passageiros.filter((p) => !p.cpf && !p.rg && !p.passaporte).length;
-      if (missingDocsCount > 0) {
-        inconsistencias.push(`${missingDocsCount} de ${base.passageiros.length} passageiro(s) sem CPF/RG/Passaporte.`);
-      }
-      if (base.passageiros.length === 1 && Math.max(detailCents, tableCents) >= 1500000) {
-        inconsistencias.push('Reserva de alto valor (>= R$ 15.000) com apenas 1 passageiro extraído — conferir aba Passageiros.');
-      }
-    }
-    if (!base.checkIn) {
-      inconsistencias.push('Data de embarque/check-in não identificada.');
-    }
+    const chosenCents = tableCents > 0 ? tableCents : detailCents;
+    base.valorTabelaCents = tableCents;
+    base.valorDetalheCents = detailCents;
+    base.totalCents = chosenCents;
+    base.valorTotal = Core.formatCents(chosenCents);
+    base.fonteValor = tableCents > 0 ? 'tabela' : detailCents > 0 ? 'detalhe' : 'ausente';
     base.tipoProduto = rowMeta?.rowTipo || base.tipoProduto || '';
-    base.inconsistencias = inconsistencias;
+    base.statusLista = rowMeta?.rowStatus || base.status || '';
+    base.statusPagtoLista = rowMeta?.rowStatusPagto || '';
+    base.extracaoCompleta = detailFound;
+    base.schemaVersion = Core.SCHEMA_VERSION;
+    base.classificacao = Core.classifyReservation({
+      tipo: base.tipoProduto,
+      statusLabel: base.statusLista || base.status,
+      pagamento: base.statusPagtoLista,
+      totalCents: chosenCents,
+    });
+    base.inconsistencias = Core.buildInconsistencies(base);
+    base.diag = {
+      openMode: openResult?.openMode || 'not_found',
+      detailFound,
+      iframePath: openResult?.iframeUrl ? String(openResult.iframeUrl).replace(/^https?:\/\/[^/]+/, '').slice(0, 120) : '',
+      tablesFound: scopeEl ? scopeEl.querySelectorAll('table').length : 0,
+      inputsFound: scopeEl ? scopeEl.querySelectorAll('input:not([type="hidden"]), select').length : 0,
+      subTabsClicked,
+      paxStrategies,
+      textLength: mergedTexts.join('\n').length,
+    };
 
     return base;
   }
 
-  function extractReservationDetails(resId, rootEl, extraMergedText = '', rowMeta = null) {
-    const scopeEl = rootEl || getActiveReservationRoot(resId);
-    const bodyText = [scopeEl?.innerText || document.body.innerText || '', extraMergedText].filter(Boolean).join('\n');
+  function extractReservationDetails(resId, rootEl, extraMergedText = '', rowMeta = null, detailFound = true) {
+    const scopeEl = detailFound ? rootEl : null;
+    const bodyText = detailFound
+      ? [scopeEl ? getNodeTextWithInputs(scopeEl) : '', extraMergedText].filter(Boolean).join('\n')
+      : '';
     const operatorSlug = detectOperatorSlug();
 
     const getMatch = (regex) => {
@@ -1160,6 +1310,7 @@
       checkOut,
       localizador,
       valorTotal: valorTotal || rowMeta?.rowTotal || '0,00',
+      valorDetalheRaw: valorTotal || '',
       taxas,
       impostos,
       comissao,
@@ -1191,16 +1342,17 @@
     };
   }
 
-  function closeCurrentReservationTab(targetId) {
+  function closeCurrentReservationTab(targetId, panelId = '') {
     // 0. Fecha a aba do detalhe aberta no window.top (Infotravel 3.0 FRT/Orinter usa <span class="lucide-x" title="Fechar (Alt+W)">)
     const topDoc = getTopDocumentSafe();
     if (topDoc && topDoc !== document) {
       const topTabs = Array.from(topDoc.querySelectorAll('#tabs .ui-tabs-nav li, .ui-tabs-nav li'));
       for (const tab of topTabs) {
         const label = (tab.innerText || '').trim();
-        const isSearchTab = /Buscar reservas|Pesquisar reservas/i.test(label);
+        const isSearchTab = /^(Buscar reservas|Pesquisar reservas)$/i.test(label);
         if (isSearchTab) continue;
-        if (label.includes(targetId) || tab.classList.contains('ui-tabs-active') || tab.classList.contains('ui-state-active')) {
+        const matchesPanel = panelId && tab.getAttribute('aria-controls') === panelId;
+        if (matchesPanel || label.includes(targetId) || tab.classList.contains('ui-tabs-active') || tab.classList.contains('ui-state-active')) {
           const closeBtn = tab.querySelector('.lucide-x, .ui-icon-close, .close, .fa-times, [title*="Fechar"]');
           if (closeBtn) {
             closeBtn.click();

@@ -1,25 +1,69 @@
-// Waesy Sync • Background Service Worker (Manifest V3) v2.2.0
+// Waesy Sync • Background Service Worker (Manifest V3) v2.4.0
+importScripts("core.js");
 
-const MAX_SYNC_LOGS = 150;
+const Core = self.WaesyCore;
+const MAX_SYNC_LOGS = 200;
 const MAX_QUEUE_ITEMS = 200;
+
+let storeWriteChain = Promise.resolve();
+function runSerializedStoreOp(fn) {
+  const next = storeWriteChain.then(fn);
+  storeWriteChain = next.catch(() => {});
+  return next;
+}
+
+async function loadAndHealStore() {
+  const data = await chrome.storage.local.get([
+    "reservasColetadas",
+    "alertasReservas",
+    "alertasExpiradas",
+    "autoSyncCloud",
+    "waesyToken",
+    "waesyServerUrl",
+    "schemaVersion",
+  ]);
+  const migrated = Core.migrateStore(data);
+  const totals = Core.computeTotals(migrated.reservas);
+  if (migrated.changed || data.schemaVersion !== Core.SCHEMA_VERSION) {
+    await chrome.storage.local.set({
+      schemaVersion: Core.SCHEMA_VERSION,
+      reservasColetadas: migrated.reservas,
+      alertasReservas: migrated.alertas,
+      alertasExpiradas: [],
+      totalPassageiros: totals.pax,
+      totalVendas: totals.vendasCents / 100,
+      totalVendasCents: totals.vendasCents,
+      totalComissao: totals.comissaoCents / 100,
+      totalComissaoCents: totals.comissaoCents,
+    });
+  }
+  return { data, reservas: migrated.reservas, alertas: migrated.alertas, totals };
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(
-    ["waesyServerUrl", "waesyToken", "autoSyncCloud", "reservasColetadas", "cotacoesRecentes", "pacingMin", "pacingMax"],
+    ["waesyServerUrl", "waesyToken", "autoSyncCloud", "reservasColetadas", "alertasReservas", "alertasExpiradas", "cotacoesRecentes", "pacingMin", "pacingMax"],
     (existing) => {
       const safePacingMin = Math.max(3, Number(existing.pacingMin) || 3);
       const safePacingMax = Math.max(safePacingMin + 5, Number(existing.pacingMax) || 8);
+      const migrated = Core.migrateStore(existing);
+      const totals = Core.computeTotals(migrated.reservas);
       chrome.storage.local.set({
+        schemaVersion: Core.SCHEMA_VERSION,
         waesyServerUrl: existing.waesyServerUrl || "https://waesy.com.br",
         waesyToken: existing.waesyToken || "",
         autoSyncCloud: existing.autoSyncCloud !== undefined ? existing.autoSyncCloud : true,
-        reservasColetadas: existing.reservasColetadas || [],
+        reservasColetadas: migrated.reservas,
+        alertasReservas: migrated.alertas,
+        alertasExpiradas: [],
         cotacoesRecentes: existing.cotacoesRecentes || [],
         pendingSyncQueue: [],
         syncLogs: [],
-        totalPassageiros: 0,
-        totalVendas: 0,
-        totalComissao: 0,
+        totalPassageiros: totals.pax,
+        totalVendas: totals.vendasCents / 100,
+        totalVendasCents: totals.vendasCents,
+        totalComissao: totals.comissaoCents / 100,
+        totalComissaoCents: totals.comissaoCents,
         isSyncing: false,
         pacingMin: safePacingMin,
         pacingMax: safePacingMax,
@@ -27,7 +71,13 @@ chrome.runtime.onInstalled.addListener(() => {
     },
   );
   chrome.alarms.create("waesy_sync_retry", { periodInMinutes: 2 });
-  console.log("[Waesy Sync] Extensão v2.2.0 inicializada com sucesso.");
+  console.log("[Waesy Sync] Extensão v2.4.0 inicializada com WaesyCore.");
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void runSerializedStoreOp(async () => {
+    await loadAndHealStore();
+  });
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -122,6 +172,48 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "NEW_RESERVATION_DATA") {
     handleNewReservation(message.data)
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message }));
+    return true;
+  }
+
+  if (message.type === "RECORD_ALERT_ROWS") {
+    handleRecordAlerts(message.alerts || [])
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message }));
+    return true;
+  }
+
+  if (message.type === "CLEAR_RESERVATIONS_HISTORY") {
+    runSerializedStoreOp(async () => {
+      await chrome.storage.local.set({
+        schemaVersion: Core.SCHEMA_VERSION,
+        reservasColetadas: [],
+        alertasReservas: [],
+        alertasExpiradas: [],
+        totalPassageiros: 0,
+        totalVendas: 0,
+        totalVendasCents: 0,
+        totalComissao: 0,
+        totalComissaoCents: 0,
+      });
+      try {
+        chrome.runtime.sendMessage({ type: "RESERVATIONS_UPDATED" }).catch(() => {});
+      } catch {
+        // popup fechado
+      }
+      return { cleared: true };
+    })
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message }));
+    return true;
+  }
+
+  if (message.type === "MIGRATE_AND_HEAL_STORE") {
+    runSerializedStoreOp(async () => {
+      const state = await loadAndHealStore();
+      return { totals: state.totals, reservasCount: state.reservas.length, alertasCount: state.alertas.length };
+    })
       .then((res) => sendResponse({ ok: true, ...res }))
       .catch((err) => sendResponse({ ok: false, error: err?.message }));
     return true;
@@ -272,7 +364,8 @@ async function syncAllStoredReservationsToCloud(explicitList) {
   if (!(data.waesyToken || "").trim()) {
     return { ok: false, error: "Configure o Token de Ingestão na aba Conexão Waesy." };
   }
-  const list = Array.isArray(explicitList) ? explicitList : data.reservasColetadas || [];
+  const rawList = Array.isArray(explicitList) ? explicitList : data.reservasColetadas || [];
+  const list = rawList.filter((r) => Core.isCountableRecord(r));
   if (list.length === 0) {
     return {
       ok: true,
@@ -333,71 +426,100 @@ async function syncAllStoredReservationsToCloud(explicitList) {
   };
 }
 
-let reservationWriteChain = Promise.resolve();
-
-function isValidConfirmedReservation(r) {
-  const st = String(r?.status || "").toLowerCase();
-  if (/cancelad|expirad|estornad|negad|rejeitad|vazio/.test(st)) return false;
-  return true;
+function handleRecordAlerts(incomingAlerts) {
+  return runSerializedStoreOp(async () => {
+    const state = await loadAndHealStore();
+    let store = { reservas: state.reservas, alertas: state.alertas };
+    for (const a of Array.isArray(incomingAlerts) ? incomingAlerts : []) {
+      if (!a || !a.id) continue;
+      store = Core.applyAlert(store, a);
+    }
+    const totals = Core.computeTotals(store.reservas);
+    await chrome.storage.local.set({
+      schemaVersion: Core.SCHEMA_VERSION,
+      reservasColetadas: store.reservas,
+      alertasReservas: store.alertas,
+      totalPassageiros: totals.pax,
+      totalVendas: totals.vendasCents / 100,
+      totalVendasCents: totals.vendasCents,
+      totalComissao: totals.comissaoCents / 100,
+      totalComissaoCents: totals.comissaoCents,
+    });
+    try {
+      chrome.runtime.sendMessage({ type: "RESERVATIONS_UPDATED" }).catch(() => {});
+    } catch {
+      // popup fechado
+    }
+    return { alertasCount: store.alertas.length, totals };
+  });
 }
 
 function handleNewReservation(reservation) {
-  const run = reservationWriteChain.then(() => _handleNewReservationSerial(reservation));
-  reservationWriteChain = run.catch(() => {});
-  return run;
+  return runSerializedStoreOp(() => _handleNewReservationSerial(reservation));
 }
 
 async function _handleNewReservationSerial(reservation) {
-  const data = await chrome.storage.local.get([
-    "reservasColetadas",
-    "alertasExpiradas",
-    "totalPassageiros",
-    "totalVendas",
-    "totalComissao",
-    "autoSyncCloud",
-    "waesyToken",
-  ]);
+  const state = await loadAndHealStore();
+  const data = state.data;
+  const incomingId = String(reservation?.id || "").trim();
+  if (!incomingId) return { cloudSynced: false };
 
-  const incomingId = String(reservation.id || "").trim();
-  const rawList = Array.isArray(data.reservasColetadas) ? data.reservasColetadas : [];
-  // Deduplica estritamente por ID e remove qualquer resíduo cancelado/expirado da soma de vendas
-  const byId = new Map();
-  for (const item of rawList) {
-    const key = String(item?.id || "").trim();
-    if (key && isValidConfirmedReservation(item)) {
-      byId.set(key, { ...item, id: key });
-    }
+  const totalCents =
+    reservation.totalCents != null
+      ? Number(reservation.totalCents) || 0
+      : Core.parseMoneyToCents(reservation.valorTotal);
+  const classificacao =
+    reservation.classificacao ||
+    Core.classifyReservation({
+      tipo: reservation.tipoProduto,
+      statusLabel: reservation.statusLista || reservation.status,
+      pagamento: reservation.statusPagtoLista || "",
+      totalCents,
+    });
+
+  let store = { reservas: state.reservas, alertas: state.alertas };
+  if (!classificacao.countable) {
+    store = Core.applyAlert(store, {
+      id: incomingId,
+      ...classificacao,
+      tipoProduto: reservation.tipoProduto || "",
+      operatorSlug: reservation.operatorSlug || "",
+      totalCents,
+      status: reservation.statusLista || reservation.status || "",
+    });
+  } else {
+    store = Core.applyValidRecord(store, {
+      ...reservation,
+      id: incomingId,
+      totalCents,
+      valorTotal: Core.formatCents(totalCents),
+      classificacao,
+      schemaVersion: Core.SCHEMA_VERSION,
+    });
   }
 
-  if (incomingId && isValidConfirmedReservation(reservation)) {
-    byId.set(incomingId, { ...reservation, id: incomingId });
-  }
-
-  const list = Array.from(byId.values());
-
-  let paxCount = 0;
-  let sumVendas = 0;
-  let sumComissao = 0;
-
-  list.forEach((r) => {
-    paxCount += r.passageiros && r.passageiros.length > 0 ? r.passageiros.length : 1;
-    const v = parseFloat(String(r.valorTotal || "0").replace(/\./g, "").replace(",", ".")) || 0;
-    const c = parseFloat(String(r.comissao || "0").replace(/\./g, "").replace(",", ".")) || 0;
-    sumVendas += v;
-    sumComissao += c;
-  });
+  const totals = Core.computeTotals(store.reservas);
 
   await chrome.storage.local.set({
-    reservasColetadas: list,
-    totalPassageiros: paxCount,
-    totalVendas: sumVendas,
-    totalComissao: sumComissao,
+    schemaVersion: Core.SCHEMA_VERSION,
+    reservasColetadas: store.reservas,
+    alertasReservas: store.alertas,
+    alertasExpiradas: [],
+    totalPassageiros: totals.pax,
+    totalVendas: totals.vendasCents / 100,
+    totalVendasCents: totals.vendasCents,
+    totalComissao: totals.comissaoCents / 100,
+    totalComissaoCents: totals.comissaoCents,
   });
 
   try {
     chrome.runtime.sendMessage({ type: "RESERVATIONS_UPDATED" }).catch(() => {});
   } catch {
     // popup fechado
+  }
+
+  if (!classificacao.countable) {
+    return { cloudSynced: false, alertRecorded: true };
   }
 
   let cloudSynced = false;

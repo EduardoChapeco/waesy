@@ -10,6 +10,8 @@ const EXCLUDED_NAMES = new Set([
   ".git",
   ".chrome-session",
   "output",
+  "tests",
+  ".tmp",
   "dist",
   ".DS_Store",
   "Thumbs.db",
