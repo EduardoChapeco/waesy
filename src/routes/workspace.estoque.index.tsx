@@ -18,21 +18,24 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/state/states";
 import { getStockLevels, adjustStock, transferStock } from "@/services/stock.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { listInventoryLocations, type InventoryLocationDTO } from "@/services/marketplace-hub.functions";
 import { StockAuditDialog } from "@/components/admin/stock-audit-dialog";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/estoque/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Estoque Operacional | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [resStock, resLocations, resStore] = await Promise.all([
         getStockLevels({ data: {} }).catch(() => []),
         listInventoryLocations().catch(() => []),
-        getStoreSettings().catch(() => null),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
       ]);
       return {
         stock: Array.isArray(resStock) ? resStock : [],
@@ -386,6 +389,7 @@ function AdminStockPage() {
 
         if (res) {
           toast.success("Estoque atualizado");
+          void notifyOnboardingProgressUpdated();
           setSelectedVariant(null);
           const updated = await getStockLevels({ data: { locationId: selectedLocationId === "all" ? undefined : selectedLocationId, search } });
           if (Array.isArray(updated)) {

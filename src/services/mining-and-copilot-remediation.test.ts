@@ -198,30 +198,49 @@ describe("Mining Crawler & Copilot Remediation Test Suite (Ondas 1, 2, 3 e 4)", 
       expect(resBadToken.status).toBe(401);
     });
 
-    it("handleCronWorker aceita token canônico padrão 'waesy_omni_cron_key_v2026' com ou sem prefixo Bearer", async () => {
-      const reqWithBearer = new Request("http://localhost/api/cron/mining-worker", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer waesy_omni_cron_key_v2026",
-        },
-        body: JSON.stringify({ jobType: "invalid-type" }),
-      });
-      const res = await handleCronWorker(reqWithBearer);
-      // Passou da autenticação 401 e parou na validação Zod 400
-      expect(res.status).toBe(400);
+    it("handleCronWorker rejeita fallback hardcoded e aceita WAESY_CRON_TOKEN configurado com ou sem prefixo Bearer", async () => {
+      const prev = process.env.WAESY_CRON_TOKEN;
+      delete process.env.WAESY_CRON_TOKEN;
+      try {
+        const reqFallback = new Request("http://localhost/api/cron/mining-worker", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer waesy_omni_cron_key_v2026",
+          },
+          body: JSON.stringify({ jobType: "invalid-type" }),
+        });
+        const resFallback = await handleCronWorker(reqFallback);
+        expect(resFallback.status).toBe(401);
 
-      const reqRawToken = new Request("http://localhost/api/cron/mining-worker", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "waesy_omni_cron_key_v2026",
-        },
-        body: JSON.stringify({ jobType: "invalid-type" }),
-      });
-      const resRaw = await handleCronWorker(reqRawToken);
-      // Também passou da autenticação 401
-      expect(resRaw.status).toBe(400);
+        process.env.WAESY_CRON_TOKEN = "test-cron-secret-configured";
+        const reqWithBearer = new Request("http://localhost/api/cron/mining-worker", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer test-cron-secret-configured",
+          },
+          body: JSON.stringify({ jobType: "invalid-type" }),
+        });
+        const res = await handleCronWorker(reqWithBearer);
+        // Passou da autenticação 401 e parou na validação Zod 400
+        expect(res.status).toBe(400);
+
+        const reqRawToken = new Request("http://localhost/api/cron/mining-worker", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "test-cron-secret-configured",
+          },
+          body: JSON.stringify({ jobType: "invalid-type" }),
+        });
+        const resRaw = await handleCronWorker(reqRawToken);
+        // Também passou da autenticação 401
+        expect(resRaw.status).toBe(400);
+      } finally {
+        if (prev === undefined) delete process.env.WAESY_CRON_TOKEN;
+        else process.env.WAESY_CRON_TOKEN = prev;
+      }
     });
   });
 });

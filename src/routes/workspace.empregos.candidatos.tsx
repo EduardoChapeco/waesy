@@ -58,6 +58,7 @@ import { listStoreJobApplications, updateJobApplication, hireJobCandidate } from
 import { formatMoney } from "@/lib/money";
 import { getWorkspaceLinkedInStatus, searchTalentHunterPool, type HunterCandidateDTO } from "@/services/linkedin-integrations.functions";
 import { ProUpgradePaywallModal } from "@/components/monetization/pro-upgrade-paywall-modal";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 
 export const Route = createFileRoute("/workspace/empregos/candidatos")({
   head: () => ({ meta: [{ title: "Candidaturas" }] }),
@@ -83,6 +84,7 @@ export const Route = createFileRoute("/workspace/empregos/candidatos")({
 
 function WorkspaceCandidatesPage() {
   const loaderData = Route.useLoaderData() as any;
+  const { isCompact } = useWindowSizeClass();
   const initialApps = loaderData?.apps || (Array.isArray(loaderData) ? loaderData : []);
   const linkedInStatus = loaderData?.linkedInStatus || { isPro: false };
   const isPro = Boolean(linkedInStatus?.isPro);
@@ -597,8 +599,13 @@ function WorkspaceCandidatesPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    <Button asChild variant="outline" size="sm" className="h-11 sm:h-11 min-h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold">
-                      <Link to={"/u/" + candidate.username} target="_blank">
+                    <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold">
+                      <Link
+                        to="/u/$username"
+                        params={{ username: candidate.username }}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
                         <ExternalLink className="size-3 mr-1" /> Perfil
                       </Link>
                     </Button>
@@ -609,7 +616,7 @@ function WorkspaceCandidatesPage() {
           )}
         </div>
       ) : viewMode === "kanban" ? (
-        <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 items-stretch min-h-144">
+        <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip waesy-kanban-viewport pb-2 items-stretch">
           {[
             {
               id: "pending",
@@ -638,21 +645,21 @@ function WorkspaceCandidatesPage() {
           ].map((col) => (
             <div
               key={col.id}
-              className="flex-none w-80 min-h-144 h-full rounded-2xl bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3 overflow-hidden"
+              className="flex-none w-80 h-full min-h-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between px-2 py-1">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
                 <div className="flex items-center gap-2">
                   <span className={`size-2 rounded-full shrink-0 ${col.dotClass}`} />
-                  <h4 className="text-xs font-bold text-foreground">{col.title}</h4>
+                  <h4 className="text-xs font-semibold text-foreground">{col.title}</h4>
                 </div>
-                <span className="text-2xs font-mono font-bold px-2 py-1 rounded-full bg-card text-foreground">
+                <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground">
                   {col.items.length}
                 </span>
               </div>
-              <div className="flex-1 space-y-3 overflow-y-auto no-scrollbar">
+              <div className="flex-1 min-h-0 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {col.items.length === 0 ? (
-                  <div className="h-32 rounded-2xl bg-card flex items-center justify-center text-xs text-muted-foreground p-4 text-center">
-                    Nenhum candidato nesta etapa
+                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                    Sem candidatos
                   </div>
                 ) : (
                   col.items.map((app) => (
@@ -667,7 +674,7 @@ function WorkspaceCandidatesPage() {
                         }
                       }}
                       onClick={() => handleOpenDossier(app)}
-                      className="rounded-2xl bg-card p-4 space-y-3 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="rounded-2xl bg-card p-4 space-y-3 cursor-pointer transition-colors overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-1">
@@ -712,7 +719,7 @@ function WorkspaceCandidatesPage() {
                             setInterviewModalApp(app);
                             setInterviewDate("");
                           }}
-                          className="h-9 min-h-11 sm:min-h-0 rounded-lg text-2xs font-semibold gap-1"
+                          className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1"
                         >
                           <Calendar className="size-3" />
                           <span>Entrevista</span>
@@ -721,7 +728,7 @@ function WorkspaceCandidatesPage() {
                           <Button
                             size="sm"
                             onClick={() => handleOpenHireModal(app)}
-                            className="h-9 min-h-11 sm:min-h-0 rounded-lg text-2xs font-semibold gap-1 bg-primary text-primary-foreground"
+                            className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1 bg-primary text-primary-foreground"
                           >
                             <UserCheck className="size-3" />
                             <span>Contratar</span>
@@ -731,7 +738,7 @@ function WorkspaceCandidatesPage() {
                             size="sm"
                             variant="ghost"
                             onClick={() => handleOpenDossier(app)}
-                            className="h-9 min-h-11 sm:min-h-0 rounded-lg text-2xs font-semibold"
+                            className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold"
                           >
                             Dossiê
                           </Button>
@@ -752,10 +759,8 @@ function WorkspaceCandidatesPage() {
             Quando candidatos se inscreverem nas suas vagas publicadas, eles aparecerão aqui.
           </p>
         </div>
-      ) : (
-        <>
-          {/* ── BIFURCAÇÃO: MOBILE WHATSAPP LIST EDGE-TO-EDGE (< 640px) ── */}
-          <div className="block sm:hidden rounded-lg border border-border/60 bg-card divide-y divide-border/40 overflow-hidden shadow-none">
+      ) : isCompact ? (
+          <div className="rounded-lg border border-border/60 bg-card divide-y divide-border/40 overflow-hidden shadow-none">
             {filteredApps.map((app) => (
               <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                 key={app.id}
@@ -816,9 +821,8 @@ function WorkspaceCandidatesPage() {
               </div>
             ))}
           </div>
-
-          {/* ── BIFURCAÇÃO: DESKTOP GRID (>= 640px) ── */}
-          <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredApps.map((app) => (
               <div
                 key={app.id}
@@ -1022,12 +1026,11 @@ function WorkspaceCandidatesPage() {
               </div>
             ))}
           </div>
-        </>
       )}
 
       {/* ── 5. BOTTOM SHEET DO CANDIDATO (100dvh MOBILE & DRAWER) ── */}
       <Sheet open={isDossierOpen} onOpenChange={setIsDossierOpen}>
-        <SheetContent side="bottom" className="p-5 space-y-4 max-h-screen overflow-y-auto">
+        <SheetContent side="bottom" className="p-5 space-y-4 max-h-dvh overflow-y-auto">
           {dossierCandidate && (
             <>
               <SheetHeader className="text-left pb-2 border-b border-border/40">

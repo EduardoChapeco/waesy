@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { listExchanges, updateExchangeStatus } from "@/services/exchanges.functions";
+import { inspectRmaItem } from "@/services/rma.functions";
 import { formatMoney } from "@/lib/money";
 import { EmptyState } from "@/components/state/states";
 import { Search, KanbanSquare, Table as TableIcon, CheckCircle2, Gift, RefreshCw, Banknote, XCircle, FileSpreadsheet, RotateCcw, Clock, ShieldCheck, ShieldAlert, AlertTriangle, Camera, ExternalLink } from "lucide-react";
@@ -115,12 +116,40 @@ function ResolutionDrawer({
     "store_credit",
   );
   const [refundCents, setRefundCents] = useState<number>(exchange?.orderTotal || 0);
+  const [inspectingItemId, setInspectingItemId] = useState<string | null>(null);
+  const [inspectedItemIds, setInspectedItemIds] = useState<Record<string, boolean>>({});
+  const [inspectionCondition, setInspectionCondition] = useState<"perfect" | "damaged" | "wrong_item">("perfect");
+  const [inspectionDestination, setInspectionDestination] = useState<"restock" | "discard" | "return_to_supplier" | "quarantine">("restock");
 
   useEffect(() => {
     if (exchange?.orderTotal) {
       setRefundCents(exchange.orderTotal);
     }
+    setInspectedItemIds({});
   }, [exchange]);
+
+  const handleDockInspectItem = async (item: { id: string; qty: number; qtyReceived?: number }) => {
+    const remainingQty = Math.max(1, Number(item.qty || 1) - Number(item.qtyReceived || 0));
+    setInspectingItemId(item.id);
+    try {
+      await inspectRmaItem({
+        data: {
+          rmaItemId: item.id,
+          qty: remainingQty,
+          condition: inspectionCondition,
+          destination: inspectionDestination,
+          notes: "Conferência física na doca via Trocas",
+        },
+      });
+      setInspectedItemIds((prev) => ({ ...prev, [item.id]: true }));
+      toast.success("Inspeção física na doca registrada.");
+      onResolved();
+    } catch (e: unknown) {
+      toast.error((e instanceof Error ? e.message : String(e)) || "Erro ao registrar inspeção na doca.");
+    } finally {
+      setInspectingItemId(null);
+    }
+  };
 
   const handleResolve = async () => {
     if (refundCents < 0) {
@@ -153,9 +182,9 @@ function ResolutionDrawer({
     <Sheet open={isOpen} onOpenChange={(val) => !val && onClose()}>
       <SheetContent size="wide" className="sm:max-w-xl md:max-w-2xl flex flex-col h-full bg-background border-l border-border/60">
         <SheetHeader>
-          <SheetTitle>Finalizar Troca / Devolução</SheetTitle>
+          <SheetTitle>Finalizar Troca</SheetTitle>
           <SheetDescription>
-            Pedido #{exchange?.orderToken} — Defina a resolução para o cliente.
+            Pedido #{exchange?.orderToken} — Defina a resolução.
           </SheetDescription>
         </SheetHeader>
 
@@ -223,6 +252,63 @@ function ResolutionDrawer({
             <div className="p-3 bg-muted/20 border border-border/40 rounded-lg text-xs text-muted-foreground flex items-center gap-2">
               <Camera className="size-4 text-muted-foreground" />
               <span>Nenhuma foto de avaria anexada pelo cliente.</span>
+            </div>
+          )}
+
+          {/* Conferência Física na Doca (inspect_rma_item) */}
+          {Array.isArray(exchange?.rmaItems) && exchange.rmaItems.length > 0 && (
+            <div className="p-4 bg-muted/20 border border-border/60 rounded-lg space-y-3">
+              <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
+                Conferência Física na Doca (RMA)
+              </Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Condição física do item"
+                  value={inspectionCondition}
+                  onChange={(e) => setInspectionCondition(e.target.value as any)}
+                  className="h-11 rounded-lg border border-border/70 bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="perfect">Condição: Perfeito</option>
+                  <option value="damaged">Condição: Avariado</option>
+                  <option value="wrong_item">Condição: Item Divergente</option>
+                </select>
+                <select
+                  aria-label="Destino de estoque"
+                  value={inspectionDestination}
+                  onChange={(e) => setInspectionDestination(e.target.value as any)}
+                  className="h-11 rounded-lg border border-border/70 bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="restock">Destino: Reestocar</option>
+                  <option value="quarantine">Destino: Quarentena</option>
+                  <option value="return_to_supplier">Destino: Fornecedor</option>
+                  <option value="discard">Destino: Descarte</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                {exchange.rmaItems.map((it: any) => {
+                  const isDone = Boolean(inspectedItemIds[it.id] || Number(it.qtyReceived || 0) >= Number(it.qty || 1));
+                  return (
+                    <div key={it.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-background border border-border/50 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground truncate">{it.productTitle}</p>
+                        <p className="text-muted-foreground">
+                          Qtd: {it.qtyReceived || 0}/{it.qty} • {it.reason || "Devolução"}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isDone ? "secondary" : "outline"}
+                        disabled={isDone || inspectingItemId === it.id}
+                        onClick={() => handleDockInspectItem(it)}
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {isDone ? "Inspecionado" : inspectingItemId === it.id ? "Salvando..." : "Registrar Doca"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -483,27 +569,30 @@ function ExchangesDashboardPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+    <div
+      className={
+        viewMode === "kanban" && filteredExchanges.length > 0
+          ? "w-full px-0 flex-1 min-h-0 flex flex-col gap-4 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden animate-in fade-in duration-200"
+          : "w-full px-0 space-y-6 pb-20 animate-in fade-in duration-200"
+      }
+    >
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Pós-Venda & Logística Reversa"
         title="Trocas"
-        description="Gerencie solicitações de trocas de produtos, estornos financeiros (Pix/Cartão) e emissão de vale-compras com baixa contábil."
         actions={
           <div className="flex items-center gap-2">
             <Button
               onClick={handleExportCsv}
               variant="outline"
-              size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
+              <FileSpreadsheet className="size-4 text-muted-foreground" />
               <span>Exportar CSV</span>
             </Button>
             <div className="flex bg-muted/60 p-1 rounded-lg border border-border/60">
               <Button
                 variant={viewMode === "kanban" ? "secondary" : "ghost"}
                 size="sm"
-                className="rounded-lg h-7 text-xs font-semibold cursor-pointer"
+                className="rounded-lg h-11 min-h-11 sm:h-8 text-xs font-semibold cursor-pointer"
                 onClick={() => setViewMode("kanban")}
               >
                 <KanbanSquare className="h-3.5 w-3.5 mr-2" /> Kanban
@@ -511,7 +600,7 @@ function ExchangesDashboardPage() {
               <Button
                 variant={viewMode === "table" ? "secondary" : "ghost"}
                 size="sm"
-                className="rounded-lg h-7 text-xs font-semibold cursor-pointer"
+                className="rounded-lg h-11 min-h-11 sm:h-8 text-xs font-semibold cursor-pointer"
                 onClick={() => setViewMode("table")}
               >
                 <TableIcon className="h-3.5 w-3.5 mr-2" /> Tabela
@@ -663,40 +752,44 @@ function ExchangesDashboardPage() {
           </Table>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 items-stretch min-h-144">
-          {KANBAN_COLUMNS.map((col) => {
-            const columnExchanges = filteredExchanges.filter((r: any) => r.status === col.id);
+        <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 flex-1 min-h-0 items-stretch">
+          {KANBAN_COLUMNS.map((col, colIdx) => {
+            const knownExchangeStatuses = new Set(KANBAN_COLUMNS.map((c) => c.id));
+            const columnExchanges = filteredExchanges.filter(
+              (r: any) => r.status === col.id || (colIdx === 0 && !knownExchangeStatuses.has(r.status)),
+            );
             return (
               <div
                 key={col.id}
-                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-144 bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3 rounded-2xl"
+                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-96 sm:min-h-0 sm:h-full border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col rounded-2xl overflow-hidden"
               >
-                <div className="flex justify-between items-center font-medium px-1 pt-1">
-                  <span className="font-bold text-xs text-foreground uppercase tracking-wider">{col.title}</span>
-                  <Badge variant="outline" className="bg-card font-mono text-xs">
+                <div className="flex justify-between items-center px-4 py-3 border-b border-border/40 shrink-0">
+                  <span className="font-semibold text-xs text-foreground">{col.title}</span>
+                  <Badge variant="outline" className="bg-background/80 border-border/50 text-muted-foreground font-mono text-2xs tabular-nums h-5 px-2 rounded-md">
                     {columnExchanges.length}
                   </Badge>
                 </div>
+                <div className="p-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {columnExchanges.length === 0 ? (
-                  <div className="text-xs text-muted-foreground p-6 text-center rounded-xl bg-card">
-                    Nenhum item nesta etapa
+                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                    Sem solicitações
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {columnExchanges.map((ex: any) => (
                       <div
                         key={ex.id}
-                        className="bg-card p-4 rounded-2xl space-y-3"
+                        className="bg-card p-4 rounded-2xl space-y-3 overflow-hidden min-w-0"
                       >
-                        <div className="flex justify-between items-start gap-2">
-                          <div>
-                            <div className="flex items-center gap-2 mb-1">
+                        <div className="flex justify-between items-start gap-2 min-w-0">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2 mb-1">
                               <span className="font-bold font-mono text-xs text-foreground">#{ex.orderToken}</span>
                               {getExchangeChannelBadge(ex.channel || ex.origin_channel)}
                             </div>
-                            <p className="text-xs text-muted-foreground font-medium">{ex.customerName}</p>
+                            <p className="text-xs text-muted-foreground font-medium truncate">{ex.customerName}</p>
                           </div>
-                          <Badge variant={getStatusBadge(ex.status)} className="text-xs">
+                          <Badge variant={getStatusBadge(ex.status)} className="text-xs shrink-0">
                             {translateStatus(ex.status)}
                           </Badge>
                         </div>
@@ -741,6 +834,7 @@ function ExchangesDashboardPage() {
                     ))}
                   </div>
                 )}
+                </div>
               </div>
             );
           })}

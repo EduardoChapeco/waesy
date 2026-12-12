@@ -118,33 +118,34 @@ export function SeoGeoOptimizationPanel({
   };
 
   const handleSynthesizeAi = () => {
-    setIsSynthesizingAi(true);
-    setTimeout(() => {
-      const generatedTitle = seoTitle || referenceTitle.slice(0, 60) || "Publicação Waesy";
-      const cleanedDesc = (referenceDescription || seoDescription || referenceTitle)
-        .replace(/<[^>]*>?/gm, "")
-        .slice(0, 155);
+    const generatedTitle = seoTitle || referenceTitle.slice(0, 60) || "";
+    const cleanedDesc = (referenceDescription || seoDescription || referenceTitle)
+      .replace(/<[^>]*>?/gm, "")
+      .slice(0, 155);
 
-      const derivedKeywords = new Set(keywords);
-      if (referenceTitle) {
-        referenceTitle
-          .toLowerCase()
-          .split(/\s+/)
-          .filter((w) => w.length > 3)
-          .slice(0, 5)
-          .forEach((w) => derivedKeywords.add(w));
-      }
+    if (!generatedTitle && !cleanedDesc) {
+      toast.error("Informe um título ou descrição base antes de estruturar as metatags SEO.");
+      return;
+    }
 
-      onChange({
-        ...value,
-        seoTitle: generatedTitle,
-        seoDescription: cleanedDesc,
-        keywords: Array.from(derivedKeywords),
-      });
+    const derivedKeywords = new Set(keywords);
+    if (referenceTitle) {
+      referenceTitle
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length > 3)
+        .slice(0, 5)
+        .forEach((w) => derivedKeywords.add(w));
+    }
 
-      setIsSynthesizingAi(false);
-      toast.success("Metatags SEO e indexação agêntica otimizadas com sucesso.");
-    }, 350);
+    onChange({
+      ...value,
+      seoTitle: generatedTitle,
+      seoDescription: cleanedDesc,
+      keywords: Array.from(derivedKeywords),
+    });
+
+    toast.success("Metatags SEO preenchidas a partir do conteúdo atual. Revise e salve.");
   };
 
   const titleLength = seoTitle.length;
@@ -218,7 +219,7 @@ export function SeoGeoOptimizationPanel({
               className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 border-border/80 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Brain className="size-4 text-primary" />
-              <span>{isSynthesizingAi ? "Otimizando..." : "Otimizar Metatags com IA"}</span>
+              <span>Preencher Metatags Base</span>
             </Button>
           </div>
 

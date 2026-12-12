@@ -1,11 +1,11 @@
 /**
  * niche-semantic-library.ts — Bridge R35 → niche-semantics.ts (dono canônico)
  *
- * O dono canônico é `src/lib/niche-semantics.ts` (1.280 linhas).
+ * O dono canônico é `src/lib/niches/niche-semantics.ts`.
  * Este módulo adapta a API por nicheId diretamente sobre NICHE_SEMANTICS_REGISTRY.
  *
  * Kill List R27: após migração completa de todos os importadores,
- * substituir imports por `@/lib/niche-semantics` diretamente.
+ * substituir imports por `@/lib/niches/niche-semantics` diretamente.
  */
 
 export type {
@@ -13,16 +13,16 @@ export type {
   NicheSemantics as NicheSemanticConfig,
   NicheQuickAction,
   NicheKpiMetric,
-} from '../niche-semantics';
+} from '../niches/niche-semantics';
 
 export {
   NICHE_SEMANTICS_REGISTRY,
   NICHE_SEMANTICS_REGISTRY as NICHE_SEMANTIC_LIBRARY,
   getNicheSemantics,
   enrichNicheSemantics,
-} from '../niche-semantics';
+} from '../niches/niche-semantics';
 
-import { NICHE_SEMANTICS_REGISTRY, type NicheSemantics } from '../niche-semantics';
+import { NICHE_SEMANTICS_REGISTRY, type NicheSemantics } from '../niches/niche-semantics';
 
 export type NicheLabelKey =
   | 'product_singular'
@@ -44,22 +44,81 @@ function getByNicheId(nicheId: string): NicheSemantics | null {
   // O registry usa IDs em inglês (gastronomy, retail, etc.)
   // Mapeamento de IDs canônicos do Waesy para chaves do registry
   const ID_MAP: Record<string, string> = {
-    turismo: 'tourism',
-    varejo: 'retail',
-    mercado: 'grocery',
-    servicos: 'services',
-    imoveis: 'real_estate',
-    veiculos: 'automotive',
-    digital: 'digital',
-    gastronomy: 'gastronomy',
-    tourism: 'tourism',
-    retail: 'retail',
-    grocery: 'grocery',
-    services: 'services',
-    real_estate: 'real_estate',
-    automotive: 'automotive',
+    turismo: "tourism",
+    varejo: "retail",
+    mercado: "market_perishables",
+    supermercado: "supermarket",
+    hortifruti: "market_perishables",
+    servicos: "services",
+    imoveis: "real_estate",
+    imobiliaria: "real_estate",
+    veiculos: "vehicles",
+    oficina: "automotive",
+    mecanica: "automotive",
+    digital: "creator",
+    criador: "creator",
+    criadores: "creator",
+    eventos: "events",
+    advocacia: "legal",
+    juridico: "legal",
+    contabilidade: "accounting",
+    vagas: "jobs",
+    empregos: "jobs",
+    noticias: "news",
+    jornalismo: "news",
+    saude: "healthcare",
+    clinica: "healthcare",
+    odontologia: "dental",
+    psicologia: "psychology",
+    estetica: "aesthetics_clinic",
+    salao: "beauty_salon",
+    barbearia: "barbershop",
+    farmacia: "pharmacy",
+    educacao: "education",
+    escola: "education",
+    locacao: "rental",
+    aluguel: "rental",
+    atacado: "wholesale",
+    pet: "vet_petshop",
+    veterinaria: "vet_petshop",
+    assistencia: "tech_repair",
+    associacao: "organizations",
+    entidade: "organizations",
+    ong: "organizations",
+    gastronomia: "gastronomy",
+    gastronomy: "gastronomy",
+    tourism: "tourism",
+    retail: "retail",
+    grocery: "market_perishables",
+    market_perishables: "market_perishables",
+    supermarket: "supermarket",
+    pharmacy: "pharmacy",
+    services: "services",
+    real_estate: "real_estate",
+    automotive: "automotive",
+    vehicles: "vehicles",
+    events: "events",
+    legal: "legal",
+    law_firm: "law_firm",
+    accounting: "accounting",
+    jobs: "jobs",
+    news: "news",
+    healthcare: "healthcare",
+    dental: "dental",
+    psychology: "psychology",
+    aesthetics_clinic: "aesthetics_clinic",
+    beauty_salon: "beauty_salon",
+    barbershop: "barbershop",
+    education: "education",
+    rental: "rental",
+    wholesale: "wholesale",
+    creator: "creator",
+    vet_petshop: "vet_petshop",
+    tech_repair: "tech_repair",
+    organizations: "organizations",
+    generic: "generic",
   };
-  const key = ID_MAP[nicheId] ?? nicheId;
+  const key = ID_MAP[nicheId.toLowerCase().trim()] ?? nicheId.toLowerCase().trim();
   return NICHE_SEMANTICS_REGISTRY[key] ?? null;
 }
 

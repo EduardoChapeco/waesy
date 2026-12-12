@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { WzCardMockup } from "@/components/wz/WzCardMockup";
 import { formatWz, wzToBrlCentsReference } from "@/lib/wz-quote-engine";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface GiftCardHeroBlockProps {
   title?: string;
@@ -34,6 +36,11 @@ export function GiftCardHeroBlock({
   featuredAmountWz = 500000,
   designId = "classic_gold",
 }: GiftCardHeroBlockProps) {
+  const brandScope = useBrandedAppScope();
+  const safeCtaHref = brandScope.isBrandedApp
+    ? sanitizeBrandedAppHref(ctaLink, { storeSlug: brandScope.storeSlug })
+    : ctaLink;
+
   return (
     <section className="relative w-full py-12 md:py-16 px-4 sm:px-6 lg:px-8 bg-card border-y border-border/40 overflow-hidden">
       <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
@@ -53,17 +60,53 @@ export function GiftCardHeroBlock({
           </p>
 
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center md:justify-start gap-3">
-            <Button asChild className="rounded-xl h-11 min-h-11 px-6 font-bold text-sm bg-primary text-primary-foreground">
-              <Link to={ctaLink as any}>
-                <span>{ctaText}</span>
-                <ArrowRight className="size-4 ml-2" />
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="rounded-xl h-11 min-h-11 px-5 text-sm font-semibold">
-              <Link to="/conta/gift-cards">
-                <span>Resgatar Código</span>
-              </Link>
-            </Button>
+            {brandScope.isBrandedApp ? (
+              <>
+                {safeCtaHref ? (
+                  <Button asChild className="rounded-xl h-11 min-h-11 px-6 font-bold text-sm bg-primary text-primary-foreground">
+                    <a href={safeCtaHref}>
+                      <span>{ctaText}</span>
+                      <ArrowRight className="size-4 ml-2" />
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      brandScope.onOpenPortalModule?.("coupons") ?? brandScope.onOpenDirectChat?.()
+                    }
+                    className="rounded-xl h-11 min-h-11 px-6 font-bold text-sm bg-primary text-primary-foreground cursor-pointer"
+                  >
+                    <span>{ctaText}</span>
+                    <ArrowRight className="size-4 ml-2" />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    brandScope.onOpenPortalModule?.("coupons") ?? brandScope.onOpenDirectChat?.()
+                  }
+                  className="rounded-xl h-11 min-h-11 px-5 text-sm font-semibold cursor-pointer"
+                >
+                  <span>Resgatar Código</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button asChild className="rounded-xl h-11 min-h-11 px-6 font-bold text-sm bg-primary text-primary-foreground">
+                  <Link to={ctaLink as any}>
+                    <span>{ctaText}</span>
+                    <ArrowRight className="size-4 ml-2" />
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="rounded-xl h-11 min-h-11 px-5 text-sm font-semibold">
+                  <Link to="/conta/gift-cards">
+                    <span>Resgatar Código</span>
+                  </Link>
+                </Button>
+              </>
+            )}
           </div>
 
           <div className="flex items-center justify-center md:justify-start gap-4 pt-3 text-xs text-muted-foreground">
@@ -112,6 +155,7 @@ export function GiftCardShowcaseBlock({
     { id: "c3", name: "Vale Aniversário", amountWz: 1000000, designId: "aniversario" },
   ],
 }: GiftCardShowcaseBlockProps) {
+  const brandScope = useBrandedAppScope();
   return (
     <section className="w-full py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -156,11 +200,23 @@ export function GiftCardShowcaseBlock({
                   </p>
                 </div>
 
-                <Button asChild className="w-full rounded-xl h-11 min-h-11 font-bold text-xs bg-foreground text-background hover:bg-foreground/90">
-                  <Link to="/gift-cards" search={{ amount: card.amountWz, design: card.designId } as any}>
+                {brandScope.isBrandedApp ? (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      brandScope.onOpenPortalModule?.("coupons") ?? brandScope.onOpenDirectChat?.()
+                    }
+                    className="w-full rounded-xl h-11 min-h-11 font-bold text-xs bg-foreground text-background hover:bg-foreground/90 cursor-pointer"
+                  >
                     Presentear Agora
-                  </Link>
-                </Button>
+                  </Button>
+                ) : (
+                  <Button asChild className="w-full rounded-xl h-11 min-h-11 font-bold text-xs bg-foreground text-background hover:bg-foreground/90">
+                    <Link to="/gift-cards" search={{ amount: card.amountWz, design: card.designId } as any}>
+                      Presentear Agora
+                    </Link>
+                  </Button>
+                )}
               </div>
             );
           })}

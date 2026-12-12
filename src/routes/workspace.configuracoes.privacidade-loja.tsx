@@ -73,10 +73,10 @@ function StorePrivacySettingsPage() {
             onlyCatalogMode,
           },
         });
-        toast.success("ConfiguraÃ§Ãµes de privacidade e marketplace salvas com sucesso!");
+        toast.success("Configurações de privacidade salvas.");
         refetch();
       } catch (err: any) {
-        toast.error(err.message || "Erro ao salvar configuraÃ§Ãµes.");
+        toast.error(err.message || "Erro ao salvar configurações.");
       }
     });
   };
@@ -92,80 +92,70 @@ function StorePrivacySettingsPage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+      <header className="space-y-1 border-b border-border/60 pb-4">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Link to="/workspace/configuracoes" className="hover:text-foreground">
-            ConfiguraÃ§Ãµes
+            Configurações
           </Link>
           <span>/</span>
-          <span className="text-foreground">Privacidade e Canais</span>
+          <span className="text-foreground">Privacidade</span>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
           Privacidade da Loja
         </h1>
-        <p className="text-xs text-muted-foreground">
-          Controle quem pode visualizar sua empresa, configure proteÃ§Ã£o por senha e escolha se quer vender no marketplace ou apenas na vitrine direta.
-        </p>
-      </div>
+      </header>
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* â”€â”€ 1. VISIBILIDADE NO DIRETÃ“RIO & BUSCA PÃšBLICA â”€â”€ */}
-        <div className="rounded-lg border border-border/60 bg-card p-5 sm:p-6 space-y-4">
+        <section className="rounded-lg border border-border/60 bg-card p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1">
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <EyeSlash size={18} weight="bold" className="text-primary" />
-                <span>Ocultar Loja do DiretÃ³rio e de Guias PÃºblicos</span>
+                <span>Ocultar do Diretório Público</span>
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed max-w-xl">
-                Quando ativado, sua loja NÃƒO aparecerÃ¡ na pÃ¡gina do DiretÃ³rio (/diretorio), na busca geral e serÃ¡ bloqueada contra indexaÃ§Ã£o de motores de busca (Google). O acesso sÃ³ serÃ¡ possÃ­vel via link direto.
+                Bloqueia a exibição na busca geral e no diretório, mantendo acesso apenas por link direto.
               </p>
             </div>
             <Switch checked={isHidden} onCheckedChange={setIsHidden} />
           </div>
-        </div>
+        </section>
 
-        {/* â”€â”€ 2. MODO DE ACESSO (PÃšBLICO VS SENHA VS MEMBROS) â”€â”€ */}
-        <div className="rounded-lg border border-border/60 bg-card p-5 sm:p-6 space-y-5">
-          <div className="space-y-1">
-            <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <LockKey size={18} weight="bold" className="text-primary" />
-              <span>Controle de Acesso ao CatÃ¡logo e PreÃ§os</span>
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Defina quem tem permissÃ£o para visualizar seus produtos, cardÃ¡pio e preÃ§os.
-            </p>
-          </div>
+        <section className="rounded-lg border border-border/60 bg-card p-5 sm:p-6 space-y-5">
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <LockKey size={18} weight="bold" className="text-primary" />
+            <span>Acesso ao Catálogo</span>
+          </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               {
                 id: "public",
-                label: "Livre / PÃºblico",
+                label: "Público",
                 desc: "Qualquer visitante com o link pode ver os itens.",
                 icon: Eye,
               },
               {
                 id: "password_protected",
-                label: "Protegida por Senha",
-                desc: "Exige que o cliente digite uma senha prÃ©via.",
+                label: "Com Senha",
+                desc: "Exige senha prévia para abrir o catálogo.",
                 icon: LockKey,
               },
               {
                 id: "members_only",
                 label: "Apenas Membros",
-                desc: "Apenas clientes com conta cadastrada e aprovada.",
+                desc: "Somente clientes com conta aprovada.",
                 icon: ShieldCheck,
               },
-            // empty-state: opçoes de acesso estaticas
+            // empty-state: opcoes de acesso estaticas
             ].map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setAccessType(opt.id as any)}
-                className={`p-4 rounded-lg border text-left transition-colors duration-200 cursor-pointer flex flex-col justify-between space-y-2 ${
+                className={`p-4 rounded-lg border text-left transition-colors duration-200 cursor-pointer flex flex-col justify-between space-y-2 min-h-11 ${
                   accessType === opt.id
-                    ? "border-primary bg-primary/10 shadow-xs ring-1 ring-primary/20"
+                    ? "border-primary bg-primary/10 ring-1 ring-primary/20"
                     : "border-border/60 bg-muted/20 hover:border-foreground/20"
                 } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
               >
@@ -178,50 +168,48 @@ function StorePrivacySettingsPage() {
                   {accessType === opt.id && <Check size={16} weight="bold" className="text-primary" />}
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-foreground">{opt.label}</h3>
+                  <h3 className="text-xs font-semibold text-foreground">{opt.label}</h3>
                   <p className="text-xs text-muted-foreground leading-tight mt-1">{opt.desc}</p>
                 </div>
               </button>
             ))}
           </div>
 
-          {/* Campo de Senha se Protegida por Senha */}
           {accessType === "password_protected" && (
             <div className="p-4 rounded-lg bg-muted/40 border border-border/60 space-y-2 pt-3">
               <Label htmlFor="storePass" className="text-xs font-semibold">
                 {settings?.hasPasswordConfigured
-                  ? "Alterar Senha de Acesso da Loja (Deixe em branco para manter a atual)"
-                  : "Definir Senha de Acesso"}
+                  ? "Alterar Senha de Acesso"
+                  : "Senha de Acesso"}
               </Label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <Input
                   id="storePass"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Ex: VIP2026"
-                  className="h-10 rounded-lg text-xs max-w-xs font-mono"
+                  placeholder="Deixe em branco para manter a atual"
+                  className="h-11 min-h-11 rounded-lg text-xs max-w-xs font-mono"
                 />
                 {settings?.hasPasswordConfigured && (
-                  <Badge variant="outline" className="text-xs font-mono text-emerald-600 border-emerald-500/30">
-                    Senha Ativa Configurada
+                  <Badge variant="outline" className="text-xs font-mono text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
+                    Senha ativa
                   </Badge>
                 )}
               </div>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* â”€â”€ 3. CANAL DE VENDAS & COMISSÃƒO DO MARKETPLACE â”€â”€ */}
-        <div className="rounded-lg border border-border/60 bg-card p-5 sm:p-6 space-y-4">
+        <section className="rounded-lg border border-border/60 bg-card p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1">
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <CurrencyCircleDollar size={18} weight="bold" className="text-primary" />
-                <span>DivulgaÃ§Ã£o no Marketplace Unificado Waesy</span>
+                <span>Divulgação no Marketplace</span>
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed max-w-xl">
-                A comissÃ£o de intermediaÃ§Ã£o sÃ³ Ã© aplicada nas vendas originadas atravÃ©s do Marketplace pÃºblico. Desative se deseja operar exclusivamente atravÃ©s de vendas orgÃ¢nicas diretas (0% de taxa de marketplace).
+                A taxa de intermediação aplica-se apenas a vendas originadas pelo Marketplace público.
               </p>
             </div>
             <Switch
@@ -230,11 +218,11 @@ function StorePrivacySettingsPage() {
             />
           </div>
 
-          <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-4">
+          <div className="pt-3 border-t border-border/40 flex items-center justify-between gap-4">
             <div className="space-y-1">
-              <span className="text-xs font-bold text-foreground">Modo CatÃ¡logo Somente</span>
+              <span className="text-xs font-semibold text-foreground">Modo Catálogo</span>
               <p className="text-xs text-muted-foreground">
-                Exibe produtos como portfÃ³lio sem botÃ£o de checkout online, direcionando o cliente para orÃ§amento no WhatsApp.
+                Exibe itens como portfólio sem checkout online, direcionando para WhatsApp.
               </p>
             </div>
             <Switch
@@ -242,15 +230,15 @@ function StorePrivacySettingsPage() {
               onCheckedChange={setOnlyCatalogMode}
             />
           </div>
-        </div>
+        </section>
 
         <div className="flex justify-end gap-3 pt-2">
           <Button
             type="submit"
             disabled={isPending}
-            className="rounded-lg h-11 px-6 font-bold text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer"
+            className="rounded-lg h-11 min-h-11 px-6 font-semibold text-xs bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {isPending ? "Salvando AlteraÃ§Ãµes..." : "Salvar ConfiguraÃ§Ãµes"}
+            {isPending ? "Salvando..." : "Salvar"}
           </Button>
         </div>
       </form>

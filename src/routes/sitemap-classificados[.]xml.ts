@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getServerClient } from "@/lib/supabase";
+import { fetchClassifiedsSitemapRows } from "@/services/sitemap-data.server";
 import type {} from "@tanstack/react-start";
 
 const BASE_URL = "https://waesy.com.br";
@@ -9,21 +9,10 @@ export const Route = createFileRoute("/sitemap-classificados.xml")({
     handlers: {
       GET: async ({ request }: { request: Request }) => {
         try {
-          const db = getServerClient();
           const url = new URL(request.url);
           const siteOrigin = url.origin && !url.origin.includes("localhost") ? url.origin : BASE_URL;
 
-          const { data: classifieds, error } = await db
-            .from("classifieds")
-            .select("id, updated_at")
-            .eq("status", "active")
-            .order("updated_at", { ascending: false })
-            .limit(50000);
-
-          if (error) {
-            console.error("[sitemap-classificados.xml] error:", error);
-            return new Response("Error generating sitemap", { status: 500 });
-          }
+          const classifieds = await fetchClassifiedsSitemapRows();
 
           let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
           xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;

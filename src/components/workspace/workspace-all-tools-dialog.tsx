@@ -4,14 +4,16 @@ import { toast } from "sonner";
 import { CampaignDraftCard } from "@/components/adtech/campaign-draft-card";
 import { orchestrateCampaignIntent } from "@/services/mcp-orchestrator.functions";
 import type { DynamicRenderableBlock } from "@/types/ad-tech-mcp";
-import { Search, Briefcase, X, Package, Tags, Boxes, ClipboardList, ShoppingBag, Store, Truck, Users, Sliders, Calendar, MessageSquare, Flame, Newspaper, DollarSign, Wallet, Ticket, BarChart3, Building2, ExternalLink, ShieldCheck, Zap, ArrowRight, Settings, HelpCircle, FileSpreadsheet, Globe, Coins, Scale, Receipt, Eye, Megaphone, Share2, Star, Bell, Plane, Bus, FileText, ChefHat, Armchair, UtensilsCrossed, CreditCard, Percent, Layers, Award, Target, CheckCircle2, Mic, MicOff, Send, Loader2, Heart, Trophy, Clock, Gift, RefreshCcw, AlertTriangle, ShoppingCart, Link2, Wrench, Sparkles } from "lucide-react";
+import { Search, Briefcase, X, Package, Tags, Boxes, ClipboardList, ShoppingBag, Store, Truck, Users, Sliders, Calendar, MessageSquare, Mail, Flame, Newspaper, DollarSign, Wallet, Ticket, BarChart3, Building2, ExternalLink, ShieldCheck, Zap, ArrowRight, Settings, HelpCircle, FileSpreadsheet, Globe, Coins, Scale, Receipt, Eye, Megaphone, Share2, Star, Bell, Plane, Bus, FileText, FileSignature, Lock, ChefHat, Armchair, UtensilsCrossed, CreditCard, Percent, Layers, Award, Target, CheckCircle2, Mic, MicOff, Send, Loader2, Heart, Trophy, Clock, Gift, RefreshCcw, AlertTriangle, ShoppingCart, Link2, Wrench, Smartphone } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { resolveWorkspaceNavigation } from "@/lib/workspace-navigation";
 
 interface WorkspaceAllToolsDialogProps {
  open: boolean;
@@ -19,168 +21,117 @@ interface WorkspaceAllToolsDialogProps {
  activeStore?: any;
 }
 
-function getFrequentToolsForNiche(semantics: any) {
-  if (semantics.nicheId === "tourism") {
+function getFrequentToolsForNiche(semantics: any, unifiedNicheId: string) {
+  if (semantics.nicheId === "tourism" || unifiedNicheId === "tourism") {
     return [
-      {
-        title: semantics.catalogTitle || "Roteiros",
-        path: "/workspace/catalogo/produtos",
-        icon: Package,
-        badge: "Roteiros",
-      },
-      {
-        title: "Central de Cotações",
-        path: "/workspace/turismo/cotacoes",
-        icon: Plane,
-        badge: "Leads",
-      },
-      {
-        title: "Lâminas Studio",
-        path: "/workspace/turismo/propostas",
-        icon: FileSpreadsheet,
-        badge: "Studio",
-      },
-      {
-        title: "Passageiros",
-        path: "/workspace/clientes",
-        icon: Users,
-        badge: "CRM",
-      },
-      {
-        title: "Financeiro",
-        path: "/workspace/financeiro/caixa",
-        icon: DollarSign,
-        badge: "Caixa",
-      },
-      {
-        title: "Configurações",
-        path: "/workspace/configuracoes",
-        icon: Settings,
-        badge: "Ajustes",
-      },
+      { title: semantics.catalogTitle || "Roteiros", path: "/workspace/catalogo/produtos", icon: Package, badge: "Roteiros" },
+      { title: "Central de Cotações", path: "/workspace/turismo/cotacoes", icon: Plane, badge: "Leads" },
+      { title: "Lâminas Studio", path: "/workspace/turismo/propostas", icon: FileSpreadsheet, badge: "Studio" },
+      { title: "Passageiros", path: "/workspace/clientes", icon: Users, badge: "CRM" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+      { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
+    ];
+  }
+
+  if (["beauty_salon", "barbershop", "aesthetics_clinic"].includes(unifiedNicheId)) {
+    const proLabel = unifiedNicheId === "barbershop" ? "Barbeiros" : unifiedNicheId === "aesthetics_clinic" ? "Especialistas" : "Profissionais";
+    return [
+      { title: "Agenda Diária", path: "/workspace/agenda", icon: Calendar, badge: "Agenda" },
+      { title: proLabel, path: "/workspace/agenda/recursos", icon: Users, badge: "Escalas" },
+      { title: "Serviços", path: "/workspace/agenda/servicos", icon: Layers, badge: "Catálogo" },
+      { title: "Caixa PDV", path: "/workspace/pdv", icon: Store, badge: "Balcão" },
+      { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "CRM" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+    ];
+  }
+
+  if (["healthcare", "dental", "psychology", "vet_petshop"].includes(unifiedNicheId)) {
+    return [
+      { title: "Agenda de Consultas", path: "/workspace/agenda", icon: Calendar, badge: "Agenda" },
+      { title: "Especialistas", path: "/workspace/agenda/recursos", icon: Users, badge: "Escalas" },
+      { title: "Procedimentos", path: "/workspace/agenda/servicos", icon: Layers, badge: "Catálogo" },
+      { title: unifiedNicheId === "vet_petshop" ? "Tutores & Pets" : "Pacientes", path: "/workspace/clientes", icon: Users, badge: "Prontuário" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+      { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
+    ];
+  }
+
+  if (["automotive", "tech_repair"].includes(unifiedNicheId) || semantics.nicheId === "tech_repair") {
+    return [
+      { title: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench, badge: "OS" },
+      { title: "Peças & Insumos", path: "/workspace/catalogo/produtos", icon: Package, badge: "Estoque" },
+      { title: "Orçamentos", path: "/workspace/orcamentos", icon: FileSpreadsheet, badge: "Propostas" },
+      { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "CRM" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+      { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
+    ];
+  }
+
+  if (["real_estate", "vehicles"].includes(unifiedNicheId) || ["real_estate", "vehicles"].includes(semantics.nicheId)) {
+    const isVehicle = unifiedNicheId === "vehicles" || semantics.nicheId === "vehicles";
+    return [
+      { title: isVehicle ? "Veículos" : "Imóveis", path: "/workspace/catalogo/produtos", icon: Building2, badge: "Carteira" },
+      { title: "Funil CRM", path: "/workspace/crm", icon: Target, badge: "Leads" },
+      { title: "Propostas", path: "/workspace/orcamentos", icon: FileSpreadsheet, badge: "Vendas" },
+      { title: "Vistorias", path: "/workspace/imoveis/manutencoes", icon: Wrench, badge: "Campo" },
+      { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "Interessados" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+    ];
+  }
+
+  if (["law_firm", "accounting"].includes(unifiedNicheId) || semantics.nicheId === "legal") {
+    const isLaw = unifiedNicheId === "law_firm" || semantics.nicheId === "legal";
+    return [
+      { title: isLaw ? "Processos" : "Painel Contábil", path: isLaw ? "/workspace/advocacia" : "/workspace/contador", icon: Scale, badge: "Operação" },
+      { title: isLaw ? "Audiências & Prazos" : "Solicitações", path: isLaw ? "/workspace/agenda" : "/workspace/ordens-servico", icon: Calendar, badge: "Prazos" },
+      { title: "Honorários", path: "/workspace/orcamentos", icon: FileSpreadsheet, badge: "Propostas" },
+      { title: "Contratos", path: "/workspace/contratos", icon: FileSignature, badge: "Docs" },
+      { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "Carteira" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+    ];
+  }
+
+  if (unifiedNicheId === "events" || semantics.nicheId === "events") {
+    return [
+      { title: "Eventos", path: "/workspace/eventos", icon: Ticket, badge: "Operação" },
+      { title: "Lotes & Ingressos", path: "/workspace/pacotes", icon: Ticket, badge: "Vendas" },
+      { title: "Programação", path: "/workspace/agenda/servicos", icon: Calendar, badge: "Grade" },
+      { title: "Patrocinadores", path: "/workspace/marketing/patrocinadores", icon: Award, badge: "B2B" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+      { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
     ];
   }
 
   if (semantics.nicheId === "services") {
     return [
-      {
-        title: semantics.catalogTitle || "Serviços",
-        path: "/workspace/agenda/servicos",
-        icon: Layers,
-        badge: "Serviços",
-      },
-      {
-        title: "Agendamentos",
-        path: "/workspace/agenda",
-        icon: Calendar,
-        badge: "Agenda",
-      },
-      {
-        title: "Orçamentos",
-        path: "/workspace/orcamentos",
-        icon: FileSpreadsheet,
-        badge: "Propostas",
-      },
-      {
-        title: "Clientes",
-        path: "/workspace/clientes",
-        icon: Users,
-        badge: "Contatos",
-      },
-      {
-        title: "Financeiro",
-        path: "/workspace/financeiro/caixa",
-        icon: DollarSign,
-        badge: "Caixa",
-      },
-      {
-        title: "Configurações",
-        path: "/workspace/configuracoes",
-        icon: Settings,
-        badge: "Ajustes",
-      },
+      { title: semantics.catalogTitle || "Serviços", path: "/workspace/agenda/servicos", icon: Layers, badge: "Serviços" },
+      { title: "Agendamentos", path: "/workspace/agenda", icon: Calendar, badge: "Agenda" },
+      { title: "Orçamentos", path: "/workspace/orcamentos", icon: FileSpreadsheet, badge: "Propostas" },
+      { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "Contatos" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+      { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
     ];
   }
 
   if (semantics.nicheId === "gastronomy") {
     return [
-      {
-        title: "Cardápio",
-        path: "/workspace/catalogo/produtos",
-        icon: Package,
-        badge: "Menu",
-      },
-      {
-        title: "Gestor de Pedidos",
-        path: "/workspace/pedidos/gestor",
-        icon: ClipboardList,
-        badge: "Cozinha",
-      },
-      {
-        title: "Comandas",
-        path: "/workspace/pdv/comandas",
-        icon: UtensilsCrossed,
-        badge: "Mesas",
-      },
-      {
-        title: "Frente de Caixa",
-        path: "/workspace/pdv",
-        icon: Store,
-        badge: "Balcão",
-      },
-      {
-        title: "Financeiro",
-        path: "/workspace/financeiro/caixa",
-        icon: DollarSign,
-        badge: "Caixa",
-      },
-      {
-        title: "Configurações",
-        path: "/workspace/configuracoes",
-        icon: Settings,
-        badge: "Ajustes",
-      },
+      { title: "Cardápio", path: "/workspace/catalogo/produtos", icon: Package, badge: "Menu" },
+      { title: "Gestor de Pedidos", path: "/workspace/pedidos", icon: ClipboardList, badge: "Cozinha" },
+      { title: "Comandas", path: "/workspace/pdv/comandas", icon: UtensilsCrossed, badge: "Mesas" },
+      { title: "Frente de Caixa", path: "/workspace/pdv", icon: Store, badge: "Balcão" },
+      { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+      { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
     ];
   }
 
   // Padrão: Varejo / Comércio Geral
   return [
-    {
-      title: semantics.catalogTitle || "Produtos",
-      path: "/workspace/catalogo/produtos",
-      icon: Package,
-      badge: "Catálogo",
-    },
-    {
-      title: "Histórico de Vendas",
-      path: "/workspace/pedidos",
-      icon: ShoppingBag,
-      badge: "Vendas",
-    },
-    {
-      title: "Frente de Caixa",
-      path: "/workspace/pdv",
-      icon: Store,
-      badge: "Balcão",
-    },
-    {
-      title: "Clientes",
-      path: "/workspace/clientes",
-      icon: Users,
-      badge: "Contatos",
-    },
-    {
-      title: "Financeiro",
-      path: "/workspace/financeiro/caixa",
-      icon: DollarSign,
-      badge: "Caixa",
-    },
-    {
-      title: "Configurações",
-      path: "/workspace/configuracoes",
-      icon: Settings,
-      badge: "Ajustes",
-    },
+    { title: semantics.catalogTitle || "Produtos", path: "/workspace/catalogo/produtos", icon: Package, badge: "Catálogo" },
+    { title: "Histórico de Vendas", path: "/workspace/pedidos", icon: ShoppingBag, badge: "Vendas" },
+    { title: "Frente de Caixa", path: "/workspace/pdv", icon: Store, badge: "Balcão" },
+    { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "Contatos" },
+    { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
+    { title: "Configurações", path: "/workspace/configuracoes", icon: Settings, badge: "Ajustes" },
   ];
 }
 
@@ -202,211 +153,250 @@ interface SectorGroup {
 const SECTOR_TOOL_GROUPS: SectorGroup[] = [
   {
     id: "commerce",
-    title: "Comércio & Varejo",
-    description: "Gestão de produtos, cardápio, estoque, PDV e despacho de pedidos",
+    title: "Comércio",
+    description: "Catálogo, cardápio, estoque, PDV e expedição",
     tools: [
       { title: "Produtos", path: "/workspace/catalogo/produtos", icon: Package },
-      { title: "Tipos de Produtos", path: "/workspace/catalogo/tipos", icon: Layers },
+      { title: "Tipos", path: "/workspace/catalogo/tipos", icon: Layers },
       { title: "Categorias", path: "/workspace/catalogo/categorias", icon: Tags },
-      { title: "Adicionais e Variações", path: "/workspace/catalogo/atributos", icon: Boxes },
+      { title: "Variações", path: "/workspace/catalogo/atributos", icon: Boxes },
       { title: "Coleções", path: "/workspace/catalogo/colecoes", icon: Sliders },
-      { title: "Tabelas de Preço", path: "/workspace/catalogo/tabelas", icon: Sliders },
-      { title: "Pacotes de Serviços", path: "/workspace/pacotes", icon: Boxes },
-      { title: "Gestor de Pedidos", path: "/workspace/pedidos/gestor", icon: ClipboardList },
-      { title: "Histórico de Vendas", path: "/workspace/pedidos", icon: ShoppingBag },
-      { title: "Expedição e Romaneio", path: "/workspace/pedidos/expedicao", icon: Truck },
-      { title: "Gestão de Entregadores", path: "/workspace/pedidos/entregadores", icon: Truck },
-      { title: "Frente de Caixa", path: "/workspace/pdv", icon: Store },
-      { title: "Mesas e Comandas", path: "/workspace/pdv/comandas", icon: UtensilsCrossed },
-      { title: "Cozinha KDS", path: "/workspace/pdv/cozinha", icon: ChefHat },
-      { title: "Reservas de Mesas", path: "/workspace/reservas", icon: Armchair },
+      { title: "Tabelas", path: "/workspace/catalogo/tabelas", icon: Sliders },
+      { title: "Pacotes", path: "/workspace/pacotes", icon: Boxes },
+      { title: "Vendas e Pedidos", path: "/workspace/pedidos", icon: ShoppingBag },
+      { title: "Separação e Envio", path: "/workspace/pedidos/expedicao", icon: Truck },
+      { title: "Entregadores", path: "/workspace/pedidos/entregadores", icon: Truck },
+      { title: "PDV", path: "/workspace/pdv", icon: Store },
+      { title: "Comandas e Reservas", path: "/workspace/pdv/comandas", icon: UtensilsCrossed },
+      { title: "Cozinha", path: "/workspace/pdv/cozinha", icon: ChefHat },
+      { title: "Tempo de Preparo", path: "/workspace/pedidos/tempo-preparo", icon: Clock },
       { title: "Estoque", path: "/workspace/estoque", icon: Boxes },
-      { title: "Movimentos de Estoque", path: "/workspace/estoque/movimentos", icon: Boxes },
-      { title: "Alertas de Reposição", path: "/workspace/estoque/alertas", icon: Flame },
-      { title: "Trocas e Devoluções", path: "/workspace/pedidos/trocas", icon: Receipt },
-      { title: "Manutenções de Imóveis", path: "/workspace/imoveis/manutencoes", icon: Wrench },
+      { title: "Movimentos", path: "/workspace/estoque/movimentos", icon: Boxes },
+      { title: "Reposição", path: "/workspace/estoque/alertas", icon: Flame },
+      { title: "Devoluções", path: "/workspace/pedidos/trocas", icon: Receipt },
+      { title: "Manutenções", path: "/workspace/imoveis/manutencoes", icon: Wrench },
       { title: "Tabelas de Frete", path: "/workspace/logistica/tabelas", icon: Truck },
       { title: "Faturas de Frete", path: "/workspace/logistica/faturas", icon: Receipt },
-      { title: "Pontos PUDO e Coleta", path: "/workspace/logistica/pudo", icon: Building2 },
-      { title: "Frota de Entregas", path: "/workspace/pedidos/frota", icon: Truck },
-      { title: "Atacado & Portal B2B", path: "/workspace/b2b", icon: Briefcase },
-      { title: "Integração Marketplaces", path: "/workspace/integracoes/marketplaces", icon: Globe },
-      { title: "Receitas Gastronômicas", path: "/workspace/conteudo/receitas", icon: ChefHat },
+      { title: "Pontos de Coleta", path: "/workspace/logistica/pudo", icon: Building2 },
+      { title: "Despacho Local", path: "/workspace/pedidos/frota", icon: Truck },
+      { title: "Atacado", path: "/workspace/b2b", icon: Briefcase },
+      { title: "Canais", path: "/workspace/integracoes/marketplaces", icon: Globe },
+      { title: "Receitas", path: "/workspace/conteudo/receitas", icon: ChefHat },
     ],
   },
   {
     id: "engagement",
-    title: "Atendimento & Governança",
-    description: "Atendimento multicanal, base de contatos, CRM, contratos digitais e jurídico",
+    title: "Atendimento & CRM",
+    description: "Conversas, WhatsApp, clientes, agenda e orçamentos",
     tools: [
-      { title: "Central de Chat", path: "/workspace/atendimento", icon: MessageSquare },
-      { title: "Automações de WhatsApp", path: "/workspace/whatsapp/automacoes", icon: Zap },
+      { title: "Painel", path: "/workspace/atendimento", icon: BarChart3 },
+      { title: "Chat", path: "/workspace/atendimento/chat", icon: MessageSquare },
+      { title: "E-mail", path: "/workspace/atendimento/email", icon: Mail },
+      { title: "WhatsApp", path: "/workspace/atendimento/whatsapp", icon: Smartphone },
+      { title: "Filas", path: "/workspace/atendimento/filas", icon: Layers },
+      { title: "Atendentes", path: "/workspace/atendimento/atendentes", icon: Users },
+      { title: "Grupos", path: "/workspace/atendimento/grupos", icon: Users },
+      { title: "Horários", path: "/workspace/atendimento/horarios", icon: Clock },
+      { title: "Respostas", path: "/workspace/whatsapp/automacoes", icon: Zap },
       { title: "Notificações", path: "/workspace/notificacoes", icon: Bell },
       { title: "Clientes", path: "/workspace/clientes", icon: Users },
-      { title: "CRM Comercial", path: "/workspace/crm", icon: Target },
-      { title: "Funil Comercial", path: "/workspace/comercial", icon: Target },
-      { title: "Captação de Contas", path: "/workspace/captacao", icon: Briefcase },
-      { title: "Acordos NDA", path: "/workspace/captacao/ndas", icon: FileText },
+      { title: "Contatos", path: "/workspace/crm", icon: Target },
+      { title: "Funil", path: "/workspace/comercial", icon: Target },
       { title: "Avaliações", path: "/workspace/avaliacoes", icon: Star },
-      { title: "Depoimentos do Site", path: "/workspace/cms/avaliacoes", icon: Star },
+      { title: "Depoimentos", path: "/workspace/cms/avaliacoes", icon: Star },
       { title: "Agenda", path: "/workspace/agenda", icon: Calendar },
-      { title: "Recursos e Salas", path: "/workspace/agenda/recursos", icon: Calendar },
+      { title: "Serviços Agenda", path: "/workspace/agenda/servicos", icon: Wrench },
+      { title: "Salas", path: "/workspace/agenda/recursos", icon: Calendar },
       { title: "Orçamentos", path: "/workspace/orcamentos", icon: FileSpreadsheet },
-      { title: "Contratos Digitais", path: "/workspace/contratos", icon: Scale },
-      { title: "Processos JUS", path: "/workspace/advocacia", icon: Scale },
-      { title: "Licitações Públicas", path: "/workspace/licitacoes", icon: Scale },
-      { title: "Auditoria de Qualidade", path: "/workspace/qualidade", icon: ShieldCheck },
-      { title: "Moderação", path: "/workspace/moderacao", icon: ShieldCheck },
-      { title: "Validação KYC", path: "/workspace/moderacao/kyc", icon: ShieldCheck },
-      { title: "Doações e Causas", path: "/workspace/doacoes", icon: Heart },
-      { title: "Associação & Entidades", path: "/workspace/associacao", icon: Users },
+      { title: "Ordens", path: "/workspace/ordens-servico", icon: Wrench },
+      { title: "Doações", path: "/workspace/doacoes", icon: Heart },
+      { title: "Associação", path: "/workspace/associacao", icon: Users },
+    ],
+  },
+  {
+    id: "contracts",
+    title: "Contratos & Jurídico",
+    description: "Contratos digitais, minutas, NDAs, licitações e processos",
+    tools: [
+      { title: "Contratos Digitais", path: "/workspace/contratos", icon: FileSignature },
+      { title: "Novo Contrato", path: "/workspace/contratos/novo", icon: FileText },
+      { title: "NDAs e Sigilo", path: "/workspace/captacao/ndas", icon: Lock },
+      { title: "Contratos de Viagem", path: "/workspace/turismo/contratos", icon: FileSignature },
+      { title: "Captação", path: "/workspace/captacao", icon: Briefcase },
+      { title: "Processos", path: "/workspace/advocacia", icon: Scale },
+      { title: "Licitações", path: "/workspace/licitacoes", icon: Scale },
+    ],
+  },
+  {
+    id: "strategy",
+    title: "Estratégia & Planejamento",
+    description: "Modelo BMC, Matriz SWOT, Canvas Pecados, Briefing IA e Calendário Editorial",
+    tools: [
+      { title: "Modelo BMC", path: "/workspace/marketing/canvas-bmc", icon: Layers },
+      { title: "Canvas Pecados", path: "/workspace/marketing/canvas-pecados", icon: Flame },
+      { title: "Matriz SWOT", path: "/workspace/marketing/swot", icon: Target },
+      { title: "Briefing IA", path: "/workspace/marketing/briefing", icon: FileText },
+      { title: "Calendário Editorial", path: "/workspace/cms/calendario", icon: Calendar },
+    ],
+  },
+  {
+    id: "vitrine",
+    title: "Vitrine, App & Conteúdo",
+    description: "Vitrine, OmniBuilder, Brand Kit, páginas, stories e publicações",
+    tools: [
+      { title: "Vitrine", path: "/workspace/marketing/vitrine", icon: Eye },
+      { title: "Construtor", path: "/workspace/builder", icon: Layers },
+      { title: "Brand Kit", path: "/workspace/marketing/brand-kit", icon: Layers },
+      { title: "Hotpages", path: "/workspace/marketing/hotpages", icon: Globe },
+      { title: "Biolink", path: "/workspace/cms/bio", icon: Link2 },
+      { title: "Páginas", path: "/workspace/cms/paginas", icon: Globe },
+      { title: "Menus", path: "/workspace/cms/navegacao", icon: Sliders },
+      { title: "Vídeos & Stories", path: "/workspace/cms/stories", icon: Globe },
+      { title: "Publicações", path: "/workspace/marketing/publicacoes", icon: Newspaper },
+      { title: "Novo Post", path: "/workspace/mural/novo", icon: Megaphone },
+      { title: "Notícias", path: "/workspace/noticias", icon: Newspaper },
+      { title: "Novo Artigo", path: "/workspace/noticias/novo", icon: Newspaper },
     ],
   },
   {
     id: "marketing",
-    title: "Marketing & Conversão",
-    description: "Campanhas, biolinks, banners, editor de vitrine, programas e fidelidade",
+    title: "Marketing & Campanhas",
+    description: "Anúncios, estúdio criativo, promoções, fidelidade, afiliados e pixels",
     tools: [
-      { title: "Editor da Vitrine", path: "/workspace/marketing/vitrine", icon: Eye },
-      { title: "Brand Kit & Capa 3:1", path: "/workspace/marketing/brand-kit", icon: Layers },
-      { title: "Banners da Loja", path: "/workspace/marketing/banners", icon: Megaphone },
-      { title: "Hotpages e Biolinks", path: "/workspace/marketing/hotpages", icon: Globe },
-      { title: "Biolink da Loja", path: "/workspace/cms/bio", icon: Link2 },
-      { title: "Páginas do Site", path: "/workspace/cms/paginas", icon: Globe },
-      { title: "Menu de Navegação", path: "/workspace/cms/navegacao", icon: Sliders },
-      { title: "Calendário Editorial", path: "/workspace/cms/calendario", icon: Calendar },
-      { title: "Cupons e Promoções", path: "/workspace/marketing/promocoes", icon: Ticket },
-      { title: "Programa de Fidelidade", path: "/workspace/marketing/fidelidade", icon: Award },
-      { title: "Programa de Afiliados", path: "/workspace/marketing/afiliados", icon: Target },
-      { title: "Conciliação de Afiliados", path: "/workspace/afiliados/conciliacao", icon: Coins },
-      { title: "Anúncios e Campanhas", path: "/workspace/marketing/anuncios", icon: Zap },
-      { title: "Briefings de Campanha", path: "/workspace/marketing/briefing", icon: FileText },
-      { title: "Encartes e Folhetos", path: "/workspace/marketing/encartes", icon: Newspaper },
-      { title: "Formulários e Leads", path: "/workspace/marketing/formularios", icon: FileText },
-      { title: "Cartões Presente", path: "/workspace/marketing/gift-cards", icon: Gift },
-      { title: "Concursos e Sorteios", path: "/workspace/marketing/concursos", icon: Trophy },
+      { title: "Campanhas & Anúncios", path: "/workspace/marketing/anuncios", icon: Zap },
+      { title: "Banners", path: "/workspace/marketing/banners", icon: Megaphone },
+      { title: "Estúdio Criativo", path: "/workspace/estudio", icon: Layers },
+      { title: "Studio de Artes", path: "/workspace/marketing/studio", icon: Layers },
+      { title: "Stories de Marketing", path: "/workspace/marketing/stories", icon: Globe },
+      { title: "Encartes", path: "/workspace/marketing/encartes", icon: Newspaper },
+      { title: "Promoções", path: "/workspace/marketing/promocoes", icon: Ticket },
+      { title: "Fidelidade", path: "/workspace/marketing/fidelidade", icon: Award },
+      { title: "Presentes", path: "/workspace/marketing/gift-cards", icon: Gift },
+      { title: "Sorteios", path: "/workspace/marketing/concursos", icon: Trophy },
+      { title: "MatchTime", path: "/workspace/match-time", icon: Flame },
+      { title: "Afiliados", path: "/workspace/marketing/afiliados", icon: Target },
+      { title: "Conciliação", path: "/workspace/afiliados/conciliacao", icon: Coins },
       { title: "Patrocinadores", path: "/workspace/marketing/patrocinadores", icon: Award },
-      { title: "Influenciadores", path: "/workspace/master/influencers", icon: Star },
-      { title: "Pixels e Rastreamento", path: "/workspace/marketing/pixels", icon: Target },
-      { title: "Telemetria de Vendas", path: "/workspace/marketing/telemetria", icon: BarChart3 },
-      { title: "Carrinhos Abandonados", path: "/workspace/marketing/carrinhos", icon: ShoppingCart },
-      { title: "Modelo BMC", path: "/workspace/marketing/canvas-bmc", icon: Layers },
-      { title: "Matriz SWOT", path: "/workspace/marketing/swot", icon: Target },
-      { title: "Canvas de Ofertas", path: "/workspace/marketing/canvas-pecados", icon: Flame },
-      { title: "Estúdio de Criação", path: "/workspace/estudio", icon: Layers },
-      { title: "Studio de Mídia", path: "/workspace/marketing/studio", icon: Layers },
+      { title: "Pixels", path: "/workspace/marketing/pixels", icon: Target },
+      { title: "Telemetria", path: "/workspace/marketing/telemetria", icon: BarChart3 },
+      { title: "Formulários", path: "/workspace/marketing/formularios", icon: FileText },
       { title: "Redes Sociais", path: "/workspace/marketing/social", icon: Share2 },
-      { title: "Stories da Loja", path: "/workspace/marketing/stories", icon: Globe },
-      { title: "Stories e Vídeos", path: "/workspace/cms/stories", icon: Globe },
-      { title: "Publicações da Loja", path: "/workspace/marketing/publicacoes", icon: Newspaper },
-      { title: "Nova Publicação no Mural", path: "/workspace/mural/novo", icon: Megaphone },
-      { title: "Artigos e Notícias", path: "/workspace/noticias", icon: Newspaper },
-      { title: "Novo Artigo Editorial", path: "/workspace/noticias/novo", icon: Newspaper },
+      { title: "Carrinhos", path: "/workspace/marketing/carrinhos", icon: ShoppingCart },
+      { title: "Eventos", path: "/workspace/eventos", icon: Ticket },
     ],
   },
   {
     id: "tourism",
-    title: "Turismo & Viagens",
-    description: "Cotações, estúdio de lâminas, contratos com assinatura digital, excursões e frota",
+    title: "Turismo",
+    description: "Cotações, propostas, roteiros, embarques e frota",
     tools: [
-      { title: "Painel de Turismo", path: "/workspace/turismo", icon: Plane },
-      { title: "Central de Cotações", path: "/workspace/turismo/cotacoes", icon: Plane },
-      { title: "Radar Comercial & Oportunidades", path: "/workspace/turismo/oportunidades", icon: Sparkles },
-      { title: "Lâminas Studio", path: "/workspace/turismo/propostas", icon: FileSpreadsheet },
-      { title: "Pacotes e Roteiros", path: "/workspace/turismo/viagens", icon: Plane },
-      { title: "Embarques & Check-in", path: "/workspace/turismo/embarques", icon: Bus },
-      { title: "Grupos Terrestres", path: "/workspace/turismo/grupos", icon: Bus },
-      { title: "Hotéis e Resorts", path: "/workspace/turismo/hoteis", icon: Building2 },
-      { title: "Destinos Turísticos", path: "/workspace/turismo/destinos", icon: Globe },
-      { title: "Radar Turístico", path: "/workspace/turismo/radar", icon: Target },
-      { title: "Contratos Digitais", path: "/workspace/turismo/contratos", icon: FileText },
+      { title: "Painel", path: "/workspace/turismo", icon: Plane },
+      { title: "Minhas Vendas", path: "/workspace/turismo/minhas-vendas", icon: BarChart3 },
+      { title: "Cotações", path: "/workspace/turismo/cotacoes", icon: Plane },
+      { title: "Oportunidades", path: "/workspace/turismo/oportunidades", icon: Target },
+      { title: "Propostas", path: "/workspace/turismo/propostas", icon: FileSpreadsheet },
+      { title: "Roteiros", path: "/workspace/turismo/viagens", icon: Plane },
+      { title: "Embarques", path: "/workspace/turismo/embarques", icon: Bus },
+      { title: "Excursões", path: "/workspace/turismo/grupos", icon: Bus },
+      { title: "Hospedagem", path: "/workspace/turismo/hoteis", icon: Building2 },
+      { title: "Destinos", path: "/workspace/turismo/destinos", icon: Globe },
+      { title: "Tarifas", path: "/workspace/turismo/radar", icon: Target },
       { title: "Reacomodação", path: "/workspace/turismo/reacomodacao", icon: RefreshCcw },
-      { title: "Incidentes em Viagens", path: "/workspace/turismo/incidentes", icon: AlertTriangle },
-      { title: "Parceiros & Receptivos", path: "/workspace/turismo/fornecedores", icon: Users },
-      { title: "Frota de Veículos", path: "/workspace/turismo/frota", icon: Bus },
-      { title: "Assessoria de Vistos", path: "/workspace/turismo/vistos", icon: Globe },
-      { title: "Emissões Aéreas", path: "/workspace/turismo/aereos", icon: Plane },
-      { title: "Viagens Corporativas", path: "/workspace/turismo/corporativo", icon: Briefcase },
-      { title: "Gestão de Viagens B2B", path: "/workspace/empresa/viagens", icon: Briefcase },
-      { title: "Comissões de Agentes", path: "/workspace/turismo/comissoes", icon: Percent },
-      { title: "Leitor OCR de Passaportes", path: "/workspace/turismo/documentos-ocr", icon: ShieldCheck },
-      { title: "Vouchers Digitais", path: "/workspace/turismo/vouchers", icon: Ticket },
-      { title: "Passeios e Ingressos", path: "/workspace/eventos", icon: Calendar },
+      { title: "Incidentes", path: "/workspace/turismo/incidentes", icon: AlertTriangle },
+      { title: "Fornecedores", path: "/workspace/turismo/fornecedores", icon: Users },
+      { title: "Extensões", path: "/workspace/extensoes", icon: Layers },
+      { title: "Frota", path: "/workspace/turismo/frota", icon: Bus },
+      { title: "Vistos", path: "/workspace/turismo/vistos", icon: Globe },
+      { title: "Aéreos", path: "/workspace/turismo/aereos", icon: Plane },
+      { title: "Corporativo", path: "/workspace/turismo/corporativo", icon: Briefcase },
+      { title: "Empresas", path: "/workspace/empresa/viagens", icon: Briefcase },
+      { title: "Passaportes", path: "/workspace/turismo/documentos-ocr", icon: ShieldCheck },
+      { title: "Vouchers", path: "/workspace/turismo/vouchers", icon: Ticket },
+      { title: "Ingressos", path: "/workspace/eventos", icon: Calendar },
     ],
   },
   {
     id: "analytics",
-    title: "Financeiro & Fiscal",
-    description: "Indicadores de faturamento, fluxo de caixa, turnos, conciliação e fiscal",
+    title: "Financeiro",
+    description: "Faturamento, caixa, turnos, conciliação e fiscal",
     tools: [
-      { title: "Visão Geral", path: "/workspace", icon: BarChart3 },
-      { title: "Painel Financeiro", path: "/workspace/financeiro", icon: DollarSign },
-      { title: "Fluxo de Caixa", path: "/workspace/financeiro/caixa", icon: DollarSign },
-      { title: "Lançamentos de Caixa", path: "/workspace/financeiro/caixa/lancamentos", icon: DollarSign },
-      { title: "Turnos de Caixa", path: "/workspace/financeiro/caixa/turnos", icon: Receipt },
-      { title: "Comprovantes e Pix", path: "/workspace/financeiro/comprovantes", icon: ShieldCheck },
-      { title: "Carnês e Recebíveis", path: "/workspace/financeiro/recebiveis", icon: Ticket },
-      { title: "Contas a Pagar", path: "/workspace/financeiro/contas-pagar", icon: Receipt },
-      { title: "Emissão de NF-e", path: "/workspace/fiscal/nfe", icon: FileText },
-      { title: "Gestão Contábil", path: "/workspace/contador", icon: FileSpreadsheet },
-      { title: "Comissões da Equipe", path: "/workspace/financeiro/comissoes", icon: Percent },
-      { title: "Repasses de Afiliados", path: "/workspace/financeiro/afiliados", icon: Coins },
-      { title: "Resultados por Canal", path: "/workspace/financeiro/relatorios-canal", icon: BarChart3 },
-      { title: "Faturas de Cobrança", path: "/workspace/financeiro/faturas", icon: Receipt },
-      { title: "Folha de Pagamento", path: "/workspace/financeiro/funcionarios", icon: Users },
-      { title: "Metas de Vendas", path: "/workspace/relatorios/metas", icon: Target, badge: "Preditivo" },
-      { title: "Métricas Gerais", path: "/workspace/relatorios", icon: Package },
-      { title: "Relatórios Gastronômicos", path: "/workspace/relatorios/gastronomia", icon: UtensilsCrossed },
-      { title: "Pagamentos e Repasses", path: "/workspace/financeiro/pagamentos", icon: Coins },
+      { title: "Resumo", path: "/workspace", icon: BarChart3 },
+      { title: "Caixa e Painel", path: "/workspace/financeiro/caixa", icon: DollarSign },
+      { title: "Lançamentos", path: "/workspace/financeiro/caixa/lancamentos", icon: DollarSign },
+      { title: "Turnos", path: "/workspace/financeiro/caixa/turnos", icon: Receipt },
+      { title: "Comprovantes", path: "/workspace/financeiro/comprovantes", icon: ShieldCheck },
+      { title: "Recebíveis", path: "/workspace/financeiro/recebiveis", icon: Ticket },
+      { title: "Despesas", path: "/workspace/financeiro/contas-pagar", icon: Receipt },
+      { title: "Notas Fiscais", path: "/workspace/fiscal/nfe", icon: FileText },
+      { title: "Contabilidade", path: "/workspace/contador", icon: FileSpreadsheet },
+      { title: "Repasses Afiliados", path: "/workspace/financeiro/afiliados", icon: Coins },
+      { title: "Canais", path: "/workspace/financeiro/relatorios-canal", icon: BarChart3 },
+      { title: "Cobranças", path: "/workspace/financeiro/faturas", icon: Receipt },
+      { title: "Comissões Turismo", path: "/workspace/turismo/comissoes", icon: Percent },
+      { title: "Metas", path: "/workspace/relatorios/metas", icon: Target, badge: "Metas" },
+      { title: "Indicadores", path: "/workspace/relatorios", icon: Package },
+      { title: "Gastronomia", path: "/workspace/relatorios/gastronomia", icon: UtensilsCrossed },
+      { title: "Liquidações", path: "/workspace/financeiro/pagamentos", icon: Coins },
+    ],
+  },
+  {
+    id: "team",
+    title: "Equipe & RH",
+    description: "Colaboradores, salários, folha, ponto, comissões e vagas",
+    tools: [
+      { title: "Painel RH", path: "/workspace/rh", icon: Users },
+      { title: "Colaboradores", path: "/workspace/configuracoes/equipe", icon: Users },
+      { title: "Salários", path: "/workspace/financeiro/funcionarios", icon: Users },
+      { title: "Folha", path: "/workspace/rh/folha", icon: Wallet },
+      { title: "Ponto", path: "/workspace/rh/ponto", icon: Clock },
+      { title: "Comissões", path: "/workspace/financeiro/comissoes", icon: Percent },
+      { title: "Trabalhista", path: "/workspace/rh/compliance", icon: ShieldCheck },
+      { title: "Vagas", path: "/workspace/empregos", icon: Briefcase },
+      { title: "Candidatos", path: "/workspace/empregos/candidatos", icon: Briefcase, badge: "RH" },
     ],
   },
   {
     id: "intelligence",
-    title: "Inteligência & Automações",
-    description: "Equipes de assistência inteligente, importações automáticas, regras e consumo de consultas",
+    title: "Inteligência",
+    description: "Copiloto, automações, importação e tarefas",
     tools: [
-      { title: "Assessor Executivo IA", path: "/workspace/copilot", icon: Sparkles },
-      { title: "Squads de IA", path: "/workspace/squads", icon: Zap },
-      { title: "Habilidades de IA", path: "/workspace/skills", icon: Zap },
-      { title: "Estudo de Viabilidade", path: "/workspace/viabilidade", icon: Target },
-      { title: "SimLab & Validação", path: "/workspace/simulacao", icon: Sliders },
-      { title: "Focus Group Virtual", path: "/workspace/simlab/focus-group", icon: Users },
-      { title: "Radar de Mercado", path: "/workspace/inteligencia/radar", icon: Target },
-      { title: "Central de Descoberta & Importação", path: "/workspace/mining", icon: Globe },
-      { title: "Gatilhos & Automações", path: "/workspace/automacoes", icon: Sliders },
-      { title: "Consultas e Solvência", path: "/workspace/tokens", icon: Coins },
-      { title: "Quadro de Tarefas", path: "/workspace/tarefas", icon: ClipboardList },
+      { title: "Copilot", path: "/workspace/copilot", icon: Zap },
+      { title: "Agentes", path: "/workspace/squads", icon: Zap },
+      { title: "Habilidades", path: "/workspace/skills", icon: Zap },
+      { title: "Viabilidade", path: "/workspace/viabilidade", icon: Target },
+      { title: "Simulações", path: "/workspace/simulacao", icon: Sliders },
+      { title: "Pesquisas", path: "/workspace/simlab/focus-group", icon: Users },
+      { title: "Mercado", path: "/workspace/inteligencia/radar", icon: Target },
+      { title: "Importação", path: "/workspace/mining", icon: Globe },
+      { title: "Automações", path: "/workspace/automacoes", icon: Sliders },
+      { title: "Créditos", path: "/workspace/tokens", icon: Coins },
+      { title: "Tarefas", path: "/workspace/tarefas", icon: ClipboardList },
     ],
   },
   {
     id: "management",
-    title: "Configurações & Governança",
-    description: "Operação da loja, horários, equipe, ponto eletrônico e chaves de IA",
+    title: "Configurações",
+    description: "Dados da loja, planos, chaves IA e integrações",
     tools: [
-      { title: "Identidade da Loja", path: "/workspace/configuracoes", icon: Settings },
-      { title: "Dados da Empresa", path: "/workspace/configuracoes/loja", icon: Building2 },
-      { title: "Planos e Módulos", path: "/workspace/configuracoes/planos", icon: Layers },
-      { title: "Ativação Guiada", path: "/workspace/onboarding", icon: Layers },
-      { title: "Revisão de Ativação", path: "/workspace/onboarding/revisao", icon: Layers },
-      { title: "Conexões e Chaves de Acesso", path: "/workspace/configuracoes/ai", icon: Zap },
-      { title: "Governança de IA", path: "/workspace/configuracoes/inteligencia-artificial", icon: Sparkles },
-      { title: "Integrações Externas", path: "/workspace/configuracoes/integracoes", icon: Globe },
-      { title: "Rede de Parceiros", path: "/workspace/configuracoes/parceiros", icon: Users },
-      { title: "Sessões e Dispositivos", path: "/workspace/configuracoes/sessoes", icon: ShieldCheck },
-      { title: "App Instalável (PWA)", path: "/workspace/configuracoes/pwa", icon: Globe },
-      { title: "Privacidade & LGPD", path: "/workspace/configuracoes/privacidade-loja", icon: ShieldCheck },
-      { title: "Equipe de Trabalho", path: "/workspace/configuracoes/equipe", icon: Users },
-      { title: "Ponto Eletrônico", path: "/workspace/rh/ponto", icon: Clock },
-      { title: "Folha de Pagamento", path: "/workspace/rh/folha", icon: Wallet },
-      { title: "Compliance Trabalhista", path: "/workspace/rh/compliance", icon: ShieldCheck },
-      { title: "Recrutamento e Vagas", path: "/workspace/empregos/candidatos", icon: Briefcase, badge: "RH" },
-      { title: "Portal de Vagas", path: "/workspace/empregos", icon: Briefcase },
-      { title: "Banco de Talentos", path: "/workspace/curriculo/editor", icon: Briefcase },
-      { title: "Conformidade e Regras", path: "/workspace/configuracoes/conformidade", icon: ShieldCheck },
-      { title: "Cotações de Frete", path: "/workspace/configuracoes/fretes/cotacoes", icon: Truck },
-      { title: "Unidades e Filiais", path: "/workspace/lojas", icon: Building2 },
-      { title: "Padrões Visuais", path: "/workspace/design-system", icon: Layers },
-      { title: "Central de Suporte", path: "/workspace/suporte", icon: HelpCircle },
+      { title: "Preferências e Empresa", path: "/workspace/configuracoes", icon: Settings },
+      { title: "Planos", path: "/workspace/configuracoes/planos", icon: Layers },
+      { title: "Escolher Plano", path: "/workspace/configuracoes/planos/escolher", icon: Layers },
+      { title: "Módulos & Add-ons", path: "/workspace/configuracoes/planos/modulos", icon: ShieldCheck },
+      { title: "Ativação", path: "/workspace/onboarding", icon: Layers },
+      { title: "Revisão", path: "/workspace/onboarding/revisao", icon: Layers },
+      { title: "Chaves", path: "/workspace/configuracoes/ai", icon: Zap },
+      { title: "Modelos", path: "/workspace/configuracoes/inteligencia-artificial", icon: Sliders },
+      { title: "Integrações", path: "/workspace/configuracoes/integracoes", icon: Globe },
+      { title: "Extensões", path: "/workspace/extensoes", icon: Layers },
+      { title: "Parceiros", path: "/workspace/configuracoes/parceiros", icon: Users },
+      { title: "Aplicativo", path: "/workspace/configuracoes/pwa", icon: Globe },
+      { title: "Privacidade", path: "/workspace/configuracoes/privacidade-loja", icon: ShieldCheck },
+      { title: "Sessões e Acessos", path: "/workspace/configuracoes/sessoes", icon: ShieldCheck },
+      { title: "Conformidade", path: "/workspace/configuracoes/conformidade", icon: ShieldCheck },
+      { title: "Qualidade", path: "/workspace/qualidade", icon: ShieldCheck },
+      { title: "Fretes", path: "/workspace/configuracoes/fretes/cotacoes", icon: Truck },
+      { title: "Trocar Empresa", path: "/auth/portal-selector", icon: Building2 },
+      { title: "Suporte", path: "/workspace/suporte", icon: HelpCircle },
     ],
   },
 ];
@@ -423,7 +413,26 @@ export function WorkspaceAllToolsDialog({
   const [isListeningVoice, setIsListeningVoice] = useState(false);
 
   const semantics = useMemo(() => getNicheSemantics(activeStore), [activeStore]);
-  const frequentTools = useMemo(() => getFrequentToolsForNiche(semantics), [semantics]);
+  const unifiedNicheId = useMemo(() => resolveUnifiedNicheId(activeStore), [activeStore]);
+  const frequentTools = useMemo(
+    () => getFrequentToolsForNiche(semantics, unifiedNicheId),
+    [semantics, unifiedNicheId],
+  );
+  const allowedNichePaths = useMemo(() => {
+    const navGroups = resolveWorkspaceNavigation(activeStore);
+    const paths = new Set<string>([
+      "/workspace/configuracoes",
+      "/workspace/notificacoes",
+      "/workspace/suporte",
+      "/workspace/ajuda",
+    ]);
+    for (const g of navGroups) {
+      for (const item of g.items) {
+        paths.add(item.path.split("?")[0]);
+      }
+    }
+    return paths;
+  }, [activeStore]);
 
   const handleToggleVoice = () => {
     const SpeechRec =
@@ -499,73 +508,36 @@ export function WorkspaceAllToolsDialog({
     );
   }, [searchQuery]);
 
- // Filtro dinâmico por palavra-chave e priorização por nicho
- const filteredSectors = useMemo(() => {
- let baseSectors = [...SECTOR_TOOL_GROUPS];
- if (semantics.nicheId !== "gastronomy") {
- const gastroExclusivePaths = new Set([
- "/workspace/pedidos/gestor",
- "/workspace/pdv/comandas",
- "/workspace/pdv/cozinha",
- "/workspace/pedidos/tempo-preparo",
- "/workspace/reservas",
- "/workspace/relatorios/gastronomia",
- "/workspace/conteudo/receitas",
- ]);
- const courierPaths = new Set(["/workspace/pedidos/frota", "/workspace/pedidos/entregadores"]);
- const allowCouriers = ["retail", "supermarket", "pharmacy", "automotive"].includes(semantics.nicheId);
- baseSectors = baseSectors.map((s) => ({
- ...s,
- description: s.id === "commerce" ? "Gestão de vendas, catálogo, orçamentos e atendimento" : s.description,
- tools: s.tools.filter((t) => {
- if (gastroExclusivePaths.has(t.path)) return false;
- if (!allowCouriers && courierPaths.has(t.path)) return false;
- return true;
- }),
- }));
- }
- if (semantics.nicheId !== "tourism") {
- baseSectors = baseSectors.filter((s) => s.id !== "tourism");
- }
+  // Filtro dinâmico por palavra-chave e aderência estrita à vertical ativa
+  const filteredSectors = useMemo(() => {
+    let baseSectors = SECTOR_TOOL_GROUPS.map((s) => ({
+      ...s,
+      tools: s.tools.filter((t) => allowedNichePaths.has(t.path.split("?")[0])),
+    })).filter((s) => s.tools.length > 0);
 
- if (semantics.nicheId === "tourism") {
- const tourismIdx = baseSectors.findIndex((s) => s.id === "tourism");
- if (tourismIdx > -1) {
- const [tourismGroup] = baseSectors.splice(tourismIdx, 1);
- baseSectors = [tourismGroup, ...baseSectors];
- }
- // Oculta ferramentas gastronômicas irrelevantes para turismo
- baseSectors = baseSectors.map((s) => {
- if (s.id === "commerce") {
- return {
- ...s,
- description: "Gestão de produtos, cotações e orçamentos",
- tools: s.tools.filter((t) => !["/workspace/pdv/cozinha", "/workspace/reservas"].includes(t.path)),
- };
- }
- if (s.id === "analytics") {
- return {
- ...s,
- tools: s.tools.filter((t) => t.path !== "/workspace/relatorios/gastronomia"),
- };
- }
- return s;
- });
- }
+    if (semantics.nicheId === "tourism" || unifiedNicheId === "tourism") {
+      const tourismIdx = baseSectors.findIndex((s) => s.id === "tourism");
+      if (tourismIdx > -1) {
+        const [tourismGroup] = baseSectors.splice(tourismIdx, 1);
+        baseSectors = [tourismGroup, ...baseSectors];
+      }
+    }
 
- if (!searchQuery.trim()) return baseSectors;
- const q = searchQuery.toLowerCase();
+    if (!searchQuery.trim()) return baseSectors;
+    const q = searchQuery.toLowerCase();
 
- return baseSectors.map((sector) => ({
- ...sector,
- tools: sector.tools.filter(
- (t) =>
- t.title.toLowerCase().includes(q) ||
- sector.title.toLowerCase().includes(q) ||
- sector.description.toLowerCase().includes(q)
- ),
- })).filter((sector) => sector.tools.length > 0);
- }, [searchQuery, semantics]);
+    return baseSectors
+      .map((sector) => ({
+        ...sector,
+        tools: sector.tools.filter(
+          (t) =>
+            t.title.toLowerCase().includes(q) ||
+            sector.title.toLowerCase().includes(q) ||
+            sector.description.toLowerCase().includes(q),
+        ),
+      }))
+      .filter((sector) => sector.tools.length > 0);
+  }, [searchQuery, semantics, unifiedNicheId, allowedNichePaths]);
 
  return (
  <Dialog open={open} onOpenChange={onOpenChange}>
@@ -608,7 +580,7 @@ export function WorkspaceAllToolsDialog({
               <button
                 type="button"
                 onClick={handleToggleVoice}
-                title={isListeningVoice ? "Ouvindo... clique para parar" : "Falar comando por voz"}
+                aria-label={isListeningVoice ? "Parar gravação" : "Comando por voz"}
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                   "size-7 rounded-lg flex items-center justify-center transition-colors duration-200 cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0",
                   isListeningVoice
@@ -646,10 +618,10 @@ export function WorkspaceAllToolsDialog({
                 </div>
                 <div className="truncate">
                   <p className="text-xs font-bold text-foreground truncate">
-                    Orquestrar com IA (MCP): &quot;{searchQuery}&quot;
+                    Gerar rascunho: &quot;{searchQuery}&quot;
                   </p>
                   <p className="text-2xs text-muted-foreground truncate">
-                    Gera rascunho de copy; informe canal e orçamento. Sem previsão de alcance ou publicação externa.
+                    Cria rascunho de campanha com canal e orçamento informados.
                   </p>
                 </div>
               </div>
@@ -671,10 +643,10 @@ export function WorkspaceAllToolsDialog({
                   <Loader2 className="size-6 animate-spin motion-reduce:animate-none" />
                 </div>
                 <h4 className="text-sm font-bold text-foreground">
-                  Orquestrando Ação Dinâmica via MCP...
+                  Preparando campanha...
                 </h4>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  A inteligência está mapeando produtos da loja, gerando copy de alta conversão e calculando projeção de alcance e CPA.
+                  Consultando produtos da loja e estruturando o rascunho de anúncio.
                 </p>
               </div>
             )}
@@ -764,6 +736,27 @@ export function WorkspaceAllToolsDialog({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {sector.tools.map((tool) => {
                       const Icon = tool.icon;
+                      const openInNewTab =
+                        tool.path === "/workspace/atendimento/chat" ||
+                        tool.path === "/workspace/copilot";
+                      if (openInNewTab) {
+                        return (
+                          <a
+                            key={tool.path}
+                            href={tool.path}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => onOpenChange(false)}
+                            className="flex items-center justify-between p-2 min-h-11 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-card transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon className="size-4 text-muted-foreground group-hover:text-foreground shrink-0 transition-colors" />
+                              <span className="truncate">{tool.title}</span>
+                            </div>
+                            <ExternalLink className="size-3.5 text-muted-foreground shrink-0 ml-1" />
+                          </a>
+                        );
+                      }
                       return (
                         <Link
                           key={tool.path}

@@ -78,11 +78,17 @@ export const listExchanges = createServerFn({ method: "GET" }).handler(async () 
       supabase
         .from("rma_requests")
         .select(
-          "id, status, type, notes, created_at, order_id, orders:order_id(id, public_token, total_cents, customer_snapshot), profiles:customer_id(full_name)",
+          "id, status, type, notes, created_at, order_id, orders:order_id(id, public_token, total_cents, customer_snapshot), profiles:customer_id(full_name), rma_items(id, qty, qty_received, reason, destination, order_items(product_title))",
         )
         .eq("store_id", identity.store_id)
         .order("created_at", { ascending: false }),
     ]);
+
+    if (exchangesRes.error || rmaRes.error) {
+      const msg = exchangesRes.error?.message || rmaRes.error?.message || "Erro desconhecido";
+      console.error("[exchanges.functions] listExchanges query error:", msg);
+      throw new Error(`Erro ao listar trocas e devoluções: ${msg}`);
+    }
 
     const items: any[] = [];
 
@@ -148,6 +154,16 @@ export const listExchanges = createServerFn({ method: "GET" }).handler(async () 
           customerName: custName,
           resolutionType: rma.status === "resolved" ? "refund" : undefined,
           source: "rma_request",
+          rmaItems: Array.isArray((rma as any).rma_items)
+            ? (rma as any).rma_items.map((it: any) => ({
+                id: it.id,
+                qty: Number(it.qty || 1),
+                qtyReceived: Number(it.qty_received || 0),
+                reason: it.reason || "",
+                destination: it.destination || null,
+                productTitle: (Array.isArray(it.order_items) ? it.order_items[0] : it.order_items)?.product_title || "Item do pedido",
+              }))
+            : [],
         });
       }
     }
@@ -156,9 +172,10 @@ export const listExchanges = createServerFn({ method: "GET" }).handler(async () 
     items.sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
 
     return items;
-  } catch (e: any) {
-    console.error("[exchanges.functions] listExchanges:", e);
-    return [];
+  } catch (e: unknown) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("[exchanges.functions] listExchanges:", message);
+    throw new Error(message || "Erro ao listar trocas e devoluções.");
   }
 });
 
@@ -178,34 +195,54 @@ export const updateExchangeStatus = createServerFn({ method: "POST" })
 
     // Se estiver concluindo com resolução, usa a RPC atômica idempotente
     if (status === "completed" && resolutionType) {
-      let { data: exchange } = await supabase
+      let { data: exchange, error: exFetchErr } = await supabase
         .from("exchanges")
-        .select("original_order_id, reason, total_value_cents")
+        .select("store_id, original_order_id, reason, total_value_cents")
         .eq("id", exchangeId)
+        .eq("store_id", identity.store_id)
         .maybeSingle();
 
+      if (exFetchErr) {
+        throw new Error(`Erro ao consultar troca: ${exFetchErr.message}`);
+      }
+      if (exchange && exchange.store_id && exchange.store_id !== identity.store_id) {
+        throw new Error("Acesso negado: solicitação de troca pertence a outra loja.");
+      }
+
       if (!exchange) {
-        // Fallback para rma_requests caso tenha sido aberto via portal B2C
-        const { data: rma } = await supabase
+        // Fallback para rma_requests caso tenha sido aberto via portal B2C (estritamente isolado por store_id)
+        const { data: rma, error: rmaFetchErr } = await supabase
           .from("rma_requests")
-          .select("order_id, notes")
+          .select("store_id, order_id, notes")
           .eq("id", exchangeId)
+          .eq("store_id", identity.store_id)
           .maybeSingle();
 
+        if (rmaFetchErr) {
+          throw new Error(`Erro ao consultar RMA: ${rmaFetchErr.message}`);
+        }
         if (rma) {
+          if (rma.store_id && rma.store_id !== identity.store_id) {
+            throw new Error("Acesso negado: solicitação RMA pertence a outra loja.");
+          }
           exchange = {
+            store_id: rma.store_id,
             original_order_id: rma.order_id,
             reason: rma.notes || "Conclusão de Troca / Devolução",
             total_value_cents: 0,
           };
-          await supabase
+          const { error: rmaResolveErr } = await supabase
             .from("rma_requests")
             .update({ status: "resolved", updated_at: new Date().toISOString() })
-            .eq("id", exchangeId);
+            .eq("id", exchangeId)
+            .eq("store_id", identity.store_id);
+          if (rmaResolveErr) {
+            throw new Error(`Erro ao atualizar status da RMA: ${rmaResolveErr.message}`);
+          }
         }
       }
 
-      if (!exchange) throw new Error("Troca não encontrada");
+      if (!exchange) throw new Error("Troca não encontrada para esta loja.");
 
       const { data: rpcResult, error: rpcError } = await supabase.rpc("process_exchange_transaction", {
         p_store_id: identity.store_id,
@@ -263,7 +300,7 @@ export const updateExchangeStatus = createServerFn({ method: "POST" })
     }
 
     // Atualização normal de status (approved / rejected)
-    const { error } = await supabase
+    const { data: exUpdated, error } = await supabase
       .from("exchanges")
       .update({
         status,
@@ -271,27 +308,35 @@ export const updateExchangeStatus = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       })
       .eq("id", exchangeId)
-      .eq("store_id", identity.store_id);
+      .eq("store_id", identity.store_id)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
+      throw new Error(`Erro ao atualizar solicitação de troca: ${error.message}`);
+    }
+
+    if (!exUpdated) {
       // Tenta atualizar rma_requests caso seja solicitação aberta via portal B2C
       const rmaStatus = status === "approved" ? "authorized" : status === "rejected" ? "rejected" : status;
-      const { error: rmaErr } = await supabase
+      const { data: rmaUpdated, error: rmaErr } = await supabase
         .from("rma_requests")
         .update({ status: rmaStatus, updated_at: new Date().toISOString() })
         .eq("id", exchangeId)
-        .eq("store_id", identity.store_id);
+        .eq("store_id", identity.store_id)
+        .select("id")
+        .maybeSingle();
 
-      if (rmaErr) {
+      if (rmaErr || !rmaUpdated) {
         await logSystemError({
           route: "updateExchangeStatus",
           page_url: "/workspace/pedidos/trocas",
           schema_name: "public",
           table_name: "exchanges",
           contract_name: "updateExchangeStatus",
-          error_message: error.message,
+          error_message: rmaErr?.message || "Solicitação não encontrada para esta loja.",
         });
-        throw new Error("Erro ao atualizar status: " + error.message);
+        throw new Error(rmaErr ? `Erro ao atualizar status: ${rmaErr.message}` : "Solicitação de troca/RMA não encontrada para esta loja.");
       }
     }
 

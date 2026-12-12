@@ -154,7 +154,7 @@ export function CardapioVerticalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24 md:pb-16 select-none">
+    <div className="min-h-dvh bg-background text-foreground pb-24 md:pb-16 select-none">
       {/* ── 1. Header do Cardápio ── */}
       <header className="sticky top-0 z-20 bg-background border-b border-border/40 px-4 py-3 space-y-3">
         <div className="flex items-center justify-between gap-3 max-w-4xl mx-auto">
@@ -254,7 +254,7 @@ export function CardapioVerticalPage() {
       </header>
 
       {/* ── 2. Lista de Itens do Cardápio ── */}
-      <main className="max-w-4xl mx-auto px-4 py-4 space-y-3">
+      <main className="max-w-4xl mx-auto px-0 sm:px-4 py-4 space-y-3">
         {filteredProducts.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {filteredProducts.map((prod: any) => {

@@ -1,0 +1,30 @@
+resource_or_table,domain,scope_classification,rls_enabled,force_rls,client_exposure,validation_state,notes
+profiles,Identity,USER_SCOPED_WITH_PUBLIC_PROJECTION,true,true_partial,SELECT qual=true (profiles_select_canonical),IMPLEMENTED_UNVERIFIED,Verify column-level projection in public views vs direct anon SELECT via PostgREST for email/phone/cpf exposure.
+stores,Tenant Core,PUBLIC_PROJECTION_AND_TENANT_OWNED,true,unknown,SELECT qual=true (stores_select_public),PARTIAL,Ensure private store fields (keys/payout/billing) live in tenant-restricted tables or are stripped on public queries.
+organizations,Tenant Core,TENANT_SCOPED_WITH_PUBLIC_SUMMARY,true,unknown,SELECT qual=true (organizations_public_read),IMPLEMENTED_UNVERIFIED,Verify non-public org columns via PostgREST anon role in W01.
+workspace_members,RBAC,TENANT_SCOPED,true,unknown,Tenant isolated,VERIFIED_COMPLETE,Verified via server-side membership checks.
+mobility_requests,Mobility / Waesy Go,USER_SCOPED_AND_TENANT_SCOPED,true,unknown,INSERT {public} WITH CHECK (true),BROKEN,P0: Public anonymous INSERT policy allows direct PostgREST insert bypassing customer_debt_ledger CPF barrier & server pricing.
+customer_debt_ledger,Mobility / Waesy Go,USER_SCOPED_CPF_SENSITIVE,true,unknown,Restricted,IMPLEMENTED_UNVERIFIED,Server-enforced in checkCustomerDebtStatus; _store.mobilidade loader has .catch swallowing errors.
+carona_segment_bookings,Mobility / Caronas,USER_SCOPED_PARTICIPANTS,true,unknown,SELECT {authenticated} qual=true,BROKEN,P0: Policy "Participants view segment bookings" uses qual=true exposing all users' carona bookings to any logged-in user.
+delivery_runs,Logistics / Delivery,TENANT_AND_DISPATCH_TOKEN,true,unknown,SELECT {public} qual=true (delivery_runs_public_read_by_token),BROKEN,P0: Policy uses qual=true despite name "by_token" letting any caller dump all delivery runs.
+classified_delivery_dispatches,Classificados / Delivery,TENANT_AND_DISPATCH_TOKEN,true,unknown,SELECT {public} qual=true (classified_dispatches_select_token),BROKEN,P0: Policy uses qual=true despite name "select_token"; exposes customer phone/address/PIN.
+trip_seat_reservations,Tourism / Transport,TENANT_AND_CUSTOMER_SCOPED,true,unknown,SELECT {public} qual=true,INCORRECT,Check if passenger PII columns are readable publicly; seat map availability should expose seat numbers only.
+travel_rooming_allocations,Tourism / Groups,TENANT_AND_CUSTOMER_SCOPED,true,unknown,SELECT {public} qual=true,INCORRECT,Verify if guest names/documents are exposed publicly without agency/trip token.
+travel_quotes,Tourism / Leads,TENANT_SCOPED_WRITE_VIA_BFF_OR_LEAD,true,unknown,INSERT {public} WITH CHECK (true),INCORRECT,Public quote form insert allows unthrottled anonymous DB write + possible cross-tenant store_id injection.
+event_rsvps,Events,TENANT_AND_USER_SCOPED,true,unknown,SELECT {public} qual=true,INCORRECT,Verify if attendee PII is exposed publicly or only aggregate RSVP count is intended.
+jus_demands,Legal / Jus,TENANT_AND_CLIENT_SCOPED,true,unknown,SELECT {public} qual=true,INCORRECT,Review if public marketplace demands are intentionally public vs private client legal cases.
+lawsuit_movements,Legal / Jus,TENANT_SCOPED,true,unknown,SELECT {public} qual=true,INCORRECT,Audit whether private client lawsuit movements should be tenant-scoped.
+hotel_rooms,Tourism / Hotels,GLOBAL_CATALOG_OR_TENANT,true,unknown,SELECT {authenticated} qual=true,IMPLEMENTED_UNVERIFIED,Verify if internal rates/supplier notes leak across stores.
+hotel_sources,Tourism / Hotels,TENANT_OR_SYSTEM_INTERNAL,true,unknown,SELECT {authenticated} qual=true,INCORRECT,Supplier source metadata readable by any authenticated user.
+push_subscriptions,Notifications,USER_AND_TENANT_SCOPED,true,unknown,BFF missing storeId ownership check + mock keys,BROKEN,P1: savePushSubscription accepts arbitrary data.storeId without assertStoreAccess; frontend generates fake FCM keys.
+reputation_complaints,Reputation,PUBLIC_READ_AUTH_WRITE,true,unknown,INSERT {public} WITH CHECK (true),INCORRECT,Check spoofing risk on unauthenticated complaint creation without verified author_id.
+store_reputation_claims,Reputation,TENANT_AND_AUTH_SCOPED,true,unknown,INSERT {public} WITH CHECK (true),INCORRECT,Store ownership claim should require authenticated user check.
+moderation_reports,Trust & Safety,PUBLIC_REPORT_CREATE,true,unknown,INSERT {public} WITH CHECK (true),PARTIAL,Ensure reporter_id spoofing is blocked via WITH CHECK constraint.
+financial_immutable_ledger,Finance,TENANT_SCOPED_IMMUTABLE,true,true,Client DML denied (qual=false / wc=false),VERIFIED_COMPLETE,Verified deny policies for anon & authenticated.
+chat_conversation_keys,Chat E2E,TENANT_SCOPED_SERVER_ONLY,true,true,Client ALL denied (qual=false / wc=false),VERIFIED_COMPLETE,Staff & wave2 deny policies verified active on PRIMARY.
+whatsapp_outbox,WhatsApp,TENANT_SCOPED_SERVER_ONLY,true,true,Client DML denied (qual=false / wc=false),VERIFIED_COMPLETE,Client DML blocked; processed via worker + webhook fail-closed.
+storage:home-categories,CMS Media,PUBLIC_CMS_ADMIN_ONLY,true,n/a,public=true allows_svg=true,BROKEN,P0: Public bucket allows SVG upload enabling Stored XSS if served inline.
+storage:store-assets,Store Branding,PUBLIC_TENANT_SCOPED,true,n/a,public=true allows_svg=true,BROKEN,P0: Public bucket allows SVG upload from merchant context enabling Stored XSS.
+storage:10_public_media_buckets,Media Assets,PUBLIC_USER_AND_TENANT,true,n/a,public=true allowed_mime_types=null,PARTIAL,P1: 10 public buckets (avatars/banners/brand-assets/classifieds/cms-media/destination-media/post-media/product-media/public_media/social) have unrestricted MIME types.
+storage:12_private_buckets,Sensitive Docs & Receipts,PRIVATE_TENANT_AND_USER,false,n/a,public=false allows_svg=false,VERIFIED_COMPLETE,MIME whitelist and svg=false active on all 12 sensitive private buckets.
+niche:niche-ssot,Multi-Niche Engine,NICHE_SCOPED_SSOT,n/a,n/a,21 UnifiedNicheId values,PARTIAL,Needs strict 1:1 parity check against niche-dictionary (33) manifest (10) & kanban-taxonomy (22) + zero cross-niche leakage.

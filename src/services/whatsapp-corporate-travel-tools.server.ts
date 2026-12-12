@@ -1,7 +1,7 @@
 /**
  * whatsapp-corporate-travel-tools.server.ts
  * Ferramentas de IA Agêntica Corporativa (Blis.ai Architecture & MCP) para Atendimento via WhatsApp.
- * Integração Canônica: Excelência Tour (Agência Homologada) ↔ Wooba API / GDS ↔ WhatsApp Business API.
+ * Integração Canônica: Agência Corporativa Multi-Tenant ↔ Wooba API / GDS ↔ WhatsApp Business API.
  * NORMAS: AGENTS.md (B.1 a B.41), SPEC-TURISMO-CORPORATIVO-TRAVELOS-CONSOLIDATION.md
  * Zero Mocks | Segregação Estrita de Margens | Padrão Saga | Resolução ANAC 400
  */
@@ -14,6 +14,18 @@ import { executeMultiProviderSearch } from "@/services/travel-supply-orchestrato
 import { searchWoobaBusRoutes } from "@/services/travel-wooba-connector.service";
 import { createEphemeralCardVaultSession } from "@/services/travel-credit-vault.functions";
 import type { ChangeReason } from "@/types/travel-reaccommodation";
+
+async function resolveCorporateAgencyName(agencyId?: string | null): Promise<string> {
+  if (!agencyId) return "sua agência corporativa";
+  try {
+    const supabase = getServerClient();
+    const { data } = await supabase.from("stores").select("name").eq("id", agencyId).maybeSingle();
+    const trimmed = String(data?.name || "").trim();
+    return trimmed || "sua agência corporativa";
+  } catch {
+    return "sua agência corporativa";
+  }
+}
 
 export interface CorporateFlightSearchInput {
   agencyId: string;
@@ -77,15 +89,15 @@ export async function toolSearchCorporateFlightsWooba(
   if (input.companyId) {
     const { data: policy } = await supabase
       .from("travel_policy_versions")
-      .select("rules")
+      .select("rules_json")
       .eq("company_id", input.companyId)
       .eq("is_active", true)
       .order("version_number", { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    if (policy && policy.rules) {
-      const rules = policy.rules as any;
+    if (policy && (policy as any).rules_json) {
+      const rules = (policy as any).rules_json as any;
       if (rules.max_domestic_flight_cents) {
         flightPriceCeilingCents = Number(rules.max_domestic_flight_cents);
       }
@@ -162,6 +174,7 @@ export async function toolSearchCorporateFlightsWooba(
  */
 export async function toolDispatchWhatsAppApproval(params: {
   requestId: string;
+  storeId?: string;
   approverPhone: string;
   requesterName: string;
   tripSummary: string;
@@ -172,38 +185,66 @@ export async function toolDispatchWhatsAppApproval(params: {
 }): Promise<{ success: boolean; dispatchId: string; message: string }> {
   const supabase = getServerClient();
 
-  // Template estruturado Blis.ai com botões interativos
+  let effectiveStoreId = params.storeId || "";
+  if (!effectiveStoreId && params.requestId) {
+    const { data: reqRow } = await supabase
+      .from("corporate_travel_requests")
+      .select("store_id")
+      .eq("id", params.requestId)
+      .maybeSingle();
+    effectiveStoreId = String((reqRow as any)?.store_id || "");
+  }
+  if (!effectiveStoreId) {
+    throw new Error("Loja não identificada para despachar aprovação corporativa via WhatsApp.");
+  }
+
+  const { requireStoreConnectedWhatsApp } = await import(
+    "@/lib/whatsapp/whatsapp-connection-ssot.server"
+  );
+  const connectedInstance = await requireStoreConnectedWhatsApp(supabase, effectiveStoreId);
+
   const formattedMsg = [
     `*Solicitação de Viagem Corporativa* · ${params.companyName}`,
-    ` *Viajante:* ${params.requesterName}`,
-    `️ *Detalhes:* ${params.tripSummary}`,
-    ` *Valor Total:* ${formatMoney(params.totalAmountCents)}`,
+    `*Viajante:* ${params.requesterName}`,
+    `*Detalhes:* ${params.tripSummary}`,
+    `*Valor Total:* ${formatMoney(params.totalAmountCents)}`,
     params.isWithinPolicy
-      ? ` *Status:* Dentro da política da empresa`
-      : ` *Status:* Fora da política (${params.policyReason || "Excedeu teto"})`,
+      ? `*Status:* Dentro da política da empresa`
+      : `*Status:* Fora da política (${params.policyReason || "Excedeu teto"})`,
     ``,
     `Responda diretamente com:`,
-    ` *APROVAR ${params.requestId.slice(0, 6)}*`,
-    ` *RECUSAR ${params.requestId.slice(0, 6)} [motivo]*`,
+    `*APROVAR ${params.requestId.slice(0, 6)}*`,
+    `*RECUSAR ${params.requestId.slice(0, 6)} [motivo]*`,
   ].join("\n");
 
-  // Registrar na fila de mensagens outbox do WhatsApp
+  const cleanPhone = params.approverPhone.replace(/\D/g, "");
+  if (cleanPhone.length < 10) {
+    throw new Error("Telefone do aprovador inválido para envio via WhatsApp.");
+  }
+
+  // Registrar na fila oficial `whatsapp_outbox` vinculada à instância conectada da loja
   const { data: outboxItem, error } = await supabase
-    .from("whatsapp_outbox_queue")
-    .insert({
-      recipient_phone: params.approverPhone.replace(/\D/g, ""),
-      message_type: "interactive_approval",
-      payload: {
-        text: formattedMsg,
-        request_id: params.requestId,
-        actions: [
-          { action: "approve", label: "Aprovar" },
-          { action: "reject", label: "Recusar" },
-        ],
+    .from("whatsapp_outbox")
+    .upsert(
+      {
+        store_id: effectiveStoreId,
+        channel_instance_id: connectedInstance.id,
+        provider: connectedInstance.provider || "evolution_api",
+        idempotency_key: `corp_approval:${params.requestId}:${cleanPhone}`,
+        recipient_phone: cleanPhone,
+        message_type: "text",
+        payload: {
+          text: formattedMsg,
+          request_id: params.requestId,
+          actions: [
+            { action: "approve", label: "Aprovar" },
+            { action: "reject", label: "Recusar" },
+          ],
+        },
+        status: "pending",
       },
-      status: "queued",
-      created_at: new Date().toISOString(),
-    })
+      { onConflict: "store_id,idempotency_key" },
+    )
     .select("id")
     .maybeSingle();
 
@@ -211,6 +252,9 @@ export async function toolDispatchWhatsAppApproval(params: {
     throw new Error(`Não foi possível enfileirar a aprovação no WhatsApp: ${error.message}`);
   }
   if (!outboxItem?.id) throw new Error("A aprovação não recebeu um identificador de outbox.");
+
+  const { runWhatsAppOutboxWorker } = await import("./whatsapp-outbox.worker");
+  await runWhatsAppOutboxWorker({ batchSize: 3 }).catch(() => null);
 
   return {
     success: true,
@@ -223,6 +267,7 @@ export async function toolDispatchWhatsAppApproval(params: {
  * 3. Tool: Verificação de Direitos ANAC 400 e Assistência em Atrasos/Cancelamentos
  */
 export async function toolHandleAnacFlightDisruption(params: {
+  agencyId?: string;
   pnr: string;
   flightNumber: string;
   reason: ChangeReason;
@@ -233,6 +278,7 @@ export async function toolHandleAnacFlightDisruption(params: {
   entitlements: string[];
   suggestedAction: string;
 }> {
+  const agencyName = await resolveCorporateAgencyName(params.agencyId);
   const anacRights = calculateAnacRights(params.reason, params.delayHours) as any;
 
   const entitlements: string[] = [];
@@ -248,7 +294,7 @@ export async function toolHandleAnacFlightDisruption(params: {
     `*Direitos Assegurados:*`,
     ...entitlements.map((e) => `• ${e}`),
     ``,
-    `Nosso concierge da Excelência Tour está acompanhando seu caso para garantir sua assistência ou reemissão.`,
+    `Nosso concierge de ${agencyName} está acompanhando seu caso para garantir sua assistência ou reemissão.`,
   ].join("\n");
 
   return {
@@ -278,17 +324,64 @@ export async function toolIngestWhatsAppExpenseReceipt(params: {
 }> {
   const supabase = getServerClient();
 
+  // Carrega bytes reais do comprovante (HTTP URL ou Data URI) antes do OCR
+  let fileBase64 = params.imageUrl;
+  let mimeType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp" | "image/tiff" = "image/jpeg";
+  if (params.imageUrl.startsWith("data:")) {
+    const match = /^data:([^;,]+);base64,(.+)$/i.exec(params.imageUrl);
+    if (match) {
+      const m = match[1].toLowerCase();
+      if (m === "application/pdf" || m === "image/png" || m === "image/webp" || m === "image/tiff") {
+        mimeType = m;
+      }
+      fileBase64 = match[2];
+    }
+  } else if (/^https?:\/\//i.test(params.imageUrl)) {
+    const res = await fetch(params.imageUrl, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    if (!res || !res.ok) {
+      throw new Error("Não foi possível baixar o arquivo do comprovante enviado no WhatsApp.");
+    }
+    const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (ct === "application/pdf" || ct === "image/png" || ct === "image/webp" || ct === "image/tiff") {
+      mimeType = ct;
+    } else if (params.imageUrl.toLowerCase().includes(".pdf")) {
+      mimeType = "application/pdf";
+    }
+    fileBase64 = Buffer.from(await res.arrayBuffer()).toString("base64");
+  }
+
   // Executar OCR Multimodal Canônico (DL-11/12)
   const ocrResult = await parseUniversalDocumentOCR({
     data: {
-      files: [{ base64: params.imageUrl }],
+      files: [{ base64: fileBase64, mimeType }],
       nicheHint: "tourism",
+      contextHint: params.notes || "Comprovante de despesa corporativa",
     },
   });
 
-  const amountCents = Number((ocrResult as any)?.totalAmountCents);
-  const merchant = String((ocrResult as any)?.merchantName || (ocrResult as any)?.hotelName || (ocrResult as any)?.airlineName || "").trim();
-  const category = String((ocrResult as any)?.expenseCategory || ((ocrResult as any)?.hotelName ? "hospedagem" : (ocrResult as any)?.airlineName ? "transporte_aereo" : "")).trim();
+  const amountCents = Number(
+    ocrResult.financials?.totalCents ??
+      ocrResult.financial?.totalAmountCents ??
+      (ocrResult.rawExtracted as any)?.totalAmountCents ??
+      0,
+  );
+  const merchant = String(
+    (ocrResult.companyName && ocrResult.companyName !== "Não identificado" ? ocrResult.companyName : "") ||
+      ocrResult.hotel?.name ||
+      ocrResult.flightSegments?.[0]?.airline ||
+      ocrResult.title ||
+      "",
+  ).trim();
+  const category = String(
+    (ocrResult.rawExtracted as any)?.expenseCategory ||
+      (ocrResult.hotel?.name
+        ? "hospedagem"
+        : ocrResult.flightSegments?.length
+          ? "transporte_aereo"
+          : ocrResult.niche === "tourism"
+            ? "viagem_corporativa"
+            : "despesa_geral"),
+  ).trim();
   if (!Number.isFinite(amountCents) || amountCents <= 0 || !merchant || !category) {
     throw new Error("O comprovante não retornou valor, estabelecimento e categoria suficientes para lançamento.");
   }
@@ -382,6 +475,7 @@ export async function toolGenerateCardVaultLink(params: {
   expiresInMinutes: number;
   whatsAppText: string;
 }> {
+  const agencyName = await resolveCorporateAgencyName(params.agencyId);
   const session = await createEphemeralCardVaultSession({
     data: {
       agencyId: params.agencyId,
@@ -392,7 +486,7 @@ export async function toolGenerateCardVaultLink(params: {
   });
 
   const whatsAppText = [
-    ` *Cadastro Seguro de Cartão · Excelência Tour*`,
+    ` *Cadastro Seguro de Cartão · ${agencyName}*`,
     `Por motivos de segurança e conformidade LGPD/PCI-DSS, nunca informe números de cartão no chat.`,
     `Acesse nosso link criptografado de uso único para cadastrar seu cartão de forma protegida:`,
     ` ${session.sessionUrl}`,

@@ -11,7 +11,207 @@ export interface NicheTemplateDefinition {
   niche: string;
   description: string;
   badge: string;
+  theme?: OmniPageDocument["theme"];
   blocks: Omit<OmniBlockInstance, "id">[];
+}
+
+export function resolveTemplateTheme(
+  templateId: string,
+  niche: string,
+  existingTheme?: OmniPageDocument["theme"],
+): OmniPageDocument["theme"] {
+  const h = String.fromCharCode(35);
+  const presets: Record<string, OmniPageDocument["theme"]> = {
+    template_saas_beauty_belasis: {
+      primaryColor: `${h}db2777`,
+      backgroundColor: `${h}fffbfc`,
+      textColor: `${h}1f1218`,
+      fontFamily: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_saas_food_restaurante: {
+      primaryColor: `${h}ea1d2c`,
+      backgroundColor: `${h}ffffff`,
+      textColor: `${h}18181b`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_saas_b2b_mercos: {
+      primaryColor: `${h}0284c7`,
+      backgroundColor: `${h}f8fafc`,
+      textColor: `${h}0f172a`,
+      fontFamily: "Space Grotesk, sans-serif",
+      borderRadius: "lg",
+      customThemeEnabled: true,
+    },
+    template_saas_supermarket_osuper: {
+      primaryColor: `${h}16a34a`,
+      backgroundColor: `${h}f7fee7`,
+      textColor: `${h}052e16`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_dark_kitchen: {
+      primaryColor: `${h}f59e0b`,
+      backgroundColor: `${h}09090b`,
+      textColor: `${h}fafafa`,
+      fontFamily: "Space Grotesk, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_legal_jus: {
+      primaryColor: `${h}1e293b`,
+      backgroundColor: `${h}fafaf9`,
+      textColor: `${h}0c0a09`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_clinic_premium: {
+      primaryColor: `${h}0d9488`,
+      backgroundColor: `${h}f8fafc`,
+      textColor: `${h}0f172a`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_tourism: {
+      primaryColor: `${h}0369a1`,
+      backgroundColor: `${h}f0f9ff`,
+      textColor: `${h}082f49`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_real_estate: {
+      primaryColor: `${h}b45309`,
+      backgroundColor: `${h}fafaf9`,
+      textColor: `${h}1c1917`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_waesy_super_vitrine: {
+      primaryColor: `${h}111827`,
+      backgroundColor: `${h}f8fafc`,
+      textColor: `${h}09090b`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_classifieds_portal_vitrine: {
+      primaryColor: `${h}0f766e`,
+      backgroundColor: `${h}f8fafc`,
+      textColor: `${h}0f172a`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_social_creator_store: {
+      primaryColor: `${h}e11d48`,
+      backgroundColor: `${h}fff1f2`,
+      textColor: `${h}18181b`,
+      fontFamily: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_gastronomy: {
+      primaryColor: `${h}b91c1c`,
+      backgroundColor: `${h}fffaf5`,
+      textColor: `${h}1c1917`,
+      fontFamily: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_creators: {
+      primaryColor: `${h}4f46e5`,
+      backgroundColor: `${h}ffffff`,
+      textColor: `${h}09090b`,
+      fontFamily: "Space Grotesk, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    template_services_wellness: {
+      primaryColor: `${h}7c3aed`,
+      backgroundColor: `${h}faf5ff`,
+      textColor: `${h}1e1b4b`,
+      fontFamily: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_creator_biolink: {
+      primaryColor: `${h}18181b`,
+      backgroundColor: `${h}fefce8`,
+      textColor: `${h}18181b`,
+      fontFamily: "Space Grotesk, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    template_editorial_news: {
+      primaryColor: `${h}b91c1c`,
+      backgroundColor: `${h}faf8f5`,
+      textColor: `${h}0f172a`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "lg",
+      customThemeEnabled: true,
+    },
+    pilot_gastronomy_orders: {
+      primaryColor: `${h}c2410c`,
+      backgroundColor: `${h}fff7ed`,
+      textColor: `${h}1c1917`,
+      fontFamily: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+    pilot_wellness_booking: {
+      primaryColor: `${h}0f766e`,
+      backgroundColor: `${h}f0fdfa`,
+      textColor: `${h}134e4a`,
+      fontFamily: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "2xl",
+      customThemeEnabled: true,
+    },
+    pilot_creator_course_enrollment: {
+      primaryColor: `${h}4338ca`,
+      backgroundColor: `${h}eef2ff`,
+      textColor: `${h}1e1b4b`,
+      fontFamily: "Space Grotesk, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    },
+  };
+
+  if (presets[templateId]) {
+    return presets[templateId];
+  }
+
+  if (niche === "delivery" || niche === "gastronomy") {
+    return {
+      primaryColor: `${h}ea1d2c`,
+      backgroundColor: `${h}ffffff`,
+      textColor: `${h}18181b`,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+      customThemeEnabled: true,
+    };
+  }
+
+  return existingTheme
+    ? {
+        ...existingTheme,
+        customThemeEnabled: true,
+      }
+    : {
+        primaryColor: `${h}09090b`,
+        backgroundColor: `${h}ffffff`,
+        textColor: `${h}09090b`,
+        fontFamily: "Inter, sans-serif",
+        borderRadius: "xl",
+        customThemeEnabled: true,
+      };
 }
 
 export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
@@ -179,7 +379,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
           items: [
             { id: "wsv-b1", label: "Ofertas", badge: "Hoje", iconName: "Tag", tone: "primary", href: "#ofertas" },
             { id: "wsv-b2", label: "Catálogo", iconName: "ShoppingBag", tone: "default", href: "#ofertas" },
-            { id: "wsv-b3", label: "Reels", iconName: "Sparkles", tone: "accent", href: "#encartes" },
+            { id: "wsv-b3", label: "Reels", iconName: "Star", tone: "accent", href: "#encartes" },
             { id: "wsv-b4", label: "Anúncios", iconName: "Car", tone: "default", href: "#anuncios" },
             { id: "wsv-b5", label: "Mural", iconName: "MessageCircle", tone: "default", href: "#novidades" },
             { id: "wsv-b6", label: "Agenda", iconName: "Calendar", tone: "default", href: "#eventos" },
@@ -718,7 +918,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               id: "scs-a2",
               label: "Reels & Vídeos",
               subtitle: "Bastidores em 9:16",
-              iconName: "Sparkles",
+              iconName: "Star",
               tone: "accent",
               href: "#bastidores",
             },
@@ -1089,6 +1289,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     badge: "Turismo",
     blocks: [
       {
+        sectionAnchorId: "topo",
         type: "hero_minimal_split",
         config: {
           badgeText: "ROTEIROS 2027 • TEMPORADA ABERTA",
@@ -1111,6 +1312,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "destinos",
         type: "media_gallery_mosaic",
         config: {
           title: "Destinos & Experiências Inspiradoras",
@@ -1145,6 +1347,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "pacotes",
         type: "pricing_three_tiers",
         config: {
           title: "Pacotes em Destaque",
@@ -1157,6 +1360,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               description: "3 Dias e 2 Noites em chalé com lareira e café colonial.",
               features: ["Transporte Executivo Ida/Volta", "Hospedagem com Café da Manhã", "Guia Regional Cadastur", "Seguro Viagem Completo"],
               ctaLabel: "Reservar Vaga",
+              ctaHref: "#cotacao",
             },
             {
               id: "tier-2",
@@ -1167,6 +1371,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               description: "7 Dias em Resort All-Inclusive beira-mar com voos inclusos.",
               features: ["Aéreo Ida e Volta com Bagagem", "Resort All-Inclusive", "Transfer Aeroporto/Hotel", "Passeio de Barco Incluso"],
               ctaLabel: "Garantir Pacote",
+              ctaHref: "#cotacao",
             },
             {
               id: "tier-3",
@@ -1175,11 +1380,13 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               description: "12 Dias conhecendo Paris, Roma e Madri com guia em português.",
               features: ["Passagens Aéreas Internacionais", "Hotéis 4 Estrelas Centrais", "Trens de Alta Velocidade", "City Tours Exclusivos"],
               ctaLabel: "Consultar Datas",
+              ctaHref: "#cotacao",
             },
           ],
         },
       },
       {
+        sectionAnchorId: "cotacao",
         type: "contact_form_direct",
         config: {
           title: "Solicite Sua Lâmina Personalizada de Viagem",
@@ -1201,6 +1408,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     badge: "Infoprodutos",
     blocks: [
       {
+        sectionAnchorId: "topo",
         type: "hero_minimal_split",
         config: {
           badgeText: "NOVA TURMA ABERTA • VAGAS LIMITADAS",
@@ -1222,6 +1430,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "metodologia",
         type: "bento_asymmetric_4",
         config: {
           sectionTitle: "O Que Você Vai Conquistar Dentro do Treinamento",
@@ -1259,6 +1468,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "planos",
         type: "pricing_three_tiers",
         config: {
           title: "Escolha Seu Nível de Acesso",
@@ -1271,6 +1481,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               description: "Ideal para quem quer aprender no próprio ritmo.",
               features: ["Acesso a todas as aulas gravadas", "Materiais de apoio e planilhas", "Certificado de conclusão", "1 Ano de Acesso"],
               ctaLabel: "Entrar no Essencial",
+              ctaHref: "#inscricao",
             },
             {
               id: "pro",
@@ -1281,11 +1492,13 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               description: "Para quem busca aceleração rápida com acompanhamento próximo.",
               features: ["Tudo do plano Essencial", "Encontros quinzenais pelo Zoom", "Grupo exclusivo de networking", "Revisão individual de projetos"],
               ctaLabel: "Garantir Vaga na Mentoria",
+              ctaHref: "#inscricao",
             },
           ],
         },
       },
       {
+        sectionAnchorId: "duvidas",
         type: "faq_clean_accordion",
         config: {
           title: "Perguntas Frequentes",
@@ -1302,6 +1515,20 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               answer: "Se por qualquer motivo você achar que o treinamento não é para você, basta solicitar o reembolso em 1 clique e devolveremos seu valor integral.",
             },
           ],
+        },
+      },
+      {
+        sectionAnchorId: "inscricao",
+        type: "contact_form_direct",
+        config: {
+          title: "Finalize Sua Inscrição ou Tire Dúvidas",
+          subtitle: "Informe seu melhor contato para receber o link oficial de matrícula e bônus da turma.",
+          submitButtonText: "Solicitar Acesso Oficial",
+          whatsappNumber: "5511999998888",
+          captureChannel: "crm",
+          showPhoneField: true,
+          showMessageField: true,
+          successMessage: "Solicitação recebida! Nossa equipe enviará os detalhes da sua vaga.",
         },
       },
     ],
@@ -1337,6 +1564,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "galeria",
         type: "media_gallery_mosaic",
         config: {
           title: "Portfólio de Residências Selecionadas",
@@ -1408,12 +1636,15 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "contato",
         type: "contact_form_direct",
         config: {
           title: "Agende sua Visita Exclusiva",
           subtitle: "Preencha seus dados para receber a ficha técnica detalhada dos imóveis.",
           submitButtonText: "Solicitar Apresentação VIP",
+          whatsappNumber: "5511999998888",
           whatsappRedirect: true,
+          captureChannel: "crm",
         },
       },
     ],
@@ -1449,6 +1680,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "servicos",
         type: "bento_asymmetric_4",
         config: {
           sectionTitle: "Protocolos Clínicos em Destaque",
@@ -1530,12 +1762,15 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "contato",
         type: "contact_form_direct",
         config: {
           title: "Reserve seu Horário com Exclusividade",
           subtitle: "Nossa equipe entrará em contato via WhatsApp para confirmar a melhor data.",
           submitButtonText: "Solicitar Agendamento",
+          whatsappNumber: "5511999998888",
           whatsappRedirect: true,
+          captureChannel: "crm",
         },
       },
     ],
@@ -1561,7 +1796,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
           title: "Lucas Silva — Direção Criativa & Estratégia Digital",
           subtitle: "Podcaster, ensaísta e produtor de conteúdo. Acompanhe meus lançamentos, projetos autorais e comunidade fechada.",
           primaryCta: {
-            label: "️ Ouvir Último Episódio do Podcast",
+            label: "Ouvir Último Episódio do Podcast",
             href: "https://spotify.com",
           },
           secondaryCta: {
@@ -1659,6 +1894,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
           title: "Receba Minhas Cartas Semanais (VIP)",
           subtitle: "Assine a newsletter para receber insights sobre negócios criativos, novidades e convites para encontros fechados.",
           submitButtonText: "Inscrever-se Gratuitamente",
+          captureChannel: "crm",
           showPhoneField: false,
           showMessageField: false,
           successMessage: "Inscrição confirmada com sucesso! Verifique sua caixa de entrada.",
@@ -1840,6 +2076,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "cardapio",
         type: "media_gallery_mosaic",
         config: {
           title: "Cardápio Visual — Os Favoritos da Cozinha",
@@ -1874,6 +2111,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
         },
       },
       {
+        sectionAnchorId: "combos",
         type: "pricing_three_tiers",
         config: {
           title: "Combos Promocionais com Desconto Especial",
@@ -1891,6 +2129,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
                 "1x Molho da Casa Grátis",
               ],
               ctaLabel: "Pedir Combo Solo",
+              ctaHref: "#pedido",
             },
             {
               id: "combo-2",
@@ -1906,6 +2145,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
                 "2x Molhos Especiais da Cozinha",
               ],
               ctaLabel: "Garantir Combo Casal",
+              ctaHref: "#pedido",
             },
             {
               id: "combo-3",
@@ -1919,11 +2159,13 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
                 "1x Refrigerante 2L Incluso",
               ],
               ctaLabel: "Pedir Box Família",
+              ctaHref: "#pedido",
             },
           ],
         },
       },
       {
+        sectionAnchorId: "pedido",
         type: "contact_form_direct",
         config: {
           title: "Fazer Pedido Imediato pelo WhatsApp",
@@ -2018,11 +2260,11 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
             {
               id: "prom_ad_1",
               format: "banner",
-              sponsorName: "Espaco Publicitario Regional ? ADS",
+              sponsorName: "Espaco Publicitario Regional · ADS",
               headline: "Posicione sua marca em destaque no feed editorial de maior leitura da regiao",
               description: "Formatos nativos Promethee, banners horizontais e patrocinio de editorias por cidade.",
               ctaLabel: "Anunciar no Portal",
-              ctaHref: "#",
+              ctaHref: "#redacao",
               imageUrl: "",
             },
           ],
@@ -2079,6 +2321,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               features: ["Formato desktop e mobile responsivo", "Link direto com rastreio de cliques", "Relatorio mensal de impressoes"],
               isPopular: false,
               ctaLabel: "Anunciar no Topo",
+              ctaHref: "#redacao",
             },
             {
               id: "ad-tier-2",
@@ -2089,6 +2332,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               features: ["Destaque no carrossel de plantao", "Transformacao em carrossel social", "Selo de Conteudo Patrocinado", "Indexacao de busca"],
               isPopular: true,
               ctaLabel: "Contratar Pauta",
+              ctaHref: "#redacao",
             },
             {
               id: "ad-tier-3",
@@ -2098,11 +2342,13 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               features: ["Assinatura no cabecalho da editoria", "Card nativo ADS no feed", "Banners laterais exclusivos", "Metricas em tempo real"],
               isPopular: false,
               ctaLabel: "Ser Patrocinador Master",
+              ctaHref: "#redacao",
             },
           ],
         },
       },
       {
+        sectionAnchorId: "redacao",
         type: "contact_form_direct",
         config: {
           title: "Redacao, Pauta Cidada e Anunciantes",
@@ -2223,7 +2469,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
             {
               id: "tab-assinaturas",
               tabLabel: "Clube de Assinaturas",
-              tabIconName: "Sparkles",
+              tabIconName: "Layers",
               title: "Faturamento recorrente garantido todo mês com planos e pacotes",
               description:
                 "Crie planos de barba, cabelo ou manicure com cobrança mensal automática no cartão e aumente a retenção de clientes.",
@@ -3447,9 +3693,228 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
       },
     ],
   },
+  {
+    id: "template_landing_ml_partner",
+    name: "Landing Parceiros & Conversão (Estilo Clean Wave)",
+    niche: "services",
+    description: "Estrutura de alta conversão com hero imersivo ondulado, destaque + pilha, seção escura, checklist 2x3, timeline 5 passos, FAQ e banner final.",
+    badge: "Conversão B2B",
+    blocks: [
+      {
+        type: "landing_hero_immersive",
+        config: {
+          variant: "full_bleed_wave",
+          logoUrl: null,
+          brandName: "Sua Marca",
+          badgeText: "Programa de Parceiros",
+          title: "Seja referência no seu bairro com a força da nossa marca",
+          subtitle: "Receba, atenda e escale sua operação com suporte completo.",
+          desktopImageUrl: null,
+          mobileImageUrl: null,
+          primaryCtaLabel: "Quero ser parceiro",
+          primaryCtaHref: "#contato",
+          topActionLabel: "Ajuda",
+          topActionHref: "#faq",
+        },
+      },
+      {
+        type: "landing_split_highlight_stack",
+        config: {
+          title: "Como funciona?",
+          subtitle: "Oferecemos suporte durante toda a sua jornada como parceiro.",
+          highlightTitle: "Uma nova oportunidade para fazer seu negócio crescer",
+          highlightImageUrl: null,
+          highlightTone: "accent",
+          items: [
+            { title: "Fluxo contínuo de clientes", description: "Receba demandas direcionadas para a sua unidade.", imageUrl: null },
+            { title: "Operação simples no balcão", description: "Atenda e gerencie entregas em um único painel.", imageUrl: null },
+            { title: "Ganhos extras sem investimento inicial", description: "Receba repasses automáticos e benefícios exclusivos.", imageUrl: null },
+          ],
+        },
+      },
+      {
+        type: "landing_wave_dual_cards",
+        config: {
+          surfaceTone: "dark",
+          waveEnabled: true,
+          title: "O que se encaixa melhor no que você quer fazer?",
+          subtitle: "Avaliamos seu perfil e oferecemos os serviços ideais para sua região.",
+          cards: [
+            { title: "Aumentar visitas e ganhos", description: "Ideal para quem tem ponto físico e quer ampliar o movimento.", imageUrl: null },
+            { title: "Gerenciar sua própria operação", description: "Estrutura completa para quem já opera entregas e equipe.", imageUrl: null },
+          ],
+          ctaLabel: "Quero ser parceiro",
+          ctaHref: "#contato",
+        },
+      },
+      {
+        type: "landing_checklist_illustration",
+        config: {
+          title: "Requisitos para criar sua solicitação",
+          subtitle: "Confira os requisitos básicos para começar.",
+          items: [
+            { title: "Ponto comercial ou operação ativa", imageUrl: null },
+            { title: "CNPJ para receber pagamentos", imageUrl: null },
+            { title: "Emissão fiscal regularizada", imageUrl: null },
+            { title: "Dispositivo conectado à internet", imageUrl: null },
+          ],
+          ctaLabel: "Criar solicitação",
+          ctaHref: "#contato",
+          disclaimerText: "Atender aos requisitos inicia a análise de disponibilidade na região.",
+          illustrationUrl: null,
+        },
+      },
+      {
+        type: "landing_process_timeline",
+        config: {
+          title: "Veja como é o processo de seleção",
+          subtitle: "Preencha o formulário e nossa equipe cuida do resto.",
+          steps: [
+            { title: "Criar solicitação", description: "Preencha o formulário.", imageUrl: null },
+            { title: "Avaliação", description: "Analisamos seu perfil e área.", imageUrl: null },
+            { title: "Contato", description: "Alinhamos os detalhes.", imageUrl: null },
+            { title: "Aprovação", description: "Validação e contrato digital.", imageUrl: null },
+            { title: "Início", description: "Comece a operar.", imageUrl: null },
+          ],
+        },
+      },
+      {
+        type: "faq_clean_accordion",
+        sectionAnchorId: "faq",
+        config: {
+          variant: "dark_dividers",
+          title: "Perguntas Frequentes",
+          items: [
+            { id: "faq-1", question: "Quanto posso faturar como parceiro?", answer: "Os ganhos variam conforme o volume operacional e a demanda da sua região." },
+            { id: "faq-2", question: "Existe taxa de adesão?", answer: "Não cobramos taxa inicial para cadastrar sua solicitação." },
+          ],
+        },
+      },
+      {
+        type: "landing_conversion_banner",
+        config: {
+          variant: "brand_notch",
+          title: "Tudo pronto para começar essa parceria?",
+          subtitle: "Cadastre sua empresa sem custo inicial.",
+          primaryCtaLabel: "Quero ser parceiro",
+          primaryCtaHref: "#contato",
+        },
+      },
+    ],
+  },
+  {
+    id: "template_landing_weasy_saas",
+    name: "Landing SaaS & Loja Clean (Estilo Modular)",
+    niche: "generic",
+    description: "Landing page clean com hero em card arredondado, abas de plataforma, carrossel de canais, FAQ suave e banner final.",
+    badge: "SaaS & IA",
+    blocks: [
+      {
+        type: "site_header",
+        config: {
+          brandName: "Sua Marca",
+          logoUrl: null,
+          ctaLabel: "Começar",
+          ctaHref: "#contato",
+        },
+      },
+      {
+        type: "landing_hero_immersive",
+        config: {
+          variant: "rounded_card",
+          logoUrl: null,
+          brandName: "Sua Marca",
+          badgeText: "Plataforma All-in-One",
+          title: "A plataforma completa para vender e operar online.",
+          subtitle: "Crie sua vitrine, venda em todos os canais e gerencie pedidos e clientes em um só lugar.",
+          desktopImageUrl: null,
+          mobileImageUrl: null,
+          primaryCtaLabel: "Comece grátis",
+          primaryCtaHref: "#contato",
+          secondaryCtaLabel: "Ver planos",
+          secondaryCtaHref: "#planos",
+        },
+      },
+      {
+        type: "landing_platform_tabs",
+        config: {
+          surfaceTone: "dark",
+          title: "Uma plataforma. Tudo para vender.",
+          subtitle: "Para passar menos tempo gerindo ferramentas e mais tempo vendendo.",
+          tabs: [
+            {
+              label: "Loja Online",
+              title: "Sua loja, com a sua marca. Pronta hoje.",
+              description: "Catálogo ilimitado, checkout rápido e gestão completa de pedidos.",
+              highlights: ["Domínio próprio", "Checkout rápido", "Catálogo ilimitado", "Cupons e ofertas"],
+              linkLabel: "Ver como funciona",
+              linkHref: "#contato",
+              imageUrl: null,
+            },
+            {
+              label: "Atendimento",
+              title: "Canais conectados com sua equipe.",
+              description: "Atenda clientes pelo WhatsApp e acompanhe cada pedido sem sair do painel.",
+              highlights: ["Filas organizadas", "Histórico do cliente", "Notificações automáticas", "Multi-atendentes"],
+              linkLabel: "Explorar atendimento",
+              linkHref: "#contato",
+              imageUrl: null,
+            },
+          ],
+        },
+      },
+      {
+        type: "landing_intro_carousel",
+        config: {
+          layout: "header_controls",
+          title: "Mais visitas, vindas de todos os canais.",
+          subtitle: "Estrutura otimizada para descoberta orgânica e velocidade.",
+          slides: [
+            { title: "Rápida por natureza", description: "Carregamento imediato no mobile e desktop.", imageUrl: null },
+            { title: "Otimizada para busca", description: "Estrutura semântica pronta para ranquear.", imageUrl: null },
+            { title: "Local por defeito", description: "Conectada ao público da sua cidade.", imageUrl: null },
+          ],
+        },
+      },
+      {
+        type: "faq_clean_accordion",
+        sectionAnchorId: "faq",
+        config: {
+          variant: "soft_cards",
+          title: "Ainda tem dúvidas?",
+          items: [
+            { id: "w-faq-1", question: "Posso usar meu próprio domínio?", answer: "Sim, você pode conectar seu domínio próprio diretamente pelo painel." },
+            { id: "w-faq-2", question: "Funciona no celular e no computador?", answer: "Sim, todas as páginas e o painel de gestão são 100% responsivos." },
+          ],
+        },
+      },
+      {
+        type: "landing_conversion_banner",
+        config: {
+          variant: "centered_pill",
+          badgeText: "Implantação guiada",
+          title: "Venda em todo o lado. Gira num só sítio.",
+          subtitle: "Comece hoje com a sua identidade visual e dados em tempo real.",
+          primaryCtaLabel: "Começar agora",
+          primaryCtaHref: "#contato",
+          secondaryCtaLabel: "Ver planos",
+          secondaryCtaHref: "#planos",
+        },
+      },
+      {
+        type: "site_footer",
+        config: {
+          brandName: "Sua Marca",
+          logoUrl: null,
+        },
+      },
+    ],
+  },
 ];
 
-export const VERTICAL_SYSTEMS_SAAS_TEMPLATES: NicheTemplateDefinition[] = NICHE_TEMPLATE_MATRIX.slice(-4);
+export const VERTICAL_SYSTEMS_SAAS_TEMPLATES: NicheTemplateDefinition[] = NICHE_TEMPLATE_MATRIX.filter(
+  (t) => t.id.startsWith("template_saas_") || t.id.startsWith("template_landing_"),
+);
 
 export interface TourismWixAppPageTemplate extends NicheTemplateDefinition {
   slug: string;
@@ -4548,6 +5013,7 @@ export function applyTemplateToPage(page: OmniPageDocument, templateId: string):
     ...page,
     schemaVersion: page.schemaVersion ?? 1,
     niche: template.niche,
+    theme: template.theme || resolveTemplateTheme(template.id, template.niche, page.theme),
     source_template_id: template.id,
     source_template_version: "1.0.0",
     blocks: hydratedBlocks,

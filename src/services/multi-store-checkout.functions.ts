@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
 import { recordOrderMicroFee } from "./billing-ledger.functions";
+import { resolveStorePaymentPolicy, assertPaymentPolicyCompliance } from "@/lib/pricing/payment-policy";
 import type {
   CartItemDTO,
   MultiStoreCartGroupDTO,
@@ -96,23 +97,67 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
     let grandTotalCents = 0;
 
     for (const group of activeGroups) {
-      // 1. Obter dados da loja
+      // 1. Obter dados da loja e validar política global de pagamento
       const { data: store } = await supabase
         .from("stores")
-        .select("id, name, slug")
+        .select("id, name, slug, settings, pix_key, payment_instructions")
         .eq("id", group.storeId)
         .maybeSingle();
 
-      const storeName = store?.name || "Loja Parceira";
-      const subtotalCents = group.items.reduce(
+      if (!store) {
+        throw new Error("Loja parceira não encontrada ou indisponível.");
+      }
+
+      const storePolicy = resolveStorePaymentPolicy(store);
+      const storeName = store.name || "Loja Parceira";
+
+      // Recalcular preços autoritativamente a partir do catálogo no banco (Zero-Trust)
+      const variantIds = Array.from(new Set(group.items.map((it) => it.variantId).filter(Boolean)));
+      const { data: dbVariants } = await supabase
+        .from("product_variants")
+        .select("id, price_cents, stock_qty, products(id, store_id, title)")
+        .in("id", variantIds);
+
+      const variantMap = new Map<string, any>();
+      for (const v of dbVariants || []) {
+        variantMap.set(v.id, v);
+      }
+
+      const verifiedItems = group.items.map((it) => {
+        const dbVar = variantMap.get(it.variantId);
+        if (!dbVar || (dbVar.products && dbVar.products.store_id !== group.storeId)) {
+          throw new Error(`Item "${it.productTitle}" não pertence ao catálogo da loja ${storeName}.`);
+        }
+        const verifiedPriceCents = Math.max(0, Number(dbVar.price_cents || 0));
+        if (verifiedPriceCents <= 0) {
+          throw new Error(`Preço indisponível no catálogo para "${it.productTitle}".`);
+        }
+        return {
+          variantId: dbVar.id,
+          productTitle: dbVar.products?.title || it.productTitle,
+          qty: it.qty,
+          priceCents: verifiedPriceCents,
+        };
+      });
+
+      const subtotalCents = verifiedItems.reduce(
         (acc, item) => acc + item.priceCents * item.qty,
         0
       );
-      const totalCents = subtotalCents + group.shippingCents;
+      const safeShippingCents = Math.max(0, Math.round(group.shippingCents || 0));
+      const totalCents = subtotalCents + safeShippingCents;
+
+      assertPaymentPolicyCompliance({
+        policy: storePolicy,
+        channel: "online_store",
+        method: data.paymentMethod,
+        totalCents,
+      });
+
       grandTotalCents += totalCents;
 
-      // 2. Gerar pedido atômico individual para o lojista
-      const publicToken = `ped_${Math.random().toString(36).substring(2, 10)}${Date.now().toString(36)}`;
+      // 2. Gerar pedido atômico individual para o lojista com token criptográfico
+      const publicToken = `ped_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const orderNumber = `W-${Date.now().toString().slice(-6)}-${group.storeId.slice(0, 3).toUpperCase()}`;
 
       const { data: order, error: orderErr } = await supabase
@@ -123,7 +168,7 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
           public_token: publicToken,
           status: "awaiting_payment",
           subtotal_cents: subtotalCents,
-          shipping_cents: group.shippingCents,
+          shipping_cents: safeShippingCents,
           total_cents: totalCents,
           payment_method: data.paymentMethod,
           shipping_address: data.shippingAddress || null,
@@ -135,8 +180,8 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
         throw new Error(`Falha ao gerar pedido para ${storeName}: ${orderErr?.message}`);
       }
 
-      // 3. Gravar itens do pedido
-      const orderItemsPayload = group.items.map((it) => ({
+      // 3. Gravar itens do pedido com preços verificados
+      const orderItemsPayload = verifiedItems.map((it) => ({
         order_id: order.id,
         variant_id: it.variantId,
         product_title: it.productTitle,
@@ -145,7 +190,10 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
         total_cents: it.priceCents * it.qty,
       }));
 
-      await supabase.from("order_items").insert(orderItemsPayload);
+      const { error: itemsErr } = await supabase.from("order_items").insert(orderItemsPayload);
+      if (itemsErr) {
+        throw new Error(`Falha ao registrar itens do pedido para ${storeName}: ${itemsErr.message}`);
+      }
 
       // 4. Gravar microtaxa transacional de R$ 0,99 no Razão Financeiro do Lojista
       const microFeeCents = 99; // R$ 0,99

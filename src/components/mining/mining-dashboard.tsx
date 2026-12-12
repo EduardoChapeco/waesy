@@ -729,43 +729,43 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
 
       {/* Main Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-4">
-        <TabsList className="bg-muted/40 p-1 rounded-lg border border-border/40 overflow-x-auto justify-start h-auto">
-          <TabsTrigger value="overview" className="rounded-lg text-xs font-normal py-2 px-3">
+        <TabsList className="waesy-tab-strip items-center justify-start gap-1 w-full max-w-full min-w-0 bg-muted/40 p-1 rounded-lg border border-border/40 h-11 min-h-11 sm:h-auto">
+          <TabsTrigger value="overview" className="rounded-lg text-xs font-normal py-2 px-3 shrink-0 whitespace-nowrap">
             Visão Geral
           </TabsTrigger>
-          <TabsTrigger value="products" className="rounded-lg text-xs font-normal py-2 px-3 gap-2">
-            <Package className="w-3.5 h-3.5" />
+          <TabsTrigger value="products" className="rounded-lg text-xs font-normal py-2 px-3 gap-2 shrink-0 whitespace-nowrap">
+            <Package className="w-3.5 h-3.5 shrink-0" />
             Produtos & Radar ({minedProductsTotal})
           </TabsTrigger>
-          <TabsTrigger value="cooldowns" className="rounded-lg text-xs font-normal py-2 px-3 gap-2">
-            <ShieldAlert className="w-3.5 h-3.5" />
+          <TabsTrigger value="cooldowns" className="rounded-lg text-xs font-normal py-2 px-3 gap-2 shrink-0 whitespace-nowrap">
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
             Segurança & Conexão ({domainCooldowns.length})
           </TabsTrigger>
-          <TabsTrigger value="queue" className="rounded-lg text-xs font-normal py-2 px-3">
+          <TabsTrigger value="queue" className="rounded-lg text-xs font-normal py-2 px-3 shrink-0 whitespace-nowrap">
             Importações Agendadas ({stats?.crawlQueue.pending ?? 0})
           </TabsTrigger>
-          <TabsTrigger value="businesses" className="rounded-lg text-xs font-normal py-2 px-3">
+          <TabsTrigger value="businesses" className="rounded-lg text-xs font-normal py-2 px-3 shrink-0 whitespace-nowrap">
             Empresas ({stats?.indexedBusinesses.total ?? 0})
           </TabsTrigger>
-          <TabsTrigger value="market" className="rounded-lg text-xs font-normal py-2 px-3">
+          <TabsTrigger value="market" className="rounded-lg text-xs font-normal py-2 px-3 shrink-0 whitespace-nowrap">
             Indicadores BCB
           </TabsTrigger>
-          <TabsTrigger value="feeds" className="rounded-lg text-xs font-normal py-2 px-3">
+          <TabsTrigger value="feeds" className="rounded-lg text-xs font-normal py-2 px-3 shrink-0 whitespace-nowrap">
             Feeds de Notícias ({stats?.rssFeeds.total ?? 0})
           </TabsTrigger>
-          <TabsTrigger value="audit" className="rounded-lg text-xs font-normal py-2 px-3">
+          <TabsTrigger value="audit" className="rounded-lg text-xs font-normal py-2 px-3 shrink-0 whitespace-nowrap">
             Histórico de Importações
           </TabsTrigger>
-          <TabsTrigger value="datajud" className="rounded-lg text-xs font-normal py-2 px-3 gap-2">
-            <Scale className="w-3.5 h-3.5" />
+          <TabsTrigger value="datajud" className="rounded-lg text-xs font-normal py-2 px-3 gap-2 shrink-0 whitespace-nowrap">
+            <Scale className="w-3.5 h-3.5 shrink-0" />
             Processos Judiciais (CNJ)
           </TabsTrigger>
-          <TabsTrigger value="places" className="rounded-lg text-xs font-normal py-2 px-3 gap-2">
-            <MapPin className="w-3.5 h-3.5" />
+          <TabsTrigger value="places" className="rounded-lg text-xs font-normal py-2 px-3 gap-2 shrink-0 whitespace-nowrap">
+            <MapPin className="w-3.5 h-3.5 shrink-0" />
             Buscar Empresas Locais
           </TabsTrigger>
-          <TabsTrigger value="specialized" className="rounded-lg text-xs font-normal py-2 px-3 gap-2">
-            <Utensils className="w-3.5 h-3.5" />
+          <TabsTrigger value="specialized" className="rounded-lg text-xs font-normal py-2 px-3 gap-2 shrink-0 whitespace-nowrap">
+            <Utensils className="w-3.5 h-3.5 shrink-0" />
             Importar por Link
           </TabsTrigger>
 
@@ -897,9 +897,9 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
 
             {/* Floating Action Bar (Batch Operations Thumb Zone) */}
             {selectedProductIds.length > 0 && (
-              <div className="sticky bottom-4 z-40 p-3 rounded-lg border border-border/60 bg-background/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+              <div className="sticky bottom-4 z-30 p-3 rounded-lg border border-border bg-background flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-xs px-2 py-1 rounded-full border-primary/40 bg-primary/10 text-primary font-bold">
+                  <Badge variant="outline" className="font-mono text-xs px-2 py-1 rounded-full border-border bg-muted text-foreground font-bold">
                     {selectedProductIds.length} selecionado{selectedProductIds.length > 1 ? "s" : ""}
                   </Badge>
                   <Button
@@ -1767,8 +1767,8 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
         <TabsContent value="market" className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-foreground">Séries Oficiais do Banco Central</h3>
-              <p className="text-xs text-muted-foreground">Agendado no pg_cron: 2x ao dia às 08h e 18h BRT</p>
+              <h3 className="text-sm font-semibold text-foreground">Indicadores do Banco Central</h3>
+              <p className="text-xs text-muted-foreground">Atualização programada às 08h e 18h BRT</p>
             </div>
 
             <div className="flex items-center gap-2">

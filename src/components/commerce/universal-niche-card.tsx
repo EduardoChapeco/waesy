@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   MapPin,
@@ -24,6 +24,7 @@ import { Bed, WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { resolveClassifiedNiche } from "@/lib/classifieds/semantics";
+import { tryResolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { trackClassifiedWhatsAppClick } from "@/services/classifieds.functions";
 import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
 import { cn } from "@/lib/utils";
@@ -70,8 +71,29 @@ function getClassifiedCover(item: any): string | null {
  */
 export function resolveNicheFeaturePills(item: any, nicheId: string): [FeaturePill, FeaturePill] {
   const attrs = item.attributes || {};
+  const rawLower = String(nicheId || "").toLowerCase().trim();
+  const unified = tryResolveUnifiedNicheId(rawLower);
+  const canonicalCase =
+    rawLower === "agri" || rawLower === "agro" || rawLower === "business" || rawLower === "negocios" || rawLower === "jobs" || rawLower === "job" || rawLower === "vagas"
+      ? rawLower
+      : unified === "tourism"
+        ? "tourism"
+        : unified === "events"
+          ? "events"
+          : unified === "automotive"
+            ? "automotive"
+            : unified === "real_estate"
+              ? "real_estate"
+              : unified === "gastronomy" || unified === "market_perishables"
+                ? "gastronomy"
+                : unified === "pharmacy"
+                  ? "pharmacy"
+                  : unified && ["services", "law_firm", "accounting", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "education", "organizations", "vet_petshop"].includes(unified)
+                    ? "services"
+                    : rawLower;
 
-  switch (nicheId) {
+  switch (canonicalCase) {
+    case "tourism":
     case "travel":
     case "turismo": {
       // 1. Datas / Duração
@@ -116,6 +138,7 @@ export function resolveNicheFeaturePills(item: any, nicheId: string): [FeaturePi
       return [pill1, pill2];
     }
 
+    case "automotive":
     case "vehicles":
     case "veiculos": {
       // 1. Quilometragem
@@ -181,6 +204,7 @@ export function resolveNicheFeaturePills(item: any, nicheId: string): [FeaturePi
       return [pill1, pill2];
     }
 
+    case "gastronomy":
     case "food":
     case "gastronomia":
     case "mercado":
@@ -339,6 +363,12 @@ export function UniversalNicheCard({
   const itemNiche = resolveClassifiedNiche(item);
   const activeNicheId = forcedNiche || itemNiche.id || item.niche_id || "retail";
   const img = getClassifiedCover(item);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [img]);
+
   const targetPhone = item.contact_whatsapp || item.whatsapp || item.profiles?.phone;
 
   // Resolve as 2 pílulas canônicas para este nicho
@@ -438,44 +468,39 @@ export function UniversalNicheCard({
   return (
     <div
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-lg border-0 bg-card p-4 sm:p-5 hover:bg-muted/20 transition-colors duration-300 motion-reduce:transition-none h-full",
+        "group relative flex flex-col justify-between overflow-hidden rounded-lg border border-border bg-card p-4 sm:p-5 hover:bg-muted transition-colors duration-300 motion-reduce:transition-none h-full",
         className
       )}
     >
       <div className="flex-1 flex flex-col min-h-0">
         {/* Foto de Topo com Aspect Ratio Amplo e Bordas Arredondadas (16:10 / 4:3) */}
-        <div className="relative aspect-16/10 sm:aspect-4/3 w-full overflow-hidden rounded-lg bg-muted/30 shrink-0">
+        <div className="relative aspect-16/10 sm:aspect-4/3 w-full overflow-hidden rounded-lg bg-muted shrink-0">
           <Link
             to={resolvedLink as any}
             className="block size-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Ver detalhes de ${item.title}`}
           >
-            {img ? (
+            {img && !imgError ? (
               <div className="relative size-full overflow-hidden">
                 <img
                   src={img}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 size-full object-cover blur-lg opacity-30 scale-110 pointer-events-none select-none"
-                />
-                <img
-                  src={img}
                   alt={item.title}
+                  onError={() => setImgError(true)}
                   className="relative size-full object-cover group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none ease-out"
                   loading="lazy"
                 />
               </div>
             ) : (
-              <div className="size-full bg-muted/40 flex items-center justify-center">
-                <Tag className="size-8 text-muted-foreground/30" />
+              <div className="size-full bg-muted flex items-center justify-center">
+                <Tag className="size-8 text-muted-foreground" />
               </div>
             )}
           </Link>
 
-          {/* Badge Discreto de Vidro no Canto Superior Direito (Apenas quando houver dado real relevante) */}
+          {/* Badge Discreto no Canto Superior Direito (Apenas quando houver dado real relevante) */}
           {floatingBadgeText && floatingBadgeText !== "Destaque" && (
             <div className="absolute top-3 right-3 pointer-events-none z-10">
-              <span className="inline-flex items-center px-3 py-1 rounded-full bg-background text-foreground border border-border/60 font-medium text-xs">
+              <span className="inline-flex items-center px-3 py-1 rounded-full bg-background text-foreground border border-border font-medium text-xs">
                 {floatingBadgeText}
               </span>
             </div>
@@ -486,9 +511,9 @@ export function UniversalNicheCard({
         <div className="pt-4 flex-1 flex flex-col justify-between">
           <div>
             {/* Linha Geográfica / Eyebrow Textual Sutil */}
-            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium truncate">
+            <div className="flex items-start gap-2 text-xs text-muted-foreground font-medium">
               <MapPin className="size-4 text-muted-foreground shrink-0" />
-              <span className="truncate">{locationText}</span>
+              <span className="line-clamp-2 text-anti-truncate">{locationText}</span>
             </div>
 
             {/* Título Principal Amplo e Legível */}
@@ -496,7 +521,7 @@ export function UniversalNicheCard({
               to={resolvedLink as any}
               className="block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md mt-2"
             >
-              <h3 className="font-bold text-lg sm:text-xl text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+              <h3 className="font-bold text-lg sm:text-xl text-foreground leading-snug line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
                 {item.title}
               </h3>
             </Link>
@@ -514,10 +539,10 @@ export function UniversalNicheCard({
           </div>
 
           {/* ESPECIFICAÇÕES CANÔNICAS: Texto Puro com Ícone Circular (SEM CAIXAS/PILLS) */}
-          <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-border/40">
+          <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-border">
             {/* Atributo 1 */}
             <div className="flex items-center gap-3 min-w-0">
-              <div className="size-9 rounded-full bg-muted/60 flex items-center justify-center text-foreground shrink-0">
+              <div className="size-9 rounded-full bg-muted flex items-center justify-center text-foreground shrink-0">
                 <pill1.icon className="size-4 text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1">
@@ -532,7 +557,7 @@ export function UniversalNicheCard({
 
             {/* Atributo 2 */}
             <div className="flex items-center gap-3 min-w-0">
-              <div className="size-9 rounded-full bg-muted/60 flex items-center justify-center text-foreground shrink-0">
+              <div className="size-9 rounded-full bg-muted flex items-center justify-center text-foreground shrink-0">
                 <pill2.icon className="size-4 text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1">
@@ -549,14 +574,14 @@ export function UniversalNicheCard({
       </div>
 
       {/* Rodapé Comercial: Preço à esquerda + CTA Primário Proeminente à direita */}
-      <div className="pt-4 border-t border-border/40 flex items-center justify-between gap-3 mt-4">
+      <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3 mt-4">
         {/* Bloco de Preço */}
-        <div className="flex flex-col min-w-0">
+        <div className="flex flex-col min-w-0 max-w-full">
           <span className="text-xs text-muted-foreground font-medium leading-none mb-1">
             A partir de
           </span>
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground tracking-tight">
+          <div className="flex flex-wrap items-baseline gap-1 min-w-0">
+            <span className="text-lg sm:text-xl font-bold font-mono text-foreground tracking-tight break-words">
               {priceCents > 0 ? formatMoney(priceCents) : "Consulte"}
             </span>
             {priceSuffix && (
@@ -575,7 +600,7 @@ export function UniversalNicheCard({
               variant="outline"
               size="icon"
               onClick={handleWhatsApp}
-              className="size-11 min-h-11 min-w-11 rounded-lg border-border/60 text-foreground hover:bg-muted/50 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+              className="size-11 min-h-11 min-w-11 rounded-lg border-border text-foreground hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring shrink-0"
               title="Conversar no WhatsApp"
             >
               <WhatsappLogo size={18} weight="fill" />

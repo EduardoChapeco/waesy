@@ -414,6 +414,10 @@ export interface TravelOfferPricing {
   service_fee_cents: number;
   selling_total_cents: number;
   currency: string;
+  fare_pricing_mode?: "net" | "gross" | "gross_plus_over";
+  embedded_commission_cents?: number;
+  embedded_commission_pct?: number;
+  pricing_source?: "api_gross" | "api_net" | "manual_gross" | "manual_net" | "captured_gross";
 }
 
 export interface TravelOfferDTO {

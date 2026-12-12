@@ -10,9 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Download, Copy, Check, Share2, ChevronLeft, ChevronRight, Star, Layers, Palette, Type, Maximize2, Save, RefreshCw, X } from "lucide-react";
+import { Download, FileText, Copy, Check, Share2, ChevronLeft, ChevronRight, Star, Layers, Palette, Type, Maximize2, Save, RefreshCw, X, Calendar } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { saveStudioProject, publishStudioCarouselToSocial, refineSlideTextWithAI, type RefinedSlideOption } from "@/services/studio.functions";
+import { schedulePost } from "@/services/editorial.functions";
+import { downloadCanvasAsPng, renderElementToCanvasSafe } from "@/lib/canvas/html2canvas-safe";
+import { exportMultipleElementsAsPdf } from "@/lib/pdf-export";
+import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 
 const DEFAULT_CANVAS_BG = String.fromCharCode(35) + "090d16";
 
@@ -21,6 +25,13 @@ interface CarouselStudioEditorProps {
   isOpen: boolean;
   onClose: () => void;
   onProjectUpdated?: (updated: EscamasCarouselProject) => void;
+  onScheduleToCalendar?: (payload: {
+    projectId?: string;
+    title: string;
+    caption: string;
+    slideUrls: string[];
+    aspectRatio: EscamasAspectRatio;
+  }) => void;
 }
 
 export function CarouselStudioEditor({
@@ -28,14 +39,17 @@ export function CarouselStudioEditor({
   isOpen,
   onClose,
   onProjectUpdated,
+  onScheduleToCalendar,
 }: CarouselStudioEditorProps) {
   const [project, setProject] = useState<EscamasCarouselProject>(initialProject);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const deckExportRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isSchedulingCalendar, setIsSchedulingCalendar] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<EscamasAspectRatio>(initialProject.aspectRatio || "portrait_4_5");
 
   // Canvas zoom/scale factor para exibição ergonômica
@@ -162,30 +176,51 @@ export function CarouselStudioEditor({
       const originalTransform = artboardEl.style.transform;
       artboardEl.style.transform = "scale(1)";
 
-      const html2canvas = (await import("html2canvas")).default;
-      const canvas = await html2canvas(artboardEl, {
-        width: 1080,
-        height: 1350,
+      const canvas = await renderElementToCanvasSafe(artboardEl, {
+        width: activeDimensions.width,
+        height: activeDimensions.height,
         scale: 1,
-        useCORS: true,
-        allowTaint: true,
         backgroundColor: project.brand.primaryColor || DEFAULT_CANVAS_BG,
-        logging: false,
       });
 
       // Restaura a escala de visualização
       artboardEl.style.transform = originalTransform;
 
-      // Dispara download
-      const link = document.createElement("a");
-      link.download = `${project.title.replace(/\s+/g, "_")}_slide_${currentSlideIndex + 1}.png`;
-      link.href = canvas.toDataURL("image/png");
-      link.click();
+      // Dispara download PNG seguro
+      downloadCanvasAsPng(
+        canvas,
+        `${project.title.replace(/\s+/g, "_")}_slide_${currentSlideIndex + 1}.png`
+      );
 
-      toast.success(`Slide ${currentSlideIndex + 1} exportado em 1080x1350 HD!`);
+      toast.success(`Slide ${currentSlideIndex + 1} exportado em HD!`);
     } catch (err: any) {
       console.error("Erro na exportação:", err);
       toast.error("Falha ao exportar imagem: " + (err.message || "Verifique imagens externas."));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Exportar Carrossel Completo em PDF Multipágina
+  const handleExportDeckPdf = async () => {
+    if (!deckExportRef.current) return;
+    setIsExporting(true);
+    try {
+      const slideNodes = Array.from(
+        deckExportRef.current.querySelectorAll<HTMLElement>("[data-deck-slide]")
+      );
+      if (slideNodes.length === 0) {
+        throw new Error("Nenhuma lâmina disponível para exportar em PDF.");
+      }
+      const slug = (project.title || "carrossel-waesy")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .slice(0, 40);
+      await exportMultipleElementsAsPdf(slideNodes, `${slug}-carrossel.pdf`);
+      toast.success(`Carrossel completo (${slideNodes.length} lâminas) exportado em PDF!`);
+    } catch (err: any) {
+      console.error("Erro ao exportar PDF do carrossel:", err);
+      toast.error(err?.message || "Falha ao compilar carrossel em PDF.");
     } finally {
       setIsExporting(false);
     }
@@ -203,15 +238,11 @@ export function CarouselStudioEditor({
       const originalTransform = artboardEl.style.transform;
       artboardEl.style.transform = "scale(1)";
 
-      const html2canvas = (await import("html2canvas")).default;
-      const canvas = await html2canvas(artboardEl, {
-        width: 1080,
-        height: 1350,
+      const canvas = await renderElementToCanvasSafe(artboardEl, {
+        width: activeDimensions.width,
+        height: activeDimensions.height,
         scale: 1,
-        useCORS: true,
-        allowTaint: true,
         backgroundColor: project.brand.primaryColor || DEFAULT_CANVAS_BG,
-        logging: false,
       });
 
       artboardEl.style.transform = originalTransform;
@@ -283,6 +314,72 @@ export function CarouselStudioEditor({
     }
   };
 
+  // Agendar carrossel diretamente no Calendário Editorial ou retornar ao Composer
+  const handleScheduleCalendar = async () => {
+    const allMedia = project.slides
+      .map((s) => s.background_url)
+      .filter((u): u is string => Boolean(u && u.trim()));
+    const caption = [
+      currentSlide?.text_content?.headline || "",
+      currentSlide?.text_content?.body || "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    if (onScheduleToCalendar) {
+      onScheduleToCalendar({
+        projectId: project.id,
+        title: project.title,
+        caption,
+        slideUrls: allMedia,
+        aspectRatio,
+      });
+      toast.success("Carrossel anexado ao Calendário Editorial.");
+      onClose();
+      return;
+    }
+
+    setIsSchedulingCalendar(true);
+    try {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(18, 0, 0, 0);
+      await schedulePost({
+        data: {
+          title: project.title || "Carrossel do Estúdio",
+          content: caption || undefined,
+          type: aspectRatio === "story_9_16" ? "story" : "flyer",
+          channels:
+            aspectRatio === "story_9_16"
+              ? ["instagram_stories", "whatsapp_status"]
+              : ["instagram_feed", "app_vitrine"],
+          mediaItems: allMedia.map((url, idx) => ({
+            id: `studio-${idx}`,
+            url,
+            kind: "image" as const,
+            source: "studio" as const,
+            order: idx,
+          })),
+          imageUrl: allMedia[0] || undefined,
+          editorialStage: "scheduled",
+          status: "scheduled",
+          scheduledFor: tomorrow.toISOString(),
+          linkedStudioProjectId:
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              project.id || "",
+            )
+              ? project.id
+              : null,
+        },
+      });
+      toast.success("Carrossel agendado no Calendário Editorial.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao agendar no Calendário Editorial.");
+    } finally {
+      setIsSchedulingCalendar(false);
+    }
+  };
+
   if (!currentSlide) return null;
 
   return (
@@ -291,9 +388,15 @@ export function CarouselStudioEditor({
         {/* TOPBAR DO STUDIO */}
         <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0 bg-card">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-black text-sm">
-              W
-            </div>
+            {project.brand.logoUrl ? (
+              <img
+                src={project.brand.logoUrl}
+                alt={project.brand.name}
+                className="size-8 rounded-lg object-contain bg-background border border-border/60 shrink-0"
+              />
+            ) : (
+              <PlatformBrandMark size="sm" brand={{ show_name: false }} />
+            )}
             <div className="min-w-0">
               <h3 className="text-sm font-bold truncate text-foreground leading-tight">
                 {project.title}
@@ -353,6 +456,21 @@ export function CarouselStudioEditor({
             <Button
               variant="outline"
               size="sm"
+              onClick={() => void handleScheduleCalendar()}
+              disabled={isSchedulingCalendar}
+              className="gap-2 h-11 min-h-11 sm:h-9 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              <Calendar className="size-3.5" />
+              {isSchedulingCalendar
+                ? "Agendando..."
+                : onScheduleToCalendar
+                  ? "Usar Arte"
+                  : "Agendar"}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => handlePublish("feed")}
               disabled={isPublishing}
               className="gap-2 h-11 min-h-11 sm:h-9 rounded-lg text-xs font-semibold border-primary/30 text-primary hover:bg-primary/5 cursor-pointer"
@@ -381,6 +499,17 @@ export function CarouselStudioEditor({
             >
               {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
               {copied ? "Copiado!" : "Copiar"}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportDeckPdf}
+              disabled={isExporting}
+              className="gap-2 h-11 min-h-11 sm:h-9 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              <FileText className="size-3.5" />
+              {isExporting ? "Compilando..." : "PDF Completo"}
             </Button>
 
             <Button
@@ -429,7 +558,7 @@ export function CarouselStudioEditor({
             </div>
 
             {/* CONTROLE DE ZOOM & SLIDE ANTERIOR/PRÓXIMO */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-card/90 backdrop-blur-md border border-border px-3 py-2 rounded-full">
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-card border border-border shadow-overlay px-3 py-2 rounded-full">
               <Button
                 variant="ghost"
                 size="icon"
@@ -779,6 +908,39 @@ export function CarouselStudioEditor({
             </div>
           </DialogContent>
         </Dialog>
+
+        {/* Deck offscreen 1:1 para compilação fiel de PDF multipágina */}
+        <div
+          ref={deckExportRef}
+          aria-hidden="true"
+          style={{
+            position: "fixed",
+            left: -99999,
+            top: 0,
+            pointerEvents: "none",
+            opacity: 1,
+          }}
+        >
+          {slides.map((deckSlide) => (
+            <div
+              key={deckSlide.id}
+              data-deck-slide="true"
+              style={{
+                width: activeDimensions.width,
+                height: activeDimensions.height,
+                overflow: "hidden",
+              }}
+            >
+              <SlideRendererEscamas
+                slide={deckSlide}
+                brand={project.brand}
+                aspectRatio={aspectRatio}
+                scale={1}
+                selectedLayerId={null}
+              />
+            </div>
+          ))}
+        </div>
       </DialogContent>
     </Dialog>
   );

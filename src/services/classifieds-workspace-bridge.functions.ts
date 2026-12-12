@@ -1,19 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
 import { getIdentity } from "./identity.functions";
+import { assertStoreAccess } from "@/lib/server-access";
 import { z } from "zod";
-
-function slugify(text: string): string {
-  return text
-    .toString()
-    .toLowerCase()
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\w\s-]/g, "")
-    .replace(/[\s_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
+import { slugify } from "@/lib/slug-utils";
 
 /**
  * Promove um anúncio de classificado para a estrutura nativa de catálogo da loja no Workspace Pro.
@@ -40,6 +30,7 @@ export const promoteClassifiedToWorkspace = createServerFn({ method: "POST" })
     if (!effectiveStoreId) {
       throw new Error("Loja não encontrada para vincular o anúncio ao Workspace Pro.");
     }
+    assertStoreAccess(identity as any, undefined, effectiveStoreId);
 
     // Busca o classificado
     const { data: classified, error: fetchErr } = await supabase
@@ -52,7 +43,8 @@ export const promoteClassifiedToWorkspace = createServerFn({ method: "POST" })
       throw new Error("Anúncio classificado não encontrado.");
     }
 
-    const isAdmin = identity.role === "admin" || identity.role === "master";
+    const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
+    const isAdmin = isPlatformAdminIdentity(identity as any);
     if (classified.author_profile_id !== identity.id && !isAdmin) {
       throw new Error("Você não tem autorização para promover este anúncio.");
     }

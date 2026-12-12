@@ -1,28 +1,107 @@
-import React, { useState, useEffect } from "react";
-import { X, Calendar, Star, CheckSquare, MessageSquare, Archive, Send, Clock, Check, Plus, Play, Pause, RotateCcw, Copy, Tag, Repeat, Link as LinkIcon, AlertTriangle } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import {
+  X,
+  Calendar,
+  Star,
+  CheckSquare,
+  MessageSquare,
+  Archive,
+  Send,
+  Clock,
+  Check,
+  Plus,
+  Play,
+  Pause,
+  RotateCcw,
+  Copy,
+  Tag,
+  Repeat,
+  Link2,
+  Paperclip,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Users,
+  Layers,
+  ShieldAlert,
+  ShieldCheck,
+  Briefcase,
+  AtSign,
+  History,
+  CopyPlus,
+  ExternalLink,
+  Loader2,
+} from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState } from "@/components/state/states";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import type { KanbanStageDTO } from "@/services/kanban-config.functions";
 import type {
   WorkspaceTask,
   TaskPriority,
   TaskStatus,
   TaskChecklistItem,
   TaskCommentItem,
+  TaskAttachmentItem,
+  TaskLinkItem,
+  TaskLinkedDocument,
+  TaskQuickDocument,
+  TaskWorkspaceResources,
+  TaskContextType,
 } from "./task-types";
-import { CONTEXT_TYPE_LABELS, PRIORITY_LABELS, STATUS_LABELS } from "./task-types";
-import { getTaskDetails, updateWorkspaceTask, updateTaskStatus, toggleTaskMyDay, deleteWorkspaceTask, toggleChecklistItem, addChecklistItem, addTaskComment, startTaskTimer, stopTaskTimer, resetTaskTimer } from "@/services/tasks.functions";
+import { CONTEXT_TYPE_LABELS, PRIORITY_LABELS } from "./task-types";
+import {
+  getTaskDetails,
+  updateWorkspaceTask,
+  moveTaskToPhase,
+  toggleTaskMyDay,
+  deleteWorkspaceTask,
+  permanentlyDeleteWorkspaceTask,
+  restoreWorkspaceTask,
+  duplicateWorkspaceTask,
+  toggleChecklistItem,
+  addChecklistItem,
+  deleteChecklistItem,
+  reorderChecklistItems,
+  addTaskComment,
+  startTaskTimer,
+  stopTaskTimer,
+  resetTaskTimer,
+} from "@/services/tasks.functions";
+import { uploadStoreMedia } from "@/services/storage.functions";
+import { getBrowserClient } from "@/lib/supabase";
+import {
+  TASK_FILE_ACCEPT_ATTR,
+  computeTaskSlaState,
+  evaluatePhaseTransition,
+  extractMentionedProfileIds,
+  resolveTagTokenClasses,
+  validateTaskAttachmentFile,
+  validateTaskExternalUrl,
+} from "@/lib/tasks/pipe-engine";
+import {
+  TaskMediaAttachmentsPanel,
+  TaskReferenceLinksPanel,
+} from "./task-media-and-links";
+import { TaskDocumentsPanel } from "./task-documents-panel";
+import { SAC_FUNCTION_ROLES, type SacFunctionRoleKey } from "@/lib/entity-trace-hash";
 
 interface TaskDetailSheetProps {
   task: WorkspaceTask | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   storeId: string;
+  stages?: KanbanStageDTO[];
+  allTasks?: WorkspaceTask[];
+  resources?: TaskWorkspaceResources;
+  canPermanentDelete?: boolean;
   onTaskUpdated: () => void;
 }
 
@@ -36,40 +115,86 @@ const formatTimer = (totalSeconds: number) => {
   return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 };
 
-const PRIORITY_DOT: Record<TaskPriority, string> = {
-  urgent: "bg-rose-500",
-  high: "bg-warning",
-  medium: "bg-sky-500",
-  low: "bg-slate-400",
-};
+function toLocalDateTimeInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export function TaskDetailSheet({
   task,
   open,
   onOpenChange,
   storeId,
+  stages = [],
+  allTasks = [],
+  resources,
+  canPermanentDelete = false,
   onTaskUpdated,
 }: TaskDetailSheetProps) {
   const [currentTask, setCurrentTask] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Editable core fields
+  const [titleDraft, setTitleDraft] = useState("");
+  const [descDraft, setDescDraft] = useState("");
+  const [dueDateTimeInput, setDueDateTimeInput] = useState("");
+  const [expiresAtInput, setExpiresAtInput] = useState("");
+  const [tagInput, setTagInput] = useState("");
+
+  // Checklist
   const [newChecklistTitle, setNewChecklistTitle] = useState("");
+
+  // Comments, mentions & timeline
+  const [timelineFilter, setTimelineFilter] = useState<"all" | "comments" | "activity">("all");
   const [newCommentText, setNewCommentText] = useState("");
+  const [commentAttachments, setCommentAttachments] = useState<TaskAttachmentItem[]>([]);
+  const [commentLinks, setCommentLinks] = useState<TaskLinkItem[]>([]);
+  const [commentLinkInput, setCommentLinkInput] = useState("");
+  const [showCommentLinkInput, setShowCommentLinkInput] = useState(false);
+  const [showMentionPicker, setShowMentionPicker] = useState(false);
+  const [uploadingCommentFile, setUploadingCommentFile] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
+  const commentFileRef = useRef<HTMLInputElement>(null);
+
+  // Timer & saving states
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
-  const [resetTimerDialogOpen, setResetTimerDialogOpen] = useState(false);
+  const [savingField, setSavingField] = useState(false);
+  const [phaseError, setPhaseError] = useState<string | null>(null);
+  const [confirmPermanentDelete, setConfirmPermanentDelete] = useState(false);
+  const [isDeletingPermanently, setIsDeletingPermanently] = useState(false);
 
-  // Carregar detalhes completos
+  const visibleStages = stages.length > 0
+    ? stages.filter((s) => s.is_visible !== false)
+    : [
+        { stage_key: "todo", title: "A Fazer", purpose: "inbox" as const, color: "var(--muted-foreground)", sort_order: 0, is_visible: true },
+        { stage_key: "in_progress", title: "Em Andamento", purpose: "in_progress" as const, color: "var(--primary)", sort_order: 1, is_visible: true },
+        { stage_key: "review", title: "Em Revisão", purpose: "review" as const, color: "var(--warning)", sort_order: 2, is_visible: true },
+        { stage_key: "done", title: "Concluído", purpose: "won" as const, color: "var(--success)", sort_order: 3, is_visible: true },
+      ];
+
   const loadDetails = async (taskId: string) => {
     try {
       setLoading(true);
+      setLoadError(null);
+      setPhaseError(null);
+      setConfirmPermanentDelete(false);
       const data = await getTaskDetails({
         data: { store_id: storeId, task_id: taskId },
       });
       setCurrentTask(data);
+      setTitleDraft(data?.title || "");
+      setDescDraft(data?.description || "");
+      setDueDateTimeInput(toLocalDateTimeInput(data?.due_date));
+      const cf = (data?.custom_fields || {}) as Record<string, any>;
+      const expRaw = data?.expires_at || cf.expires_at || "";
+      setExpiresAtInput(expRaw ? String(expRaw).slice(0, 10) : "");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao carregar detalhes da atividade");
+      setLoadError(err?.message || "Erro ao carregar detalhes da atividade");
     } finally {
       setLoading(false);
     }
@@ -77,13 +202,58 @@ export function TaskDetailSheet({
 
   useEffect(() => {
     if (task && open) {
-      loadDetails(task.id);
-    } else {
+      void loadDetails(task.id);
+    } else if (!open) {
       setCurrentTask(null);
+      setLoadError(null);
+      setPhaseError(null);
     }
   }, [task?.id, open]);
 
-  // Timer live sync
+  // Feed em tempo real na tarefa (comentários, menções, auditoria e mudanças de fase)
+  useEffect(() => {
+    if (!open || !task?.id || typeof window === "undefined") return;
+    let supabase: any = null;
+    try {
+      supabase = getBrowserClient();
+    } catch {
+      return;
+    }
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`task-dossier-live:${task.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "workspace_task_comments",
+          filter: `task_id=eq.${task.id}`,
+        },
+        () => {
+          void loadDetails(task.id);
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "workspace_tasks",
+          filter: `id=eq.${task.id}`,
+        },
+        () => {
+          void loadDetails(task.id);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [open, task?.id]);
+
   useEffect(() => {
     if (currentTask) {
       let initialSecs = currentTask.timer_seconds || 0;
@@ -96,71 +266,200 @@ export function TaskDetailSheet({
     }
   }, [currentTask]);
 
-  // Tick do cronômetro local
   useEffect(() => {
-    let interval: any = null;
-    if (isTimerRunning) {
-      interval = setInterval(() => {
-        setTimerSeconds((prev) => prev + 1);
-      }, 1000);
-    }
-    return () => { if (interval) clearInterval(interval); };
+    if (!isTimerRunning) return;
+    const interval = setInterval(() => setTimerSeconds((prev) => prev + 1), 1000);
+    return () => clearInterval(interval);
   }, [isTimerRunning]);
 
   if (!task) return null;
 
-  const isDone = currentTask?.status === "done";
-  const checklists: TaskChecklistItem[] = currentTask?.workspace_task_checklists || [];
-  const comments: TaskCommentItem[] = currentTask?.workspace_task_comments || [];
+  const activeTask = currentTask || task;
+  const isDone = activeTask.status === "done";
+  const currentPhaseKey: string = activeTask.kanban_column_id || activeTask.status || "todo";
+  const currentPriority: TaskPriority = activeTask.priority || "medium";
+  const checklists: TaskChecklistItem[] = activeTask.workspace_task_checklists || [];
+  const comments: TaskCommentItem[] = activeTask.workspace_task_comments || [];
+  const customFields = (activeTask.custom_fields || {}) as Record<string, any>;
+
+  const taskAttachments: TaskAttachmentItem[] =
+    Array.isArray(activeTask.workspace_task_attachments) && activeTask.workspace_task_attachments.length > 0
+      ? activeTask.workspace_task_attachments
+      : Array.isArray(customFields.attachments)
+        ? customFields.attachments
+        : [];
+  const taskLinks: TaskLinkItem[] = Array.isArray(customFields.links) ? customFields.links : [];
+  const linkedDocuments: TaskLinkedDocument[] = Array.isArray(customFields.linked_documents)
+    ? customFields.linked_documents
+    : [];
+  const quickDocuments: TaskQuickDocument[] = (() => {
+    if (Array.isArray(customFields.quick_documents) && customFields.quick_documents.length > 0) {
+      return customFields.quick_documents;
+    }
+    if (typeof customFields.quick_doc_html === "string" && customFields.quick_doc_html.trim()) {
+      return [
+        {
+          id: "legacy-quick-doc",
+          title: "Documento Rápido",
+          archetype: "briefing" as const,
+          html: customFields.quick_doc_html,
+          updatedAt: activeTask.updated_at || new Date().toISOString(),
+        },
+      ];
+    }
+    return [];
+  })();
+
+  const assigneeIds: string[] = Array.isArray(activeTask.assignee_ids)
+    ? activeTask.assignee_ids
+    : Array.isArray(customFields.assignee_ids)
+      ? customFields.assignee_ids
+      : activeTask.assigned_to_profile_id
+        ? [activeTask.assigned_to_profile_id]
+        : [];
+
+  const staffList = resources?.staff || [];
+  const currentStage = visibleStages.find((s) => s.stage_key === currentPhaseKey);
+  const slaState = computeTaskSlaState(activeTask, currentStage?.sla_minutes);
 
   const completedCount = checklists.filter((c) => c.is_completed).length;
   const progressPercent = checklists.length > 0 ? Math.round((completedCount / checklists.length) * 100) : 0;
 
+  const filteredTimeline = comments.filter((c) => {
+    const isActivity = Boolean(c.event_type && c.event_type !== "comment");
+    if (timelineFilter === "comments") return !isActivity;
+    if (timelineFilter === "activity") return isActivity;
+    return true;
+  });
+
   const handleCopyCode = () => {
-    const code = currentTask?.task_code || `TSK-${task.id.substring(0, 6).toUpperCase()}`;
+    const code = activeTask.task_code || `TSK-${task.id.substring(0, 6).toUpperCase()}`;
     navigator.clipboard.writeText(code);
-    toast.success(`Código ${code} copiado!`);
+    toast.success(`Código ${code} copiado`);
   };
 
-  const handleToggleTimer = async () => {
-    try {
-      if (isTimerRunning) {
-        const res = await stopTaskTimer({ data: { store_id: storeId, task_id: task.id } });
-        setIsTimerRunning(false);
-        setTimerSeconds(res.timer_seconds || 0);
-        toast.info("Cronômetro pausado");
-      } else {
-        await startTaskTimer({ data: { store_id: storeId, task_id: task.id } });
-        setIsTimerRunning(true);
-        toast.success("Cronômetro iniciado");
-      }
-      onTaskUpdated();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro no cronômetro");
+  const handleMovePhase = async (targetStageKey: string) => {
+    const targetStage = visibleStages.find((s) => s.stage_key === targetStageKey);
+    const targetCount = allTasks.filter(
+      (t) => t.id !== task.id && (t.kanban_column_id || t.status) === targetStageKey,
+    ).length;
+
+    const preflight = evaluatePhaseTransition({
+      task: activeTask,
+      targetStage: targetStage || null,
+      targetStageCurrentCount: targetCount,
+    });
+
+    if (!preflight.allowed) {
+      const msg = preflight.violations.join(" ");
+      setPhaseError(msg);
+      toast.error(msg);
+      return;
     }
-  };
 
-  const handleConfirmResetTimer = async () => {
+    setPhaseError(null);
     try {
-      await resetTaskTimer({ data: { store_id: storeId, task_id: task.id } });
-      setIsTimerRunning(false);
-      setTimerSeconds(0);
-      toast.info("Cronômetro zerado");
-      onTaskUpdated();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao zerar");
-    }
-  };
-
-  const handleStatusChange = async (newStatus: TaskStatus) => {
-    try {
-      await updateTaskStatus({
-        data: { store_id: storeId, task_id: task.id, status: newStatus },
+      setSavingField(true);
+      const updated = await moveTaskToPhase({
+        data: {
+          store_id: storeId,
+          task_id: task.id,
+          target_stage_key: targetStageKey,
+        },
       });
-      setCurrentTask((prev: any) => ({ ...prev, status: newStatus }));
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        status: updated.status,
+        kanban_column_id: updated.kanban_column_id,
+        completed_at: updated.completed_at,
+      }));
+      toast.success(`Movida para ${targetStage?.title || targetStageKey}`);
+      onTaskUpdated();
+      void loadDetails(task.id);
+    } catch (err: any) {
+      const msg = err?.message || "Movimentação bloqueada pelas regras da fase.";
+      setPhaseError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingField(false);
+    }
+  };
+
+  const handleSaveTitleAndDesc = async () => {
+    const cleanTitle = titleDraft.trim();
+    if (!cleanTitle) return;
+    if (cleanTitle === activeTask.title && descDraft === (activeTask.description || "")) return;
+
+    try {
+      setSavingField(true);
+      await updateWorkspaceTask({
+        data: {
+          store_id: storeId,
+          task_id: task.id,
+          title: cleanTitle,
+          description: descDraft.trim() || null,
+        },
+      });
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), title: cleanTitle, description: descDraft.trim() || null }));
+      onTaskUpdated();
+      toast.success("Alterações salvas");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar alterações");
+    } finally {
+      setSavingField(false);
+    }
+  };
+
+  const persistCustomFieldsPatch = async (patch: Record<string, any>, successMsg?: string) => {
+    try {
+      setSavingField(true);
+      const nextCustomFields = { ...customFields, ...patch };
+      await updateWorkspaceTask({
+        data: {
+          store_id: storeId,
+          task_id: task.id,
+          custom_fields: nextCustomFields,
+          ...(Array.isArray(patch.attachments) ? { attachments: patch.attachments } : {}),
+        },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        custom_fields: nextCustomFields,
+        ...(Array.isArray(patch.attachments) ? { workspace_task_attachments: patch.attachments } : {}),
+      }));
+      onTaskUpdated();
+      if (successMsg) toast.success(successMsg);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar tarefa");
+    } finally {
+      setSavingField(false);
+    }
+  };
+
+  const handleToggleAssignee = async (memberId: string) => {
+    const nextIds = assigneeIds.includes(memberId)
+      ? assigneeIds.filter((id) => id !== memberId)
+      : [...assigneeIds, memberId];
+    try {
+      setSavingField(true);
+      await updateWorkspaceTask({
+        data: {
+          store_id: storeId,
+          task_id: task.id,
+          assignee_ids: nextIds,
+          assigned_to_profile_id: nextIds[0] || null,
+        },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        assignee_ids: nextIds,
+        assigned_to_profile_id: nextIds[0] || null,
+      }));
       onTaskUpdated();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao atualizar status");
+      toast.error(err?.message || "Erro ao atualizar responsáveis");
+    } finally {
+      setSavingField(false);
     }
   };
 
@@ -169,20 +468,64 @@ export function TaskDetailSheet({
       await updateWorkspaceTask({
         data: { store_id: storeId, task_id: task.id, priority: newPriority },
       });
-      setCurrentTask((prev: any) => ({ ...prev, priority: newPriority }));
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), priority: newPriority }));
       onTaskUpdated();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar prioridade");
     }
   };
 
+  const handleDueDateChange = async (nextLocalDateTime: string) => {
+    setDueDateTimeInput(nextLocalDateTime);
+    const isoVal = nextLocalDateTime ? new Date(nextLocalDateTime).toISOString() : null;
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, due_date: isoVal },
+      });
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), due_date: isoVal }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar entrega");
+    }
+  };
+
+  const handleExpiresAtChange = async (nextDate: string) => {
+    setExpiresAtInput(nextDate);
+    const isoVal = nextDate ? new Date(`${nextDate}T23:59:59`).toISOString() : null;
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, expires_at: isoVal },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        expires_at: isoVal,
+        custom_fields: { ...customFields, expires_at: isoVal },
+      }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar validade");
+    }
+  };
+
+  const handleRecurrenceChange = async (rec: "none" | "daily" | "weekly" | "monthly" | "weekdays") => {
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, recurrence: rec },
+      });
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), recurrence: rec }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar recorrência");
+    }
+  };
+
   const handleMyDayToggle = async () => {
     try {
-      const nextValue = !currentTask?.is_my_day;
+      const nextValue = !activeTask.is_my_day;
       await toggleTaskMyDay({
         data: { store_id: storeId, task_id: task.id, is_my_day: nextValue },
       });
-      setCurrentTask((prev: any) => ({ ...prev, is_my_day: nextValue }));
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), is_my_day: nextValue }));
       onTaskUpdated();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar Meu Dia");
@@ -190,8 +533,8 @@ export function TaskDetailSheet({
   };
 
   const handleToggleChecklist = async (item: TaskChecklistItem) => {
+    const nextCompleted = !item.is_completed;
     try {
-      const nextCompleted = !item.is_completed;
       await toggleChecklistItem({
         data: {
           store_id: storeId,
@@ -201,39 +544,170 @@ export function TaskDetailSheet({
         },
       });
       setCurrentTask((prev: any) => ({
-        ...prev,
-        workspace_task_checklists: prev.workspace_task_checklists.map((c: any) =>
-          c.id === item.id ? { ...c, is_completed: nextCompleted } : c
+        ...(prev || activeTask),
+        workspace_task_checklists: (prev?.workspace_task_checklists || checklists).map((c: any) =>
+          c.id === item.id ? { ...c, is_completed: nextCompleted } : c,
         ),
       }));
       onTaskUpdated();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao atualizar etapa");
+      toast.error(err?.message || "Erro ao atualizar subtarefa");
     }
   };
 
-  const handleAddChecklist = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddChecklist = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!newChecklistTitle.trim()) return;
-
     try {
       const created = await addChecklistItem({
         data: { store_id: storeId, task_id: task.id, title: newChecklistTitle.trim() },
       });
       setCurrentTask((prev: any) => ({
-        ...prev,
-        workspace_task_checklists: [...(prev.workspace_task_checklists || []), created],
+        ...(prev || activeTask),
+        workspace_task_checklists: [...(prev?.workspace_task_checklists || checklists), created],
       }));
       setNewChecklistTitle("");
       onTaskUpdated();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao adicionar etapa");
+      toast.error(err?.message || "Erro ao adicionar subtarefa");
     }
+  };
+
+  const handleReorderChecklist = async (index: number, direction: "up" | "down") => {
+    const target = direction === "up" ? index - 1 : index + 1;
+    if (target < 0 || target >= checklists.length) return;
+    const reordered = [...checklists];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    setCurrentTask((prev: any) => ({ ...(prev || activeTask), workspace_task_checklists: reordered }));
+    try {
+      await reorderChecklistItems({
+        data: {
+          store_id: storeId,
+          task_id: task.id,
+          ordered_ids: reordered.map((c) => c.id),
+        },
+      });
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao reordenar checklist");
+      void loadDetails(task.id);
+    }
+  };
+
+  const handleDeleteChecklistWithUndo = async (item: TaskChecklistItem) => {
+    const previous = [...checklists];
+    setCurrentTask((prev: any) => ({
+      ...(prev || activeTask),
+      workspace_task_checklists: checklists.filter((c) => c.id !== item.id),
+    }));
+    try {
+      await deleteChecklistItem({
+        data: { store_id: storeId, task_id: task.id, checklist_id: item.id },
+      });
+      onTaskUpdated();
+      toast("Subtarefa removida", {
+        description: item.title,
+        action: {
+          label: "Desfazer",
+          onClick: async () => {
+            try {
+              const recreated = await addChecklistItem({
+                data: { store_id: storeId, task_id: task.id, title: item.title },
+              });
+              setCurrentTask((prev: any) => ({
+                ...(prev || activeTask),
+                workspace_task_checklists: [...(prev?.workspace_task_checklists || previous), recreated],
+              }));
+              onTaskUpdated();
+            } catch {
+              void loadDetails(task.id);
+            }
+          },
+        },
+      });
+    } catch (err: any) {
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), workspace_task_checklists: previous }));
+      toast.error(err?.message || "Erro ao remover subtarefa");
+    }
+  };
+
+  const handleCommentFileUpload = async (fileList: FileList | null) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    setUploadingCommentFile(true);
+    try {
+      for (const file of files) {
+        const check = validateTaskAttachmentFile({ name: file.name, type: file.type, size: file.size });
+        if (!check.valid) {
+          toast.error(`${file.name}: ${check.error}`);
+          continue;
+        }
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error("Erro ao ler arquivo"));
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.readAsDataURL(file);
+        });
+        const res = await uploadStoreMedia({
+          data: {
+            fileName: file.name,
+            fileType: check.normalizedMime,
+            base64Data,
+            bucket: "task-attachments",
+            storeId,
+          },
+        });
+        if (res?.url) {
+          setCommentAttachments((prev) => [
+            ...prev,
+            {
+              id: `catt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: file.name,
+              url: res.url,
+              mimeType: check.normalizedMime,
+              sizeBytes: file.size,
+              mediaKind: check.mediaKind,
+              storageBucket: "task-attachments",
+              storagePath: res.path,
+            },
+          ]);
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao anexar mídia no comentário");
+    } finally {
+      setUploadingCommentFile(false);
+      if (commentFileRef.current) commentFileRef.current.value = "";
+    }
+  };
+
+  const handleAddCommentLink = () => {
+    const check = validateTaskExternalUrl(commentLinkInput);
+    if (!check.valid) {
+      toast.error(check.error);
+      return;
+    }
+    setCommentLinks((prev) => [
+      ...prev,
+      { id: `clnk_${Date.now()}`, label: check.domain, url: check.url, domain: check.domain },
+    ]);
+    setCommentLinkInput("");
+    setShowCommentLinkInput(false);
+  };
+
+  const handleInsertMention = (memberName: string) => {
+    const first = memberName.trim().split(/\s+/)[0] || memberName;
+    setNewCommentText((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}@${first} `);
+    setShowMentionPicker(false);
   };
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCommentText.trim()) return;
+    if (!newCommentText.trim() && commentAttachments.length === 0 && commentLinks.length === 0) return;
+
+    const text = newCommentText.trim() || "Anexo enviado no comentário";
+    const mentionedIds = extractMentionedProfileIds(text, staffList);
 
     try {
       setSubmittingComment(true);
@@ -241,14 +715,20 @@ export function TaskDetailSheet({
         data: {
           store_id: storeId,
           task_id: task.id,
-          comment_text: newCommentText.trim(),
+          comment_text: text,
+          mentions: mentionedIds,
+          attachments: commentAttachments.length > 0 ? commentAttachments : undefined,
+          links: commentLinks.length > 0 ? commentLinks : undefined,
         },
       });
       setCurrentTask((prev: any) => ({
-        ...prev,
-        workspace_task_comments: [created, ...(prev.workspace_task_comments || [])],
+        ...(prev || activeTask),
+        workspace_task_comments: [created, ...(prev?.workspace_task_comments || comments)],
       }));
       setNewCommentText("");
+      setCommentAttachments([]);
+      setCommentLinks([]);
+      onTaskUpdated();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao enviar comentário");
     } finally {
@@ -256,423 +736,1119 @@ export function TaskDetailSheet({
     }
   };
 
-  const handleArchiveTask = async () => {
+  const handleAddTag = async (rawTag: string) => {
+    const clean = rawTag.trim();
+    const currentTags: string[] = Array.isArray(activeTask.tags) ? activeTask.tags : [];
+    if (!clean || currentTags.includes(clean)) return;
+    const nextTags = [...currentTags, clean];
+    setTagInput("");
     try {
-      await deleteWorkspaceTask({
-        data: { store_id: storeId, task_id: task.id },
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, tags: nextTags },
       });
-      toast.success("Atividade arquivada");
-      onOpenChange(false);
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), tags: nextTags }));
       onTaskUpdated();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao arquivar");
+      toast.error(err?.message || "Erro ao adicionar etiqueta");
     }
   };
 
-  const currentPriority: TaskPriority = currentTask?.priority || task.priority || "medium";
-  const currentStatus: TaskStatus = currentTask?.status || task.status || "todo";
+  const handleRemoveTag = async (tagToRemove: string) => {
+    const currentTags: string[] = Array.isArray(activeTask.tags) ? activeTask.tags : [];
+    const nextTags = currentTags.filter((t) => t !== tagToRemove);
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, tags: nextTags },
+      });
+      setCurrentTask((prev: any) => ({ ...(prev || activeTask), tags: nextTags }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao remover etiqueta");
+    }
+  };
+
+  const handleToggleTimer = async () => {
+    try {
+      if (isTimerRunning) {
+        const res = await stopTaskTimer({ data: { store_id: storeId, task_id: task.id } });
+        setIsTimerRunning(false);
+        setTimerSeconds(res.timer_seconds || 0);
+      } else {
+        await startTaskTimer({ data: { store_id: storeId, task_id: task.id } });
+        setIsTimerRunning(true);
+      }
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro no cronômetro");
+    }
+  };
+
+  const handleResetTimer = async () => {
+    const previousSeconds = timerSeconds;
+    try {
+      await resetTaskTimer({ data: { store_id: storeId, task_id: task.id } });
+      setIsTimerRunning(false);
+      setTimerSeconds(0);
+      onTaskUpdated();
+      toast("Cronômetro zerado", {
+        action: {
+          label: "Desfazer",
+          onClick: async () => {
+            await updateWorkspaceTask({
+              data: { store_id: storeId, task_id: task.id, timer_seconds: previousSeconds },
+            });
+            setTimerSeconds(previousSeconds);
+            onTaskUpdated();
+          },
+        },
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao zerar cronômetro");
+    }
+  };
+
+  const handleDuplicate = async () => {
+    try {
+      await duplicateWorkspaceTask({ data: { store_id: storeId, task_id: task.id } });
+      toast.success("Tarefa duplicada");
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao duplicar tarefa");
+    }
+  };
+
+  // Ação destrutiva reversível: arquivamento imediato com Desfazer via toast (AGENTS.md B.8)
+  const handleArchiveWithUndo = async () => {
+    const prevStatus: TaskStatus = activeTask.status || "todo";
+    try {
+      await deleteWorkspaceTask({ data: { store_id: storeId, task_id: task.id } });
+      onOpenChange(false);
+      onTaskUpdated();
+      toast("Tarefa arquivada", {
+        description: activeTask.title,
+        action: {
+          label: "Desfazer",
+          onClick: async () => {
+            await restoreWorkspaceTask({
+              data: { store_id: storeId, task_id: task.id, previous_status: prevStatus },
+            });
+            onTaskUpdated();
+          },
+        },
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao arquivar tarefa");
+    }
+  };
+
+  const handlePermanentDelete = async () => {
+    if (!canPermanentDelete || isDeletingPermanently) return;
+    setIsDeletingPermanently(true);
+    try {
+      await permanentlyDeleteWorkspaceTask({ data: { store_id: storeId, task_id: task.id } });
+      setConfirmPermanentDelete(false);
+      onOpenChange(false);
+      onTaskUpdated();
+      toast.success("Tarefa excluída definitivamente");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao excluir tarefa definitivamente");
+    } finally {
+      setIsDeletingPermanently(false);
+    }
+  };
 
   return (
-    <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent
-          side="right"
-          size="wide"
-          className="p-0 flex flex-col h-full bg-card border-l border-border/70 overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
-        >
-          {/* Header Compacto */}
-          <SheetHeader className="px-5 py-4 border-b border-border/60 bg-muted/20 flex flex-row items-center justify-between shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              {/* Checkbox de Conclusão */}
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        size="2xl"
+        className="p-0 flex flex-col h-full bg-card border-l border-border/70 overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
+      >
+        {/* Header com folga pr-16 e safe-area (zero colisão com botão <X>) */}
+        <SheetHeader className="pl-6 pr-16 pt-4 pt-safe-modal pb-4 border-b border-border/60 bg-background flex flex-row items-center justify-between gap-3 shrink-0 space-y-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                const doneStage = visibleStages.find((s) => s.purpose === "won" || s.stage_key === "done");
+                const inboxStage = visibleStages.find((s) => s.purpose === "inbox" || s.stage_key === "todo");
+                void handleMovePhase(isDone ? (inboxStage?.stage_key || "todo") : (doneStage?.stage_key || "done"));
+              }}
+              aria-label={isDone ? "Reabrir tarefa" : "Concluir tarefa"}
+              className={cn(
+                "size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isDone
+                  ? "bg-primary border-primary text-primary-foreground"
+                  : "border-border bg-background hover:border-primary text-transparent hover:text-primary/50",
+              )}
+            >
+              <Check className="size-4" />
+            </button>
+
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <SheetTitle className="text-sm font-semibold text-foreground truncate">
+                {currentStage?.title || (isDone ? "Concluída" : "Dossiê da Tarefa")}
+              </SheetTitle>
               <button
                 type="button"
-                onClick={() => handleStatusChange(isDone ? "todo" : "done")}
-                className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "size-8 rounded-lg border flex items-center justify-center transition-colors duration-200 cursor-pointer shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0",
-                  isDone
-                    ? "bg-primary border-primary text-primary-foreground"
-                    : "border-border/80 bg-background hover:border-primary text-transparent hover:text-primary/40"
-                )}
+                onClick={handleCopyCode}
+                title="Copiar código"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-muted text-2xs font-mono font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Check className="size-4 stroke-bold" />
+                <Copy className="size-3" />
+                <span>{activeTask.task_code || `TSK-${task.id.substring(0, 6).toUpperCase()}`}</span>
               </button>
-
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <SheetTitle className="text-sm font-bold text-foreground truncate">
-                    {isDone ? "Concluída" : "Atividade"}
-                  </SheetTitle>
-                  <button
-                    type="button"
-                    onClick={handleCopyCode}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-muted text-2xs font-mono font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    title="Copiar código"
-                  >
-                    <Copy className="size-3" />
-                    {currentTask?.task_code || `TSK-${task.id.substring(0, 6).toUpperCase()}`}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {/* Meu Dia */}
-              <button
-                type="button"
-                onClick={handleMyDayToggle}
-                title={currentTask?.is_my_day ? "Remover de Meu Dia" : "Adicionar a Meu Dia"}
-                className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "size-9 flex items-center justify-center rounded-lg transition-colors cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0",
-                  currentTask?.is_my_day
-                    ? "text-warning-strong hover:bg-warning/10"
-                    : "text-muted-foreground/50 hover:text-muted-foreground hover:bg-muted"
-                )}
-              >
-                <Star className={cn("size-4", currentTask?.is_my_day && "fill-warning")} />
-              </button>
-
-              {/* Arquivar */}
-              <button
-                type="button"
-                onClick={() => setArchiveDialogOpen(true)}
-                title="Arquivar atividade"
-                className="size-9 flex items-center justify-center rounded-lg text-muted-foreground/60 hover:text-warning-strong hover:bg-warning/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-              >
-                <Archive className="size-4" />
-              </button>
-            </div>
-          </SheetHeader>
-
-          {/* Conteúdo com Scroll */}
-          <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-5">
-
-            {/* Título e Descrição */}
-            <div className="space-y-1">
-              <h2 className={cn(
-                "text-base sm:text-lg font-bold text-foreground tracking-tight leading-snug",
-                isDone && "line-through text-muted-foreground"
-              )}>
-                {currentTask?.title || task.title}
-              </h2>
-              {currentTask?.description && (
-                <p className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed pt-1">
-                  {currentTask.description}
-                </p>
+              {slaState && (
+                <Badge variant="outline" className={cn("text-2xs px-2 py-0", slaState.toneClass)}>
+                  {slaState.label}
+                </Badge>
+              )}
+              {typeof customFields.linked_ticket_id === "string" && customFields.linked_ticket_id && (
+                <a
+                  href={`/workspace/suporte?ticketId=${encodeURIComponent(customFields.linked_ticket_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/10 text-2xs font-medium text-primary hover:bg-primary/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>Chamado {customFields.linked_ticket_code || ""}</span>
+                  <ExternalLink className="size-3" />
+                </a>
+              )}
+              {typeof customFields.thread_id === "string" && customFields.thread_id && (
+                <a
+                  href={`/workspace/atendimento/chat?threadId=${encodeURIComponent(customFields.thread_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-muted/60 text-2xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <MessageSquare className="size-3 text-primary" />
+                  <span>Chat</span>
+                  <ExternalLink className="size-3 text-muted-foreground" />
+                </a>
               )}
             </div>
+          </div>
 
-            {/* Status + Prioridade — ambos editáveis */}
-            <div className="grid grid-cols-2 gap-3 p-4 rounded-lg bg-muted/20 border border-border/60">
-              <div className="space-y-1">
-                <span className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider block">
-                  Status
-                </span>
-                <select
-                  value={currentStatus}
-                  onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
-                  className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs font-semibold text-foreground focus:outline-none"
-                >
-                  {(Object.entries(STATUS_LABELS) as [TaskStatus, string][]).map(([val, label]) => (
-                    <option key={val} value={val}>{label}</option>
-                  ))}
-                </select>
-              </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconSm"
+              onClick={() => void handleMyDayToggle()}
+              title={activeTask.is_my_day ? "Remover de Meu Dia" : "Adicionar ao Meu Dia"}
+              aria-label={activeTask.is_my_day ? "Remover de Meu Dia" : "Adicionar ao Meu Dia"}
+              className={cn(
+                activeTask.is_my_day
+                  ? "text-warning-strong bg-warning/10 hover:bg-warning/20"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Star className={cn("size-4", activeTask.is_my_day && "fill-warning")} />
+            </Button>
 
-              <div className="space-y-1">
-                <span className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider block">
-                  Prioridade
-                </span>
-                <select
-                  value={currentPriority}
-                  onChange={(e) => handlePriorityChange(e.target.value as TaskPriority)}
-                  className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs font-semibold text-foreground focus:outline-none"
-                >
-                  {(Object.entries(PRIORITY_LABELS) as [TaskPriority, string][]).map(([val, label]) => (
-                    <option key={val} value={val}>{label}</option>
-                  ))}
-                </select>
-              </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconSm"
+              onClick={() => void handleArchiveWithUndo()}
+              title="Arquivar tarefa"
+              aria-label="Arquivar tarefa"
+              className="text-muted-foreground hover:text-warning-strong hover:bg-warning/10"
+            >
+              <Archive className="size-4" />
+            </Button>
+
+            {canPermanentDelete && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="iconSm"
+                onClick={() => setConfirmPermanentDelete((prev) => !prev)}
+                title="Excluir tarefa definitivamente"
+                aria-label="Excluir tarefa definitivamente"
+                className={cn(
+                  confirmPermanentDelete
+                    ? "text-destructive bg-destructive/15"
+                    : "text-muted-foreground hover:text-destructive hover:bg-destructive/10",
+                )}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            )}
+          </div>
+        </SheetHeader>
+
+        {confirmPermanentDelete && canPermanentDelete && (
+          <div className="px-6 py-3 bg-destructive/10 border-b border-destructive/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+            <div className="text-xs text-foreground space-y-1">
+              <p className="font-semibold text-destructive">Excluir esta tarefa definitivamente?</p>
+              <p className="text-muted-foreground">
+                Remove a tarefa do banco e dos relatórios sem deixar resíduos.
+              </p>
             </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isDeletingPermanently}
+                onClick={() => setConfirmPermanentDelete(false)}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={isDeletingPermanently}
+                onClick={() => void handlePermanentDelete()}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-semibold gap-2"
+              >
+                {isDeletingPermanently ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                <span>Excluir definitivamente</span>
+              </Button>
+            </div>
+          </div>
+        )}
 
-            {/* Cronômetro */}
-            <div className="p-4 rounded-lg border border-border/70 bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-3 w-full sm:w-auto">
-                <div className={cn(
-                  "size-10 rounded-lg flex items-center justify-center transition-colors shrink-0",
-                  isTimerRunning ? "bg-emerald-500/20 text-emerald-600 animate-pulse motion-reduce:animate-none" : "bg-muted text-muted-foreground"
-                )}>
-                  <Clock className="size-5" />
-                </div>
-                <div>
-                  <span className="text-2xs uppercase font-bold text-muted-foreground tracking-wider block">
-                    {isTimerRunning ? "Em execução" : "Tempo rastreado"}
-                  </span>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-foreground">
-                      {formatTimer(timerSeconds)}
-                    </span>
-                    {(currentTask?.estimated_minutes ?? 0) > 0 && (
-                      <span className="text-xs text-muted-foreground font-mono">
-                        / {currentTask.estimated_minutes}min est.
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                <Button
-                  type="button"
-                  variant={isTimerRunning ? "destructive" : "default"}
-                  size="sm"
-                  onClick={handleToggleTimer}
-                  className="h-9 px-4 rounded-lg text-xs font-semibold cursor-pointer gap-2 shadow-overlay min-h-11 sm:min-h-0"
+        {/* Estado Loading */}
+        {loading && !currentTask ? (
+          <div className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-8 space-y-4">
+              <Skeleton className="h-8 w-3/4 rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-lg" />
+              <Skeleton className="h-32 w-full rounded-lg" />
+            </div>
+            <div className="lg:col-span-4 space-y-4">
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-20 w-full rounded-lg" />
+            </div>
+          </div>
+        ) : loadError ? (
+          <div className="flex-1 p-6">
+            <ErrorState
+              title="Erro ao carregar dossiê"
+              description={loadError}
+              onRetry={() => void loadDetails(task.id)}
+            />
+          </div>
+        ) : (
+          /* Dossiê em 2 Colunas — Esquerda: Conteúdo & Colaboração | Direita: Metadados Planos */
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-12">
+            {/* COLUNA ESQUERDA (lg:col-span-8) */}
+            <div className="lg:col-span-8 px-6 py-5 space-y-6 lg:border-r lg:border-border/60">
+              {phaseError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-xs text-destructive flex items-start gap-2"
                 >
-                  {isTimerRunning ? (
-                    <><Pause className="size-3.5 fill-current" /> Pausar</>
-                  ) : (
-                    <><Play className="size-3.5 fill-current" /> Iniciar</>
+                  <ShieldAlert className="size-4 shrink-0 mt-1" />
+                  <span>{phaseError}</span>
+                </div>
+              )}
+
+              {/* Título & Descrição Editáveis */}
+              <div className="space-y-3">
+                <Input
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => void handleSaveTitleAndDesc()}
+                  aria-label="Título da tarefa"
+                  className={cn(
+                    "h-11 min-h-11 px-3 rounded-lg border-transparent hover:border-border focus:border-input bg-transparent text-base sm:text-lg font-semibold tracking-tight",
+                    isDone && "line-through text-muted-foreground",
                   )}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setResetTimerDialogOpen(true)}
-                  disabled={timerSeconds === 0 && !isTimerRunning}
-                  className="h-9 w-9 p-0 rounded-lg cursor-pointer text-muted-foreground hover:text-foreground min-h-11 sm:min-h-0"
-                  title="Zerar cronômetro"
-                >
-                  <RotateCcw className="size-3.5" />
-                </Button>
+                />
+                <Textarea
+                  value={descDraft}
+                  onChange={(e) => setDescDraft(e.target.value)}
+                  onBlur={() => void handleSaveTitleAndDesc()}
+                  placeholder="Adicione descrição, instruções ou critérios de aceite..."
+                  aria-label="Descrição da tarefa"
+                  className="min-h-20 rounded-lg text-xs sm:text-sm bg-muted/20 border-border/60 resize-y"
+                />
               </div>
-            </div>
 
-            {/* Vínculo Multi-Nicho */}
-            {(currentTask?.context_label || (currentTask?.context_type && currentTask.context_type !== "general") || (currentTask?.recurrence && currentTask.recurrence !== "none") || currentTask?.due_date) && (
-              <div className="p-4 rounded-lg border border-border/60 bg-muted/10 flex flex-wrap gap-2 text-xs">
-                {currentTask?.context_type && currentTask.context_type !== "general" && (
-                  <div className="flex items-center gap-1 px-3 py-1 rounded-lg bg-primary/10 text-primary font-medium">
-                    <LinkIcon className="size-3" />
-                    <span>{CONTEXT_TYPE_LABELS[currentTask.context_type as keyof typeof CONTEXT_TYPE_LABELS] || currentTask.context_type}</span>
-                  </div>
-                )}
-
-                {currentTask?.context_label && (
-                  <div className="flex items-center gap-1 px-3 py-1 rounded-lg bg-muted text-foreground font-semibold">
-                    <span>{currentTask.context_label}</span>
-                  </div>
-                )}
-
-                {currentTask?.due_date && (
-                  <div className="flex items-center gap-1 px-3 py-1 rounded-lg bg-muted text-foreground font-medium">
-                    <Calendar className="size-3 text-muted-foreground" />
-                    <span>{new Date(currentTask.due_date).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}</span>
-                  </div>
-                )}
-
-                {currentTask?.recurrence && currentTask.recurrence !== "none" && (
-                  <div className="flex items-center gap-1 px-3 py-1 rounded-lg bg-purple-500/10 text-purple-700 dark:text-purple-300 font-medium">
-                    <Repeat className="size-3" />
-                    <span>
-                      {currentTask.recurrence === "daily" ? "Diária" :
-                       currentTask.recurrence === "weekdays" ? "Dias Úteis" :
-                       currentTask.recurrence === "weekly" ? "Semanal" : "Mensal"}
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Tags */}
-            {currentTask?.tags && currentTask.tags.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {currentTask.tags.map((tag: string) => (
-                  <Badge key={tag} variant="secondary" className="text-xs py-1 px-3 rounded-md">
-                    {tag}
-                  </Badge>
-                ))}
-              </div>
-            )}
-
-            {/* Etapas / Checklist */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <CheckSquare className="size-4 text-primary" />
-                  <span className="text-xs font-bold text-foreground">
-                    Etapas do Processo
+              {/* Checklist Reordenável */}
+              <div className="space-y-3 pt-4 border-t border-border/50">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                    <CheckSquare className="size-4 text-primary" />
+                    <span>Checklist de Subtarefas</span>
                   </span>
+                  {checklists.length > 0 && (
+                    <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
+                      {completedCount}/{checklists.length} ({progressPercent}%)
+                    </span>
+                  )}
                 </div>
+
                 {checklists.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-semibold text-foreground">
-                      {progressPercent}%
-                    </span>
-                    <span className="text-xs font-mono text-muted-foreground">
-                      ({completedCount}/{checklists.length})
-                    </span>
+                  <div className="w-full h-1 rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-colors duration-200 rounded-full"
+                      style={{ width: `${progressPercent}%` }}
+                    />
                   </div>
                 )}
-              </div>
 
-              {checklists.length > 0 && (
-                <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-full bg-primary transition-colors duration-200 duration-300 rounded-full"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-              )}
-
-              <div className="space-y-2">
-                {checklists.map((item) => (
-                  <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                    key={item.id}
-                    onClick={() => handleToggleChecklist(item)}
-                    className="flex items-center gap-3 p-3 rounded-lg border border-border/60 bg-card hover:bg-muted/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <div className={cn(
-                      "size-5 rounded border flex items-center justify-center transition-colors duration-200 shrink-0",
-                      item.is_completed
-                        ? "bg-primary border-primary text-primary-foreground"
-                        : "border-border/80 bg-background"
-                    )}>
-                      {item.is_completed && <Check className="size-3 stroke-bold" />}
-                    </div>
-                    <span className={cn(
-                      "text-xs text-foreground flex-1 select-none",
-                      item.is_completed && "line-through text-muted-foreground"
-                    )}>
-                      {item.title}
-                    </span>
+                {checklists.length > 0 && (
+                  <div className="divide-y divide-border/50 border border-border/60 rounded-xl bg-background">
+                    {checklists.map((item, idx) => (
+                      <div key={item.id} className="flex items-center gap-2 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleChecklist(item)}
+                          aria-label={item.is_completed ? `Desmarcar ${item.title}` : `Concluir ${item.title}`}
+                          className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                        >
+                          <span
+                            className={cn(
+                              "size-5 rounded border flex items-center justify-center transition-colors",
+                              item.is_completed
+                                ? "bg-primary border-primary text-primary-foreground"
+                                : "border-border bg-background text-transparent",
+                            )}
+                          >
+                            <Check className="size-3" />
+                          </span>
+                        </button>
+                        <span
+                          className={cn(
+                            "text-xs flex-1 min-w-0 break-words",
+                            item.is_completed && "line-through text-muted-foreground",
+                          )}
+                        >
+                          {item.title}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => void handleReorderChecklist(idx, "up")}
+                            aria-label="Mover subtarefa para cima"
+                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <ArrowUp className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === checklists.length - 1}
+                            onClick={() => void handleReorderChecklist(idx, "down")}
+                            aria-label="Mover subtarefa para baixo"
+                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <ArrowDown className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteChecklistWithUndo(item)}
+                            aria-label={`Remover subtarefa ${item.title}`}
+                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
 
-                <form onSubmit={handleAddChecklist} className="flex gap-2 pt-1">
+                <form onSubmit={handleAddChecklist} className="flex gap-2">
                   <Input
                     value={newChecklistTitle}
                     onChange={(e) => setNewChecklistTitle(e.target.value)}
-                    placeholder="Adicionar etapa..."
-                    className="h-9 rounded-lg text-xs"
+                    placeholder="Adicionar subtarefa e pressionar Enter..."
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
                   />
                   <Button
                     type="submit"
                     variant="outline"
                     size="sm"
                     disabled={!newChecklistTitle.trim()}
-                    className="h-9 px-3 rounded-lg text-xs cursor-pointer shrink-0 min-h-11 sm:min-h-0"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0 cursor-pointer"
                   >
-                    <Plus className="size-3.5 mr-1" /> Adicionar
+                    <Plus className="size-3.5 mr-1" />
+                    <span>Adicionar</span>
                   </Button>
                 </form>
               </div>
-            </div>
 
-            {/* Comentários */}
-            <div className="space-y-3 pt-2 pb-4">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="size-4 text-primary" />
-                <span className="text-xs font-bold text-foreground">Discussão e Histórico</span>
+              {/* Mídias & Anexos */}
+              <div className="pt-4 border-t border-border/50">
+                <TaskMediaAttachmentsPanel
+                  storeId={storeId}
+                  attachments={taskAttachments}
+                  onChange={(next) => persistCustomFieldsPatch({ attachments: next }, "Anexos atualizados")}
+                  disabled={savingField}
+                />
               </div>
 
-              <form onSubmit={handleAddComment} className="space-y-2">
-                <Textarea
-                  value={newCommentText}
-                  onChange={(e) => setNewCommentText(e.target.value)}
-                  placeholder="Escreva um comentário ou registro de atualização..."
-                  className="min-h-18 rounded-lg text-xs resize-none"
+              {/* Links de Referência */}
+              <div className="pt-4 border-t border-border/50">
+                <TaskReferenceLinksPanel
+                  links={taskLinks}
+                  onChange={(next) => persistCustomFieldsPatch({ links: next }, "Links atualizados")}
+                  disabled={savingField}
                 />
-                <div className="flex justify-end">
-                  <Button
-                    type="submit"
+              </div>
+
+              {/* Documentos Vinculados & Documento Rápido */}
+              <div className="pt-4 border-t border-border/50">
+                <TaskDocumentsPanel
+                  linkedDocuments={linkedDocuments}
+                  quickDocuments={quickDocuments}
+                  availableDocuments={resources?.documents || []}
+                  onChangeLinked={(next) =>
+                    persistCustomFieldsPatch({ linked_documents: next }, "Documentos vinculados atualizados")
+                  }
+                  onChangeQuickDocs={(next) =>
+                    persistCustomFieldsPatch(
+                      { quick_documents: next, quick_doc_html: next[0]?.html || "" },
+                      "Documento salvo na tarefa",
+                    )
+                  }
+                  disabled={savingField}
+                />
+              </div>
+
+              {/* Comentários, Menções (@membro) & Timeline de Atividade */}
+              <div className="space-y-4 pt-4 border-t border-border/50 pb-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                    <MessageSquare className="size-4 text-primary" />
+                    <span>Comentários e Atividade</span>
+                  </span>
+                  <SegmentedControl
                     size="sm"
-                    disabled={submittingComment || !newCommentText.trim()}
-                    className="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer min-h-11 sm:min-h-0"
+                    value={timelineFilter}
+                    onChange={(next) => setTimelineFilter(next as "all" | "comments" | "activity")}
+                    options={[
+                      { id: "all", label: "Tudo" },
+                      { id: "comments", label: "Comentários" },
+                      { id: "activity", label: "Timeline" },
+                    ]}
+                  />
+                </div>
+
+                {/* Composer com @membro, Mídia e Link */}
+                <form onSubmit={handleAddComment} className="space-y-2">
+                  <Textarea
+                    value={newCommentText}
+                    onChange={(e) => {
+                      setNewCommentText(e.target.value);
+                      if (e.target.value.endsWith("@") && staffList.length > 0) {
+                        setShowMentionPicker(true);
+                      }
+                    }}
+                    placeholder="Escreva um comentário ou use @nome para mencionar um membro..."
+                    className="min-h-20 rounded-lg text-xs resize-none"
+                  />
+
+                  {showMentionPicker && staffList.length > 0 && (
+                    <div className="flex flex-wrap gap-1 p-2 rounded-lg border border-border bg-background">
+                      {staffList.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleInsertMention(m.full_name)}
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md bg-muted/60 hover:bg-primary hover:text-primary-foreground text-2xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          @{m.full_name.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {showCommentLinkInput && (
+                    <div className="flex gap-2">
+                      <Input
+                        value={commentLinkInput}
+                        onChange={(e) => setCommentLinkInput(e.target.value)}
+                        placeholder="https://..."
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-mono"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleAddCommentLink}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs cursor-pointer"
+                      >
+                        Anexar Link
+                      </Button>
+                    </div>
+                  )}
+
+                  {(commentAttachments.length > 0 || commentLinks.length > 0) && (
+                    <div className="flex flex-wrap gap-2">
+                      {commentAttachments.map((att) => (
+                        <Badge key={att.id} variant="secondary" className="gap-1 text-2xs">
+                          <Paperclip className="size-3" />
+                          <span className="max-w-32 truncate">{att.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setCommentAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                            aria-label="Remover anexo do comentário"
+                            className="hover:text-destructive cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                      {commentLinks.map((lnk) => (
+                        <Badge key={lnk.id} variant="secondary" className="gap-1 text-2xs">
+                          <Link2 className="size-3" />
+                          <span className="max-w-32 truncate">{lnk.label}</span>
+                          <button
+                            type="button"
+                            onClick={() => setCommentLinks((prev) => prev.filter((l) => l.id !== lnk.id))}
+                            aria-label="Remover link do comentário"
+                            className="hover:text-destructive cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                  <input
+                    ref={commentFileRef}
+                    type="file"
+                    multiple
+                    accept={TASK_FILE_ACCEPT_ATTR}
+                    onChange={(e) => void handleCommentFileUpload(e.target.files)}
+                    className="hidden"
+                  />
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={staffList.length === 0}
+                        onClick={() => setShowMentionPicker((v) => !v)}
+                        title="Mencionar colaborador (@membro)"
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <AtSign className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={uploadingCommentFile}
+                        onClick={() => commentFileRef.current?.click()}
+                        title="Anexar mídia no comentário"
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        {uploadingCommentFile ? (
+                          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                          <Paperclip className="size-3.5" />
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowCommentLinkInput((v) => !v)}
+                        title="Anexar link no comentário"
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <Link2 className="size-3.5" />
+                      </Button>
+                    </div>
+
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={
+                        submittingComment ||
+                        (!newCommentText.trim() && commentAttachments.length === 0 && commentLinks.length === 0)
+                      }
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                    >
+                      <Send className="size-3" />
+                      <span>Comentar</span>
+                    </Button>
+                  </div>
+                </form>
+
+                {/* Feed de Comentários e Auditoria */}
+                <div className="space-y-2">
+                  {filteredTimeline.length === 0 ? (
+                    <p className="text-xs text-muted-foreground py-4 text-center">
+                      Nenhum registro encontrado nesta visão.
+                    </p>
+                  ) : (
+                    filteredTimeline.map((entry) => {
+                      const isAudit = Boolean(entry.event_type && entry.event_type !== "comment");
+                      const entryAtts = Array.isArray(entry.attachments) ? entry.attachments : [];
+                      const entryLinks = Array.isArray(entry.links) ? entry.links : [];
+
+                      if (isAudit) {
+                        return (
+                          <div
+                            key={entry.id}
+                            className="flex items-start gap-2 py-2 px-3 rounded-lg bg-muted/20 text-xs text-muted-foreground"
+                          >
+                            <History className="size-4 shrink-0 mt-1 text-muted-foreground" />
+                            <div className="min-w-0 flex-1">
+                              <span className="font-medium text-foreground">{entry.author_name || "Sistema"}</span>{" "}
+                              <span>{entry.comment_text}</span>
+                            </div>
+                            <span className="text-2xs font-mono shrink-0">
+                              {new Date(entry.created_at).toLocaleDateString("pt-BR", {
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={entry.id}
+                          className="p-3 rounded-xl border border-border/60 bg-background space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="size-6 rounded-full bg-muted text-foreground font-semibold inline-flex items-center justify-center overflow-hidden shrink-0">
+                                {entry.author_avatar_url ? (
+                                  <img
+                                    src={entry.author_avatar_url}
+                                    alt={entry.author_name || "Operador"}
+                                    className="size-full object-cover"
+                                  />
+                                ) : (
+                                  (entry.author_name || "O").slice(0, 1).toUpperCase()
+                                )}
+                              </span>
+                              <span className="font-semibold text-foreground truncate">
+                                {entry.author_name || "Operador"}
+                              </span>
+                            </div>
+                            <span className="font-mono shrink-0">
+                              {new Date(entry.created_at).toLocaleDateString("pt-BR", {
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+
+                          <p className="text-foreground whitespace-pre-wrap leading-relaxed">
+                            {entry.comment_text}
+                          </p>
+
+                          {(entryAtts.length > 0 || entryLinks.length > 0) && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              {entryAtts.map((att) => (
+                                <a
+                                  key={att.id || att.url}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-muted/30 text-2xs text-foreground hover:text-primary"
+                                >
+                                  <Paperclip className="size-3" />
+                                  <span className="max-w-40 truncate">{att.name}</span>
+                                </a>
+                              ))}
+                              {entryLinks.map((lnk) => (
+                                <a
+                                  key={lnk.id || lnk.url}
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-muted/30 text-2xs text-primary hover:underline"
+                                >
+                                  <ExternalLink className="size-3" />
+                                  <span className="max-w-40 truncate">{lnk.label}</span>
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* COLUNA DIREITA — Metadados Planos (lg:col-span-4, zero Containeritis DL-31) */}
+            <aside className="lg:col-span-4 px-6 py-5 divide-y divide-border/50 bg-muted/10">
+              {/* Fase do Pipe & Prioridade */}
+              <div className="pb-4 space-y-3">
+                <div className="space-y-1">
+                  <label htmlFor="detail-phase" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Layers className="size-3" />
+                    <span>Fase do Pipe</span>
+                  </label>
+                  <select
+                    id="detail-phase"
+                    value={currentPhaseKey}
+                    disabled={savingField}
+                    onChange={(e) => void handleMovePhase(e.target.value)}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <Send className="size-3 mr-2" /> Enviar
+                    {visibleStages.map((st) => (
+                      <option key={st.stage_key} value={st.stage_key}>
+                        {st.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Regras da fase atual se houver */}
+                {currentStage?.phase_rules &&
+                  Object.values(currentStage.phase_rules).some(Boolean) && (
+                    <div className="flex flex-wrap items-center gap-1 text-3xs text-muted-foreground">
+                      <ShieldCheck className="size-3 text-primary shrink-0" />
+                      <span>Regras ativas nesta fase</span>
+                    </div>
+                  )}
+
+                <div className="space-y-1">
+                  <label htmlFor="detail-priority" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                    Prioridade
+                  </label>
+                  <select
+                    id="detail-priority"
+                    value={currentPriority}
+                    onChange={(e) => void handlePriorityChange(e.target.value as TaskPriority)}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {(Object.entries(PRIORITY_LABELS) as [TaskPriority, string][]).map(([val, label]) => (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Múltiplos Responsáveis */}
+              <div className="py-4 space-y-2">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <Users className="size-3" />
+                  <span>Responsáveis ({assigneeIds.length})</span>
+                </span>
+                {staffList.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {activeTask.assigned_to_name || "Sem responsável definido"}
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1">
+                    {staffList.map((member) => {
+                      const active = assigneeIds.includes(member.id);
+                      return (
+                        <Button
+                          key={member.id}
+                          type="button"
+                          variant={active ? "secondary" : "outline"}
+                          size="sm"
+                          onClick={() => void handleToggleAssignee(member.id)}
+                          aria-pressed={active}
+                          className={cn(
+                            "px-2 rounded-lg text-xs font-medium gap-2",
+                            active && "border-primary text-primary bg-primary/10 hover:bg-primary/15",
+                          )}
+                        >
+                          <span className="size-5 rounded-full bg-muted text-foreground text-3xs font-bold inline-flex items-center justify-center shrink-0 overflow-hidden">
+                            {member.avatar_url ? (
+                              <img src={member.avatar_url} alt={member.full_name} className="size-full object-cover" />
+                            ) : (
+                              member.full_name.slice(0, 1).toUpperCase()
+                            )}
+                          </span>
+                          <span className="truncate max-w-28">{member.full_name.split(" ")[0]}</span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Prazos, Validade & Recorrência */}
+              <div className="py-4 space-y-3">
+                <div className="space-y-1">
+                  <label htmlFor="detail-due" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Calendar className="size-3" />
+                    <span>Entrega (Data e Hora)</span>
+                  </label>
+                  <Input
+                    id="detail-due"
+                    type="datetime-local"
+                    value={dueDateTimeInput}
+                    onChange={(e) => void handleDueDateChange(e.target.value)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="detail-exp" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                    <ShieldAlert className="size-3" />
+                    <span>Validade / Expiração</span>
+                  </label>
+                  <Input
+                    id="detail-exp"
+                    type="date"
+                    value={expiresAtInput}
+                    onChange={(e) => void handleExpiresAtChange(e.target.value)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="detail-rec" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Repeat className="size-3" />
+                    <span>Recorrência</span>
+                  </label>
+                  <select
+                    id="detail-rec"
+                    value={activeTask.recurrence || "none"}
+                    onChange={(e) => void handleRecurrenceChange(e.target.value as any)}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="none">Única</option>
+                    <option value="daily">Diária</option>
+                    <option value="weekdays">Dias úteis</option>
+                    <option value="weekly">Semanal</option>
+                    <option value="monthly">Mensal</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Cronômetro */}
+              <div className="py-4 space-y-2">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <Clock className="size-3" />
+                  <span>Tempo Rastreado</span>
+                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-lg font-semibold font-mono tabular-nums text-foreground">
+                    {formatTimer(timerSeconds)}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant={isTimerRunning ? "destructive" : "outline"}
+                      size="sm"
+                      onClick={() => void handleToggleTimer()}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer"
+                    >
+                      {isTimerRunning ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                      <span>{isTimerRunning ? "Pausar" : "Iniciar"}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      disabled={timerSeconds === 0 && !isTimerRunning}
+                      onClick={() => void handleResetTimer()}
+                      aria-label="Zerar cronômetro"
+                      className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg cursor-pointer"
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Vínculo CRM / Cliente / Setor */}
+              <div className="py-4 space-y-3">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <Briefcase className="size-3" />
+                  <span>Vínculo CRM e Setor</span>
+                </span>
+
+                {(resources?.leads?.length || 0) > 0 && (
+                  <select
+                    aria-label="Lead CRM vinculado"
+                    value={activeTask.crm_lead_id || customFields.crm_lead_id || ""}
+                    onChange={async (e) => {
+                      const leadId = e.target.value || null;
+                      await updateWorkspaceTask({
+                        data: { store_id: storeId, task_id: task.id, crm_lead_id: leadId },
+                      });
+                      setCurrentTask((prev: any) => ({ ...(prev || activeTask), crm_lead_id: leadId }));
+                      onTaskUpdated();
+                    }}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Sem lead CRM</option>
+                    {resources?.leads?.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.full_name}
+                        {l.destination ? ` · ${l.destination}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {(resources?.customers?.length || 0) > 0 && (
+                  <select
+                    aria-label="Cliente CRM vinculado"
+                    value={activeTask.customer_id || customFields.customer_id || ""}
+                    onChange={async (e) => {
+                      const nextCustId = e.target.value || null;
+                      const found = resources?.customers?.find((c) => c.id === nextCustId);
+                      const nextCf = {
+                        ...customFields,
+                        customer_id: nextCustId,
+                        customer_name: found?.full_name || customFields.customer_name || null,
+                      };
+                      await updateWorkspaceTask({
+                        data: {
+                          store_id: storeId,
+                          task_id: task.id,
+                          customer_id: nextCustId,
+                          custom_fields: nextCf,
+                        },
+                      });
+                      setCurrentTask((prev: any) => ({
+                        ...(prev || activeTask),
+                        customer_id: nextCustId,
+                        custom_fields: nextCf,
+                      }));
+                      onTaskUpdated();
+                    }}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Sem cliente CRM</option>
+                    {resources?.customers?.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.full_name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <select
+                  aria-label="Setor responsável"
+                  value={(customFields.assigned_sector as SacFunctionRoleKey) || "customer_success"}
+                  onChange={(e) => void persistCustomFieldsPatch({ assigned_sector: e.target.value })}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {SAC_FUNCTION_ROLES.map((r) => (
+                    <option key={r.key} value={r.key}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Contexto operacional"
+                  value={activeTask.context_type || "general"}
+                  onChange={async (e) => {
+                    const nextCtx = e.target.value as TaskContextType;
+                    await updateWorkspaceTask({
+                      data: { store_id: storeId, task_id: task.id, context_type: nextCtx },
+                    });
+                    setCurrentTask((prev: any) => ({ ...(prev || activeTask), context_type: nextCtx }));
+                    onTaskUpdated();
+                  }}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {(Object.entries(CONTEXT_TYPE_LABELS) as [TaskContextType, string][]).map(([val, label]) => (
+                    <option key={val} value={val}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Tags Coloridas por Token */}
+              <div className="py-4 space-y-2">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <Tag className="size-3" />
+                  <span>Etiquetas</span>
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {(activeTask.tags || []).map((tag: string) => (
+                    <span
+                      key={tag}
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 py-1 rounded-md border text-2xs font-medium",
+                        resolveTagTokenClasses(tag),
+                      )}
+                    >
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveTag(tag)}
+                        aria-label={`Remover tag ${tag}`}
+                        className="hover:opacity-70 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    value={tagInput}
+                    onChange={(e) => setTagInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleAddTag(tagInput);
+                      }
+                    }}
+                    placeholder="Nova tag + Enter"
+                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!tagInput.trim()}
+                    onClick={() => void handleAddTag(tagInput)}
+                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs cursor-pointer"
+                  >
+                    +Tag
                   </Button>
                 </div>
-              </form>
-
-              <div className="space-y-2">
-                {comments.length === 0 && (
-                  <p className="text-2xs text-muted-foreground text-center py-3">
-                    Nenhum comentário ainda
-                  </p>
-                )}
-                {comments.map((comment) => (
-                  <div
-                    key={comment.id}
-                    className="p-3 rounded-lg bg-muted/20 border border-border/50 space-y-1 text-xs"
-                  >
-                    <div className="flex items-center justify-between text-2xs text-muted-foreground font-mono">
-                      <span>{(comment as any).author_name || "Operador"}</span>
-                      <span>
-                        {new Date(comment.created_at).toLocaleDateString("pt-BR", {
-                          day: "2-digit",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                    <p className="text-foreground whitespace-pre-wrap leading-relaxed">
-                      {comment.comment_text}
-                    </p>
-                  </div>
-                ))}
               </div>
-            </div>
+
+              {/* Ações Rápidas */}
+              <div className="pt-4 space-y-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleDuplicate()}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 cursor-pointer"
+                >
+                  <CopyPlus className="size-4" />
+                  <span>Duplicar Tarefa</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void handleArchiveWithUndo()}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                >
+                  <Archive className="size-4" />
+                  <span>Arquivar Tarefa</span>
+                </Button>
+              </div>
+            </aside>
           </div>
-        </SheetContent>
-      </Sheet>
-
-      {/* AlertDialog — Arquivar */}
-      <AlertDialog open={archiveDialogOpen} onOpenChange={setArchiveDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Archive className="size-5 text-warning-strong" />
-              Arquivar Atividade
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              A atividade será arquivada e removida da visualização ativa. Esta ação não pode ser desfeita.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
-              onClick={handleArchiveTask}
-              className="bg-warning hover:bg-warning-strong text-foreground"
-            >
-              Arquivar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* AlertDialog — Zerar Timer */}
-      <AlertDialog open={resetTimerDialogOpen} onOpenChange={setResetTimerDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <RotateCcw className="size-5 text-muted-foreground" />
-              Zerar Cronômetro
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              O tempo rastreado ({formatTimer(timerSeconds)}) será zerado permanentemente para esta atividade.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */ onClick={handleConfirmResetTimer}>
-              Zerar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

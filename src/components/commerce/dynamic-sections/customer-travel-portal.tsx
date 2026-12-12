@@ -14,12 +14,13 @@ import {
   AlertCircle,
   QrCode,
   ArrowRight,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface TravelVoucherItem {
   id: string;
@@ -33,6 +34,11 @@ export interface TravelVoucherItem {
   status: "confirmed" | "pending" | "completed" | "cancelled";
   statusText: string;
   voucherPdfUrl?: string;
+  voucherToken?: string;
+  ticketsCount?: number;
+  insurancesSummary?: string;
+  carRentalsSummary?: string;
+  busSummary?: string;
 }
 
 export interface CustomerTravelPortalProps {
@@ -52,6 +58,7 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
   whatsappPhone = "",
   onExploreMore,
 }) => {
+  const brandScope = useBrandedAppScope();
   const [activeFilter, setActiveFilter] = useState<"all" | "confirmed" | "completed">("all");
 
   const filteredVouchers = vouchers.filter((v) => {
@@ -60,14 +67,21 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
   });
 
   const handleDownload = (voucher: TravelVoucherItem) => {
-    toast.success(`Baixando voucher ${voucher.locatorCode}...`);
     if (voucher.voucherPdfUrl) {
-      window.open(voucher.voucherPdfUrl, "_blank");
-    } else {
-      setTimeout(() => {
-        toast.info("Voucher gerado com sucesso em formato digital.");
-      }, 800);
+      const safePdfUrl = brandScope.isBrandedApp
+        ? sanitizeBrandedAppHref(voucher.voucherPdfUrl, { storeSlug: brandScope.storeSlug })
+        : voucher.voucherPdfUrl;
+      if (safePdfUrl) {
+        window.open(safePdfUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
     }
+    const token = (voucher.voucherToken || voucher.locatorCode || "").trim();
+    if (token && !brandScope.isBrandedApp) {
+      window.open(`/voucher/${encodeURIComponent(token)}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    toast.error("Este voucher ainda não possui arquivo ou localizador emitido para download.");
   };
 
   const handleSupport = (voucher: TravelVoucherItem) => {
@@ -76,9 +90,9 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
       const msg = encodeURIComponent(
         `Olá! Preciso de suporte com a minha viagem *${voucher.destination}* (Localizador: *${voucher.locatorCode}*).`
       );
-      window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank");
+      window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank", "noopener,noreferrer");
     } else {
-      toast.info("Conectando ao suporte da agência...");
+      toast.error("Telefone de WhatsApp da agência não configurado para suporte direto.");
     }
   };
 
@@ -196,6 +210,34 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
                         <Users className="size-4 text-primary shrink-0" />
                         <span className="truncate">{voucher.travelersText}</span>
                       </div>
+
+                      {voucher.ticketsCount && voucher.ticketsCount > 0 ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Ticket className="size-4 text-primary shrink-0" />
+                          <span>{voucher.ticketsCount} ingresso(s) vinculado(s)</span>
+                        </div>
+                      ) : null}
+
+                      {voucher.insurancesSummary ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <FileText className="size-4 text-primary shrink-0" />
+                          <span className="truncate">Seguro: {voucher.insurancesSummary}</span>
+                        </div>
+                      ) : null}
+
+                      {voucher.carRentalsSummary ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Clock className="size-4 text-primary shrink-0" />
+                          <span className="truncate">Locação: {voucher.carRentalsSummary}</span>
+                        </div>
+                      ) : null}
+
+                      {voucher.busSummary ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <ArrowRight className="size-4 text-primary shrink-0" />
+                          <span className="truncate">Rodoviário: {voucher.busSummary}</span>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
 

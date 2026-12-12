@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ShieldAlert, ArrowRight, Plane, Users, Bus, Calendar, Layers, Store, ClipboardList, ShoppingBag, ExternalLink, ChevronRight } from "lucide-react";
+import { ShieldAlert, ArrowRight, Plane, Users, Bus, Calendar, Layers, Store, ClipboardList, ShoppingBag, ExternalLink, ChevronRight, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 interface NicheOperationalGuardProps {
   targetNiche?: string;
@@ -12,6 +13,7 @@ interface NicheOperationalGuardProps {
   toolTitle?: string;
   toolDescription?: string;
   store?: any;
+  allowBypass?: boolean;
   children: ReactNode;
 }
 
@@ -21,21 +23,31 @@ export function NicheOperationalGuard({
   toolTitle = "Módulo Especializado",
   toolDescription = "Esta ferramenta foi customizada para nichos operacionais específicos.",
   store,
+  allowBypass = false,
   children,
 }: NicheOperationalGuardProps) {
   const [dismissed, setDismissed] = useState(false);
   const semantics = getNicheSemantics(store);
+  const unifiedNicheId = resolveUnifiedNicheId(store);
 
   const effectiveNiches = requiredNiches && requiredNiches.length > 0
     ? requiredNiches
     : targetNiche ? [targetNiche] : [];
 
+  const matchesNiche = effectiveNiches.some((req) => {
+    if (req === semantics.nicheId || req === unifiedNicheId) return true;
+    if (req === "services" && ["beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "education", "law_firm", "accounting", "automotive"].includes(unifiedNicheId)) return true;
+    if ((req === "vehicles" || req === "tech_repair") && unifiedNicheId === "automotive") return true;
+    if (req === "legal" && (unifiedNicheId === "law_firm" || unifiedNicheId === "accounting")) return true;
+    return false;
+  });
+
   // Se o nicho da loja for o mesmo do alvo ou nenhum nicho específico exigido, libera o acesso direto
-  if (effectiveNiches.length === 0 || effectiveNiches.includes(semantics.nicheId) || dismissed) {
-    if (dismissed && effectiveNiches.length > 0 && !effectiveNiches.includes(semantics.nicheId)) {
+  if (effectiveNiches.length === 0 || matchesNiche || (allowBypass && dismissed)) {
+    if (allowBypass && dismissed && effectiveNiches.length > 0 && !matchesNiche) {
       return (
-        <div className="space-y-4">
-          <div className="p-3 px-4 rounded-lg bg-warning/10 border border-warning/20 text-warning-strong  text-xs flex items-center justify-between gap-3">
+        <div className="flex-1 min-h-0 flex flex-col gap-4">
+          <div className="p-3 px-4 rounded-lg bg-warning/10 border border-warning/20 text-warning-strong text-xs flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2">
               <ShieldAlert className="size-4 shrink-0" />
               <span>
@@ -101,6 +113,29 @@ export function NicheOperationalGuard({
  {
  title: "Frente de Caixa (PDV)",
  desc: "Fechamento rápido de serviços e comandas individuais",
+ path: "/workspace/pdv",
+ icon: Store,
+ },
+ ];
+ }
+
+ if (unifiedNicheId === "automotive" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair") {
+ return [
+ {
+ title: "Ordens de Serviço (OS)",
+ desc: "Abertura de OS, checklist de entrada, peças e entrega ao cliente",
+ path: "/workspace/ordens-servico",
+ icon: Wrench,
+ },
+ {
+ title: "Orçamentos Técnicos",
+ desc: "Aprovação rápida de mão de obra e peças antes da execução",
+ path: "/workspace/orcamentos",
+ icon: ClipboardList,
+ },
+ {
+ title: "Frente de Caixa (PDV)",
+ desc: "Faturamento de balcão e encerramento financeiro da OS",
  path: "/workspace/pdv",
  icon: Store,
  },
@@ -175,8 +210,10 @@ export function NicheOperationalGuard({
  };
 
  const suggestions = getSuggestions();
- const targetLabel =
- targetNiche === "gastronomy" ? "Gastronomia" : targetNiche;
+ const allowedNichesLabel = effectiveNiches
+   .map((n) => getNicheSemantics(n).name)
+   .filter(Boolean)
+   .join(" / ");
 
  return (
  <div className="max-w-3xl mx-auto py-12 px-4 space-y-6 animate-in fade-in duration-200">
@@ -192,7 +229,7 @@ export function NicheOperationalGuard({
  </h2>
  <p className="text-xs text-muted-foreground leading-relaxed">
  {toolDescription} Sua empresa (<strong>{store?.name || "sua conta"}</strong>) está
- operando no segmento de <strong>{semantics.name}</strong>.{effectiveNiches.includes("gastronomy") ? " Este módulo é exclusivo para Gastronomia e Salão." : ""}
+ operando no segmento de <strong>{semantics.name}</strong>.{allowedNichesLabel ? ` Este módulo é exclusivo para ${allowedNichesLabel}.` : ""}
  </p>
  </div>
 
@@ -230,8 +267,9 @@ export function NicheOperationalGuard({
 
  <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
  <span>
- Precisa operar com {targetLabel}?
+ Precisa operar com {allowedNichesLabel || toolTitle}? Ajuste o segmento da loja nas configurações.
  </span>
+ {allowBypass && (
  <Button
  type="button"
  variant="ghost"
@@ -241,6 +279,7 @@ export function NicheOperationalGuard({
  >
  Acessar esta ferramenta mesmo assim
  </Button>
+ )}
  </div>
  </Card>
  </div>

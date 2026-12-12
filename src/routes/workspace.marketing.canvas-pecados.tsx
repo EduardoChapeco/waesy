@@ -3,6 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Target, Send, Copy, CheckCircle2, Users, RefreshCw, Share2, MessageCircle, Megaphone, Smartphone, ChevronRight, TrendingUp, Sliders, Flame, ShieldCheck, AlertTriangle, BookmarkCheck, ShoppingBag } from "lucide-react";
 import { SEVEN_SINS_DEFINITIONS, SinType, generateSevenSinCopy, runSimLabPersonaTest, saveSevenSinHookToStore, listStoreProductsQuick, SimLabPersonaResult } from "@/services/seven-sins-simlab.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { getCompanyAiContextSummary } from "@/services/company-ai-context.functions";
+import type { CompanyAiContextSummaryDTO } from "@/lib/ai/niche-strategic-scopes";
+import { CompanyAiContextBar } from "@/components/marketing/company-ai-context-bar";
 import { SevenSinHookDTO } from "@/types/squads-and-onboarding";
 
 export const Route = createFileRoute("/workspace/marketing/canvas-pecados")({
@@ -10,10 +13,13 @@ export const Route = createFileRoute("/workspace/marketing/canvas-pecados")({
   loader: async () => {
     try {
       const store = await getStoreSettings().catch(() => null);
-      return { store };
+      const contextSummary = store?.id
+        ? await getCompanyAiContextSummary({ data: { storeId: store.id } }).catch(() => null)
+        : null;
+      return { store, contextSummary };
     } catch (err) {
       console.error("[loader:workspace.marketing.canvas-pecados] Unhandled loader error:", err);
-      return { store: null };
+      return { store: null, contextSummary: null as CompanyAiContextSummaryDTO | null };
     }
   },
   component: SevenSinsCanvasPage,
@@ -30,13 +36,23 @@ const SIN_COLOR_CLASSES: Record<string, string> = {
 };
 
 export function SevenSinsCanvasPage() {
-  const { store } = (Route.useLoaderData() as any) || {};
+  const { store, contextSummary: initialContextSummary } = (Route.useLoaderData() as any) || {};
   const storeId = store?.id || "";
 
+  const [contextSummary, setContextSummary] = useState<CompanyAiContextSummaryDTO | null>(
+    initialContextSummary || null
+  );
   const [selectedSin, setSelectedSin] = useState<SinType>("orgulho");
   const [productName, setProductName] = useState("");
   const [selectedProductId, setSelectedProductId] = useState<string>("");
-  const [productsList, setProductsList] = useState<Array<{ id: string; title: string; price_cents: number | null }>>([]);
+  const [productsList, setProductsList] = useState<
+    Array<{
+      id: string;
+      title: string;
+      price_cents: number | null;
+      entity_label?: string;
+    }>
+  >([]);
   const [targetChannel, setTargetChannel] = useState<
     "whatsapp" | "instagram_ad" | "push_notification" | "storefront_banner"
   >("whatsapp");
@@ -172,10 +188,10 @@ export function SevenSinsCanvasPage() {
   return (
     <div className="w-full min-h-full bg-background text-foreground pb-24">
       {/* ── HEADER EXECUTIVO COM SELO SILENCIOSO APPLE HIG ── */}
-      <div className="border-b border-border/40 bg-card sticky top-0 z-20">
-        <div className="w-full px-0 sm:px-0 py-5">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div>
+      <div className="border-b border-border/40 bg-card sticky top-0 z-20 rounded-xl">
+        <div className="w-full px-4 sm:px-6 py-5">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 min-w-0">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
                   Lente criativa • requer revisão humana
@@ -232,13 +248,18 @@ export function SevenSinsCanvasPage() {
         </div>
       )}
 
+      {/* ── CONTEXTO DA EMPRESA ── */}
+      <div className="w-full px-0 sm:px-0 mt-5">
+        <CompanyAiContextBar summary={contextSummary} />
+      </div>
+
       {/* ── LENTES CRIATIVAS OPCIONAIS ── */}
       <div className="w-full px-0 sm:px-0 mt-6">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
           Lente criativa
         </h2>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
           {(Object.entries(SEVEN_SINS_DEFINITIONS) as [SinType, typeof SEVEN_SINS_DEFINITIONS[SinType]][]).map(
             ([sinKey, def]) => {
               const isSelected = selectedSin === sinKey;
@@ -248,7 +269,7 @@ export function SevenSinsCanvasPage() {
                   key={sinKey}
                   type="button"
                   onClick={() => setSelectedSin(sinKey)}
-                  className={`p-4 rounded-lg border text-left transition-colors duration-200 ${
+                  className={`min-w-0 p-4 rounded-lg border text-left transition-colors duration-200 ${
                     isSelected
                       ? "bg-card border-primary  ring-1 ring-primary/30"
                       : "bg-card border-border/50 hover:bg-card hover:border-border"
@@ -276,19 +297,19 @@ export function SevenSinsCanvasPage() {
       <div className="w-full px-0 sm:px-0 mt-6">
         <div className="p-4 rounded-lg bg-card border border-border/50 shadow-xs flex flex-col sm:flex-row items-center gap-4">
           {/* Seletor ou Nome do Produto */}
-          <div className="w-full sm:flex-1 space-y-1">
-            <div className="flex items-center justify-between">
+          <div className="w-full sm:flex-1 min-w-0 space-y-1">
+            <div className="flex items-center justify-between gap-2 min-w-0">
               <label className="text-xs font-semibold text-muted-foreground block uppercase tracking-wider">
                 Produto ou Serviço da Sua Loja
               </label>
               {productsList.length > 0 && (
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground shrink-0">
                   {productsList.length} itens no catálogo
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
               {productsList.length > 0 && (
                 <select
                   value={selectedProductId}
@@ -298,12 +319,12 @@ export function SevenSinsCanvasPage() {
                     const found = productsList.find((p) => p.id === id);
                     if (found) setProductName(found.title);
                   }}
-                  className="w-1/2 h-11 px-3 rounded-lg border border-border/60 bg-background text-sm text-foreground focus:ring-1 focus:ring-primary outline-none"
+                  className="w-full sm:w-1/2 min-w-0 h-11 px-3 rounded-lg border border-border/60 bg-background text-sm text-foreground focus:ring-1 focus:ring-primary outline-none"
                 >
                   <option value="">Digitar manualmente...</option>
                   {productsList.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.title} {p.price_cents ? `(R$ ${(p.price_cents / 100).toFixed(2).replace(".", ",")})` : ""}
+                      {p.entity_label ? `[${p.entity_label}] ` : ""}{p.title} {p.price_cents ? `(R$ ${(p.price_cents / 100).toFixed(2).replace(".", ",")})` : ""}
                     </option>
                   ))}
                 </select>
@@ -318,7 +339,7 @@ export function SevenSinsCanvasPage() {
                 }}
                 placeholder="Selecione um produto ou informe seu nome real"
                 required
-                className="flex-1 h-11 px-4 rounded-lg border border-border/60 bg-background text-sm text-foreground focus:ring-1 focus:ring-primary outline-none"
+                className="flex-1 min-w-0 h-11 px-4 rounded-lg border border-border/60 bg-background text-sm text-foreground focus:ring-1 focus:ring-primary outline-none"
               />
             </div>
           </div>
@@ -345,7 +366,7 @@ export function SevenSinsCanvasPage() {
       <div className="w-full px-0 sm:px-0 mt-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Coluna Esquerda: A Peça de Copy Pronta */}
-          <div className="lg:col-span-6 space-y-6">
+          <div className="lg:col-span-6 min-w-0 space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                 Copy Estruturada
@@ -456,7 +477,7 @@ export function SevenSinsCanvasPage() {
           </div>
 
           {/* Coluna Direita: respostas hipotéticas do mesmo runtime SimLab */}
-          <div className="lg:col-span-6 space-y-6">
+          <div className="lg:col-span-6 min-w-0 space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                 Reações qualitativas sintéticas

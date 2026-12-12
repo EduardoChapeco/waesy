@@ -4,30 +4,18 @@
  * CDC, Lei do Inquilinato 8.245/91, LGPD Lei 13.709/18, CLT/Lei 13.467/17 e ANAC 400).
  */
 
-export interface ContractClause {
-  order: number;
-  title: string;
-  content: string;
-  is_mandatory: boolean;
-}
+import { EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE } from "./excelencia-tour-49-clauses-template";
+import type {
+  ContractClause,
+  ContractVariableDefinition,
+  ContractTemplateDefinition,
+} from "./contract-template-types";
 
-export interface ContractVariableDefinition {
-  key: string;
-  label: string;
-  type: "text" | "number" | "currency" | "date" | "document" | "select";
-  default_value?: string;
-  options?: string[];
-}
-
-export interface ContractTemplateDefinition {
-  id: string;
-  title: string;
-  category: string;
-  summary: string;
-  legal_framework: string;
-  variables_schema: ContractVariableDefinition[];
-  clauses: ContractClause[];
-}
+export type {
+  ContractClause,
+  ContractVariableDefinition,
+  ContractTemplateDefinition,
+};
 
 export const ADVANCED_CONTRACT_TEMPLATES: ContractTemplateDefinition[] = [
   // ── 1. PRESTAÇÃO DE SERVIÇOS GERAIS & EMPRESARIAIS ──
@@ -419,6 +407,7 @@ export const ADVANCED_CONTRACT_TEMPLATES: ContractTemplateDefinition[] = [
   },
 
   // ── 8. TURISMO, VIAGENS & PACOTES (CADASTUR & ANAC 400) ──
+  EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE,
   {
     id: "template-turismo-pacote-viagem",
     title: "Contrato de Prestação de Serviços de Turismo, Intermediação de Viagens e Hospedagem",

@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { renderElementToCanvasSafe } from "@/lib/canvas/html2canvas-safe";
 import {
   Download,
   ImagePlus,
@@ -27,7 +28,6 @@ import {
   ShieldCheck,
   Maximize2,
   Dices,
-  Sparkles,
   Film,
   Copy,
   MessageCircle,
@@ -43,6 +43,7 @@ import {
 import { uploadClassifiedMedia } from "@/lib/classifieds/upload-classified-media";
 import { convertToCorsSafeDataUri, preloadImage } from "@/lib/canvas/cors-safe-image";
 import { formatMoney } from "@/lib/money";
+import { clampInstallments, MAX_SUPPORTED_INSTALLMENTS } from "@/lib/tourism/payment-policy";
 import {
   getAllSocialTemplates,
   getDefaultTemplateForNiche,
@@ -148,11 +149,11 @@ export function TravelPromoFlyerModal({
 
   // Auto-binding prioritário dos dados do anúncio aberto
   const resolvedInitialTitle =
-    destinationTitle || initialData?.title || "PUNTA CANA";
+    destinationTitle || initialData?.title || "";
   const resolvedInitialCity =
     destinationCity || initialData?.destination || resolvedInitialTitle;
   const resolvedInitialDates =
-    propDatesText !== undefined ? propDatesText : (initialData?.datesText || "19 a 24 de agosto");
+    propDatesText !== undefined ? propDatesText : (initialData?.datesText || "");
   const resolvedInitialInclusions =
     propInclusions || initialData?.inclusions || [];
   const resolvedInitialPrice =
@@ -160,11 +161,11 @@ export function TravelPromoFlyerModal({
       ? propPriceCents
       : (initialData?.priceCents ?? null);
   const resolvedInitialInstallments =
-    propInstallments || initialData?.maxInstallments || 15;
+    propInstallments || initialData?.maxInstallments || 1;
   const resolvedInitialBg =
-    propBackgroundImageUrl || initialData?.backgroundImageUrl || "/brand-logo.png";
+    propBackgroundImageUrl || initialData?.backgroundImageUrl || "";
   const resolvedStoreName =
-    propStoreName || initialData?.storeName || "Excelência Tour";
+    propStoreName || initialData?.storeName || "";
 
   // Estados de edição do Flyer / StoryDocument
   const [templateId, setTemplateId] = useState<string>(
@@ -688,7 +689,7 @@ export function TravelPromoFlyerModal({
     const instMatch = cmd.match(/(\d{1,2})\s*x/i);
     if (instMatch) {
       const targetCount = parseInt(instMatch[1], 10);
-      if (targetCount >= 1 && targetCount <= 24) {
+      if (targetCount >= 1 && targetCount <= MAX_SUPPORTED_INSTALLMENTS) {
         const currentTotal =
           priceCents ||
           (effectiveInstallmentCents ? effectiveInstallmentCents * maxInstallments : 0);
@@ -734,14 +735,11 @@ export function TravelPromoFlyerModal({
     const el = document.getElementById("travel-promo-canvas-artboard");
     if (!el) throw new Error("Elemento de arte promocional não encontrado no DOM.");
 
-    const html2canvas = (await import("html2canvas")).default;
-    const canvas = await html2canvas(el, {
+    const resolvedCanvasBg =
+      getComputedStyle(document.documentElement).getPropertyValue("--color-slate-900").trim() || "black";
+    const canvas = await renderElementToCanvasSafe(el, {
       scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: "#0a192f",
-      logging: false,
-      imageTimeout: 15000,
+      backgroundColor: resolvedCanvasBg,
     });
 
     return new Promise((resolve, reject) => {
@@ -770,13 +768,16 @@ export function TravelPromoFlyerModal({
       const el = document.getElementById("travel-promo-canvas-artboard");
       if (!el) throw new Error("Elemento de arte promocional não encontrado.");
 
-      const html2canvas = (await import("html2canvas")).default;
-      const baseCanvas = await html2canvas(el, {
+      const resolvedVideoBg =
+        getComputedStyle(document.documentElement).getPropertyValue("--color-slate-900").trim() || "black";
+      const resolvedFrameBg =
+        getComputedStyle(document.documentElement).getPropertyValue("--color-slate-950").trim() || "black";
+      const resolvedGoldBar =
+        getComputedStyle(document.documentElement).getPropertyValue("--warning").trim() || "gold";
+
+      const baseCanvas = await renderElementToCanvasSafe(el, {
         scale: 1.5,
-        useCORS: true,
-        allowTaint: false,
-        backgroundColor: "#0a192f",
-        logging: false,
+        backgroundColor: resolvedVideoBg,
       });
 
       const videoWidth = baseCanvas.width;
@@ -820,7 +821,7 @@ export function TravelPromoFlyerModal({
         const zoom = 1 + progress * 0.05;
         const alpha = Math.min(progress * 4, 1);
 
-        ctx.fillStyle = "#070b12";
+        ctx.fillStyle = resolvedFrameBg;
         ctx.fillRect(0, 0, videoWidth, videoHeight);
 
         ctx.save();
@@ -832,8 +833,11 @@ export function TravelPromoFlyerModal({
         ctx.restore();
 
         const pulseAlpha = 0.3 + 0.2 * Math.sin(progress * Math.PI * 4);
-        ctx.fillStyle = `rgba(255, 215, 0, ${pulseAlpha})`;
+        ctx.save();
+        ctx.globalAlpha = pulseAlpha;
+        ctx.fillStyle = resolvedGoldBar;
         ctx.fillRect(0, videoHeight - 8, videoWidth * progress, 8);
+        ctx.restore();
 
         await new Promise((r) => setTimeout(r, 33));
       }
@@ -927,7 +931,7 @@ export function TravelPromoFlyerModal({
         className="p-0 border-0 rounded-none bg-background flex flex-col overflow-hidden outline-none [&>button]:hidden z-50"
       >
         {/* ── 1. Top Bar Estúdio (Piso 44px h-11 min-h-11) ── */}
-        <header className="min-h-14 px-3 sm:px-6 py-2 border-b border-border/80 bg-card/95 backdrop-blur-md flex items-center justify-between z-20 shrink-0 select-none">
+        <header className="min-h-14 px-3 sm:px-6 py-2 border-b border-border bg-card flex items-center justify-between z-20 shrink-0 select-none">
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <Button
               type="button"
@@ -1068,17 +1072,15 @@ export function TravelPromoFlyerModal({
           {/* ── Coluna Esquerda/Central: O Canvas de Arte 1080×1920 + Barra IA ── */}
           <div
             ref={previewWrapperRef}
-            style={{ backgroundColor: "rgb(7, 11, 18)" }}
-            className="flex-1 min-h-0 flex flex-col items-center justify-center p-3 sm:p-6 lg:p-8 relative overflow-hidden select-none"
+            className="flex-1 min-h-0 flex flex-col items-center justify-center p-3 sm:p-6 lg:p-8 relative overflow-hidden select-none bg-slate-950"
           >
             {/* Container escalado responsivamente sem cortes */}
             <div
               style={{
                 width: `${artDimensions.width * previewScale}px`,
                 height: `${artDimensions.height * previewScale}px`,
-                backgroundColor: "rgb(10, 25, 47)",
               }}
-              className="relative rounded-lg border border-white/10 transition-transform duration-150 overflow-hidden"
+              className="relative rounded-lg border border-border transition-transform duration-150 overflow-hidden bg-slate-900"
             >
               <div
                 style={{
@@ -1093,7 +1095,7 @@ export function TravelPromoFlyerModal({
             </div>
 
             {/* Barra Inferior de Comando IA Direto sobre o Story (Sec. 13) */}
-            <div className="mt-4 w-full max-w-xl flex items-center gap-2 bg-card/95 backdrop-blur-md p-2 rounded-lg border border-border/80 z-20">
+            <div className="mt-4 w-full max-w-xl flex items-center gap-2 bg-card p-2 rounded-lg border border-border z-20">
               <Wand2 className="size-4 text-primary shrink-0 ml-2" />
               <Input
                 value={aiEditCommand}
@@ -1172,7 +1174,6 @@ export function TravelPromoFlyerModal({
                     value="vidro"
                     className="h-9 px-3 text-xs font-semibold gap-1 shrink-0"
                   >
-                    <Sparkles className="size-3" />
                     <span>Liquid Glass</span>
                   </TabsTrigger>
                   <TabsTrigger
@@ -1475,6 +1476,11 @@ export function TravelPromoFlyerModal({
                         <option value="per_room">Por quarto / apartamento</option>
                         <option value="total_package">Total do pacote fechado</option>
                       </select>
+                      {(priceBasis === "per_couple" || adultsCount === 2) && (
+                        <p className="text-2xs text-warning-strong font-medium pt-1">
+                          Valor base para 2 adultos (ocupação dupla). Caso o cliente adicione crianças ou passageiros extras, o valor será recotado e atualizado para aceite.
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1493,8 +1499,8 @@ export function TravelPromoFlyerModal({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {[10, 12, 15, 16].map((cnt) => (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
+                      {[10, 12, 15, 16, 18, 24, 36].map((cnt) => (
                         <button
                           key={cnt}
                           type="button"
@@ -1521,6 +1527,33 @@ export function TravelPromoFlyerModal({
                           {cnt}x
                         </button>
                       ))}
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Parcelas Personalizadas (1x a {MAX_SUPPORTED_INSTALLMENTS}x)
+                      </Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={MAX_SUPPORTED_INSTALLMENTS}
+                        value={maxInstallments}
+                        onChange={(e) => {
+                          const cnt = clampInstallments(e.target.value, 1);
+                          const currentTotal =
+                            priceCents ||
+                            (effectiveInstallmentCents
+                              ? effectiveInstallmentCents * maxInstallments
+                              : 0);
+                          setMaxInstallments(cnt);
+                          if (currentTotal > 0) {
+                            setPriceCents(currentTotal);
+                            setInstallmentOverrideCents(Math.round(currentTotal / cnt));
+                          }
+                        }}
+                        aria-label="Parcelas personalizadas do flyer"
+                        className="h-11 min-h-11 text-xs font-mono"
+                      />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -1900,14 +1933,14 @@ export function TravelPromoFlyerModal({
                   <div className="space-y-2">
                     <Label className="text-xs font-semibold">Foto de Fundo Realista</Label>
 
-                    <div className="relative w-full h-32 rounded-lg overflow-hidden border border-border/80 bg-muted/40">
+                    <div className="relative w-full h-32 rounded-lg overflow-hidden border border-border bg-muted">
                       <img
                         src={safeBgDataUri || bgImageUrl}
                         alt="Preview de Fundo"
                         className="w-full h-full object-cover"
                       />
-                      <div className="absolute inset-0 bg-black/50 flex items-end p-3">
-                        <span className="text-xs text-foreground/90 font-mono truncate">
+                      <div className="absolute inset-0 bg-neutral-950/60 flex items-end p-3">
+                        <span className="text-xs text-neutral-50 font-mono line-clamp-1">
                           {bgImageUrl.startsWith("data:")
                             ? "Imagem local carregada"
                             : bgImageUrl}

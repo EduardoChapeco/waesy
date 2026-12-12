@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import { listLogisticsPriceTables, saveLogisticsPriceTable } from "@/services/mobility.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
 
 export const Route = createFileRoute("/workspace/logistica/tabelas")({
@@ -124,6 +125,7 @@ function WorkspaceLogisticsPriceTablesPage() {
       }
       playCashRegisterSound();
       toast.success("Tabelas de frete e tarifas por KM salvas com sucesso no banco!");
+      void notifyOnboardingProgressUpdated();
       await router.invalidate();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar tabelas de preço.");
@@ -169,7 +171,7 @@ function WorkspaceLogisticsPriceTablesPage() {
             onClick={handleSaveAll}
             disabled={isSaving}
             size="sm"
-            className="font-bold text-xs bg-primary text-primary-foreground gap-2 rounded-lg h-10 px-4 cursor-pointer shadow-2xs"
+            className="font-bold text-xs bg-primary text-primary-foreground gap-2 rounded-lg h-11 min-h-11 sm:h-9 px-4 cursor-pointer"
           >
             {isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Save className="size-4" />}
             <span>{isSaving ? "Salvando no Banco..." : "Salvar Alterações"}</span>

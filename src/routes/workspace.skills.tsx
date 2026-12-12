@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
@@ -9,6 +9,11 @@ import {
 import { toast } from "sonner";
 
 import { listSkillsCatalog, toggleSkillActivation, executeSkill, SkillItemDTO, CANONICAL_SKILLS_DEFINITIONS } from "@/services/ai-skills-router.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -17,6 +22,22 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 
 export const Route = createFileRoute("/workspace/skills")({
   head: () => ({ meta: [{ title: "Catálogo de Skills de IA | Workspace Waesy" }] }),
+  loader: async () => {
+    try {
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/skills",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { verticalAccessDenied: verticalAccess };
+      }
+      return { verticalAccessDenied: null };
+    } catch {
+      return { verticalAccessDenied: null };
+    }
+  },
   component: SkillsCatalogPage,
 });
 
@@ -47,6 +68,36 @@ const CATEGORIES = [
 ];
 
 function SkillsCatalogPage() {
+  const loaderData = (Route.useLoaderData?.() as { verticalAccessDenied?: VerticalAccessCheckResult | null }) || {};
+  const verticalAccessDenied = loaderData.verticalAccessDenied;
+
+  if (verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <SkillsCatalogAuthorizedView />;
+}
+
+function SkillsCatalogAuthorizedView() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("todas");

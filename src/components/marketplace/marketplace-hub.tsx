@@ -246,7 +246,7 @@ export function MarketplaceHub({ initialNiche = "todos", offers = [] }: Marketpl
                     const isProduct = offer.origin === "workspace" || (Boolean(offer.slug) && offer.origin !== "classified");
                     const targetTo = isProduct
                       ? "/produto/$slug"
-                      : offer.niche === "turismo"
+                      : ["turismo", "tourism", "travel"].includes(String(offer.niche || "").toLowerCase())
                       ? "/turismo/$id"
                       : "/classificados/$id";
                     const targetParams = isProduct

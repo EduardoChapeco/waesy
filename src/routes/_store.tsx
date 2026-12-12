@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, isRedirect } from "@tanstack/react-router";
 import { getNavigationMenus, getPublicStoreSettings } from "@/services/cms.functions";
 import { getPublicBrandSettings } from "@/services/master.functions";
+import { getHostVerticalSubsystemLandingFn } from "@/services/vertical-landings.functions";
 import { getCart, getGlobalCarts } from "@/services/cart.functions";
 import { getActiveGlobalPopups } from "@/services/builder.functions";
 import { getUserSession, syncSessionToCookies } from "@/services/auth.functions";
@@ -13,20 +14,55 @@ import { CartProvider, useCartContext } from "@/lib/cart-context";
 import { getClientActiveContext, setClientContextCookies } from "@/lib/context-auth";
 import { ErrorState, UnconfiguredState } from "@/components/state/states";
 import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
+import { logSystemError } from "@/services/telemetry.functions";
+
+function traceLayoutQuery<T>(
+  contractName: string,
+  promise: Promise<T>,
+  fallback: T,
+  errors: Array<{ contract: string; message: string }>,
+): Promise<T> {
+  return promise.catch((err: any) => {
+    const message = err instanceof Error ? err.message : String(err || "Unknown layout error");
+    errors.push({ contract: contractName, message });
+    console.error(`[loader:_store] Falha em ${contractName}:`, message);
+    return fallback;
+  });
+}
 
 export const Route = createFileRoute("/_store")({
   staleTime: 15_000,
  loader: async () => {
+ const loaderErrors: Array<{ contract: string; message: string }> = [];
  try {
- const [menusRes, storeRes, brandRes, carts, globalCarts, popupsRes, sessionRes] = await Promise.all([
- getNavigationMenus().catch(() => []),
- getPublicStoreSettings().catch(() => null),
- getPublicBrandSettings().catch(() => null),
- getCart().catch(() => null),
- getGlobalCarts().catch(() => []),
- getActiveGlobalPopups().catch(() => []),
- getUserSession().catch(() => null),
+ const [menusRes, storeRes, brandRes, carts, globalCarts, popupsRes, sessionRes, hostVerticalRes] = await Promise.all([
+ traceLayoutQuery("cms.getNavigationMenus", getNavigationMenus(), [], loaderErrors),
+ traceLayoutQuery("cms.getPublicStoreSettings", getPublicStoreSettings(), null, loaderErrors),
+ traceLayoutQuery("master.getPublicBrandSettings", getPublicBrandSettings(), null, loaderErrors),
+ traceLayoutQuery("cart.getCart", getCart(), null, loaderErrors),
+ traceLayoutQuery("cart.getGlobalCarts", getGlobalCarts(), [], loaderErrors),
+ traceLayoutQuery("builder.getActiveGlobalPopups", getActiveGlobalPopups(), [], loaderErrors),
+ traceLayoutQuery("auth.getUserSession", getUserSession(), null, loaderErrors),
+ traceLayoutQuery("vertical.getHostVerticalSubsystemLandingFn", getHostVerticalSubsystemLandingFn(), null, loaderErrors),
  ]);
+ if (loaderErrors.length > 0) {
+ logSystemError({
+ data: {
+ severity: "WARN",
+ subsystem: "store_layout_loader",
+ route: "/_store",
+ message: `${loaderErrors.length} contrato(s) degradado(s) no layout raiz`,
+ error_payload: {
+ page_url: "/_store",
+ contract_name: loaderErrors.reduce<string[]>((acc, e) => {
+ acc.push(e.contract);
+ return acc;
+ }, []).join(","),
+ failures: loaderErrors,
+ },
+ },
+ }).catch(() => {});
+ }
   // Zero-Trust Civil Root para SSR da Vitrine Pública:
   // A vitrine pública opera sob identidade civil pessoal, impedindo vazamento de store_id residual
   const sanitizedSession = sessionRes
@@ -40,8 +76,21 @@ export const Route = createFileRoute("/_store")({
  globalCarts: globalCarts || [],
  popups: popupsRes || [],
  session: sanitizedSession,
+ hostVertical: hostVerticalRes || null,
+ loaderErrors,
  };
- } catch {
+ } catch (err: any) {
+ const message = err instanceof Error ? err.message : String(err || "Unknown layout failure");
+ console.error("[loader:_store] Unhandled layout loader error:", err);
+ logSystemError({
+ data: {
+ severity: "ERROR",
+ subsystem: "store_layout_loader",
+ route: "/_store",
+ message,
+ error_payload: { page_url: "/_store", contract_name: "_store.loader" },
+ },
+ }).catch(() => {});
  return {
  menus: [],
  store: null,
@@ -50,6 +99,8 @@ export const Route = createFileRoute("/_store")({
  globalCarts: [],
  popups: [],
  session: null,
+ hostVertical: null,
+ loaderErrors: [{ contract: "_store.loader", message }],
  };
  }
  },
@@ -121,7 +172,7 @@ function StoreRouteError({ error }: { error: unknown }) {
 }
 
 function StoreLayout() {
- const { store, brand, carts, globalCarts, popups, session } = ((Route.useLoaderData?.() as any) || {});
+ const { store, brand, carts, globalCarts, popups, session, hostVertical } = ((Route.useLoaderData?.() as any) || {});
  const { initCart } = useCartContext();
  const [activeSession, setActiveSession] = useState<any>(session || null);
 
@@ -192,24 +243,52 @@ function StoreLayout() {
 
   // Zero-Trust Civil Root na Vitrine Pública (DEC-206):
   // A vitrine pública opera sob identidade civil pessoal na camada SSR.
-  // Preserva o contexto de store no cookie caso o lojista esteja alternando entre vitrine e workspace.
+  // Se o app foi iniciado como PWA exclusivo do Workspace ou conta de staff corporativo, redireciona direto para /workspace.
   useEffect(() => {
     if (typeof window !== "undefined") {
+      const path = window.location.pathname || "/";
+      const search = window.location.search || "";
+      const isWorkspacePwa =
+        search.includes("pwa=workspace") ||
+        window.document.cookie.includes("waesy_pwa_mode=workspace") ||
+        Boolean(activeSession?.user?.user_metadata?.is_staff_account);
+
+      const isAllowedInWorkspacePwa =
+        path.startsWith("/entrar") ||
+        path.startsWith("/painel") ||
+        path.startsWith("/workspace") ||
+        path.startsWith("/termos") ||
+        path.startsWith("/privacidade") ||
+        path.startsWith("/ajuda") ||
+        path.startsWith("/app/") ||
+        path.startsWith("/perfil-da-loja");
+
+      if (isWorkspacePwa && !isAllowedInWorkspacePwa) {
+        window.location.replace("/workspace");
+        return;
+      }
+
+      if (path.startsWith("/entrar") || path.startsWith("/painel") || path.startsWith("/workspace")) {
+        return;
+      }
+
       const activeCtx = getClientActiveContext();
-      if (!activeCtx) {
+      if (!activeCtx && (!activeSession?.memberships || activeSession.memberships.length === 0)) {
         window.document.cookie =
           "waesy_active_context=civil; path=/; max-age=31536000; SameSite=Lax";
       }
     }
-  }, []);
+  }, [activeSession]);
 
  const storeData = store?.data || store;
- const storeName = brand?.platform_name || storeData?.name || "Waesy Local Marketplace";
+ const isExplicitPublicStore = Boolean(storeData?.resolved_by_host || storeData?.is_platform_root);
+ const scopedStoreData = isExplicitPublicStore ? storeData : null;
+ const storeName = brand?.platform_name || scopedStoreData?.name || "Waesy Local Marketplace";
  const logoUrl =
  brand?.logo_url ||
- storeData?.logoUrl ||
- storeData?.settings?.logoUrl ||
- storeData?.settings?.logo_url;
+ scopedStoreData?.logoUrl ||
+ scopedStoreData?.settings?.logoUrl ||
+ scopedStoreData?.settings?.logo_url;
  const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br";
 
  // JSON-LD Structured Data (Organization + WebSite with SearchAction — Ora Checks #5, #16, #18)
@@ -278,12 +357,14 @@ function StoreLayout() {
  ],
  };
 
+ const verticalLanding = hostVertical?.landing || null;
  const brandSettings = {
- logo_url: brand?.logo_url || storeData?.logoUrl || storeData?.settings?.logoUrl || null,
- favicon_url: brand?.favicon_url || storeData?.faviconUrl || storeData?.settings?.faviconUrl || null,
- show_logo: brand?.show_logo !== false && storeData?.settings?.show_logo !== false,
- show_name: brand?.show_name !== false && storeData?.settings?.show_name !== false,
- platform_name: brand?.platform_name || storeData?.name || "Waesy",
+ logo_url: verticalLanding?.logo_url || brand?.logo_url || scopedStoreData?.logoUrl || scopedStoreData?.settings?.logoUrl || null,
+ favicon_url: brand?.favicon_url || scopedStoreData?.faviconUrl || scopedStoreData?.settings?.faviconUrl || null,
+ show_logo: brand?.show_logo !== false && (scopedStoreData ? scopedStoreData?.settings?.show_logo !== false : true),
+ show_name: brand?.show_name !== false && (scopedStoreData ? scopedStoreData?.settings?.show_name !== false : true),
+ platform_name: verticalLanding?.display_name || brand?.platform_name || scopedStoreData?.name || "Waesy",
+ root_experience_mode: verticalLanding ? "landing_vendas" : (brand?.root_experience_mode || "landing_vendas"),
  };
 
   // FASE 1 (V99): isMarketingLanding removido — a LP de captação
@@ -292,7 +373,7 @@ function StoreLayout() {
 
   return (
     <AppShell session={activeSession} brandSettings={brandSettings}>
-      <StoreAnalyticsInjector storeSettings={storeData?.settings} />
+      <StoreAnalyticsInjector storeId={scopedStoreData?.id || null} storeSettings={scopedStoreData?.settings} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

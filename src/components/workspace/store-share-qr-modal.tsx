@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 
 interface StoreShareQrModalProps {
  open: boolean;
@@ -19,6 +19,7 @@ interface StoreShareQrModalProps {
  segment?: string | null;
  type?: string | null;
  category?: string | null;
+ is_app_enabled?: boolean | null;
  settings?: any;
  } | null;
 }
@@ -36,7 +37,7 @@ export function StoreShareQrModal({
 
  const origin = typeof window !== "undefined" ? window.location.origin : "https://usewaesy.pages.dev";
  const storeUrl = store.slug
- ? `${origin}/@${store.slug}`
+ ? (store.is_app_enabled !== false ? `${origin}/app/${store.slug}` : `${origin}/@${store.slug}`)
  : `${origin}/perfil-da-loja?storeId=${store.id}`;
 
  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=15&data=${encodeURIComponent(storeUrl)}`;

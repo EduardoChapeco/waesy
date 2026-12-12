@@ -36,19 +36,19 @@ export const Route = createFileRoute("/_store/classificados/$id")({
     similarAds: any[];
     errorMessage?: string;
   }> => {
-    if (params.id === "preview-live") {
-      const profile = await getProfile().catch(() => null);
-      return {
-        classified: null,
-        status: "active",
-        isOwner: true,
-        canManage: true,
-        viewerContext: "owner",
-        currentProfile: profile || null,
-        similarAds: [],
-      };
-    }
     try {
+      if (params.id === "preview-live") {
+        const profile = await getProfile().catch(() => null);
+        return {
+          classified: null,
+          status: "active",
+          isOwner: true,
+          canManage: true,
+          viewerContext: "owner",
+          currentProfile: profile || null,
+          similarAds: [],
+        };
+      }
       const [result, profileRes] = await Promise.all([
         (getPublicClassifiedById({ data: params.id } as any) as Promise<any>).catch((err) => ({
           classified: null,

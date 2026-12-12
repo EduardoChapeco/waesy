@@ -1,5 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { NativeBackButton } from "@/components/ui/native-back-button";
+import { ErrorState } from "@/components/state/states";
 import {
   Eye,
   Star,
@@ -41,20 +42,20 @@ import {
   listStoreBrands,
 } from "@/services/admin-catalog.functions";
 import { getStoreSettings } from "@/services/store.functions";
-import { getNicheCatalogContext } from "@/lib/catalog-niche-context";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheCatalogContext } from "@/lib/niches/catalog-niche-context";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 
 export const Route = createFileRoute("/workspace/catalogo/produtos/$id")({
   head: () => ({ meta: [{ title: "Editor Avançado de Produto | Workspace Waesy" }] }),
   loader: async ({ params }) => {
     try {
       const [product, catsRes, typesRes, groupsRes, storeRes, brandsRes] = await Promise.all([
-        getProductById({ data: { id: params.id } }).catch(() => null),
-        listCategories().catch(() => []),
-        listProductTypes().catch(() => []),
-        listOptionGroups().catch(() => []),
-        getStoreSettings().catch(() => null),
-        listStoreBrands().catch(() => []),
+        getProductById({ data: { id: params.id } }),
+        listCategories(),
+        listProductTypes(),
+        listOptionGroups(),
+        getStoreSettings(),
+        listStoreBrands(),
       ]);
       return {
         product: product || null,
@@ -63,8 +64,9 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/$id")({
         optionGroupsList: groupsRes || [],
         store: storeRes,
         brands: brandsRes || [],
+        loadError: null as string | null,
       };
-    } catch {
+    } catch (err: any) {
       return {
         product: null,
         categories: [],
@@ -72,6 +74,7 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/$id")({
         optionGroupsList: [],
         store: null,
         brands: [],
+        loadError: err?.message || "Não foi possível carregar os dados do produto.",
       };
     }
   },
@@ -79,11 +82,24 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/$id")({
 });
 
 function EditProductPage() {
-  const { product, categories, productTypes, optionGroupsList, store, brands = [] } = ((Route.useLoaderData?.() as any) || {});
+  const { product, categories, productTypes, optionGroupsList, store, brands = [], loadError } = ((Route.useLoaderData?.() as any) || {});
+  const router = useRouter();
   const semantics = getNicheSemantics(store);
   const nicheCtx = getNicheCatalogContext(store);
 
   const edit = useProductEdit(product, store, nicheCtx, semantics, optionGroupsList);
+
+  if (loadError) {
+    return (
+      <div className="py-8">
+        <ErrorState
+          title="Erro ao carregar produto"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -91,12 +107,12 @@ function EditProductPage() {
         <div className="flex items-center gap-3">
           <NativeBackButton fallbackHref="/workspace/catalogo/produtos" />
         </div>
-        <div className="p-12 text-center rounded-lg bg-card border border-border">
-          <h2 className="text-base font-bold text-foreground">{nicheCtx.entityName} não encontrado</h2>
+        <div className="p-12 text-center rounded-2xl bg-card border border-border">
+          <h2 className="text-base font-semibold text-foreground">{nicheCtx.entityName} não encontrado</h2>
           <p className="text-xs text-muted-foreground mt-1">
             O {nicheCtx.entityName.toLowerCase()} solicitado não existe ou foi removido do catálogo.
           </p>
-          <Button asChild className="mt-4 rounded-lg text-xs font-bold bg-primary text-primary-foreground h-11 focus-visible:ring-2 focus-visible:ring-ring" size="sm">
+          <Button asChild className="mt-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring" size="sm">
             <Link to="/workspace/catalogo/produtos">Ir para Lista de {nicheCtx.entityNamePlural}</Link>
           </Button>
         </div>
@@ -111,30 +127,22 @@ function EditProductPage() {
           eyebrow={`Catálogo / ${nicheCtx.entityName}`}
           title={edit.liveTitle || `Editar ${nicheCtx.entityName}`}
           actions={
-            <div className="flex items-center gap-2">
-              <Button
-                type="submit"
-                form="product-edit-general-form"
-                disabled={edit.isSaving}
-                size="sm"
-                className="h-11 px-4 rounded-lg text-xs font-bold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                {edit.isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" /> : null}
-                Salvar Alterações
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => edit.setIsMasterCatalogOpen(true)} /* focus-visible: */
-                className="rounded-lg text-xs font-bold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer h-11 focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Star className="size-3.5" />
-                <span>Sincronizar Catálogo Central</span>
-              </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {!edit.isTravelPackageMode && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => edit.setIsMasterCatalogOpen(true)}
+                  className="rounded-lg text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Star className="size-4" />
+                  <span>Sincronizar Catálogo Central</span>
+                </Button>
+              )}
               <NativeBackButton fallbackHref="/workspace/catalogo/produtos" />
-              <Button variant="outline" asChild size="sm" className="h-11 rounded-lg focus-visible:ring-2 focus-visible:ring-ring">
-                <Link to={`/produto/${product.slug}` as never} target="_blank">
+              <Button variant="outline" asChild size="sm" className="h-11 min-h-11 rounded-lg focus-visible:ring-2 focus-visible:ring-ring">
+                <Link to="/produto/$slug" params={{ slug: product.slug }} target="_blank">
                   <Eye className="mr-2 size-4" />
                   Ver na Vitrine
                 </Link>
@@ -171,7 +179,9 @@ function EditProductPage() {
               ? [{ id: "turismo", label: "Roteiro", icon: <Plane className="size-4" /> }]
               : []),
             { id: "geral", label: "Básico", icon: <Box className="size-4" /> },
-            { id: "especificacoes-nicho", label: "Especificações", icon: <Boxes className="size-4" /> },
+            ...(!edit.isTravelPackageMode
+              ? [{ id: "especificacoes-nicho", label: "Especificações", icon: <Boxes className="size-4" /> }]
+              : []),
             ...(nicheCtx.isFoodBusiness
               ? [{ id: "especificacoes", label: "Cardápio", icon: <Utensils className="size-4" /> }]
               : []),
@@ -228,6 +238,19 @@ function EditProductPage() {
                 value={edit.travelData}
                 onChange={edit.handleTravelDataChange}
                 priceCents={edit.livePriceCents}
+                formValues={{
+                  title: edit.liveTitle,
+                  description: edit.liveDescription,
+                  price_cents: edit.livePriceCents,
+                  compare_at_cents: edit.liveCompareCents,
+                  brand: edit.liveBrand,
+                }}
+                onTitleChange={(e) => edit.setLiveTitle(e.target.value)}
+                onPriceChange={edit.setLivePriceCents}
+                onComparePriceChange={edit.setLiveCompareCents}
+                categoriesList={categories}
+                storeName={store?.name}
+                storePhone={store?.phone || store?.settings?.whatsapp}
               />
             </div>
           )}
@@ -239,6 +262,7 @@ function EditProductPage() {
               productTypes={productTypes}
               brands={brands}
               nicheCtx={nicheCtx}
+              latestAttributes={edit.latestAttributes}
 
               onSavingChange={edit.setIsSavingGeneral}
               variants={edit.variants}
@@ -252,34 +276,33 @@ function EditProductPage() {
             />
           </div>
 
-          <div id="especificacoes-nicho" className="scroll-mt-32 pt-12 border-t">
-            <div className="mb-6">
-              <h2 className="text-xl font-bold flex items-center gap-2">
-                <Boxes className="size-5 text-primary" /> Especificações
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Atributos técnicos, medidas físicas, ficha de veículo, imóvel ou parâmetros de serviço.
-              </p>
+          {!edit.isTravelPackageMode && (
+            <div id="especificacoes-nicho" className="scroll-mt-32 pt-12 border-t">
+              <div className="mb-6">
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <Boxes className="size-5 text-primary" /> Especificações
+                </h2>
+              </div>
+              <ProductSpecsTab
+                attributes={edit.nicheAttributes}
+                onChange={edit.handleNicheAttributesChange}
+                nicheContext={nicheCtx}
+                nicheId={semantics.nicheId}
+                selectedProductType={productTypes.find((pt: any) => pt.id === product.type_id) || null}
+                synchronizedLogistics={{
+                  weightKg: Number(product.weight_kg) || 0,
+                  widthCm: Number(product.width_cm) || 0,
+                  heightCm: Number(product.height_cm) || 0,
+                  lengthCm: Number(product.length_cm) || 0,
+                  logistics: (product.attributes as any)?.logistics || {},
+                  onJumpToPackaging: () => {
+                    const el = document.getElementById("geral");
+                    if (el) el.scrollIntoView({ behavior: "smooth" });
+                  },
+                }}
+              />
             </div>
-            <ProductSpecsTab
-              attributes={edit.nicheAttributes}
-              onChange={edit.handleNicheAttributesChange}
-              nicheContext={nicheCtx}
-              nicheId={semantics.nicheId}
-              selectedProductType={productTypes.find((pt: any) => pt.id === product.type_id) || null}
-              synchronizedLogistics={{
-                weightKg: Number(product.weight_kg) || 0,
-                widthCm: Number(product.width_cm) || 0,
-                heightCm: Number(product.height_cm) || 0,
-                lengthCm: Number(product.length_cm) || 0,
-                logistics: (product.attributes as any)?.logistics || {},
-                onJumpToPackaging: () => {
-                  const el = document.getElementById("geral");
-                  if (el) el.scrollIntoView({ behavior: "smooth" });
-                },
-              }}
-            />
-          </div>
+          )}
 
           {nicheCtx.isFoodBusiness && (
             <div id="especificacoes" className="scroll-mt-32 pt-12 border-t">
@@ -380,7 +403,7 @@ function EditProductPage() {
           entityName={nicheCtx.entityName}
           isSubmitting={edit.isSaving}
           formId="product-edit-general-form"
-          status={product.status}
+          status={edit.liveStatus || product.status}
           previewUrl={`/produto/${product.slug}`}
         />
       </div>

@@ -99,6 +99,7 @@ function DeliveryCourierPage() {
         data: {
           orderId: delivery.order_id,
           courierId: delivery.courier_id || undefined,
+          deliveryToken: token,
           latitude: lat,
           longitude: lng,
         },

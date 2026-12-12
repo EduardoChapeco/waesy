@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { generatePIN4, generateDeliveryToken } from "@/lib/tokens";
 
 export type DispatchRecord = {
@@ -591,10 +592,40 @@ export const acceptDeliveryRun = createServerFn({ method: "POST" })
  return { success: true, acceptedAt: now };
  });
 
+function hasDispatchStoreStaffAccess(identity: any, storeId?: string | null): boolean {
+  if (!storeId) return false;
+  try {
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const getDeliveryTrackingForOrder = createServerFn({ method: "GET" })
   .validator(z.object({ orderId: z.string() }))
   .handler(async ({ data: { orderId } }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Unauthorized: Autenticação obrigatória para rastrear pedido.");
+    }
     const supabase = getServerClient();
+
+    const { data: ord } = await supabase
+      .from("orders")
+      .select("id, store_id, customer_id, seller_id, context_profile_id, shipping_address")
+      .eq("id", orderId)
+      .maybeSingle();
+
+    const isOrderParticipantOrStaff =
+      isPlatformAdminIdentity(identity) ||
+      Boolean(
+        ord &&
+          (ord.customer_id === identity.id ||
+            ord.seller_id === identity.id ||
+            ord.context_profile_id === identity.id ||
+            hasDispatchStoreStaffAccess(identity, ord.store_id)),
+      );
 
     try {
       // 1. Tenta buscar em delivery_runs (Waesy Go / Motolink v2)
@@ -611,6 +642,14 @@ export const getDeliveryTrackingForOrder = createServerFn({ method: "GET" })
         .maybeSingle();
 
       if (!runError && run) {
+        const authorized =
+          isOrderParticipantOrStaff ||
+          run.courier_id === identity.id ||
+          hasDispatchStoreStaffAccess(identity, run.store_id);
+        if (!authorized) {
+          throw new Error("Unauthorized: Acesso negado ao rastreamento deste pedido.");
+        }
+
         // Busca os últimos pings de telemetria
         const { data: events } = await supabase
           .from("delivery_events")
@@ -634,12 +673,6 @@ export const getDeliveryTrackingForOrder = createServerFn({ method: "GET" })
         let orderAddress = "";
         let orderNeighborhood = "";
         let orderCity = "";
-        const { data: ord } = await supabase
-          .from("orders")
-          .select("shipping_address")
-          .eq("id", orderId)
-          .maybeSingle();
-
         if (ord?.shipping_address) {
           const addr = ord.shipping_address as any;
           orderAddress = `${addr.street || ""}, ${addr.number || "S/N"}${addr.complement ? ` - ${addr.complement}` : ""}`;
@@ -682,6 +715,13 @@ export const getDeliveryTrackingForOrder = createServerFn({ method: "GET" })
         .maybeSingle();
 
       if (dispatch) {
+        const authorized =
+          isOrderParticipantOrStaff ||
+          dispatch.courier_id === identity.id ||
+          hasDispatchStoreStaffAccess(identity, dispatch.store_id);
+        if (!authorized) {
+          throw new Error("Unauthorized: Acesso negado ao rastreamento deste pedido.");
+        }
         return {
           tracking: {
             id: dispatch.id,
@@ -704,8 +744,14 @@ export const getDeliveryTrackingForOrder = createServerFn({ method: "GET" })
         };
       }
 
+      if (!isOrderParticipantOrStaff) {
+        throw new Error("Unauthorized: Acesso negado ao rastreamento deste pedido.");
+      }
       return { tracking: null };
-    } catch (e) {
+    } catch (e: any) {
+      if (String(e?.message || "").includes("Unauthorized")) {
+        throw e;
+      }
       console.warn("[dispatch] getDeliveryTrackingForOrder fallback:", e);
       return { tracking: null };
     }

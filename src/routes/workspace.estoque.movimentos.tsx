@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 import { toast } from "sonner";
 import { Plus, Loader2, History, Box } from "lucide-react";
 
@@ -134,7 +134,7 @@ function MovementsPage() {
           <Button
             onClick={handleOpenDialog}
             size="sm"
-            className="rounded-lg font-semibold text-xs h-9 gap-2"
+            className="rounded-lg font-semibold text-xs h-11 min-h-11 sm:h-9 gap-2"
           >
             <Plus className="size-3.5" />
             Registrar Movimento
@@ -147,7 +147,7 @@ function MovementsPage() {
           title="Nenhum movimento registrado"
           description="Os movimentos de entrada, saída e ajuste de estoque aparecerão aqui."
           action={
-            <Button onClick={handleOpenDialog} size="sm" variant="outline" className="rounded-lg text-xs font-semibold h-9 gap-2">
+            <Button onClick={handleOpenDialog} size="sm" variant="outline" className="rounded-lg text-xs font-semibold h-11 min-h-11 sm:h-9 gap-2">
               <Plus className="size-3.5" />
               Primeiro Ajuste
             </Button>

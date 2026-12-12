@@ -17,7 +17,6 @@ import {
   ExternalLink,
   MessageCircle,
   ShieldCheck,
-  Sparkles,
   Layers,
   ArrowRight,
   Maximize2,
@@ -87,7 +86,7 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
       );
       window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank");
     } else {
-      toast.success("Iniciando fluxo de reserva...");
+      toast.error("Canal de reserva ou WhatsApp da agência não configurado.");
     }
   };
 
@@ -107,9 +106,13 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
               </span>
               <h3 className="text-xs font-bold text-foreground truncate">{hotelName}</h3>
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                <span className="font-bold text-foreground">{(reviewScore ?? 5).toFixed(1)}</span>
-                <span>/ 5</span>
-                <span>• {nightsCount} noites</span>
+                {reviewScore != null && reviewScore > 0 && (
+                  <>
+                    <span className="font-bold text-foreground">{reviewScore.toFixed(1)}</span>
+                    <span>/ 5 •</span>
+                  </>
+                )}
+                <span>{nightsCount} noites</span>
               </div>
             </div>
           </div>
@@ -352,11 +355,11 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
           aria-label="Foto ampliada da acomodação"
           tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Escape') setSelectedImage(null); }}
-          className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="fixed inset-0 z-50 bg-overlay flex items-center justify-center p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => setSelectedImage(null)}
         >
           <div /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
-            className="relative max-w-4xl max-h-screen overflow-hidden rounded-lg bg-card border border-border"
+            className="relative max-w-4xl max-h-dvh overflow-hidden rounded-lg bg-card border border-border"
             onClick={(e) => e.stopPropagation()}
           >
             {/* design-lint-ignore DL-02 reason:"Teto de visualização de 80vh para modal de foto de hotel" expiry:"2027-12-31" */}
@@ -364,7 +367,7 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
             <button
               type="button"
               onClick={() => setSelectedImage(null)}
-              className="absolute top-3 right-3 size-11 flex items-center justify-center bg-background/80 hover:bg-background text-foreground rounded-full border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              className="absolute top-3 right-3 size-11 flex items-center justify-center bg-card hover:bg-muted text-foreground rounded-full border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               aria-label="Fechar galeria"
             >
               <X className="size-4" aria-hidden="true" />

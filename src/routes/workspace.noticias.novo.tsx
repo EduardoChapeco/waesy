@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Newspaper, Plus, Trash2, Image, Quote, Heading, AlignLeft, ArrowLeft, CheckCircle2, Loader2, Eye, Sliders, Globe, Link as LinkIcon, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Newspaper, Plus, Trash2, Image, Quote, Heading, AlignLeft, ArrowLeft, CheckCircle2, Loader2, Eye, Sliders, Globe, Link as LinkIcon, X, Lock, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,12 @@ import { PageHeader } from "@/components/commerce/page-header";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { SeoGeoOptimizationPanel, type SeoGeoMetadata } from "@/components/seo";
 import { createArticle, type NewsSectionDTO } from "@/services/news.functions";
+import {
+  listWorkspaceMagazineIssues,
+  upsertMagazineIssueArticle,
+  type MagazineIssueDTO,
+  type MagazineLayoutVariant,
+} from "@/services/magazine.functions";
 import { processUrlWithAI } from "@/services/mining.functions";
 import { toast } from "sonner";
 
@@ -36,6 +42,16 @@ function WorkspaceNovaMateriaPage() {
  const [category, setCategory] = useState("cidade");
  const [editorialStage, setEditorialStage] = useState<"em_apuracao" | "apurado" | "publicado" | "oculto">("publicado");
  const [isMembersOnly, setIsMembersOnly] = useState<boolean>(false);
+ const [magazineIssues, setMagazineIssues] = useState<MagazineIssueDTO[]>([]);
+ const [selectedIssueId, setSelectedIssueId] = useState<string>("");
+ const [magazineSection, setMagazineSection] = useState<string>("Reportagem");
+ const [magazineLayout, setMagazineLayout] = useState<MagazineLayoutVariant>("double_spread");
+
+ useEffect(() => {
+   listWorkspaceMagazineIssues()
+     .then((rows) => setMagazineIssues(Array.isArray(rows) ? rows : []))
+     .catch(() => setMagazineIssues([]));
+ }, []);
  const [coverMediaUrl, setCoverMediaUrl] = useState("");
  const [coverMediaType, setCoverMediaType] = useState<"image" | "video" | "gif">("image");
  const [readingTime, setReadingTime] = useState(3);
@@ -137,7 +153,7 @@ function WorkspaceNovaMateriaPage() {
 
  setIsSubmitting(true);
  try {
- await createArticle({
+ const created = await createArticle({
  data: {
  title: title.trim(),
  slug: slug.trim(),
@@ -154,6 +170,18 @@ function WorkspaceNovaMateriaPage() {
  is_members_only: isMembersOnly,
  },
  });
+
+ if (created?.id && selectedIssueId) {
+   await upsertMagazineIssueArticle({
+     data: {
+       issue_id: selectedIssueId,
+       article_id: created.id,
+       section_name: magazineSection.trim() || "Reportagem",
+       sort_order: 0,
+       layout_variant: magazineLayout,
+     },
+   });
+ }
 
  toast.success(
  status === "published"
@@ -378,6 +406,79 @@ function WorkspaceNovaMateriaPage() {
  className="rounded-lg h-10 text-xs border-border/60"
  />
  <p className="text-2xs text-muted-foreground">Essas tags alimentam metatags do Googlebot, sitemap de notícias e indexação para IAs.</p>
+ </div>
+
+ <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+   <div className="space-y-2">
+     <Label htmlFor="editorial-stage" className="text-xs font-bold">
+       Estágio Editorial
+     </Label>
+     <select
+       id="editorial-stage"
+       value={editorialStage}
+       onChange={(e) => setEditorialStage(e.target.value as any)}
+       className="h-11 w-full rounded-lg border border-border/60 bg-background px-3 text-xs text-foreground"
+     >
+       <option value="publicado">Publicado</option>
+       <option value="apurado">Apurado (Pronto)</option>
+       <option value="em_apuracao">Em Apuração</option>
+       <option value="oculto">Oculto</option>
+     </select>
+   </div>
+   <div className="flex items-end">
+     <label className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs font-medium">
+       <input
+         type="checkbox"
+         checked={isMembersOnly}
+         onChange={(e) => setIsMembersOnly(e.target.checked)}
+         className="size-4"
+       />
+       <Lock className="size-4 text-primary" />
+       <span>Exclusivo para Assinantes (Paywall)</span>
+     </label>
+   </div>
+ </div>
+
+ <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-4">
+   <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+     <BookOpen className="size-4 text-primary" />
+     Publicação Simultânea na Revista Digital Mensal (Opcional)
+   </div>
+   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+     <select
+       aria-label="Edição da Revista"
+       value={selectedIssueId}
+       onChange={(e) => setSelectedIssueId(e.target.value)}
+       className="h-11 w-full rounded-lg border border-border/60 bg-background px-3 text-xs text-foreground"
+     >
+       <option value="">Não incluir em edição mensal</option>
+       {magazineIssues.map((iss) => (
+         <option key={iss.id} value={iss.id}>
+           Ed. #{iss.edition_number} ({iss.month}/{iss.year}) - {iss.title}
+         </option>
+       ))}
+     </select>
+     <Input
+       placeholder="Editoria na revista (ex: Capa)"
+       value={magazineSection}
+       onChange={(e) => setMagazineSection(e.target.value)}
+       disabled={!selectedIssueId}
+       className="h-11 text-xs"
+     />
+     <select
+       aria-label="Layout na Revista"
+       value={magazineLayout}
+       onChange={(e) => setMagazineLayout(e.target.value as MagazineLayoutVariant)}
+       disabled={!selectedIssueId}
+       className="h-11 w-full rounded-lg border border-border/60 bg-background px-3 text-xs text-foreground"
+     >
+       <option value="cover_story">Matéria de Capa</option>
+       <option value="double_spread">Página Dupla</option>
+       <option value="column">Coluna Editorial</option>
+       <option value="brief">Nota Rápida</option>
+       <option value="photo_essay">Ensaio Fotográfico</option>
+     </select>
+   </div>
  </div>
  </div>
 

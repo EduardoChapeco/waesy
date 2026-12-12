@@ -222,7 +222,7 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  content: {
  text: "Frete Grátis para todo o Brasil em compras acima de R$ 250",
  linkText: "Aproveitar Agora",
- linkUrl: "/produtos",
+ linkUrl: "/marketplace",
  },
  },
  ],
@@ -640,8 +640,8 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
         block_type: "customer_travel_portal",
         parent_id: genId("container"),
         content: {
-          title: "Minhas Viagens & Vouchers",
-          subtitle: "Acompanhe seus pacotes confirmados, vouchers de hospedagem e cartões de embarque.",
+          title: "Viagens",
+          subtitle: "Pacotes confirmados, vouchers e embarques.",
         },
       },
     ],
@@ -1369,9 +1369,9 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  targetDate: "2026-12-31T23:59:59",
  },
  design_tokens: {
- backgroundColor: "#09090b",
- textColor: "#ffffff",
- accentColor: "#f59e0b",
+ backgroundColor: "var(--color-zinc-950)",
+ textColor: "var(--color-neutral-50)",
+ accentColor: "var(--warning)",
  },
  },
  ],
@@ -1709,10 +1709,10 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  expired_message: "Oferta Expirada",
  },
  design_tokens: {
- backgroundColor: "#09090b",
- textColor: "#ffffff",
- boxColor: "rgba(255, 255, 255, 0.15)",
- boxTextColor: "#ffffff",
+ backgroundColor: "var(--color-zinc-950)",
+ textColor: "var(--color-neutral-50)",
+ boxColor: "color-mix(in oklab, var(--color-neutral-50) 15%, transparent)",
+ boxTextColor: "var(--color-neutral-50)",
  borderRadius: "rounded-lg",
  },
  },
@@ -1778,6 +1778,195 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  { step: "1", title: "Escolha seus Produtos", description: "Navegue pelo catálogo e adicione ao carrinho." },
  { step: "2", title: "Pagamento Rápido", description: "Pague com Pix instantâneo ou Cartão até 12x." },
  { step: "3", title: "Entrega com Rastreio", description: "Receba em sua casa com segurança total." },
+ ],
+ },
+ },
+ ],
+ },
+
+ landing_hero_immersive_tpl: {
+ id: "landing_hero_immersive_tpl",
+ name: "Hero Imersivo (Wave / Card)",
+ description: "Hero de alta conversão com logo uploadável, foto desktop/mobile e divisor em onda.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("hero_imm"),
+ node_type: "composition",
+ block_type: "landing_hero_immersive",
+ parent_id: genId("container"),
+ content: {
+ variant: "full_bleed_wave",
+ brandName: "Sua Marca",
+ title: "Seja referência no seu mercado",
+ subtitle: "Atenda, venda e gerencie pedidos em um único lugar.",
+ primaryCtaLabel: "Começar agora",
+ primaryCtaHref: "#contato",
+ },
+ },
+ ],
+ },
+
+ landing_split_highlight_tpl: {
+ id: "landing_split_highlight_tpl",
+ name: "Destaque + Pilha de Benefícios",
+ description: "Card principal à esquerda e pilha de 3 cards com upload de imagem à direita.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("split_stack"),
+ node_type: "composition",
+ block_type: "landing_split_highlight_stack",
+ parent_id: genId("container"),
+ content: {
+ title: "Como funciona?",
+ subtitle: "Suporte completo em toda a jornada.",
+ highlightTitle: "Uma nova oportunidade para fazer seu negócio crescer",
+ items: [
+ { title: "Ativação rápida", description: "Configure em minutos." },
+ { title: "Operação integrada", description: "Centralize pedidos e atendimento." },
+ { title: "Resultados reais", description: "Acompanhe métricas em tempo real." },
+ ],
+ },
+ },
+ ],
+ },
+
+ landing_wave_dual_tpl: {
+ id: "landing_wave_dual_tpl",
+ name: "Seção Ondulada + 2 Cards Split",
+ description: "Superfície escura/clara com ondas SVG e 2 cards divididos com imagem.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("wave_dual"),
+ node_type: "composition",
+ block_type: "landing_wave_dual_cards",
+ parent_id: genId("container"),
+ content: {
+ surfaceTone: "dark",
+ waveEnabled: true,
+ title: "O que se encaixa melhor no seu negócio?",
+ cards: [
+ { title: "Operação Local", description: "Atenda clientes na sua loja física." },
+ { title: "Operação Digital", description: "Gerencie entregas e pedidos online." },
+ ],
+ ctaLabel: "Quero começar",
+ ctaHref: "#contato",
+ },
+ },
+ ],
+ },
+
+ landing_platform_tabs_tpl: {
+ id: "landing_platform_tabs_tpl",
+ name: "Abas da Plataforma + Stage",
+ description: "Abas em pílula com card de benefícios, checklist e área de mídia.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("plat_tabs"),
+ node_type: "composition",
+ block_type: "landing_platform_tabs",
+ parent_id: genId("container"),
+ content: {
+ surfaceTone: "dark",
+ title: "Uma plataforma. Tudo para vender.",
+ tabs: [
+ { label: "Loja Online", title: "Sua loja pronta hoje", highlights: ["Domínio próprio", "Checkout rápido"] },
+ { label: "Atendimento", title: "Canais integrados", highlights: ["Filas por setor", "Histórico completo"] },
+ ],
+ },
+ },
+ ],
+ },
+
+ landing_process_timeline_tpl: {
+ id: "landing_process_timeline_tpl",
+ name: "Timeline de Processo (5 Passos)",
+ description: "Linha do tempo horizontal no desktop e vertical no mobile.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("proc_tl"),
+ node_type: "composition",
+ block_type: "landing_process_timeline",
+ parent_id: genId("container"),
+ content: {
+ title: "Veja como é o processo",
+ steps: [
+ { title: "Cadastro", description: "Preencha seus dados." },
+ { title: "Validação", description: "Analisamos seu perfil." },
+ { title: "Configuração", description: "Envie sua logo e catálogo." },
+ { title: "Aprovação", description: "Assinatura digital." },
+ { title: "Início", description: "Comece a operar." },
+ ],
+ },
+ },
+ ],
+ },
+
+ landing_inline_statement_tpl: {
+ id: "landing_inline_statement_tpl",
+ name: "Declaração com Pílulas de Mídia",
+ description: "Frase editorial com imagens em pílula inline e CTA centralizado.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("inline_stmt"),
+ node_type: "composition",
+ block_type: "landing_inline_statement",
+ parent_id: genId("container"),
+ content: {
+ segments: [
+ { text: "Para", imageUrl: "" },
+ { text: "vender mais ou ser encontrado.", imageUrl: "" },
+ ],
+ ctaLabel: "Conhecer agora",
+ ctaHref: "#contato",
+ },
+ },
+ ],
+ },
+
+ landing_alert_modal_tpl: {
+ id: "landing_alert_modal_tpl",
+ name: "Modal de Aviso / Segurança",
+ description: "Pop-up configurável de segurança e recomendações oficiais.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("alert_mod"),
+ node_type: "composition",
+ block_type: "landing_alert_modal",
+ parent_id: genId("container"),
+ content: {
+ enabled: true,
+ title: "Cuidado com possíveis golpes!",
+ subtitle: "Considere estas recomendações:",
+ items: [
+ { title: "Cadastre-se apenas pelos canais oficiais.", imageUrl: "" },
  ],
  },
  },

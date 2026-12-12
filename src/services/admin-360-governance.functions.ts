@@ -19,7 +19,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/start-server-core";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
 import { captureRequestTelemetry } from "@/lib/network-telemetry.server";
 
 // ============================================================================
@@ -36,61 +36,6 @@ export async function computeSha256Digest(data: unknown): Promise<string> {
   const hashBuffer = await globalThis.crypto.subtle.digest("SHA-256", msgBuffer);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// ============================================================================
-// GUARDA AUTÔNOMO DE PLATAFORMA MASTER
-// ============================================================================
-
-/**
- * Valida se a identidade ativa possui privilégio de platform_admin (Master Admin).
- * Não impõe dependência de store_id para permitir governança global do ecossistema.
- */
-async function requirePlatformAdmin() {
-  const identity = await getServerIdentity();
-  if (!identity.id) {
-    throw new Error("Não autenticado. Por favor, faça login.");
-  }
-
-  if (identity.role === "platform_admin" || identity.isPlatformAdmin) {
-    return identity;
-  }
-
-  const db = getServerClient();
-  const { data: p } = await db
-    .from("profiles")
-    .select("role")
-    .eq("id", identity.id)
-    .maybeSingle();
-
-  if (p?.role === "platform_admin") {
-    return { ...identity, role: "platform_admin", isPlatformAdmin: true };
-  }
-
-  const { data: userData } = await db.auth.admin
-    .getUserById(identity.id)
-    .catch(() => ({ data: { user: null } }));
-
-  const email = userData?.user?.email?.toLowerCase();
-  const MASTER_EMAILS = [
-    "contato@usewaesy.com",
-    "admin@usewaesy.com",
-    "meuwaesy@gmail.com",
-    "meuwider@gmail.com",
-    "excelenciatour.smo@gmail.com",
-    "admin@jah.com",
-  ];
-
-  if (email && MASTER_EMAILS.includes(email)) {
-    const { error: promotionError } = await db.from("profiles").update({ role: "platform_admin" }).eq("id", identity.id);
-    if (promotionError) {
-      console.error("[360-governance] Falha ao persistir promoção para platform_admin:", promotionError);
-      throw new Error("Não foi possível confirmar a autorização administrativa.");
-    }
-    return { ...identity, role: "platform_admin", isPlatformAdmin: true };
-  }
-
-  throw new Error("Acesso negado. Apenas administradores globais master podem realizar esta ação.");
 }
 
 // ============================================================================
@@ -512,7 +457,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
     // 1. Verifica existência da loja
     const { data: store, error: storeErr } = await db
       .from("stores")
-      .select("id, name, slug, owner_id, settings")
+      .select("id, name, slug, organization_id, settings")
       .eq("id", safeStoreId)
       .single();
 
@@ -523,7 +468,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
     // 2. Verifica existência do novo proprietário
     const { data: newOwnerProfile, error: profileErr } = await db
       .from("profiles")
-      .select("id, full_name, email, tax_id")
+      .select("id, full_name, tax_id")
       .eq("id", safeNewOwnerId)
       .single();
 
@@ -531,7 +476,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
       throw new Error("Perfil do novo titular não encontrado.");
     }
 
-    const previousOwnerId = safeCurrentOwnerId || store.owner_id;
+    const previousOwnerId = safeCurrentOwnerId || store.organization_id;
     const timestamp = new Date().toISOString();
 
     // 3. Atualiza o proprietário anterior em workspace_members para 'manager'
@@ -540,8 +485,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
         .from("workspace_members")
         .update({ role: "manager" })
         .eq("store_id", safeStoreId)
-        .eq("user_id", previousOwnerId)
-        ;
+        .eq("profile_id", previousOwnerId);
     }
 
     // 4. Insere ou atualiza o novo titular em workspace_members com role 'owner'
@@ -550,6 +494,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
       .upsert(
         {
           store_id: safeStoreId,
+          profile_id: safeNewOwnerId,
           user_id: safeNewOwnerId,
           role: "owner",
           is_active: true,
@@ -562,7 +507,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
       throw new Error(`Falha ao atribuir permissão societária: ${memberErr.message}`);
     }
 
-    // 5. Atualiza a loja com novo owner_id e registro nos settings
+    // 5. Atualiza a loja com novo organization_id e registro nos settings
     const existingSettings =
       store.settings && typeof store.settings === "object" ? store.settings : {};
 
@@ -578,7 +523,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
     const { error: updateStoreErr } = await db
       .from("stores")
       .update({
-        owner_id: safeNewOwnerId,
+        organization_id: safeNewOwnerId,
         settings: updatedSettings,
         updated_at: timestamp,
       })
@@ -595,7 +540,7 @@ export const adminTransferStoreOwnership = createServerFn({ method: "POST" })
       store_name: store.name,
       previous_owner_id: previousOwnerId,
       new_owner_id: safeNewOwnerId,
-      new_owner_name: newOwnerProfile.full_name || newOwnerProfile.email,
+      new_owner_name: newOwnerProfile.full_name || safeNewOwnerId,
       admin_operator_id: admin.id,
       reason: safeReason,
       notes: safeNotes,
@@ -647,7 +592,7 @@ export const adminToggleUserAccess = createServerFn({ method: "POST" })
     // Verifica existência do perfil
     const { data: profile, error: profErr } = await db
       .from("profiles")
-      .select("id, full_name, email, role")
+      .select("id, full_name, role")
       .eq("id", targetUserId)
       .single();
 
@@ -1094,6 +1039,15 @@ export const recordStaffActionLog = createServerFn({ method: "POST" })
 // 8. VISÃO TRANSPARENTE DO CLIENTE CIVIL: MINHA ATIVIDADE
 // ============================================================================
 
+export interface ActivityItem {
+  id: string;
+  category: "forms" | "cart" | "orders" | "mobility";
+  title: string;
+  description: string;
+  timestamp: string;
+  metadata?: Record<string, any>;
+}
+
 export const getMyActivityHistory = createServerFn({ method: "GET" })
   .validator(getMyActivityHistoryInput)
   .handler(async ({ data }) => {
@@ -1155,15 +1109,6 @@ export const getMyActivityHistory = createServerFn({ method: "GET" })
             .limit(safeLimit)
         : Promise.resolve({ data: [] }),
     ]);
-
-    interface ActivityItem {
-      id: string;
-      category: "forms" | "cart" | "orders" | "mobility";
-      title: string;
-      description: string;
-      timestamp: string;
-      metadata?: Record<string, any>;
-    }
 
     const items: ActivityItem[] = [];
 

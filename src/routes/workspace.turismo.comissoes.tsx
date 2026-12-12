@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { formatMoney } from "@/lib/money";
+import { CurrencyField } from "@/components/ui/currency-field";
 import {
   CANONICAL_TRAVEL_OPERATORS,
   NON_COMMISSIONABLE_FEE_TYPES,
@@ -20,11 +21,31 @@ import {
   listTravelSaleFinancialSheets,
   upsertTravelSaleFinancialSheet,
 } from "@/services/travel-financials.functions";
+import { reconcileOperatorReceivableFn } from "@/services/travel-operator-billing.functions";
+import {
+  getAgencySalesAnalyticsDashboardFn,
+  recalculateMonthCommissionsFn,
+} from "@/services/travel-commissions-unified.functions";
+import { createOffPayrollAwardReceiptFn } from "@/services/travel-commission-payouts.functions";
+import {
+  listTaxShieldEntries,
+  listMonthlyClosings,
+  closeMonthlyCompetence,
+  recordTaxShieldEntry,
+} from "@/services/travel-continuous-flow.functions";
 import { InlineSalesSpreadsheetAndGoalsPanel } from "@/components/tourism/InlineSalesSpreadsheetAndGoalsPanel";
+import { OperatorBillingPanel } from "@/components/tourism/OperatorBillingPanel";
+import {
+  CommissionAwardReceiptModal,
+  type OffPayrollReceiptRecord,
+} from "@/components/tourism/CommissionAwardReceiptModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -46,18 +67,28 @@ import {
   ShieldCheck,
   Search,
   AlertCircle,
+  SlidersHorizontal,
+  X,
   Layers,
   Percent,
   Wallet,
   History,
   Edit3,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/turismo/comissoes")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   loader: async () => {
-    const sheets = await listTravelSaleFinancialSheets({ data: {} });
-    return { initialSheets: sheets };
+    try {
+      const sheets = await listTravelSaleFinancialSheets({ data: {} });
+      return { initialSheets: sheets };
+    } catch (error) {
+      console.error("[loader:/workspace/turismo/comissoes]", error);
+      throw error;
+    }
   },
   component: TravelSalesFinancialCompositionPage,
   errorComponent: FinancialSheetsError,
@@ -119,8 +150,23 @@ interface SaleFinancialRecord {
   net_result_cents: number;
   margin_on_sale_pct: number;
   margin_on_revenue_pct: number;
+  discount_from_table_cents?: number;
+  supplier_funded_discount_cents?: number;
+  agency_funded_discount_cents?: number;
+  agent_funded_discount_cents?: number;
+  fare_pricing_mode?: string;
+  pricing_source?: string;
+  commercial_policy_status?: string;
 
-  settlement_method: "fatura_abatida" | "deposito_bancario" | "pix" | "credito_operadora" | "cartao_virtual" | "misto";
+  settlement_method:
+    | "fatura_abatida"
+    | "comissao_balcao_a_vista"
+    | "abatimento_saldo_devedor"
+    | "deposito_bancario"
+    | "pix"
+    | "credito_operadora"
+    | "cartao_virtual"
+    | "misto";
   expected_receipt_cents: number;
   received_cents: number;
   expected_receipt_date?: string;
@@ -152,6 +198,101 @@ function TravelSalesFinancialCompositionPage() {
   const [sheets, setSheets] = useState<SaleFinancialRecord[]>(
     Array.isArray(initialSheets) ? initialSheets : []
   );
+  const [activeTab, setActiveTab] = useState("operacoes");
+  const [competenceMonth, setCompetenceMonth] = useState(
+    () => `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`,
+  );
+  const [agencyAnalytics, setAgencyAnalytics] = useState<Awaited<
+    ReturnType<typeof getAgencySalesAnalyticsDashboardFn>
+  > | null>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  const [activeReceipt, setActiveReceipt] = useState<OffPayrollReceiptRecord | null>(null);
+
+  // REG-07: Blindagem Tributária (Tax Shield) & Fechamento Mensal
+  const [taxShieldEntries, setTaxShieldEntries] = useState<any[]>([]);
+  const [monthlyClosings, setMonthlyClosings] = useState<any[]>([]);
+  const [loadingTaxShield, setLoadingTaxShield] = useState(false);
+  const [taxShieldLoaded, setTaxShieldLoaded] = useState(false);
+  const [isClosingMonth, setIsClosingMonth] = useState(false);
+  const [taxShieldModalOpen, setTaxShieldModalOpen] = useState(false);
+  const [isSavingTaxShield, setIsSavingTaxShield] = useState(false);
+  const [tsForm, setTsForm] = useState({
+    entryCode: "",
+    operatorName: "",
+    operatorLocator: "",
+    clientName: "",
+    grossBrl: "",
+    operatorCostBrl: "",
+    taxRatePct: "6",
+  });
+
+  const loadTaxShieldAndClosings = async () => {
+    setLoadingTaxShield(true);
+    try {
+      const [entriesRes, closingsRes] = await Promise.all([
+        listTaxShieldEntries({ data: {} }),
+        listMonthlyClosings(),
+      ]);
+      setTaxShieldEntries(Array.isArray(entriesRes) ? entriesRes : []);
+      setMonthlyClosings(Array.isArray(closingsRes) ? closingsRes : []);
+      setTaxShieldLoaded(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao carregar blindagem tributária.");
+    } finally {
+      setLoadingTaxShield(false);
+    }
+  };
+
+  const handleCloseCompetenceMonth = async () => {
+    const normalized = `${competenceMonth}-01`;
+    setIsClosingMonth(true);
+    try {
+      await closeMonthlyCompetence({ data: { competenceMonth: normalized } });
+      toast.success(`Competência ${competenceMonth} fechada com sucesso.`);
+      await loadTaxShieldAndClosings();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao travar competência.");
+    } finally {
+      setIsClosingMonth(false);
+    }
+  };
+
+  const handleRecordTaxShieldEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const grossCents = Math.round((Number(tsForm.grossBrl.replace(",", ".")) || 0) * 100);
+    const costCents = Math.round((Number(tsForm.operatorCostBrl.replace(",", ".")) || 0) * 100);
+    const takeRateCents = Math.max(0, grossCents - costCents);
+    const taxRate = Number(tsForm.taxRatePct.replace(",", ".")) || 6;
+    if (!tsForm.entryCode.trim() || !tsForm.operatorName.trim() || !tsForm.operatorLocator.trim() || !tsForm.clientName.trim()) {
+      toast.error("Preencha código, operadora, localizador e cliente.");
+      return;
+    }
+    setIsSavingTaxShield(true);
+    try {
+      await recordTaxShieldEntry({
+        data: {
+          entryCode: tsForm.entryCode.trim(),
+          operatorName: tsForm.operatorName.trim(),
+          operatorLocator: tsForm.operatorLocator.trim(),
+          clientName: tsForm.clientName.trim(),
+          grossOperatorVolumeCents: grossCents,
+          operatorCostCents: costCents,
+          agencyGrossTakeRateCents: takeRateCents,
+          taxableServiceBaseCents: takeRateCents,
+          projectedTaxRatePct: taxRate,
+          invoiceStatus: "pending",
+        },
+      });
+      toast.success("Lançamento de blindagem fiscal registrado.");
+      setTaxShieldModalOpen(false);
+      setTsForm({ entryCode: "", operatorName: "", operatorLocator: "", clientName: "", grossBrl: "", operatorCostBrl: "", taxRatePct: "6" });
+      await loadTaxShieldAndClosings();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar lançamento fiscal.");
+    } finally {
+      setIsSavingTaxShield(false);
+    }
+  };
 
   // Filtros Gerenciais
   const [operatorFilter, setOperatorFilter] = useState<string>("ALL");
@@ -180,6 +321,10 @@ function TravelSalesFinancialCompositionPage() {
 
   // Bloco 1: Composição da Venda
   const [grossSaleReais, setGrossSaleReais] = useState("");
+  const [operatorTablePriceReais, setOperatorTablePriceReais] = useState("");
+  const [supplierFundedDiscountReais, setSupplierFundedDiscountReais] = useState("0");
+  const [agencyFundedDiscountReais, setAgencyFundedDiscountReais] = useState("0");
+  const [agentFundedDiscountReais, setAgentFundedDiscountReais] = useState("0");
   const [nonCommissionableDirectReais, setNonCommissionableDirectReais] = useState("0");
   const [nonCommissionableFees, setNonCommissionableFees] = useState<NonCommissionableFeeItem[]>([]);
 
@@ -342,6 +487,10 @@ function TravelSalesFinancialCompositionPage() {
     setReturnDate("");
     setBookingStatus("confirmada");
     setGrossSaleReais("");
+    setOperatorTablePriceReais("");
+    setSupplierFundedDiscountReais("0");
+    setAgencyFundedDiscountReais("0");
+    setAgentFundedDiscountReais("0");
     setNonCommissionableDirectReais("0");
     setNonCommissionableFees([]);
     setCommissionMode("percentage");
@@ -379,6 +528,20 @@ function TravelSalesFinancialCompositionPage() {
     setReturnDate(sheet.return_date || "");
     setBookingStatus(sheet.booking_status);
     setGrossSaleReais((sheet.gross_sale_cents / 100).toFixed(2));
+    setOperatorTablePriceReais(
+      Number((sheet as any).operator_table_price_cents || 0) > 0
+        ? (Number((sheet as any).operator_table_price_cents) / 100).toFixed(2)
+        : "",
+    );
+    setSupplierFundedDiscountReais(
+      ((Number(sheet.supplier_funded_discount_cents || 0)) / 100).toFixed(2),
+    );
+    setAgencyFundedDiscountReais(
+      ((Number(sheet.agency_funded_discount_cents || 0)) / 100).toFixed(2),
+    );
+    setAgentFundedDiscountReais(
+      ((Number(sheet.agent_funded_discount_cents || 0)) / 100).toFixed(2),
+    );
     setNonCommissionableDirectReais((sheet.non_commissionable_cents / 100).toFixed(2));
     setNonCommissionableFees(sheet.non_commissionable_fees || []);
     setCommissionMode(sheet.commission_mode);
@@ -510,6 +673,14 @@ function TravelSalesFinancialCompositionPage() {
           return_date: newRecord.return_date,
           booking_status: newRecord.booking_status,
           gross_sale_cents: newRecord.gross_sale_cents,
+          operator_table_price_cents:
+            Math.round((parseFloat(operatorTablePriceReais.replace(",", ".")) || 0) * 100) || undefined,
+          supplier_funded_discount_cents:
+            Math.round((parseFloat(supplierFundedDiscountReais.replace(",", ".")) || 0) * 100),
+          agency_funded_discount_cents:
+            Math.round((parseFloat(agencyFundedDiscountReais.replace(",", ".")) || 0) * 100),
+          agent_funded_discount_cents:
+            Math.round((parseFloat(agentFundedDiscountReais.replace(",", ".")) || 0) * 100),
           non_commissionable_cents_direct: newRecord.non_commissionable_cents,
           non_commissionable_fees: newRecord.non_commissionable_fees,
           commission_mode: newRecord.commission_mode,
@@ -566,179 +737,399 @@ function TravelSalesFinancialCompositionPage() {
     }
   };
 
-  const handleMarkReceived = (id: string) => {
-    setSheets((prev) =>
-      prev.map((s) =>
-        s.id === id
-          ? {
-              ...s,
-              receivable_status: "recebido",
-              received_cents: s.expected_receipt_cents,
-              actual_receipt_date: new Date().toISOString().slice(0, 10),
-            }
-          : s
-      )
-    );
-    toast.success("Recebimento de comissão + over liquidado com sucesso!");
+  const loadAgencyAnalytics = async (month = competenceMonth) => {
+    setLoadingAnalytics(true);
+    try {
+      const res = await getAgencySalesAnalyticsDashboardFn({ data: { competenceMonth: month } });
+      setAgencyAnalytics(res);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar painel de premiações.");
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  };
+
+  const handleMarkReceived = async (sheet: SaleFinancialRecord) => {
+    try {
+      const res = await reconcileOperatorReceivableFn({
+        data: {
+          sheetId: sheet.id,
+          receivedCents: sheet.expected_receipt_cents || sheet.agency_revenue_cents || 0,
+          actualReceiptDate: new Date().toISOString().slice(0, 10),
+        },
+      });
+      if (res?.sheet) {
+        const persistedSheets = await listTravelSaleFinancialSheets({ data: {} });
+        setSheets(persistedSheets as SaleFinancialRecord[]);
+      }
+      toast.success("Baixa real registrada no DRE e na operadora.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao baixar recebimento da operadora.");
+    }
+  };
+
+  const handleRecalculateTiers = async () => {
+    try {
+      const res = await recalculateMonthCommissionsFn({ data: { competenceMonth } });
+      const persistedSheets = await listTravelSaleFinancialSheets({ data: {} });
+      setSheets(persistedSheets as SaleFinancialRecord[]);
+      await loadAgencyAnalytics(competenceMonth);
+      toast.success(
+        `${res.recalculatedCount} venda(s) recalculada(s) pelas faixas oficiais de ${competenceMonth}.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao recalcular faixas mensais.");
+    }
+  };
+
+  const handlePayAgentOffPayroll = async (agent: any) => {
+    if (!agent?.unpaidEligibleSheetIds?.length) {
+      toast.error("Nenhuma venda liberada para emitir recibo a este agente.");
+      return;
+    }
+    try {
+      const res = await createOffPayrollAwardReceiptFn({
+        data: {
+          beneficiaryProfileId: agent.profileId || null,
+          beneficiaryEmployeeId: agent.employeeId || null,
+          beneficiaryName: agent.agentName,
+          competenceMonth,
+          sheetIds: agent.unpaidEligibleSheetIds,
+          payoutNature: "premiacao_variavel_por_fora",
+          payoutChannel: "off_payroll_award",
+          paymentMethod: "pix",
+          markPaidImmediately: true,
+        },
+      });
+      toast.success(`Recibo ${res.receipt.receipt_code} gerado para premiação comercial.`);
+      await loadAgencyAnalytics(competenceMonth);
+      const persistedSheets = await listTravelSaleFinancialSheets({ data: {} });
+      setSheets(persistedSheets as SaleFinancialRecord[]);
+      setActiveReceipt(res.receipt);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar recibo de premiação.");
+    }
   };
 
   return (
-    <div className="p-4 sm:p-6 w-full space-y-6">
-      {/* ── Cabeçalho Executivo do Módulo Interno ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Badge className="bg-primary/10 text-primary border border-primary/25 text-xs font-bold">
-              Backoffice Exclusivo da Agência
-            </Badge>
-            <Badge variant="outline" className="text-xs font-semibold">
-              8 Blocos Auditáveis
-            </Badge>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
-            Financeiro da Venda & Composição de Reservas
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Controle exato de Venda Bruta, Taxas Não Comissionáveis, Venda Líquida, Comissão, Over Líquido, Receita da Agência, Custos Internos, Resultado e Notas Fiscais.
-          </p>
+    <div className="px-0 sm:px-6 py-4 sm:py-6 w-full space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+          Comissões
+        </h1>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="month"
+            aria-label="Competência mensal"
+            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
+            value={competenceMonth}
+            onChange={(e) => {
+              const nextMonth = e.target.value;
+              setCompetenceMonth(nextMonth);
+              if (activeTab === "premiacoes") {
+                void loadAgencyAnalytics(nextMonth);
+              }
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleRecalculateTiers}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <RefreshCw className="size-4" />
+            <span>Recalcular Faixas</span>
+          </Button>
+          <Button
+            onClick={handleOpenNewSheet}
+            variant="default"
+            className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs sm:text-sm gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-4" />
+            <span>Nova Composição</span>
+          </Button>
         </div>
+      </header>
 
-        <Button
-          onClick={handleOpenNewSheet}
-          className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs sm:text-sm gap-2 cursor-pointer"
-        >
-          <Plus className="size-4" />
-          <span>Nova Composição Financeira</span>
-        </Button>
-      </div>
-
-      {/* ── Painel de Indicadores Contábeis Separados (Sem Confundir Venda com Receita) ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Volume Bruto vs Venda Líquida */}
-        <div className="p-4 rounded-2xl border border-foreground/15 bg-foreground text-background space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>1. Venda Bruta vs. Líquida</span>
-            <DollarSign className="size-4 text-primary" />
-          </div>
-          <p className="text-xl font-black text-background font-mono tabular-nums">
+      {/* Faixa de Resumo Contábil (Linear/Stripe) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Venda bruta</p>
+          <p className="text-xl font-semibold text-foreground tabular-nums">
             {formatMoney(totals.grossSale)}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-border/40">
-            <span>Venda Líquida (s/ taxas):</span>
-            <strong className="text-background font-mono tabular-nums">{formatMoney(totals.netSale)}</strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Líquida: {formatMoney(totals.netSale)}
+          </p>
         </div>
 
-        {/* Card 2: Receita da Agência (Comissão + Over Líquido) */}
-        <div className="p-4 rounded-2xl border border-primary/30 bg-primary/5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-primary font-bold">
-            <span>2. Receita da Agência (Comissão + Over)</span>
-            <TrendingUp className="size-4 text-primary" />
-          </div>
-          <p className="text-xl font-black text-primary font-mono tabular-nums">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Receita agência</p>
+          <p
+            className={
+              totals.agencyRevenue > 0
+                ? "text-xl font-semibold text-primary tabular-nums"
+                : "text-xl font-semibold text-foreground tabular-nums"
+            }
+          >
             {formatMoney(totals.agencyRevenue)}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-primary/20">
-            <span>Comissão: {formatMoney(totals.commission)}</span>
-            <strong className="text-foreground font-mono">Over Líq: {formatMoney(totals.overNet)}</strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Comissão {formatMoney(totals.commission)} · Over {formatMoney(totals.overNet)}
+          </p>
         </div>
 
-        {/* Card 3: Resultado Líquido da Agência (Receita - Custos Internos) */}
-        <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400 font-bold">
-            <span>3. Resultado Final (Lucro Real)</span>
-            <Wallet className="size-4 text-emerald-600" />
-          </div>
-          <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Resultado líquido</p>
+          <p
+            className={
+              totals.netResult > 0
+                ? "text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums"
+                : totals.netResult < 0
+                  ? "text-xl font-semibold text-destructive tabular-nums"
+                  : "text-xl font-semibold text-foreground tabular-nums"
+            }
+          >
             {formatMoney(totals.netResult)}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-emerald-500/20">
-            <span>Custos Internos: {formatMoney(totals.internalCosts)}</span>
-            <strong className="text-emerald-700 dark:text-emerald-400 font-mono">
-              {totals.grossSale > 0
-                ? `${((totals.netResult / totals.grossSale) * 100).toFixed(1)}% s/ venda`
-                : "0%"}
-            </strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Custos {formatMoney(totals.internalCosts)}
+            {totals.grossSale > 0
+              ? ` · ${((totals.netResult / totals.grossSale) * 100).toFixed(1)}%`
+              : ""}
+          </p>
         </div>
 
-        {/* Card 4: Conciliação de Recebimento & Operadoras */}
-        <div className="p-4 rounded-2xl border border-foreground/15 bg-foreground text-background space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>4. A Receber das Operadoras</span>
-            <Clock className="size-4 text-warning-strong" />
-          </div>
-          <p className="text-xl font-black text-warning-strong  font-mono tabular-nums">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">A receber</p>
+          <p
+            className={
+              Math.max(0, totals.expectedReceipt - totals.received) > 0
+                ? "text-xl font-semibold text-warning-strong tabular-nums"
+                : "text-xl font-semibold text-foreground tabular-nums"
+            }
+          >
             {formatMoney(Math.max(0, totals.expectedReceipt - totals.received))}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-border/40">
-            <span>Já Recebido:</span>
-            <strong className="text-emerald-600 font-mono">{formatMoney(totals.received)}</strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Recebido: {formatMoney(totals.received)}
+          </p>
         </div>
       </div>
 
-      {/* ── Planilha Editável In-Page de Vendas, Over (16% Operadora), Metas de Agentes e Cancelamentos ── */}
-      <InlineSalesSpreadsheetAndGoalsPanel />
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) => {
+          setActiveTab(next);
+          if (next === "premiacoes" && !agencyAnalytics) {
+            void loadAgencyAnalytics(competenceMonth);
+          }
+          if (next === "tributario" && !taxShieldLoaded) {
+            void loadTaxShieldAndClosings();
+          }
+        }}
+        className="space-y-4 motion-reduce:transition-none"
+      >
+        <TabsList className="w-full sm:w-auto justify-start overflow-x-auto carousel h-auto p-1 gap-1">
+          <TabsTrigger value="operacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Operações
+          </TabsTrigger>
+          <TabsTrigger value="cobranca" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Operadoras
+          </TabsTrigger>
+          <TabsTrigger value="premiacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Premiações
+          </TabsTrigger>
+          <TabsTrigger value="regras" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Regras
+          </TabsTrigger>
+          <TabsTrigger value="tributario" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Blindagem Fiscal
+          </TabsTrigger>
+        </TabsList>
 
-      {/* ── Barra de Filtros Operacionais (Operadora, Recebimento, Nota Fiscal, Busca) ── */}
-      <div className="p-4 rounded-lg border border-border/60 bg-card space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* Busca */}
-          <div className="relative">
-            <Search className="size-4 text-muted-foreground absolute left-3 top-3.5" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar cliente, localizador, código..."
-              className="h-11 pl-9 rounded-lg text-xs bg-background"
-            />
+        <TabsContent value="operacoes" className="space-y-4">
+
+      {/* ── Barra Enxuta de Busca & Filtros Consolidados (Operadora, Recebimento, Nota Fiscal) ── */}
+      {(() => {
+        const activeCommissionFiltersCount =
+          (operatorFilter !== "ALL" ? 1 : 0) +
+          (receivableFilter !== "ALL" ? 1 : 0) +
+          (invoiceFilter !== "ALL" ? 1 : 0);
+        const receivableLabel =
+          RECEIVABLE_STATUSES.find((st) => st.id === receivableFilter)?.label || receivableFilter;
+        const invoiceLabel =
+          INVOICE_STATUSES.find((nf) => nf.id === invoiceFilter)?.label || invoiceFilter;
+        return (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-52 sm:max-w-sm">
+                <Search className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar cliente, localizador, código..."
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 pl-9 rounded-lg text-xs bg-card border-border/80"
+                />
+              </div>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant={activeCommissionFiltersCount > 0 ? "secondary" : "outline"}
+                    size="sm"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                    <span>Filtros</span>
+                    {activeCommissionFiltersCount > 0 && (
+                      <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                        {activeCommissionFiltersCount}
+                      </span>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                    <span className="text-xs font-semibold text-foreground">Filtros</span>
+                    {activeCommissionFiltersCount > 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setOperatorFilter("ALL");
+                          setReceivableFilter("ALL");
+                          setInvoiceFilter("ALL");
+                        }}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Limpar
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Operadora</span>
+                      <Select value={operatorFilter} onValueChange={setOperatorFilter}>
+                        <SelectTrigger
+                          aria-label="Filtrar por operadora"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Todas as Operadoras" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg">
+                          <SelectItem value="ALL" className="text-xs">Todas as Operadoras</SelectItem>
+                          {CANONICAL_TRAVEL_OPERATORS.map((op) => (
+                            <SelectItem key={op} value={op} className="text-xs">
+                              {op}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Recebimento</span>
+                      <Select value={receivableFilter} onValueChange={setReceivableFilter}>
+                        <SelectTrigger
+                          aria-label="Filtrar por status de recebimento"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Todos" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg">
+                          <SelectItem value="ALL" className="text-xs">Todos</SelectItem>
+                          {RECEIVABLE_STATUSES.map((st) => (
+                            <SelectItem key={st.id} value={st.id} className="text-xs">
+                              {st.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Nota Fiscal</span>
+                      <Select value={invoiceFilter} onValueChange={setInvoiceFilter}>
+                        <SelectTrigger
+                          aria-label="Filtrar por nota fiscal"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Todos" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg">
+                          <SelectItem value="ALL" className="text-xs">Todos</SelectItem>
+                          {INVOICE_STATUSES.map((nf) => (
+                            <SelectItem key={nf.id} value={nf.id} className="text-xs">
+                              {nf.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            {activeCommissionFiltersCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                {operatorFilter !== "ALL" && (
+                  <button
+                    type="button"
+                    onClick={() => setOperatorFilter("ALL")}
+                    aria-label={`Remover filtro Operadora: ${operatorFilter}`}
+                    className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Operadora: {operatorFilter}</span>
+                    <X className="size-3 text-muted-foreground" />
+                  </button>
+                )}
+                {receivableFilter !== "ALL" && (
+                  <button
+                    type="button"
+                    onClick={() => setReceivableFilter("ALL")}
+                    aria-label={`Remover filtro Recebimento: ${receivableLabel}`}
+                    className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Recebimento: {receivableLabel}</span>
+                    <X className="size-3 text-muted-foreground" />
+                  </button>
+                )}
+                {invoiceFilter !== "ALL" && (
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceFilter("ALL")}
+                    aria-label={`Remover filtro NF: ${invoiceLabel}`}
+                    className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>NF: {invoiceLabel}</span>
+                    <X className="size-3 text-muted-foreground" />
+                  </button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setOperatorFilter("ALL");
+                    setReceivableFilter("ALL");
+                    setInvoiceFilter("ALL");
+                  }}
+                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                  <span>Limpar filtros</span>
+                </Button>
+              </div>
+            )}
           </div>
-
-          {/* Filtro Operadora */}
-          <select
-            value={operatorFilter}
-            onChange={(e) => setOperatorFilter(e.target.value)}
-            className="h-11 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground"
-          >
-            <option value="ALL">Todas as Operadoras (Orinter, FRT, Cativa...)</option>
-            {CANONICAL_TRAVEL_OPERATORS.map((op) => (
-              <option key={op} value={op}>
-                Operadora: {op}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro Recebimento */}
-          <select
-            value={receivableFilter}
-            onChange={(e) => setReceivableFilter(e.target.value)}
-            className="h-11 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground"
-          >
-            <option value="ALL">Status de Recebimento: Todos</option>
-            {RECEIVABLE_STATUSES.map((st) => (
-              <option key={st.id} value={st.id}>
-                {st.label}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro Nota Fiscal */}
-          <select
-            value={invoiceFilter}
-            onChange={(e) => setInvoiceFilter(e.target.value)}
-            className="h-11 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground"
-          >
-            <option value="ALL">Status de Nota Fiscal: Todos</option>
-            {INVOICE_STATUSES.map((nf) => (
-              <option key={nf.id} value={nf.id}>
-                NF: {nf.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* ── Tabela / Cards de Reservas e Composição Financeira ── */}
       <div className="rounded-lg border border-border/70 bg-card overflow-hidden">
@@ -759,7 +1150,7 @@ function TravelSalesFinancialCompositionPage() {
             <tbody className="divide-y divide-border/50 text-xs">
               {filteredSheets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
                     <div className="max-w-md mx-auto space-y-3">
                       <Receipt className="size-8 mx-auto text-muted-foreground/60" />
                       <p className="text-sm font-semibold text-foreground">Nenhuma operação lançada nesta visualização</p>
@@ -821,9 +1212,18 @@ function TravelSalesFinancialCompositionPage() {
                     </td>
 
                     <td className="py-4 px-4 text-right font-mono">
-                      <div className="text-foreground">
-                        Comissão ({sheet.commission_percentage}%):{" "}
-                        <strong>{formatMoney(sheet.commission_final_cents)}</strong>
+                      <div className="text-foreground flex items-center justify-end gap-2">
+                        {sheet.fare_pricing_mode && (
+                          <span className="text-3xs px-2 py-1 rounded bg-muted text-muted-foreground uppercase">
+                            {sheet.fare_pricing_mode === "gross_plus_over"
+                              ? "GROSS+OVER"
+                              : sheet.fare_pricing_mode}
+                          </span>
+                        )}
+                        <span>
+                          Comissão ({sheet.commission_percentage}%):{" "}
+                          <strong>{formatMoney(sheet.commission_final_cents)}</strong>
+                        </span>
                       </div>
                       <div className="text-xs text-muted-foreground">
                         Over Bruto: {formatMoney(sheet.over_gross_cents)} (-
@@ -835,16 +1235,24 @@ function TravelSalesFinancialCompositionPage() {
                     </td>
 
                     <td className="py-4 px-4 text-right font-mono">
-                      <span className="px-2 py-1 rounded-lg bg-primary/10 text-primary font-black text-sm inline-block">
+                      <span className="px-2 py-1 rounded-lg bg-primary/10 text-primary font-bold text-sm inline-block">
                         {formatMoney(sheet.agency_revenue_cents)}
                       </span>
+                      {Number(sheet.discount_from_table_cents || 0) > 0 && (
+                        <div className="text-2xs text-muted-foreground mt-1">
+                          Desc. Tabela: -{formatMoney(Number(sheet.discount_from_table_cents || 0))}
+                          {Number(sheet.agency_funded_discount_cents || 0) > 0
+                            ? ` (Ag: -${formatMoney(Number(sheet.agency_funded_discount_cents))})`
+                            : ""}
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-4 px-4 text-right font-mono">
                       <div className="text-xs text-muted-foreground">
                         Custos: -{formatMoney(sheet.internal_costs_cents)}
                       </div>
-                      <div className="font-black text-sm text-emerald-700 dark:text-emerald-400">
+                      <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">
                         {formatMoney(sheet.net_result_cents)}
                       </div>
                       <div className="text-xs text-muted-foreground">
@@ -874,7 +1282,7 @@ function TravelSalesFinancialCompositionPage() {
                           size="sm"
                           variant="outline"
                           onClick={() => handleOpenEditSheet(sheet)}
-                          className="h-11 px-3 rounded-lg text-xs font-bold gap-1 cursor-pointer"
+                          className="h-11 px-3 rounded-lg text-xs font-bold gap-1 cursor-pointer focus-visible:ring-2"
                         >
                           <Edit3 className="size-3.5" />
                           <span>Abrir 8 Blocos</span>
@@ -882,8 +1290,8 @@ function TravelSalesFinancialCompositionPage() {
                         {sheet.receivable_status !== "recebido" && (
                           <Button
                             size="sm"
-                            onClick={() => handleMarkReceived(sheet.id)}
-                            className="h-11 px-3 rounded-lg text-xs font-bold cursor-pointer"
+                            onClick={() => handleMarkReceived(sheet)}
+                            className="h-11 px-3 rounded-lg text-xs font-bold cursor-pointer focus-visible:ring-2"
                           >
                             Baixar
                           </Button>
@@ -897,10 +1305,285 @@ function TravelSalesFinancialCompositionPage() {
           </table>
         </div>
       </div>
+        </TabsContent>
+
+        <TabsContent value="cobranca" className="space-y-4">
+          <OperatorBillingPanel
+            competenceMonth={competenceMonth}
+            onReconciled={async () => {
+              const refreshed = await listTravelSaleFinancialSheets({ data: {} });
+              setSheets(refreshed as SaleFinancialRecord[]);
+            }}
+          />
+        </TabsContent>
+
+        <TabsContent value="premiacoes" className="space-y-4">
+          <div className="p-4 rounded-xl border border-border bg-card space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">
+                  Premiações Variáveis por Desempenho Comercial — {competenceMonth}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Liquide as vendas elegíveis gerando Recibo Automático e lançamento em Premiação Comercial no Financeiro.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 min-h-11 focus-visible:ring-2"
+                onClick={() => loadAgencyAnalytics(competenceMonth)}
+              >
+                <RefreshCw className="size-4 mr-2" />
+                Atualizar Painel
+              </Button>
+            </div>
+
+            {loadingAnalytics ? (
+              <div className="h-40 rounded-lg bg-muted animate-pulse motion-reduce:animate-none" />
+            ) : !agencyAnalytics ? (
+              <div className="py-10 text-center text-xs text-muted-foreground border-t border-border/60">
+                Sem dados carregados para esta competência.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="overflow-x-auto table-container">
+                  <table className="w-full text-sm border-collapse">
+                    <thead className="border-b border-border/60 text-xs text-muted-foreground">
+                      <tr>
+                        <th className="text-left px-3 py-3 font-medium">Consultor</th>
+                        <th className="text-left px-3 py-3 font-medium">Faixa</th>
+                        <th className="text-right px-3 py-3 font-medium">Vendas</th>
+                        <th className="text-right px-3 py-3 font-medium">Var.</th>
+                        <th className="text-right px-3 py-3 font-medium">Liberado</th>
+                        <th className="text-right px-3 py-3 font-medium">Pago</th>
+                        <th className="text-right px-3 py-3 font-medium">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {agencyAnalytics.agentsBreakdown.map((ag: any) => {
+                        const hasDelta = Number(ag.prevMonthGrowthPct || 0) !== 0;
+                        return (
+                          <tr key={ag.profileId || ag.agentName} className="hover:bg-muted/30 transition-colors">
+                            <td className="px-3 py-3 font-medium text-foreground">
+                              <div>{ag.agentName}</div>
+                              <div className="text-xs text-muted-foreground tabular-nums">{ag.salesCount} reserva(s)</div>
+                            </td>
+                            <td className="px-3 py-3">
+                              <Badge variant="outline" className="font-normal">{ag.activeTierName}</Badge>
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums text-foreground">
+                              {formatMoney(ag.grossSalesCents)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums text-xs">
+                              {hasDelta ? (
+                                <span
+                                  className={
+                                    ag.prevMonthGrowthPct > 0
+                                      ? "text-emerald-700 dark:text-emerald-400 font-medium"
+                                      : "text-destructive font-medium"
+                                  }
+                                >
+                                  {ag.prevMonthGrowthPct > 0 ? "+" : ""}
+                                  {ag.prevMonthGrowthPct.toFixed(1)}%
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                            <td
+                              className={
+                                (ag.awardEligibleCents || 0) > 0
+                                  ? "px-3 py-3 text-right tabular-nums font-medium text-primary"
+                                  : "px-3 py-3 text-right tabular-nums text-muted-foreground"
+                              }
+                            >
+                              {formatMoney(ag.awardEligibleCents)}
+                            </td>
+                            <td
+                              className={
+                                (ag.awardPaidCents || 0) > 0
+                                  ? "px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400"
+                                  : "px-3 py-3 text-right tabular-nums text-muted-foreground"
+                              }
+                            >
+                              {formatMoney(ag.awardPaidCents)}
+                            </td>
+                            <td className="px-3 py-3 text-right">
+                              {ag.unpaidEligibleSheetIds.length > 0 ? (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  onClick={() => handlePayAgentOffPayroll(ag)}
+                                >
+                                  <Receipt className="size-4 mr-2" />
+                                  Pagar
+                                </Button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {agencyAnalytics.receipts.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Recibos Emitidos
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {agencyAnalytics.receipts.map((rec: any) => (
+                        <div
+                          key={rec.id}
+                          className="p-3 rounded-xl border border-border bg-background flex items-center justify-between gap-3"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-foreground">
+                              {rec.receipt_code} — {rec.beneficiary_name}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {rec.sales_count} venda(s) • Líquido {formatMoney(rec.net_paid_cents)}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-11 min-h-11 focus-visible:ring-2"
+                            onClick={() => setActiveReceipt(rec)}
+                          >
+                            Abrir Recibo
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="regras" className="space-y-4">
+          <InlineSalesSpreadsheetAndGoalsPanel />
+        </TabsContent>
+
+        {/* REG-07: Blindagem Tributária (Tax Shield) & Fechamento Mensal */}
+        <TabsContent value="tributario" className="space-y-4">
+          <div className="p-5 rounded-lg border border-border/60 bg-card space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/40">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Blindagem Tributária e Fechamento</h3>
+                <p className="text-xs text-muted-foreground">
+                  Separação da base tributável de intermediação e trava de competência mensal.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="month"
+                  value={competenceMonth}
+                  onChange={(e) => setCompetenceMonth(e.target.value)}
+                  className="h-11 min-h-11 text-xs rounded-lg w-40"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setTaxShieldModalOpen(true)}
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                >
+                  Novo Lançamento
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isClosingMonth}
+                  onClick={handleCloseCompetenceMonth}
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                >
+                  {isClosingMonth ? "Fechando..." : "Fechar Competência"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loadingTaxShield}
+                  onClick={loadTaxShieldAndClosings}
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs focus-visible:ring-2"
+                >
+                  <RefreshCw className={loadingTaxShield ? "size-4 animate-spin" : "size-4"} />
+                </Button>
+              </div>
+            </div>
+
+            {monthlyClosings.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {monthlyClosings.slice(0, 6).map((c) => (
+                  <Badge key={c.id || c.competence_month} variant="outline" className="text-xs font-mono py-2 px-3">
+                    {String(c.competence_month).slice(0, 7)} · {c.status === "closed" ? "Fechada" : c.status}
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {loadingTaxShield && taxShieldEntries.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">Carregando livro-razão fiscal...</div>
+            ) : taxShieldEntries.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border/70 rounded-lg">
+                Nenhum lançamento de blindagem tributária registrado ainda.
+              </div>
+            ) : (
+              <div className="scroll-area-table overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 text-muted-foreground">
+                      <th className="py-2 px-3 font-semibold">Código</th>
+                      <th className="py-2 px-3 font-semibold">Cliente</th>
+                      <th className="py-2 px-3 font-semibold">Operadora</th>
+                      <th className="py-2 px-3 font-semibold">Base Tributável</th>
+                      <th className="py-2 px-3 font-semibold">Imposto Projetado</th>
+                      <th className="py-2 px-3 font-semibold">NF</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {taxShieldEntries.slice(0, 30).map((entry) => (
+                      <tr key={entry.id} className="hover:bg-muted/30">
+                        <td className="py-2 px-3 font-mono">{entry.entry_code}</td>
+                        <td className="py-2 px-3 font-medium text-foreground">{entry.client_name}</td>
+                        <td className="py-2 px-3">{entry.operator_name}</td>
+                        <td className="py-2 px-3 font-mono">{formatMoney(entry.taxable_service_base_cents || 0)}</td>
+                        <td className="py-2 px-3 font-mono">{formatMoney(entry.projected_tax_cents || 0)}</td>
+                        <td className="py-2 px-3">
+                          <Badge variant="outline" className="text-xs">
+                            {entry.invoice_status || "pendente"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      <CommissionAwardReceiptModal
+        receipt={activeReceipt}
+        open={Boolean(activeReceipt)}
+        onOpenChange={(open) => !open && setActiveReceipt(null)}
+        canMarkPaid
+        onUpdated={async () => {
+          await loadAgencyAnalytics(competenceMonth);
+          const refreshed = await listTravelSaleFinancialSheets({ data: {} });
+          setSheets(refreshed as SaleFinancialRecord[]);
+        }}
+      />
 
       {/* ── Modal Completo: Composição Financeira da Reserva (Os 8 Blocos) ── */}
       <Dialog open={isSheetModalOpen} onOpenChange={setIsSheetModalOpen}>
-        <DialogContent className="sm:max-w-4xl p-5 sm:p-6 rounded-lg max-h-screen overflow-y-auto space-y-6">
+        <DialogContent className="sm:max-w-4xl p-5 sm:p-6 rounded-lg max-h-screen overflow-y-auto space-y-6 pt-safe-modal">
           <DialogHeader className="border-b border-border/50 pb-4">
             <div className="flex items-center gap-2">
               <Badge className="bg-primary/10 text-primary border border-primary/25 text-xs font-bold">
@@ -908,7 +1591,7 @@ function TravelSalesFinancialCompositionPage() {
               </Badge>
               <span className="text-xs font-mono text-muted-foreground">{internalCode}</span>
             </div>
-            <DialogTitle className="text-lg sm:text-xl font-black text-foreground flex items-center gap-2">
+            <DialogTitle className="text-lg sm:text-xl font-bold text-foreground flex items-center gap-2">
               <Calculator className="size-5 text-primary" />
               <span>Financeiro da Venda — 8 Blocos Auditáveis</span>
             </DialogTitle>
@@ -1025,6 +1708,55 @@ function TravelSalesFinancialCompositionPage() {
               </div>
             </div>
 
+            {/* Descontos & Tabela Operadora (Auditoria por Fonte Pagadora) */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-border/40">
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Tarifa Tabela Operadora (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={operatorTablePriceReais}
+                  onChange={(e) => setOperatorTablePriceReais(e.target.value)}
+                  placeholder="Opcional"
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Desc. Operadora / PIX (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={supplierFundedDiscountReais}
+                  onChange={(e) => setSupplierFundedDiscountReais(e.target.value)}
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Desc. Agência (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={agencyFundedDiscountReais}
+                  onChange={(e) => setAgencyFundedDiscountReais(e.target.value)}
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs text-muted-foreground">Desc. Consultor (R$)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={agentFundedDiscountReais}
+                  onChange={(e) => setAgentFundedDiscountReais(e.target.value)}
+                  className="h-11 rounded-lg text-xs font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
             {/* Lista Detalhada de Taxas Não Comissionáveis */}
             <div className="space-y-2 pt-2 border-t border-border/40">
               <div className="flex items-center justify-between">
@@ -1077,18 +1809,17 @@ function TravelSalesFinancialCompositionPage() {
                     placeholder="Descrição da taxa"
                     className="col-span-5 h-11 rounded-lg text-xs bg-background"
                   />
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={(fee.amount_cents / 100).toFixed(2)}
-                    onChange={(e) => {
-                      const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
-                      setNonCommissionableFees((prev) =>
-                        prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents } : it))
-                      );
-                    }}
-                    className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
-                  />
+                  <div className="col-span-2">
+                    <CurrencyField
+                      value={fee.amount_cents}
+                      onChange={(cents) =>
+                        setNonCommissionableFees((prev) =>
+                          prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents ?? 0 } : it))
+                        )
+                      }
+                      className="h-11 rounded-lg text-xs bg-background"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -1291,18 +2022,17 @@ function TravelSalesFinancialCompositionPage() {
                       className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
                     />
                   ) : (
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={(ded.amount_cents / 100).toFixed(2)}
-                      onChange={(e) => {
-                        const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
-                        setOverDeductions((prev) =>
-                          prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents } : it))
-                        );
-                      }}
-                      className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
-                    />
+                    <div className="col-span-2">
+                      <CurrencyField
+                        value={ded.amount_cents}
+                        onChange={(cents) =>
+                          setOverDeductions((prev) =>
+                            prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents ?? 0 } : it))
+                          )
+                        }
+                        className="h-11 rounded-lg text-xs bg-background"
+                      />
+                    </div>
                   )}
                   <div className="col-span-3 h-11 rounded-lg bg-muted/40 border border-border/50 px-3 flex items-center justify-between text-xs font-mono">
                     <span className="text-muted-foreground">Deduzido:</span>
@@ -1401,18 +2131,17 @@ function TravelSalesFinancialCompositionPage() {
                   placeholder="Descrição / Beneficiário"
                   className="col-span-4 h-11 rounded-lg text-xs bg-background"
                 />
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={(cost.amount_cents / 100).toFixed(2)}
-                  onChange={(e) => {
-                    const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
-                    setInternalCosts((prev) =>
-                      prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents } : it))
-                    );
-                  }}
-                  className="col-span-2 h-11 rounded-lg text-xs font-mono bg-background"
-                />
+                <div className="col-span-2">
+                  <CurrencyField
+                    value={cost.amount_cents}
+                    onChange={(cents) =>
+                      setInternalCosts((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, amount_cents: cents ?? 0 } : it))
+                      )
+                    }
+                    className="h-11 rounded-lg text-xs bg-background"
+                  />
+                </div>
                 <select
                   value={cost.payment_status}
                   onChange={(e) =>
@@ -1442,7 +2171,7 @@ function TravelSalesFinancialCompositionPage() {
           {/* BLOCO 6: Resultado da Venda e Margens */}
           <div className="p-5 rounded-lg border-2 border-emerald-500/40 bg-emerald-500/5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                 Bloco 6 — Resultado Líquido Final da Venda (Lucro Real da Agência)
               </h3>
               <div className="flex items-center gap-2 font-mono text-xs font-bold">
@@ -1527,7 +2256,7 @@ function TravelSalesFinancialCompositionPage() {
 
             {/* Bloco 8 */}
             <div className="p-4 rounded-lg border border-border/60 bg-card space-y-3">
-              <h3 className="text-xs font-black uppercase tracking-wider text-foreground flex items-center gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
                 <Receipt className="size-4 text-primary" />
                 <span>Bloco 8 — Documento Fiscal / Nota Fiscal</span>
               </h3>
@@ -1587,6 +2316,100 @@ function TravelSalesFinancialCompositionPage() {
               <span>{isSaving ? "Salvando..." : "Salvar Composição Financeira"}</span>
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={taxShieldModalOpen} onOpenChange={setTaxShieldModalOpen}>
+        <DialogContent className="max-w-lg rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Novo Lançamento Tributário</DialogTitle>
+            <DialogDescription className="text-xs">
+              Registre a base tributável real (take rate da agência) no livro-razão fiscal.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleRecordTaxShieldEntry} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Código</Label>
+                <Input
+                  value={tsForm.entryCode}
+                  onChange={(e) => setTsForm((p) => ({ ...p, entryCode: e.target.value }))}
+                  placeholder="TS-2026-001"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Localizador</Label>
+                <Input
+                  value={tsForm.operatorLocator}
+                  onChange={(e) => setTsForm((p) => ({ ...p, operatorLocator: e.target.value }))}
+                  placeholder="LOC-9942"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Operadora</Label>
+                <Input
+                  value={tsForm.operatorName}
+                  onChange={(e) => setTsForm((p) => ({ ...p, operatorName: e.target.value }))}
+                  placeholder="Orinter / CVC"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Cliente</Label>
+                <Input
+                  value={tsForm.clientName}
+                  onChange={(e) => setTsForm((p) => ({ ...p, clientName: e.target.value }))}
+                  placeholder="Nome do passageiro"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Bruto (R$)</Label>
+                <Input
+                  value={tsForm.grossBrl}
+                  onChange={(e) => setTsForm((p) => ({ ...p, grossBrl: e.target.value }))}
+                  placeholder="5000.00"
+                  className="h-11 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Custo Op. (R$)</Label>
+                <Input
+                  value={tsForm.operatorCostBrl}
+                  onChange={(e) => setTsForm((p) => ({ ...p, operatorCostBrl: e.target.value }))}
+                  placeholder="4400.00"
+                  className="h-11 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Alíquota (%)</Label>
+                <Input
+                  value={tsForm.taxRatePct}
+                  onChange={(e) => setTsForm((p) => ({ ...p, taxRatePct: e.target.value }))}
+                  placeholder="6"
+                  className="h-11 rounded-lg text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setTaxShieldModalOpen(false)} className="h-11 rounded-lg text-xs">
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={isSavingTaxShield} className="h-11 rounded-lg text-xs font-semibold">
+                {isSavingTaxShield ? "Salvando..." : "Registrar"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

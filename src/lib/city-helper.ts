@@ -71,15 +71,15 @@ export function resolveActiveCity(
   // 2. Client-side inspection (Browser / DOM)
   if (typeof document !== "undefined") {
     // 2a. Cookie client-side
-    const match = document.cookie.match(/(?:^|;\s*)waesy_city=([^;]+)/);
-    if (match) {
-      try {
+    try {
+      const match = document.cookie.match(/(?:^|;\s*)waesy_city=([^;]+)/);
+      if (match) {
         const decoded = decodeURIComponent(match[1]);
         const normalized = normalizeActiveCity(decoded);
         if (normalized) return normalized;
-      } catch {
-        // ignore decode failure
       }
+    } catch {
+      // ignore cookie access/decode failure in restricted contexts
     }
 
     // 2b. LocalStorage fallback

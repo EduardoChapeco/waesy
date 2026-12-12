@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeEdgeFetch } from "@/lib/safe-edge-fetch";
 import type { BuilderAssetRef } from "./asset-contract";
 
 const UnsplashIdSchema = z.string().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/);
@@ -116,10 +117,11 @@ export async function searchUnsplashForStudio(
   url.searchParams.set("content_filter", "high");
   if (input.orientation) url.searchParams.set("orientation", input.orientation);
 
-  const response = await (options.fetchImpl ?? fetch)(url, {
+  const response = await safeEdgeFetch(url, {
+    fetchImpl: options.fetchImpl ?? fetch,
+    maxRedirects: 0,
     method: "GET",
     headers: { Authorization: `Client-ID ${options.accessKey}`, Accept: "application/json" },
-    redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
   if (response.status === 429) throw new Error("Limite de buscas da Unsplash atingido. Aguarde antes de tentar novamente.");
@@ -140,10 +142,11 @@ export async function getUnsplashPhotoForStudio(
   const id = UnsplashIdSchema.parse(photoId);
   const appName = (options.appName ?? "waesy").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "waesy";
   const url = new URL(`https://api.unsplash.com/photos/${encodeURIComponent(id)}`);
-  const response = await (options.fetchImpl ?? fetch)(url, {
+  const response = await safeEdgeFetch(url, {
+    fetchImpl: options.fetchImpl ?? fetch,
+    maxRedirects: 0,
     method: "GET",
     headers: { Authorization: `Client-ID ${options.accessKey}`, Accept: "application/json" },
-    redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
   if (response.status === 429) throw new Error("Limite Unsplash atingido ao validar a foto. Tente novamente.");
@@ -184,10 +187,11 @@ export async function trackUnsplashPhotoSelection(
   if (clientLocation.origin !== authoritativeLocation.origin || clientLocation.pathname !== authoritativeLocation.pathname) {
     throw new Error("A URL de tracking não corresponde à metadata oficial da foto selecionada.");
   }
-  const response = await (options.fetchImpl ?? fetch)(photo.downloadLocation, {
+  const response = await safeEdgeFetch(photo.downloadLocation, {
+    fetchImpl: options.fetchImpl ?? fetch,
+    maxRedirects: 0,
     method: "GET",
     headers: { Authorization: `Client-ID ${options.accessKey}`, Accept: "application/json" },
-    redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
   if (response.status === 429) throw new Error("O evento de seleção Unsplash foi limitado. Tente usar a imagem novamente.");

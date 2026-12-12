@@ -289,15 +289,19 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
 
       {/* Quadro Kanban Canônico */}
       <FullViewportKanban /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        columns={columns.map((col) => ({
-          id: col.id,
-          title: col.nome,
-          color: col.cor_hex || "#6366f1",
-          items: tasks.filter((t) => t.coluna_id === col.id),
+        columns={columns.map((col, colIdx) => {
+          const knownColumnIds = new Set(columns.map((c) => c.id));
+          return {
+            id: col.id,
+            title: col.nome,
+            color: col.cor_hex || "var(--color-indigo-500)",
+            items: tasks.filter(
+              (t) => t.coluna_id === col.id || (colIdx === 0 && !knownColumnIds.has(t.coluna_id)),
+            ),
           renderItem: (task: any) => (
             <Card
               key={task.id}
-              className="rounded-2xl bg-card p-4 transition-colors duration-200 group"
+              className="rounded-2xl bg-card p-4 transition-colors duration-200 group overflow-hidden min-w-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1 flex-1 min-w-0">
@@ -320,19 +324,22 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                   )}
                 </div>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="iconSm"
+                  aria-label="Excluir tarefa"
                   onClick={() => handleDeleteTask(task.id)}
-                  className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity p-1 cursor-pointer"
+                  className="text-muted-foreground hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0"
                   title="Excluir tarefa"
                 >
                   <Trash2 className="size-3.5" />
-                </button>
+                </Button>
               </div>
 
               {/* Rodapé do Card com Ações Rápidas de Transição de Coluna */}
-              <div className="mt-3 pt-3 border-t border-border/40 flex items-center justify-between text-2xs text-muted-foreground">
-                <div className="flex items-center gap-1">
+              <div className="mt-3 pt-3 border-t border-border/40 flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground min-w-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {task.data_fim ? (
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Calendar className="size-3" />
@@ -344,28 +351,31 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                 </div>
 
                 {/* Botões para avançar ou recuar de coluna */}
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1 min-w-0">
                   {columns
                     .filter((c) => c.id !== col.id)
                     .map((targetCol) => (
-                      <button
+                      <Button
                         key={targetCol.id}
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => handleMoveTask(task.id, targetCol.id)}
-                        className="px-2 py-1 rounded-md bg-muted text-3xs hover:bg-muted/80 hover:text-foreground transition-colors flex items-center gap-1 cursor-pointer"
+                        className="h-11 min-h-11 sm:h-7 sm:min-h-7 px-2 rounded-lg text-3xs gap-1"
                         title={`Mover para ${targetCol.nome}`}
                       >
                         <span>{targetCol.nome.substring(0, 4)}</span>
                         <MoveRight className="size-2.5" />
-                      </button>
+                      </Button>
                     ))}
                 </div>
               </div>
             </Card>
           ),
           emptyState: <span className="text-2xs">Nenhuma tarefa nesta etapa</span>,
-        }))}
-        className="h-[calc(100dvh-13rem)] sm:h-[calc(100dvh-12rem)] pb-2"
+          };
+        })}
+        className="waesy-kanban-viewport pb-2"
       />
     </div>
   );

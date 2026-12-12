@@ -101,7 +101,15 @@ export type BlockType =
  | "reputation_score_header"
  | "reputation_badges_strip"
  | "office_contract_viewer"
- | "reputation_timeline_feed";
+ | "reputation_timeline_feed"
+ // Landing blocks
+ | "landing_hero_immersive"
+ | "landing_split_highlight_stack"
+ | "landing_wave_dual_cards"
+ | "landing_process_timeline"
+ | "landing_platform_tabs"
+ | "landing_inline_statement"
+ | "landing_alert_modal";
 
 export interface ResponsiveValue<T> {
  base: T;
@@ -246,7 +254,8 @@ export type BlockCategory =
   | "marketing"
   | "tourism"
   | "gastronomy"
-  | "services";
+  | "services"
+  | "conversion";
 
 export interface BlockManifest {
  type: BlockType;

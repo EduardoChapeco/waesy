@@ -20,7 +20,9 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { listOptionGroups, upsertOptionGroup, deleteOptionGroup, quickUpdateOptionValue } from "@/services/admin-catalog.functions";
 import { getStoreSettings } from "@/services/store.functions";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { ErrorState } from "@/components/state/states";
 import { uploadStoreMedia } from "@/services/storage.functions";
 import { ImageCropperDialog } from "@/components/ui/image-cropper-dialog";
 import { cn } from "@/lib/utils";
@@ -56,34 +58,40 @@ import {
   searchOptionGroupPresets,
   NICHE_LABELS,
   type OptionGroupPreset,
-} from "@/lib/niche-presets";
+} from "@/lib/niches/niche-presets";
 
 export const Route = createFileRoute("/workspace/catalogo/atributos")({
  head: () => ({ meta: [{ title: "Adicionais | Workspace Waesy" }] }),
  loader: async () => {
  try {
+ let loadError: string | null = null;
  const [groupsRes, storeRes] = await Promise.all([
- listOptionGroups().catch(() => []),
+ listOptionGroups().catch((err: any) => {
+   loadError = err?.message || "Falha ao carregar atributos e adicionais.";
+   return [];
+ }),
  getStoreSettings().catch(() => null),
  ]);
  return {
  groups: groupsRes || [],
  store: storeRes || null,
+ loadError,
  };
- } catch {
- return { groups: [], store: null };
+ } catch (err: any) {
+ return { groups: [], store: null, loadError: err?.message || "Erro ao carregar adicionais." };
  }
  },
  component: OptionGroupsPage,
 });
 
 function OptionGroupsPage() {
- const { groups, store } = ((Route.useLoaderData?.() as any) || {});
+ const { groups, store, loadError } = ((Route.useLoaderData?.() as any) || {});
  const semantics = getNicheSemantics(store);
- const isTourism = semantics.nicheId === "tourism";
- const isServices = semantics.nicheId === "services";
- const isRetail = semantics.nicheId === "retail" || semantics.nicheId === "supermarket" || semantics.nicheId === "wholesale";
- const isGastro = semantics.nicheId === "gastronomy";
+ const unifiedNiche = resolveUnifiedNicheId(store);
+ const isTourism = unifiedNiche === "tourism";
+ const isServices = ["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "law_firm", "accounting", "education"].includes(unifiedNiche);
+ const isRetail = ["retail", "market_perishables", "pharmacy", "automotive", "events"].includes(unifiedNiche);
+ const isGastro = unifiedNiche === "gastronomy";
 
  const activePresets = useMemo(() => getNicheOptionGroupPresets(semantics.nicheId), [semantics.nicheId]);
  const placeholders = useMemo(() => getNicheModifierPlaceholders(semantics.nicheId), [semantics.nicheId]);
@@ -307,6 +315,14 @@ function OptionGroupsPage() {
  <span>Catálogo Global de Presets</span>
  </button>
  </div>
+
+ {loadError && (
+ <ErrorState
+   title="Erro ao carregar grupos de adicionais"
+   description={loadError}
+   onRetry={() => router.invalidate()}
+ />
+ )}
 
  {activeTab === "my_groups" && (
  <>
@@ -616,7 +632,7 @@ function OptionGroupsPage() {
  type="button"
  onClick={form.handleSubmit(onSubmit as any)}
  disabled={isSubmitting}
- className="rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 gap-2 h-9"
+ className="rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 gap-2 h-11 min-h-11 sm:h-9"
  >
  {isSubmitting ? (
  <>

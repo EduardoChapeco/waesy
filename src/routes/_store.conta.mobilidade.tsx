@@ -25,7 +25,6 @@ import {
   ShieldCheck,
   Package,
   Navigation,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -71,7 +70,10 @@ export const Route = createFileRoute("/_store/conta/mobilidade")({
           listCustomerMobilityRequests().catch(() => []),
           getMyCourierApplicationStatus().catch(() => null),
           getMyCourierProfile().catch(() => null),
-          checkCustomerDebtStatus().catch(() => ({ has_debts: false, total_debt_cents: 0, debts: [] })),
+          checkCustomerDebtStatus().catch((debtErr) => {
+            console.error("[loader:_store.conta.mobilidade] Debt check failed:", debtErr);
+            return { has_debts: false, total_debt_cents: 0, debts: [], loadError: true };
+          }),
           listCustomerCaronasAndBusTickets().catch(() => ({ caronaBookings: [], publishedCaronas: [], busTickets: [] })),
         ]);
       return { requests, courierApp, courierProfile, debtStatus, caronasData };
@@ -207,7 +209,8 @@ function CustomerMobilityDashboardPage() {
     queryKey: ["customer-mobility-history"],
     queryFn: () => listCustomerMobilityRequests(),
     initialData: initialRequests,
-    refetchInterval: 8000,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: courierApp } = useQuery({

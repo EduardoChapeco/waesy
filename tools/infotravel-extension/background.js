@@ -5,8 +5,10 @@ const MAX_QUEUE_ITEMS = 200;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(
-    ["waesyServerUrl", "waesyToken", "autoSyncCloud", "reservasColetadas", "cotacoesRecentes"],
+    ["waesyServerUrl", "waesyToken", "autoSyncCloud", "reservasColetadas", "cotacoesRecentes", "pacingMin", "pacingMax"],
     (existing) => {
+      const safePacingMin = Math.max(3, Number(existing.pacingMin) || 3);
+      const safePacingMax = Math.max(safePacingMin + 5, Number(existing.pacingMax) || 8);
       chrome.storage.local.set({
         waesyServerUrl: existing.waesyServerUrl || "https://waesy.com.br",
         waesyToken: existing.waesyToken || "",
@@ -19,8 +21,8 @@ chrome.runtime.onInstalled.addListener(() => {
         totalVendas: 0,
         totalComissao: 0,
         isSyncing: false,
-        pacingMin: 2,
-        pacingMax: 5,
+        pacingMin: safePacingMin,
+        pacingMax: safePacingMax,
       });
     },
   );
@@ -227,6 +229,12 @@ function buildReservationPayloadItem(r) {
     destino: r.destino || r.hotel || "",
     localizador: r.localizador || String(r.id),
     acomodacao: r.acomodacao || "Standard",
+    regimeAlimentar: r.regimeAlimentar || "",
+    vendedor: r.vendedor || "",
+    unidade: r.unidade || "",
+    observacoes: r.observacoes || "",
+    emergencia24h: r.emergencia24h || "",
+    regrasCancelamento: r.regrasCancelamento || "",
     formaPagto: r.formaPagto || "Faturado",
     statusPagto: r.statusPagto || "Aprovado",
     scoreConfianca: Number(r.scoreConfianca) || 75,
@@ -236,9 +244,26 @@ function buildReservationPayloadItem(r) {
       nome: p.nome || "Passageiro",
       tipo: p.tipo || "ADT",
       birthDate: p.nasc || p.birthDate || "",
+      nasc: p.nasc || p.birthDate || "",
+      idade: p.idade || "",
       cpf: p.cpf || "",
+      rg: p.rg || "",
+      passaporte: p.passaporte || "",
+      validadeDocumento: p.validadeDocumento || "",
+      email: p.email || "",
+      telefone: p.telefone || "",
+      nacionalidade: p.nacionalidade || "",
+      quarto: p.quarto || "",
+      assento: p.assento || "",
       titular: Boolean(p.titular),
     })),
+    voos: Array.isArray(r.voos) ? r.voos : [],
+    hoteis: Array.isArray(r.hoteis) ? r.hoteis : [],
+    transfers: Array.isArray(r.transfers) ? r.transfers : [],
+    passeios: Array.isArray(r.passeios) ? r.passeios : [],
+    seguros: Array.isArray(r.seguros) ? r.seguros : [],
+    boletos: Array.isArray(r.boletos) ? r.boletos : [],
+    documentos: Array.isArray(r.documentos) ? r.documentos : [],
   };
 }
 
@@ -249,11 +274,27 @@ async function syncAllStoredReservationsToCloud(explicitList) {
   }
   const list = Array.isArray(explicitList) ? explicitList : data.reservasColetadas || [];
   if (list.length === 0) {
-    return { ok: true, totalSent: 0, newProcessed: 0, reconciledTripsCount: 0 };
+    return {
+      ok: true,
+      totalSent: 0,
+      newProcessed: 0,
+      reconciledTripsCount: 0,
+      updatedTripsCount: 0,
+      reconciledCustomersCount: 0,
+      reconciledLeadsCount: 0,
+      boletosUpserted: 0,
+      documentsUpserted: 0,
+      totalPax: 0,
+    };
   }
 
   let newProcessed = 0;
   let reconciledTripsCount = 0;
+  let updatedTripsCount = 0;
+  let reconciledCustomersCount = 0;
+  let reconciledLeadsCount = 0;
+  let boletosUpserted = 0;
+  let documentsUpserted = 0;
   let totalPax = 0;
   const CHUNK = 40;
 
@@ -270,6 +311,11 @@ async function syncAllStoredReservationsToCloud(explicitList) {
     }
     newProcessed += res.data?.newProcessed || 0;
     reconciledTripsCount += res.data?.reconciledTripsCount || 0;
+    updatedTripsCount += res.data?.updatedTripsCount || 0;
+    reconciledCustomersCount += res.data?.reconciledCustomersCount || 0;
+    reconciledLeadsCount += res.data?.reconciledLeadsCount || 0;
+    boletosUpserted += res.data?.boletosUpserted || 0;
+    documentsUpserted += res.data?.documentsUpserted || 0;
     totalPax += res.data?.totalPax || 0;
   }
 
@@ -278,6 +324,11 @@ async function syncAllStoredReservationsToCloud(explicitList) {
     totalSent: list.length,
     newProcessed,
     reconciledTripsCount,
+    updatedTripsCount,
+    reconciledCustomersCount,
+    reconciledLeadsCount,
+    boletosUpserted,
+    documentsUpserted,
     totalPax,
   };
 }
@@ -359,7 +410,15 @@ async function handleNewReservation(reservation) {
         email: reservation.email,
         telefone: reservation.telefone,
         hotel: reservation.hotel || reservation.destino,
+        destino: reservation.destino || reservation.hotel,
         acomodacao: reservation.acomodacao,
+        localizador: reservation.localizador || reservation.id,
+        regimeAlimentar: reservation.regimeAlimentar || "",
+        vendedor: reservation.vendedor || "",
+        unidade: reservation.unidade || "",
+        observacoes: reservation.observacoes || "",
+        emergencia24h: reservation.emergencia24h || "",
+        regrasCancelamento: reservation.regrasCancelamento || "",
         totalCompra: reservation.valorTotal,
         taxas: reservation.taxas,
         impostos: reservation.impostos,
@@ -370,6 +429,13 @@ async function handleNewReservation(reservation) {
         parcelamento: reservation.parcelamento,
         comissaoTotal: reservation.comissao,
         passageiros: reservation.passageiros,
+        voos: reservation.voos || [],
+        hoteis: reservation.hoteis || [],
+        transfers: reservation.transfers || [],
+        passeios: reservation.passeios || [],
+        seguros: reservation.seguros || [],
+        boletos: reservation.boletos || [],
+        documentos: reservation.documentos || [],
       }),
     }).catch(() => {});
   } catch {

@@ -6,11 +6,12 @@ import { listStoreComplementGroups, saveStoreComplementGroup, deleteStoreComplem
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 
 interface OptionItem {
  id?: string;
@@ -368,22 +369,12 @@ export function CatalogComplementsTab({ store }: { store?: any } = {}) {
  onChange={(e) => handleOptionChange(idx, "name", e.target.value)}
  className="h-9 rounded-lg text-xs flex-1"
  />
- <div className="w-28 relative">
- <span className="absolute left-2.5 top-2.5 text-xs text-muted-foreground">R$</span>
- <Input
- type="number"
- step="0.50"
- min="0"
- placeholder="0,00"
- value={opt.price_cents > 0 ? (opt.price_cents / 100).toFixed(2) : ""}
- onChange={(e) =>
- handleOptionChange(
- idx,
- "price_cents",
- Math.round(parseFloat(e.target.value || "0") * 100),
- )
- }
- className="h-9 rounded-lg text-xs pl-8 font-mono"
+ <div className="w-32">
+ <CurrencyField
+ compact
+ value={opt.price_cents}
+ onChange={(cents) => handleOptionChange(idx, "price_cents", cents ?? 0)}
+ className="h-9 rounded-lg text-xs"
  />
  </div>
  {options.length > 1 && (

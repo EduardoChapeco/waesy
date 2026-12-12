@@ -1,7 +1,8 @@
 import React from "react";
-import { Plus, ArrowRight, ArrowLeft } from "lucide-react";
+import { Plus, ArrowRight, ArrowLeft, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { WorkspaceTask, TaskStatus } from "./task-types";
+import { cn } from "@/lib/utils";
+import type { WorkspaceTask } from "./task-types";
 import { TaskItemCard } from "./task-item-card";
 import type { KanbanStageDTO } from "@/services/kanban-config.functions";
 import {
@@ -15,20 +16,15 @@ interface TaskKanbanProps {
   onToggleStatus: (task: WorkspaceTask) => void;
   onToggleMyDay: (task: WorkspaceTask) => void;
   onSelectTask: (task: WorkspaceTask) => void;
-  onMoveTaskStatus: (task: WorkspaceTask, newStatus: TaskStatus) => void;
-  onNewTaskClick: () => void;
+  onMoveTaskPhase: (task: WorkspaceTask, targetStageKey: string) => void;
+  onNewTaskClick: (stageKey?: string) => void;
 }
 
-/* design-lint-ignore DL-01 reason:"Cores canônicas de identificação visual de status de coluna Kanban" expiry:"2027-12-31" */
-const DEFAULT_COLUMNS: Array<{ id: TaskStatus; label: string; dotColor?: string; color?: string }> = [
-  /* design-lint-ignore DL-01 reason:"Cor canônica slate para coluna A Fazer" expiry:"2027-12-31" */
-  { id: "todo", label: "A Fazer", color: "#94a3b8" },
-  /* design-lint-ignore DL-01 reason:"Cor canônica sky para coluna Em Andamento" expiry:"2027-12-31" */
-  { id: "in_progress", label: "Em Andamento", color: "#0ea5e9" },
-  /* design-lint-ignore DL-01 reason:"Cor canônica amber para coluna Em Revisão" expiry:"2027-12-31" */
-  { id: "review", label: "Em Revisão", color: "#f59e0b" },
-  /* design-lint-ignore DL-01 reason:"Cor canônica emerald para coluna Concluído" expiry:"2027-12-31" */
-  { id: "done", label: "Concluído", color: "#10b981" },
+const DEFAULT_STAGES: KanbanStageDTO[] = [
+  { stage_key: "todo", title: "A Fazer", purpose: "inbox", color: "var(--muted-foreground)", sort_order: 0, is_visible: true },
+  { stage_key: "in_progress", title: "Em Andamento", purpose: "in_progress", color: "var(--primary)", sort_order: 1, is_visible: true },
+  { stage_key: "review", title: "Em Revisão", purpose: "review", color: "var(--warning)", sort_order: 2, is_visible: true },
+  { stage_key: "done", title: "Concluído", purpose: "won", color: "var(--success)", sort_order: 3, is_visible: true },
 ];
 
 export function TaskKanbanBoard({
@@ -37,105 +33,168 @@ export function TaskKanbanBoard({
   onToggleStatus,
   onToggleMyDay,
   onSelectTask,
-  onMoveTaskStatus,
+  onMoveTaskPhase,
   onNewTaskClick,
 }: TaskKanbanProps) {
-  // Normalizar colunas a partir de estágios configuráveis ou defaults
-  const normalizedStages = stages && stages.length > 0
-    ? stages
-        .filter((s) => s.is_visible !== false)
-        .map((s) => ({
-          id: s.stage_key as TaskStatus,
-          label: s.title,
-          color: s.color,
-        }))
-    : DEFAULT_COLUMNS;
+  const visibleStages = React.useMemo(() => {
+    if (!stages || stages.length === 0) return DEFAULT_STAGES;
+    const filtered = [...stages]
+      .filter((s) => s.is_visible !== false)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    return filtered.length > 0 ? filtered : DEFAULT_STAGES;
+  }, [stages]);
+  const normalizedStages: KanbanStageDTO[] = visibleStages;
 
-  const kanbanColumns: KanbanColumnDefinition<WorkspaceTask>[] = normalizedStages.map((col, colIdx) => ({
-    id: col.id,
-    title: col.label,
-    color: col.color,
-    items: tasks.filter((t) => t.status === col.id),
-    headerAction: col.id === "todo" ? (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={onNewTaskClick}
-        className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-        title="Adicionar tarefa"
-      >
-        <Plus className="size-3.5" />
-      </Button>
-    ) : undefined,
-    renderItem: (task: WorkspaceTask) => (
-      <div className="relative group/card">
-        {/* design-lint-ignore DL-15 reason:"Componente de card que encapsula anel de foco interno" expiry:"2027-12-31" */}
-        <TaskItemCard
-          task={task}
-          onToggleStatus={onToggleStatus}
-          onToggleMyDay={onToggleMyDay}
-          onClick={onSelectTask}
-        />
+  const knownStageKeys = React.useMemo(
+    () => new Set(normalizedStages.map((s) => s.stage_key)),
+    [normalizedStages],
+  );
+  const fallbackStageKey = normalizedStages[0]?.stage_key || "todo";
 
-        {/* Ações Rápidas de Mover Coluna (Mobile & Hover) */}
-        <div className="absolute right-2 bottom-2 hidden group-hover/card:flex items-center gap-1 bg-muted rounded-xl p-1">
-          {colIdx > 0 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                const prevCol = normalizedStages[colIdx - 1];
-                if (prevCol) onMoveTaskStatus(task, prevCol.id);
-              }}
-              title="Voltar etapa"
-              className="size-11 min-h-11 min-w-11 flex items-center justify-center text-muted-foreground hover:text-foreground rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+  const tasksByStage = React.useMemo(() => {
+    const map = new Map<string, WorkspaceTask[]>();
+    for (const s of normalizedStages) map.set(s.stage_key, []);
+    for (const t of tasks) {
+      const candidate = t.kanban_column_id || t.status || fallbackStageKey;
+      const resolved = knownStageKeys.has(candidate)
+        ? candidate
+        : knownStageKeys.has(t.status)
+          ? t.status
+          : fallbackStageKey;
+      const bucket = map.get(resolved) || [];
+      bucket.push(t);
+      map.set(resolved, bucket);
+    }
+    return map;
+  }, [tasks, normalizedStages, knownStageKeys, fallbackStageKey]);
+
+  const handleDropItem = (itemId: string, targetColumnId: string) => {
+    const found = tasks.find((t) => t.id === itemId);
+    if (!found) return;
+    const currentKey = found.kanban_column_id || found.status;
+    if (currentKey === targetColumnId) return;
+    onMoveTaskPhase(found, targetColumnId);
+  };
+
+  const kanbanColumns: KanbanColumnDefinition<WorkspaceTask>[] = normalizedStages.map((col, colIdx) => {
+    const colItems = tasksByStage.get(col.stage_key) || [];
+    const wipLimit = col.wip_limit && col.wip_limit > 0 ? col.wip_limit : null;
+    const isWipExceeded = wipLimit !== null && colItems.length >= wipLimit;
+    const hasRules = Boolean(
+      col.phase_rules && Object.values(col.phase_rules).some(Boolean),
+    );
+
+    return {
+      id: col.stage_key,
+      title: col.title,
+      color: col.color,
+      items: colItems,
+      headerAction: (
+        <div className="flex items-center gap-1">
+          {wipLimit !== null && (
+            <span
+              title={`Limite WIP: ${colItems.length} de ${wipLimit}`}
+              className={cn(
+                "px-2 py-0 h-5 inline-flex items-center rounded-md text-3xs font-mono font-semibold border tabular-nums",
+                isWipExceeded
+                  ? "bg-destructive/15 text-destructive border-destructive/40"
+                  : "bg-background text-muted-foreground border-border/60",
+              )}
             >
-              <ArrowLeft className="size-3" />
-            </button>
+              WIP {colItems.length}/{wipLimit}
+            </span>
           )}
-
-          {colIdx < normalizedStages.length - 1 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                const nextCol = normalizedStages[colIdx + 1];
-                if (nextCol) onMoveTaskStatus(task, nextCol.id);
-              }}
-              title="Avançar etapa"
-              className="size-11 min-h-11 min-w-11 flex items-center justify-center text-muted-foreground hover:text-foreground rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          {hasRules && (
+            <span
+              title="Regras obrigatórias de Pipe ativas nesta fase"
+              className="size-6 inline-flex items-center justify-center rounded-md bg-primary/10 text-primary"
             >
-              <ArrowRight className="size-3" />
-            </button>
+              <ShieldCheck className="size-3" />
+            </span>
           )}
-        </div>
-      </div>
-    ),
-    emptyState: (
-      <div className="flex flex-col items-center justify-center text-center text-muted-foreground/60 text-xs gap-2">
-        <span>Sem tarefas nesta etapa</span>
-        {col.id === "todo" && (
           <Button
             type="button"
-            variant="outline"
-            size="sm"
-            onClick={onNewTaskClick}
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 mt-1 cursor-pointer"
+            variant="ghost"
+            size="icon"
+            onClick={() => onNewTaskClick(col.stage_key)}
+            className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+            title={`Adicionar tarefa em ${col.title}`}
+            aria-label={`Adicionar tarefa em ${col.title}`}
           >
-            <Plus className="size-3" />
-            <span>Criar Tarefa</span>
+            <Plus className="size-4" />
           </Button>
-        )}
-      </div>
-    ),
-  }));
+        </div>
+      ),
+      renderItem: (task: WorkspaceTask) => (
+        <div className="relative group/card">
+          <TaskItemCard
+            task={task}
+            stageSlaMinutes={col.sla_minutes}
+            draggableCard
+            onToggleStatus={onToggleStatus}
+            onToggleMyDay={onToggleMyDay}
+            onClick={onSelectTask}
+          />
+
+          {/* Ações Rápidas de Mover Fase (Teclado / Hover / Touch) */}
+          <div className="mt-2 flex sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex sm:absolute sm:right-2 sm:bottom-2 sm:mt-0 items-center justify-end gap-1 bg-card rounded-xl p-1 border border-border/80">
+            {colIdx > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const prevCol = normalizedStages[colIdx - 1];
+                  if (prevCol) onMoveTaskPhase(task, prevCol.stage_key);
+                }}
+                title={`Mover para ${normalizedStages[colIdx - 1]?.title || "fase anterior"}`}
+                aria-label="Voltar fase"
+                className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-muted-foreground hover:text-foreground rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeft className="size-3" />
+              </button>
+            )}
+
+            {colIdx < normalizedStages.length - 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextCol = normalizedStages[colIdx + 1];
+                  if (nextCol) onMoveTaskPhase(task, nextCol.stage_key);
+                }}
+                title={`Avançar para ${normalizedStages[colIdx + 1]?.title || "próxima fase"}`}
+                aria-label="Avançar fase"
+                className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-muted-foreground hover:text-foreground rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowRight className="size-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      ),
+      emptyState: (
+        <span className="text-xs text-muted-foreground/70">Sem tarefas</span>
+      ),
+      footerAction: (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => onNewTaskClick(col.stage_key)}
+          className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
+        >
+          <Plus className="size-3.5 shrink-0" />
+          <span>Adicionar tarefa</span>
+        </Button>
+      ),
+    };
+  });
 
   return (
     <FullViewportKanban
       columns={kanbanColumns}
-      /* design-lint-ignore DL-02 reason:"Cálculo de viewport dinâmico para preencher altura exata do Kanban" expiry:"2027-12-31" */
-      className="h-[calc(100dvh-10.5rem)] sm:h-[calc(100dvh-9.5rem)] pb-2"
+      onDropItem={handleDropItem}
+      fitViewport
     />
   );
 }

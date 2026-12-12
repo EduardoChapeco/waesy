@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { requireFinance, requireManager, requireOwner } from "@/lib/server-access";
+import { requireFinance, requireManager, requireOwner, requirePlatformAdmin } from "@/lib/server-access";
 
 export const TravelCommissionScopeSchema = z.enum([
   "global",
@@ -45,7 +45,10 @@ export const listTravelCommissionRules = createServerFn({ method: "GET" })
 export const saveTravelCommissionRule = createServerFn({ method: "POST" })
   .validator(RuleInputSchema)
   .handler(async ({ data }) => {
-    const identity = data.scope === "global" ? await requireOwner() : await requireManager();
+    const identity =
+      data.scope === "global"
+        ? await requirePlatformAdmin()
+        : await requireManager();
     if (data.scope === "global" && data.beneficiaryProfileId) {
       throw new Error("Regra global não pode ter beneficiário específico.");
     }
@@ -57,6 +60,24 @@ export const saveTravelCommissionRule = createServerFn({ method: "POST" })
     }
 
     const supabase = getServerClient();
+    if (data.id) {
+      const { data: existingRule, error: existingErr } = await supabase
+        .from("travel_commission_rules")
+        .select("id, store_id, scope")
+        .eq("id", data.id)
+        .maybeSingle();
+      if (existingErr || !existingRule) {
+        throw new Error("Regra de comissão não encontrada.");
+      }
+      if (data.scope === "global" || existingRule.scope === "global") {
+        if (!identity.isPlatformAdmin && identity.role !== "platform_admin" && identity.role !== "master") {
+          throw new Error("Apenas administradores da plataforma podem alterar regras globais.");
+        }
+      } else if (existingRule.store_id !== identity.store_id) {
+        throw new Error("Forbidden: regra de comissão pertence a outra agência.");
+      }
+    }
+
     const payload = {
       store_id: data.scope === "global" ? null : identity.store_id,
       scope: data.scope,
@@ -75,14 +96,22 @@ export const saveTravelCommissionRule = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     };
 
-    const query = data.id
-      ? supabase.from("travel_commission_rules").update(payload).eq("id", data.id)
-      : supabase.from("travel_commission_rules").insert(payload);
+    let query;
+    if (data.id) {
+      let updateQuery = supabase.from("travel_commission_rules").update(payload).eq("id", data.id);
+      if (data.scope !== "global") {
+        if (!identity.store_id) throw new Error("Loja ativa obrigatória.");
+        updateQuery = updateQuery.eq("store_id", identity.store_id);
+      }
+      query = updateQuery;
+    } else {
+      query = supabase.from("travel_commission_rules").insert(payload);
+    }
     const { data: saved, error } = await query.select().single();
     if (error) throw new Error(`Erro ao salvar regra de comissão: ${error.message}`);
 
     await supabase.from("travel_commission_audit").insert({
-      store_id: identity.store_id,
+      store_id: identity.store_id || saved?.store_id || null,
       actor_profile_id: identity.id,
       action: data.id ? "rule_updated" : "rule_created",
       after_snapshot: saved,
@@ -101,6 +130,15 @@ export const calculateTravelSaleCommissions = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await requireManager();
     const supabase = getServerClient();
+    const { data: saleRow, error: saleErr } = await supabase
+      .from("travel_sales")
+      .select("id, store_id")
+      .eq("id", data.saleId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (saleErr || !saleRow) {
+      throw new Error("Venda não encontrada ou pertence a outra agência.");
+    }
     const { data: result, error } = await supabase.rpc("calculate_travel_sale_commissions", {
       p_sale_id: data.saleId,
       p_beneficiary_profile_id: data.beneficiaryProfileId || null,
@@ -133,6 +171,15 @@ export const settleTravelCommission = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await requireFinance();
     const supabase = getServerClient();
+    const { data: allocRow, error: allocErr } = await supabase
+      .from("travel_commission_allocations")
+      .select("id, store_id")
+      .eq("id", data.allocationId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (allocErr || !allocRow) {
+      throw new Error("Alocação de comissão não encontrada ou pertence a outra agência.");
+    }
     const { data: result, error } = await supabase.rpc("settle_travel_commission", {
       p_allocation_id: data.allocationId,
       p_idempotency_key: `commission-payout:${identity.store_id}:${data.allocationId}`,

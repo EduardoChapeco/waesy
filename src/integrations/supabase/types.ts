@@ -8134,6 +8134,8 @@ export type Database = {
           page_count: number
           sealed_at: string | null
           signature_fields: Json
+          source_file_mime: string | null
+          source_file_name: string | null
           source_file_url: string | null
           title: string
           variables: Json
@@ -8151,6 +8153,8 @@ export type Database = {
           page_count?: number
           sealed_at?: string | null
           signature_fields?: Json
+          source_file_mime?: string | null
+          source_file_name?: string | null
           source_file_url?: string | null
           title: string
           variables?: Json
@@ -8168,6 +8172,8 @@ export type Database = {
           page_count?: number
           sealed_at?: string | null
           signature_fields?: Json
+          source_file_mime?: string | null
+          source_file_name?: string | null
           source_file_url?: string | null
           title?: string
           variables?: Json
@@ -8185,6 +8191,7 @@ export type Database = {
       }
       contracts: {
         Row: {
+          cancelled_at: string | null
           category: string
           created_at: string
           creator_id: string
@@ -8211,8 +8218,10 @@ export type Database = {
           title: string
           updated_at: string
           verification_code: string
+          void_reason: string | null
         }
         Insert: {
+          cancelled_at?: string | null
           category?: string
           created_at?: string
           creator_id: string
@@ -8239,8 +8248,10 @@ export type Database = {
           title: string
           updated_at?: string
           verification_code?: string
+          void_reason?: string | null
         }
         Update: {
+          cancelled_at?: string | null
           category?: string
           created_at?: string
           creator_id?: string
@@ -8267,6 +8278,7 @@ export type Database = {
           title?: string
           updated_at?: string
           verification_code?: string
+          void_reason?: string | null
         }
         Relationships: [
           {
@@ -19722,7 +19734,9 @@ export type Database = {
           pax_list: Json
           pcd: boolean
           phone: string | null
+          pipeline_stage: string | null
           reduced_mobility: boolean
+          sort_order: number
           source: string | null
           staleness_status: string
           status: string
@@ -19778,7 +19792,9 @@ export type Database = {
           pax_list?: Json
           pcd?: boolean
           phone?: string | null
+          pipeline_stage?: string | null
           reduced_mobility?: boolean
+          sort_order?: number
           source?: string | null
           staleness_status?: string
           status?: string
@@ -19834,7 +19850,9 @@ export type Database = {
           pax_list?: Json
           pcd?: boolean
           phone?: string | null
+          pipeline_stage?: string | null
           reduced_mobility?: boolean
+          sort_order?: number
           source?: string | null
           staleness_status?: string
           status?: string
@@ -26693,6 +26711,7 @@ export type Database = {
           profile_type: string | null
           resume_data: Json | null
           role: string | null
+          saved_initials_url: string | null
           saved_signature_url: string | null
           social_links: Json | null
           state: string | null
@@ -26740,6 +26759,7 @@ export type Database = {
           profile_type?: string | null
           resume_data?: Json | null
           role?: string | null
+          saved_initials_url?: string | null
           saved_signature_url?: string | null
           social_links?: Json | null
           state?: string | null
@@ -26787,6 +26807,7 @@ export type Database = {
           profile_type?: string | null
           resume_data?: Json | null
           role?: string | null
+          saved_initials_url?: string | null
           saved_signature_url?: string | null
           social_links?: Json | null
           state?: string | null
@@ -30341,6 +30362,8 @@ export type Database = {
           gov_br_level: string | null
           gov_br_verified: boolean
           id: string
+          last_reminder_at: string | null
+          reminder_count: number
           require_cpf_confirmation: boolean
           require_facial_biometrics: boolean
           signed_at: string | null
@@ -30368,6 +30391,8 @@ export type Database = {
           gov_br_level?: string | null
           gov_br_verified?: boolean
           id?: string
+          last_reminder_at?: string | null
+          reminder_count?: number
           require_cpf_confirmation?: boolean
           require_facial_biometrics?: boolean
           signed_at?: string | null
@@ -30395,6 +30420,8 @@ export type Database = {
           gov_br_level?: string | null
           gov_br_verified?: boolean
           id?: string
+          last_reminder_at?: string | null
+          reminder_count?: number
           require_cpf_confirmation?: boolean
           require_facial_biometrics?: boolean
           signed_at?: string | null
@@ -32349,35 +32376,53 @@ export type Database = {
       }
       store_page_sections: {
         Row: {
+          city_filter: string | null
           config: Json
           created_at: string
           id: string
           is_active: boolean
+          items_limit: number
+          layout_mode: string
           section_order: number
           section_type: string
+          source_id: string | null
+          source_type: string
           store_id: string
+          tab_id: string
           title: string | null
           updated_at: string
         }
         Insert: {
+          city_filter?: string | null
           config?: Json
           created_at?: string
           id?: string
           is_active?: boolean
+          items_limit?: number
+          layout_mode?: string
           section_order?: number
           section_type: string
+          source_id?: string | null
+          source_type?: string
           store_id: string
+          tab_id?: string
           title?: string | null
           updated_at?: string
         }
         Update: {
+          city_filter?: string | null
           config?: Json
           created_at?: string
           id?: string
           is_active?: boolean
+          items_limit?: number
+          layout_mode?: string
           section_order?: number
           section_type?: string
+          source_id?: string | null
+          source_type?: string
           store_id?: string
+          tab_id?: string
           title?: string | null
           updated_at?: string
         }
@@ -32411,11 +32456,15 @@ export type Database = {
           ga4_measurement_id: string | null
           google_ads_conversion_label: string | null
           google_ads_id: string | null
+          google_site_verification: string | null
+          gtm_id: string | null
           id: string
           meta_capi_token: string | null
+          meta_domain_verification: string | null
           meta_pixel_id: string | null
           meta_test_event_code: string | null
           store_id: string
+          tiktok_pixel_id: string | null
           track_catalog_views: boolean | null
           track_concursos: boolean | null
           track_page_views: boolean | null
@@ -32429,11 +32478,15 @@ export type Database = {
           ga4_measurement_id?: string | null
           google_ads_conversion_label?: string | null
           google_ads_id?: string | null
+          google_site_verification?: string | null
+          gtm_id?: string | null
           id?: string
           meta_capi_token?: string | null
+          meta_domain_verification?: string | null
           meta_pixel_id?: string | null
           meta_test_event_code?: string | null
           store_id: string
+          tiktok_pixel_id?: string | null
           track_catalog_views?: boolean | null
           track_concursos?: boolean | null
           track_page_views?: boolean | null
@@ -32447,11 +32500,15 @@ export type Database = {
           ga4_measurement_id?: string | null
           google_ads_conversion_label?: string | null
           google_ads_id?: string | null
+          google_site_verification?: string | null
+          gtm_id?: string | null
           id?: string
           meta_capi_token?: string | null
+          meta_domain_verification?: string | null
           meta_pixel_id?: string | null
           meta_test_event_code?: string | null
           store_id?: string
+          tiktok_pixel_id?: string | null
           track_catalog_views?: boolean | null
           track_concursos?: boolean | null
           track_page_views?: boolean | null
@@ -32564,14 +32621,22 @@ export type Database = {
         Row: {
           app_name: string
           background_color: string
+          cache_version: number
+          cover_url: string | null
           created_at: string
           custom_domain: string | null
           description: string | null
           display_mode: string
+          entry_animation: string
           icon_192_url: string | null
           icon_512_url: string | null
           id: string
+          is_app_enabled: boolean
           is_published: boolean
+          logo_square_url: string | null
+          maskable_icon_512_url: string | null
+          navigation_tabs: Json
+          niche_features: Json
           orientation: string
           published_at: string | null
           settings: Json
@@ -32579,20 +32644,29 @@ export type Database = {
           splash_image_url: string | null
           start_url: string
           store_id: string
+          template_id: string
           theme_color: string
           updated_at: string
         }
         Insert: {
           app_name: string
           background_color?: string
+          cache_version?: number
+          cover_url?: string | null
           created_at?: string
           custom_domain?: string | null
           description?: string | null
           display_mode?: string
+          entry_animation?: string
           icon_192_url?: string | null
           icon_512_url?: string | null
           id?: string
+          is_app_enabled?: boolean
           is_published?: boolean
+          logo_square_url?: string | null
+          maskable_icon_512_url?: string | null
+          navigation_tabs?: Json
+          niche_features?: Json
           orientation?: string
           published_at?: string | null
           settings?: Json
@@ -32600,20 +32674,29 @@ export type Database = {
           splash_image_url?: string | null
           start_url?: string
           store_id: string
+          template_id?: string
           theme_color?: string
           updated_at?: string
         }
         Update: {
           app_name?: string
           background_color?: string
+          cache_version?: number
+          cover_url?: string | null
           created_at?: string
           custom_domain?: string | null
           description?: string | null
           display_mode?: string
+          entry_animation?: string
           icon_192_url?: string | null
           icon_512_url?: string | null
           id?: string
+          is_app_enabled?: boolean
           is_published?: boolean
+          logo_square_url?: string | null
+          maskable_icon_512_url?: string | null
+          navigation_tabs?: Json
+          niche_features?: Json
           orientation?: string
           published_at?: string | null
           settings?: Json
@@ -32621,6 +32704,7 @@ export type Database = {
           splash_image_url?: string | null
           start_url?: string
           store_id?: string
+          template_id?: string
           theme_color?: string
           updated_at?: string
         }

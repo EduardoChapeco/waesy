@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FastRegisterCompanySchema, UpdateCompanyLeadStatusSchema, ToggleCompanyClassifiedStatusSchema, RegisterWorkspaceProWaitlistSchema, RegisterClassifiedLeadSchema } from "./company-mvp.functions";
+import { FastRegisterCompanySchema, UpdateCompanyLeadStatusSchema, ToggleCompanyClassifiedStatusSchema, RegisterWorkspaceProWaitlistSchema, RegisterClassifiedLeadSchema, buildCnpjLookupCandidates, resolveOnboardingPlanProvisioning } from "./company-mvp.functions";
 import { UpdatePortalCompletoContentSchema, MigrateCompanyToFullWorkspaceSchema } from "./portal-completo.functions";
 import { classifiedCategorySchema, CLASSIFIED_CATEGORY_LABELS } from "@/types/community";
 
@@ -100,5 +100,33 @@ describe("Company MVP & Classifieds Niches Contracts", () => {
       classifiedId: "not-a-uuid",
     });
     expect(invalid.success).toBe(false);
+  });
+
+  it("normalizes CNPJ lookup candidates for formatted, raw, and empty values", () => {
+    expect(buildCnpjLookupCandidates(null)).toEqual({ digits: "", candidates: [] });
+    expect(buildCnpjLookupCandidates("")).toEqual({ digits: "", candidates: [] });
+    expect(buildCnpjLookupCandidates("12.345.678/0001-90")).toEqual({
+      digits: "12345678000190",
+      candidates: ["12345678000190", "12.345.678/0001-90"],
+    });
+    expect(buildCnpjLookupCandidates("12345678000190")).toEqual({
+      digits: "12345678000190",
+      candidates: ["12345678000190", "12.345.678/0001-90"],
+    });
+    expect(buildCnpjLookupCandidates("12345")).toEqual({
+      digits: "12345",
+      candidates: ["12345"],
+    });
+  });
+
+  it("aplica regra econômica R$ 0,00 para anfitrião de Condomínio / Salão-Parceiro", () => {
+    const decision = resolveOnboardingPlanProvisioning({
+      selectedPlan: "professional",
+      billingCycle: "monthly",
+      operationalModel: "condo_salon_partner",
+    });
+    expect(decision.chargeAmountCents).toBe(0);
+    expect(decision.requiresCheckout).toBe(false);
+    expect(decision.maxStaffUsers).toBeGreaterThanOrEqual(100);
   });
 });

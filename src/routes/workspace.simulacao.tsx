@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import {
@@ -24,7 +24,13 @@ import {
   getSimLabStatus,
   MUNICIPALITY_DEMOGRAPHIC_PRESETS,
 } from "@/services/simlab.functions";
+import { UNIFIED_NICHE_SPECS } from "@/lib/niches/niche-ssot";
 import { getStoreSettings } from "@/services/store.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import type {
   SyntheticArchetype,
   SimLabPersonaResponse,
@@ -48,6 +54,15 @@ export const Route = createFileRoute("/workspace/simulacao")({
   }),
   loader: async () => {
     try {
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/simulacao",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { personas: null, status: null, store: null, verticalAccessDenied: verticalAccess };
+      }
       const store = await getStoreSettings().catch(() => null);
       const [personas, status] = await Promise.all([
         fetchSyntheticArchetypes({ storeId: store?.id }).catch(() => []),
@@ -61,10 +76,11 @@ export const Route = createFileRoute("/workspace/simulacao")({
         personas: personas as SyntheticArchetype[],
         status,
         store,
+        verticalAccessDenied: null,
       };
     } catch (err) {
       console.error("[loader:workspace.simulacao] Unhandled loader error:", err);
-      return { personas: null, status: null, store: null };
+      return { personas: null, status: null, store: null, verticalAccessDenied: null };
     }
   },
   component: SimulacaoPage,
@@ -72,23 +88,54 @@ export const Route = createFileRoute("/workspace/simulacao")({
 
 const NICHES = [
   { id: "all", label: "Todos" },
-  { id: "eventos", label: "Eventos e Festas" },
-  { id: "gastronomia", label: "Gastronomia" },
-  { id: "moda", label: "Moda e Varejo" },
-  { id: "turismo", label: "Turismo e Viagens" },
-  { id: "servicos", label: "Serviços Locais" },
-  { id: "classificados", label: "Classificados P2P" },
+  ...Object.values(UNIFIED_NICHE_SPECS).map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+  })),
 ] as const;
 
 const MUNICIPALITY_OPTIONS = Object.keys(MUNICIPALITY_DEMOGRAPHIC_PRESETS);
 
 function SimulacaoPage() {
-  const navigate = useNavigate();
-  const { personas: rawPersonas, store } = Route.useLoaderData() as {
+  const loaderData = Route.useLoaderData() as {
     personas: SyntheticArchetype[] | null;
     status: { isEnabled: boolean; isAdmin: boolean; role: string } | null;
     store: any;
+    verticalAccessDenied?: VerticalAccessCheckResult | null;
   };
+  if (loaderData.verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {loaderData.verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {loaderData.verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return <SimulacaoAuthorizedView rawPersonas={loaderData.personas} store={loaderData.store} />;
+}
+
+function SimulacaoAuthorizedView({
+  rawPersonas,
+  store,
+}: {
+  rawPersonas: SyntheticArchetype[] | null;
+  store: any;
+}) {
+  const navigate = useNavigate();
   const personas = rawPersonas || [];
   const storeId = store?.id || "";
 
@@ -245,9 +292,6 @@ function SimulacaoPage() {
           onClick: () => void navigate({ to: "/workspace/simlab/focus-group" }),
         }}
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={
-          synthesis ? `${synthesis.overall_approval_rate ?? 0}% Aprovação` : undefined
-        }
       />
 
       <div className="w-full space-y-6">

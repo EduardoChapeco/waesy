@@ -45,7 +45,10 @@ export interface HotelScoresAggregateDTO {
 export const submitAndClassifyHotelReview = createServerFn({ method: "POST" })
   .validator(SubmitHotelReviewSchema)
   .handler(async ({ data }): Promise<{ success: boolean; reviewId: string; aggregate: HotelScoresAggregateDTO }> => {
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para enviar avaliação de hospedagem.");
+    }
     const supabase = getServerClient();
 
     // 1. Verificar se o hotel existe
@@ -111,22 +114,33 @@ Retorne ESTRITAMENTE um JSON:
       }
     }
 
-    // Fallback defensivo com base nas notas disponíveis
-    finalHotelRating = finalHotelRating ?? 5.0;
-    finalDestRating = finalDestRating ?? 5.0;
-    finalAgencyRating = finalAgencyRating ?? 5.0;
+    const hasExplicitRatings =
+      finalHotelRating !== undefined ||
+      finalDestRating !== undefined ||
+      finalAgencyRating !== undefined;
 
-    // 2. Inserir a review classificada
+    if (!hasExplicitRatings) {
+      throw new Error(
+        "Não foi possível classificar a avaliação automaticamente no momento. Informe as notas manualmente para publicar.",
+      );
+    }
+
+    // 2. Inserir a review sem inventar nota 5.0 artificial quando alguma dimensão não foi avaliada (B.33)
     const { data: inserted, error: insertErr } = await supabase
       .from("hotel_reviews")
       .insert({
         global_hotel_id: data.globalHotelId,
         author_profile_id: identity?.id || null,
-        hotel_rating: finalHotelRating,
-        destination_rating: finalDestRating,
-        agency_service_rating: finalAgencyRating,
+        hotel_rating: finalHotelRating ?? null,
+        destination_rating: finalDestRating ?? null,
+        agency_service_rating: finalAgencyRating ?? null,
         comment: data.comment,
-        classifier_status: "classified",
+        classifier_status:
+          finalHotelRating !== undefined &&
+          finalDestRating !== undefined &&
+          finalAgencyRating !== undefined
+            ? "classified"
+            : "pending_review",
       })
       .select("id")
       .single();

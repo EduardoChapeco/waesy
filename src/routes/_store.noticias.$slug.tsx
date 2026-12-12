@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
 import { Clock, Calendar, Share2, Quote, Newspaper, ChevronRight, Ticket, MapPin, Users, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { decodeHtmlEntities } from "@/lib/utils";
 import { getArticleDetail, type NewsArticleDTO, type SponsorDTO } from "@/services/news.functions";
 import { NewsSponsorBanner } from "@/components/news/news-sponsor-banner";
 import { NewsCommentsSection } from "@/components/news/news-comments-section";
+import { NewsPaywallCard } from "@/components/news/news-paywall-card";
 import { NativeMobileHeader } from "@/components/navigation/native-mobile-header";
 import { recordAdTelemetry } from "@/services/telemetry.functions";
 import { toast } from "sonner";
@@ -141,7 +142,15 @@ function isForbiddenHeader(text?: string | null): boolean {
 }
 
 function NoticiaDetailPage() {
-  const { article, sponsors = [], related = [], linkedEvent } = ((Route.useLoaderData?.() as any) || {});
+  const router = useRouter();
+  const {
+    article,
+    sponsors = [],
+    related = [],
+    linkedEvent,
+    paywall_locked = false,
+    subscription_plans = [],
+  } = ((Route.useLoaderData?.() as any) || {});
   const [scrollProgress, setScrollProgress] = useState(0);
   const scrollTrackedRefs = useRef<Set<number>>(new Set());
 
@@ -477,6 +486,17 @@ function NoticiaDetailPage() {
             </p>
           )}
         </div>
+
+        {(paywall_locked || article.paywall_locked) && (
+          <NewsPaywallCard
+            storeId={article.store_id}
+            storeName={article.store_name}
+            plans={subscription_plans}
+            onSubscribed={() => {
+              void router.invalidate();
+            }}
+          />
+        )}
 
         {/* ── Fonte Original Verificada ── */}
         {(article as any).source_url && (

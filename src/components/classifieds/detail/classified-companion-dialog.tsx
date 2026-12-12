@@ -310,7 +310,7 @@ export function ClassifiedCompanionDialog({
 }: ClassifiedCompanionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-screen overflow-y-auto p-4 sm:p-6 rounded-lg bg-background border border-border shadow-xs">
+      <DialogContent className="max-w-4xl max-h-dvh overflow-y-auto p-4 sm:p-6 rounded-lg bg-background border border-border shadow-xs">
         <DialogHeader className="sr-only">
           <DialogTitle>Guia Digital 9:16 do Anúncio</DialogTitle>
           <DialogDescription>Cartão e guia digital interativo do anúncio</DialogDescription>

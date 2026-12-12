@@ -1,23 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { FLEET_VEHICLE_PRESETS, FleetVehiclePreset } from '@/components/tourism/groups/bus-fleet-selector-modal';
+import { buildBusSeatsFromLayout } from '@/components/tourism/groups/bus-fleet-selector-modal';
 import type { BusSeatDTO } from '@/services/group-tours.functions';
 
 describe('[ONDA 1 AUDIT] Turismo: Hotéis 1-Clique, Lâminas WhatsApp & Frota 2D', () => {
- it('should have rich fleet presets covering double-decker and leito total', () => {
- expect(FLEET_VEHICLE_PRESETS.length).toBeGreaterThanOrEqual(3);
-
- const dd = FLEET_VEHICLE_PRESETS.find((v) => v.isDoubleDecker);
- expect(dd).toBeDefined();
- expect(dd?.totalCapacity).toBe(56);
- expect(dd?.plate).toBe('WSY-2026');
- expect(dd?.amenities).toContain('Piso Inferior Leito Cama');
-
- const leito = FLEET_VEHICLE_PRESETS.find((v) => v.vehicleType === 'bus_leito_total');
- expect(leito).toBeDefined();
- expect(leito?.totalCapacity).toBe(44);
- });
-
- it('should convert 2D fleet layouts into valid BusSeatDTO arrays preserving existing passengers', () => {
+ it('should build seats from explicit 2D seat_map preserving double-decker floors and passengers', () => {
  const existingSeats: BusSeatDTO[] = [
  {
  seat_number: 1,
@@ -32,52 +18,42 @@ describe('[ONDA 1 AUDIT] Turismo: Hotéis 1-Clique, Lâminas WhatsApp & Frota 2D
  },
  ];
 
- const selected = FLEET_VEHICLE_PRESETS[0]; // DD 56 lugares
- const passengerMap = new Map<number, any>();
- existingSeats.forEach((s) => passengerMap.set(s.seat_number, s));
+ const layout = {
+ total_capacity: 4,
+ seat_map: [
+ { type: 'seat', seat_number: 1, row: 1, column: 'A', floor: 1 },
+ { type: 'aisle', row: 1 },
+ { type: 'seat', seat_number: 2, row: 1, column: 'B', floor: 1 },
+ { type: 'seat', seat_number: 13, row: 1, column: 'A', floor: 2 },
+ { type: 'seat', seat_number: 14, row: 1, column: 'B', floor: 2 },
+ ],
+ };
 
- const newSeats: BusSeatDTO[] = [];
- const cols: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
- let seatNum = 1;
+ const newSeats = buildBusSeatsFromLayout(layout, existingSeats);
+ expect(newSeats).toHaveLength(4);
+ expect(newSeats[0].passenger_name).toBe('Dona Maria Oliveira');
+ expect(newSeats[0].status).toBe('reserved');
+ expect(newSeats[0].floor).toBe(1);
+ expect(newSeats[2].floor).toBe(2);
+ expect(newSeats[2].status).toBe('free');
+ });
 
- // Floor 1 (12 seats)
- for (let r = 1; r <= 3; r++) {
- for (const c of cols) {
- const pass = passengerMap.get(seatNum);
- newSeats.push({
- seat_number: seatNum,
- row: r,
- column: c,
+ it('should fallback to capacity-based 4-column grid when seat_map is empty and preserve passengers', () => {
+ const existingSeats: BusSeatDTO[] = [
+ {
+ seat_number: 1,
+ row: 1,
+ column: 'A',
  floor: 1,
- status: pass?.passenger_name ? 'reserved' : 'free',
- passenger_name: pass?.passenger_name || null,
- passenger_document: pass?.passenger_document || null,
- passenger_phone: pass?.passenger_phone || null,
- boarding_point: pass?.boarding_point || null,
- });
- seatNum++;
- }
- }
+ status: 'reserved',
+ passenger_name: 'Dona Maria Oliveira',
+ passenger_document: '111.222.333-44',
+ passenger_phone: '(49) 99999-0000',
+ boarding_point: 'Praça Central',
+ },
+ ];
 
- // Floor 2
- for (let r = 1; r <= 11; r++) {
- for (const c of cols) {
- if (seatNum > selected.totalCapacity) break;
- const pass = passengerMap.get(seatNum);
- newSeats.push({
- seat_number: seatNum,
- row: r,
- column: c,
- floor: 2,
- status: pass?.passenger_name ? 'reserved' : 'free',
- passenger_name: pass?.passenger_name || null,
- passenger_document: pass?.passenger_document || null,
- passenger_phone: pass?.passenger_phone || null,
- boarding_point: pass?.boarding_point || null,
- });
- seatNum++;
- }
- }
+ const newSeats = buildBusSeatsFromLayout({ total_capacity: 56, seat_map: [] }, existingSeats);
 
  expect(newSeats.length).toBe(56);
  // Passenger in seat 1 must be preserved

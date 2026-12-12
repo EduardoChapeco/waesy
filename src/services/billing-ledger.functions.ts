@@ -49,15 +49,19 @@ export const recordOrderMicroFee = createServerFn({ method: "POST" })
     }
 
     const identity = await getServerIdentity().catch(() => null);
-    const isStoreStaff = identity?.id
-      ? (identity.memberships || []).some((m) => m.store_id === data.storeId)
-      : false;
-    const isGlobalAdmin = identity?.role === "platform_admin" || identity?.role === "master";
-    const isOrderCustomer = Boolean(identity?.id && order.customer_id === identity.id);
+    if (!identity?.id) {
+      throw new Error("Unauthorized: Autenticação obrigatória para registrar microtaxa.");
+    }
+    const isStoreStaff = (identity.memberships || []).some((m) => m.store_id === data.storeId);
+    const isGlobalAdmin = identity.role === "platform_admin" || identity.role === "master";
+    const isOrderCustomer = order.customer_id === identity.id;
 
-    if (identity?.id && !isStoreStaff && !isGlobalAdmin && !isOrderCustomer) {
+    if (!isStoreStaff && !isGlobalAdmin && !isOrderCustomer) {
       throw new Error("Não autorizado a registrar microtaxa para este pedido.");
     }
+
+    // Valor autoritativo no servidor (B.23: taxa fixa estrita R$ 0,99)
+    const authoritativeAmountCents = 99;
 
     // Idempotência estrita: se a microtaxa para este pedido já foi registrada, retorna sem duplicar
     const { data: existingFee } = await supabase
@@ -129,7 +133,7 @@ export const recordOrderMicroFee = createServerFn({ method: "POST" })
         store_id: data.storeId,
         origin_event_id: data.orderId,
         description: desc,
-        amount_cents: data.amountCents,
+        amount_cents: authoritativeAmountCents,
         fee_type: "ORDER_MICROFEE_RANDOM",
         created_at: now.toISOString(),
       })
@@ -237,7 +241,7 @@ export const getStoreBillingStatement = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<BillingStatementDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const targetStoreId = data?.storeId || identity.storeId;
+    const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("Loja não identificada para consultar extrato do razão.");
     }
@@ -638,6 +642,8 @@ export const ExecuteDelinquencyAutoDebitSchema = z.object({
 export const executeDelinquencyAutoDebit = createServerFn({ method: "POST" })
   .validator(ExecuteDelinquencyAutoDebitSchema)
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, undefined, data.storeId);
     const supabase = getServerClient();
     const now = new Date();
 

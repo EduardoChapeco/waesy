@@ -132,7 +132,7 @@ function CommunityPage() {
             type="button"
             variant="outline"
             asChild
-            className="h-11 min-h-11 rounded-full px-5 text-xs font-bold"
+            className="h-11 min-h-11 rounded-lg px-5 text-xs font-bold"
           >
             <Link to="/mural" className="focus-visible:ring-2 focus-visible:ring-primary">
               <ArrowLeft className="size-4 mr-2" />
@@ -142,7 +142,7 @@ function CommunityPage() {
           <Button
             type="button"
             onClick={() => setIsCreateOpen(true)}
-            className="h-11 min-h-11 rounded-full px-5 text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+            className="h-11 min-h-11 rounded-lg px-5 text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Plus className="size-4 mr-2" />
             <span>Criar Esta Comunidade</span>

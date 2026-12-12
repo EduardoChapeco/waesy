@@ -10,21 +10,20 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { toast } from "sonner";
-import { listAgencyGroupTours, deleteGroupTour, type GroupTourDTO } from "@/services/group-tours.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { listAgencyGroupTours, duplicateGroupTour, deleteGroupTour, type GroupTourDTO } from "@/services/group-tours.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { NewGroupTourWizard } from "@/components/tourism/group-tours/NewGroupTourWizard";
-import { NewGroupTourSheet } from "@/components/tourism/groups/new-group-tour-sheet";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/")({
   head: () => ({
     meta: [{ title: "Excursões | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const store = await getStoreSettings().catch(() => null);
+    const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
     const storeId = store?.id || "";
     const [tours, layouts] = await Promise.all([
       listAgencyGroupTours().catch(() => []),
@@ -58,6 +57,15 @@ export default function WorkspaceGroupToursIndexPage() {
         },
       }),
     initialData: initialTours,
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: (id: string) => duplicateGroupTour({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Excursão duplicada com sucesso!");
+      queryClient.invalidateQueries({ queryKey: ["agency-group-tours"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao duplicar excursão."),
   });
 
   const deleteMutation = useMutation({
@@ -114,8 +122,8 @@ export default function WorkspaceGroupToursIndexPage() {
   }, [toursList, selectedStatus, search]);
 
   const defaultDepartureCity = store?.city
-    ? `${store.city}, ${store.state || "SC"}`
-    : "São Miguel do Oeste, SC";
+    ? (store.state ? `${store.city}, ${store.state}` : store.city)
+    : "";
 
   const metricsItems: MetricCardItem[] = [
     {
@@ -144,8 +152,21 @@ export default function WorkspaceGroupToursIndexPage() {
     { id: "all", label: "Todas as Excursões", icon: Bus, count: metrics.totalTours },
     { id: "open", label: "Inscrições Abertas", icon: CheckCircle2 },
     { id: "confirmed", label: "Confirmadas", icon: Clock },
+    { id: "draft", label: "Rascunhos", icon: Clock },
     { id: "closed", label: "Encerradas", icon: Building },
   ];
+
+  const getGroupStatusLabel = (status: string) => {
+    switch (status) {
+      case "open": return "Aberto";
+      case "confirmed": return "Confirmado";
+      case "draft": return "Rascunho";
+      case "closed": return "Encerrado";
+      case "completed": return "Concluído";
+      case "cancelled": return "Cancelado";
+      default: return status;
+    }
+  };
 
   return (
     <NicheOperationalGuard
@@ -165,14 +186,13 @@ export default function WorkspaceGroupToursIndexPage() {
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
           dashboardLabel="Métricas da Frota"
-          metricsBadge={`${metrics.averageOccupancyPct}% ocupação`}
           primaryAction={{
             label: "Nova Excursão (Studio)",
             icon: Plus,
             onClick: () => setIsNewSheetOpen(true),
           }}
           secondaryAction={{
-            label: "Gerenciar Frota (2D)",
+            label: "Frota & Layouts",
             icon: Bus,
             onClick: () => navigate({ to: "/workspace/turismo/frota" as any }),
           }}
@@ -210,7 +230,7 @@ export default function WorkspaceGroupToursIndexPage() {
           <div className="waesy-card-grid gap-4">
             {filteredTours.map((t: GroupTourDTO) => {
               const occupiedSeats = (t.seats || []).filter((s) => s.status === "reserved").length;
-              const occupancyPct = Math.round((occupiedSeats / t.total_seats) * 100);
+              const occupancyPct = t.total_seats > 0 ? Math.round((occupiedSeats / t.total_seats) * 100) : 0;
 
               return (
                 <Card
@@ -226,16 +246,16 @@ export default function WorkspaceGroupToursIndexPage() {
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute top-3 left-3">
-                        <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold shadow-xs">
+                        <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold">
                           {t.destination}
                         </Badge>
                       </div>
                       <div className="absolute top-3 right-3">
                         <Badge
                           variant="secondary"
-                          className="text-xs font-semibold uppercase shadow-xs"
+                          className="text-xs font-semibold uppercase"
                         >
-                          {t.status === "open" ? "Aberto" : t.status === "confirmed" ? "Confirmado" : t.status}
+                          {getGroupStatusLabel(t.status)}
                         </Badge>
                       </div>
                     </div>
@@ -245,7 +265,7 @@ export default function WorkspaceGroupToursIndexPage() {
                         {t.destination}
                       </span>
                       <Badge variant="outline" className="text-xs font-mono uppercase font-bold">
-                        {t.status === "open" ? "Aberto" : t.status === "confirmed" ? "Confirmado" : t.status}
+                        {getGroupStatusLabel(t.status)}
                       </Badge>
                     </div>
                   )}
@@ -325,6 +345,9 @@ export default function WorkspaceGroupToursIndexPage() {
                       <CrudActionsMenu
                         entityName="Excursão"
                         editUrl={`/workspace/turismo/grupos/${t.id}`}
+                        onDuplicate={async () => {
+                          await duplicateMutation.mutateAsync(t.id);
+                        }}
                         onDelete={async () => {
                           await deleteMutation.mutateAsync(t.id);
                         }}

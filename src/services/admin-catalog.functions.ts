@@ -13,6 +13,7 @@ import { requireAdmin, getServerIdentity } from "@/lib/server-access";
 import { assertStoreAccess, MANAGER_ROLES } from "@/lib/identity-core";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
 import { purgeEdgeCacheTags, CACHE_TAGS } from "@/lib/cache/edge-cache";
+import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
 
 // ---------------------------------------------------------------------------
 // Product Types (Formulário Adaptativo)
@@ -198,7 +199,7 @@ export async function _listAdminProducts(options?: { limit?: number; cursor?: st
  .from("products")
  .select(
  `
- id, title, slug, status, price_cents, compare_at_cents, brand,
+ id, title, slug, status, price_cents, compare_at_cents, brand, is_physical, is_published_to_marketplace,
  product_types (id, name),
  product_media (url, alt, sort_order),
  product_variants (id, sku, price_override_cents, stock_on_hand, allow_backorder, backorder_lead_time_days, requires_payment_for_backorder, attributes)
@@ -209,7 +210,17 @@ export async function _listAdminProducts(options?: { limit?: number; cursor?: st
  .limit(Math.min(Math.max(options?.limit || 100, 1), 200));
 
  if (error) throw error;
- return data;
+ return (data || []).map((row: any) => {
+   const variantsList = Array.isArray(row.product_variants) ? row.product_variants : [];
+   const aggregatedStock = variantsList.reduce(
+     (acc: number, v: any) => acc + Number(v?.stock_on_hand ?? 0),
+     0
+   );
+   return {
+     ...row,
+     stock: aggregatedStock,
+   };
+ });
 }
 
 export const listAdminProducts = createServerFn({ method: "GET" })
@@ -222,7 +233,7 @@ export const listAdminProducts = createServerFn({ method: "GET" })
  } catch (e) {
  if (e instanceof SupabaseUnconfiguredError) throw e;
  console.error("[admin-catalog] listAdminProducts error:", e);
- return [];
+ throw new Error("Erro ao listar produtos do catálogo.");
  }
 });
 
@@ -273,7 +284,30 @@ export async function _createProduct(input: {
  const effectiveStoreId = identity.store_id;
  if (!effectiveStoreId) throw new Error("Nenhuma loja ativa selecionada.");
 
-  // Calcula menor preço de entrada entre variantes se houver matriz (DEC-433)
+ // Verificação Zero-Trust de cota e assinatura ativa do plano / vertical
+ const [{ data: storeData }, { count: currentCatalogCount }] = await Promise.all([
+ db
+ .from("stores")
+ .select("id, name, slug, organization_id, is_platform_root, plan_tier, subscription_status, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+ .eq("id", effectiveStoreId)
+ .maybeSingle(),
+ db
+ .from("products")
+ .select("id", { count: "exact", head: true })
+ .eq("store_id", effectiveStoreId),
+ ]);
+
+ if (storeData) {
+ assertStoreEntitlement(storeData, {
+ resourceQuota: {
+ resource: "catalog_items",
+ currentCount: currentCatalogCount || 0,
+ increment: 1,
+ },
+ });
+ }
+
+   // Calcula menor preço de entrada entre variantes se houver matriz (DEC-433)
   let effectiveBasePriceCents = input.price_cents;
   if (input.variants && input.variants.length > 0) {
     let minVariantPrice = Infinity;
@@ -308,19 +342,7 @@ export async function _createProduct(input: {
  }
 
  // 2. Fallback resiliente direto nas tabelas relacionais
- let organizationId = "00000000-0000-0000-0000-000000000001";
- try {
- const { data: storeData } = await db
- .from("stores")
- .select("id, organization_id")
- .eq("id", effectiveStoreId)
- .single();
- if (storeData?.organization_id) {
- organizationId = storeData.organization_id;
- }
- } catch {
- // Utiliza organizationId padrão
- }
+ let organizationId = storeData?.organization_id || "00000000-0000-0000-0000-000000000001";
 
  const { data: insertedProduct, error: insertError } = await db
  .from("products")
@@ -334,10 +356,15 @@ export async function _createProduct(input: {
  short_description: input.short_description || null,
  status: input.status || "draft",
  brand: input.brand || null,
+ manufacturer: input.manufacturer || null,
+ ean: input.ean || null,
+ meta_title: input.meta_title || null,
+ meta_description: input.meta_description || null,
  price_cents: effectiveBasePriceCents,
  compare_at_cents: input.compare_at_cents || null,
  cost_cents: input.cost_cents || null,
  attributes: input.attributes || {},
+ niche_metadata: (input as any).niche_metadata || (input.attributes as any)?.niche_metadata || {},
  options: input.options || null,
  is_physical: input.is_physical ?? true,
  weight_kg: input.weight_kg || null,
@@ -365,8 +392,7 @@ export async function _createProduct(input: {
  const mediaRows = input.media_urls.map((url, idx) => ({
  product_id: productId,
  url,
- position: idx,
- is_cover: idx === 0,
+ sort_order: idx,
  }));
  await db.from("product_media").insert(mediaRows);
  } catch {
@@ -401,10 +427,10 @@ export async function _createProduct(input: {
 	}
 	}
 
-	// Sincroniza Ficha Técnica (bom_items) na tabela relacional product_recipes
-	const bomItemsCreate = Array.isArray((input.attributes as any)?.bom_items)
-		? ((input.attributes as any).bom_items as any[])
-		: [];
+	// Sincroniza Ficha Técnica (bom_items / bill_of_materials) na tabela relacional product_recipes
+	const rawBomCreate =
+		(input.attributes as any)?.bom_items ?? (input.attributes as any)?.bill_of_materials;
+	const bomItemsCreate = Array.isArray(rawBomCreate) ? (rawBomCreate as any[]) : [];
 	if (bomItemsCreate.length > 0) {
 		try {
 			const recipeRows = bomItemsCreate
@@ -426,10 +452,6 @@ export async function _createProduct(input: {
 		} catch (bomErr) {
 			console.warn("[admin-catalog] Falha defensiva ao sincronizar product_recipes no create:", bomErr);
 		}
-	}
-	if (false) {
-		if (true) {
-	}
 	}
 
 	// Insere variantes ou variante default (Integridade Canônica de Schema: stock_on_hand)
@@ -753,7 +775,7 @@ export async function _listCollections(store_id?: string) {
 
  let query = db
  .from("collections")
- .select("id, name, slug, status, sort_order")
+ .select("id, name, slug, cover_url, status, sort_order")
  .order("sort_order", { ascending: true });
 
  if (store_id) {
@@ -1092,10 +1114,6 @@ export async function _updateProduct(input: {
    } catch (bomErr) {
      console.warn("[admin-catalog] Falha defensiva ao sincronizar product_recipes no update:", bomErr);
    }
- }
- if (false) {
-   if (true) {
- }
  }
 
  // Sincroniza a matriz de variantes se fornecida
@@ -2725,8 +2743,9 @@ export const listStoreBrands = createServerFn({ method: "GET" })
       });
       return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR", { sensitivity: "base" }));
     } catch (e) {
+      if (e instanceof SupabaseUnconfiguredError) throw e;
       console.error("[admin-catalog] listStoreBrands error:", e);
-      return [];
+      throw new Error("Erro ao listar marcas da loja.");
     }
   });
 
@@ -2771,19 +2790,69 @@ export const getStoreChannelIntegrationsStatus = createServerFn({ method: "GET" 
         };
       }
       const db = getServerClient();
-      const { data: storeRow } = await db
-        .from("stores")
-        .select("settings")
-        .eq("id", targetStoreId)
-        .maybeSingle();
+      const [{ data: storeRow }, { data: connectors }, { data: vaultCreds }] = await Promise.all([
+        db.from("stores").select("settings").eq("id", targetStoreId).maybeSingle(),
+        db
+          .from("marketplace_connectors")
+          .select("platform, status")
+          .eq("store_id", targetStoreId)
+          .eq("status", "connected"),
+        db
+          .from("integration_credentials")
+          .select("provider, is_active")
+          .eq("store_id", targetStoreId)
+          .eq("is_active", true),
+      ]);
+
       const integrations = (storeRow?.settings as Record<string, any>)?.integrations || {};
+      const connectedPlatforms = new Set([
+        ...((connectors || []).map((c: any) => String(c.platform).toLowerCase())),
+        ...((vaultCreds || []).map((v: any) => String(v.provider).toLowerCase())),
+      ]);
+
       return {
-        google_merchant: { isConnected: Boolean(integrations?.google_merchant?.enabled || integrations?.google_merchant?.connected) },
-        meta_catalog: { isConnected: Boolean(integrations?.meta_catalog?.enabled || integrations?.meta_pixel_id) },
-        whatsapp_catalog: { isConnected: Boolean(integrations?.whatsapp_catalog?.enabled || integrations?.whatsapp?.connected) },
-        ifood: { isConnected: Boolean(integrations?.ifood?.enabled || integrations?.ifood?.connected) },
-        meta_instagram: { isConnected: Boolean(integrations?.meta_instagram?.enabled || integrations?.meta_catalog?.enabled || integrations?.meta_pixel_id) },
-        mercadolivre: { isConnected: Boolean(integrations?.mercadolivre?.enabled || integrations?.mercadolivre?.connected) },
+        google_merchant: {
+          isConnected: Boolean(
+            integrations?.google_merchant?.enabled ||
+              integrations?.google_merchant?.connected ||
+              connectedPlatforms.has("google_business")
+          ),
+        },
+        meta_catalog: {
+          isConnected: Boolean(
+            integrations?.meta_catalog?.enabled ||
+              integrations?.meta_pixel_id ||
+              integrations?.meta_catalog_id
+          ),
+        },
+        whatsapp_catalog: {
+          isConnected: Boolean(
+            integrations?.whatsapp_catalog?.enabled ||
+              integrations?.whatsapp?.connected ||
+              connectedPlatforms.has("whatsapp")
+          ),
+        },
+        ifood: {
+          isConnected: Boolean(
+            integrations?.ifood?.enabled ||
+              integrations?.ifood?.connected ||
+              connectedPlatforms.has("ifood")
+          ),
+        },
+        meta_instagram: {
+          isConnected: Boolean(
+            integrations?.meta_instagram?.enabled ||
+              integrations?.meta_catalog?.enabled ||
+              integrations?.meta_pixel_id
+          ),
+        },
+        mercadolivre: {
+          isConnected: Boolean(
+            integrations?.mercadolivre?.enabled ||
+              integrations?.mercadolivre?.connected ||
+              connectedPlatforms.has("mercadolivre")
+          ),
+        },
       };
     } catch {
       return {

@@ -52,7 +52,10 @@ export type DomainEventName =
   | "ticket.reply_sent"
   | "ticket.resolved"
   | "ticket.closed"
-  | "classified.promoted_to_workspace";
+  | "classified.promoted_to_workspace"
+  | "service_order.opened"
+  | "deadline.approaching"
+  | "document.conflict_detected";
 
 export interface DomainEventPayload {
   eventName: DomainEventName;

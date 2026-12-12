@@ -61,7 +61,7 @@ function CarRentalDetailPage() {
   const [paymentPreference, setPaymentPreference] = useState<"pay_at_pickup" | "pay_now">("pay_at_pickup");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const dailyRateBrl = car ? Math.round((car.priceCents || 13900) / 100 / 3) : 139;
+  const dailyRateBrl = car && car.priceCents > 0 ? Math.round(car.priceCents / 100 / 3) : 0;
   const totalBrl = dailyRateBrl * days;
 
   const handleBooking = async (e: React.FormEvent) => {
@@ -95,7 +95,7 @@ function CarRentalDetailPage() {
 
   return (
     <div className="w-full min-h-screen bg-background pb-20">
-      <div className="mx-auto max-w-4xl px-4 py-6 space-y-6">
+      <div className="mx-auto max-w-4xl px-0 sm:px-4 py-6 space-y-6">
         {/* Top Breadcrumb & Voltar */}
         <div className="flex items-center gap-3">
           <Button
@@ -103,7 +103,7 @@ function CarRentalDetailPage() {
             variant="outline"
             size="sm"
             onClick={() => navigate({ to: "/turismo" })}
-            className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="size-4" />
             <span>Voltar para Turismo</span>
@@ -112,7 +112,7 @@ function CarRentalDetailPage() {
         </div>
 
         {/* Hero Card do Veículo */}
-        <div className="rounded-2xl border border-border/70 bg-card p-6  space-y-6">
+        <div className="rounded-2xl border border-border bg-card p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1">
@@ -122,11 +122,13 @@ function CarRentalDetailPage() {
                 <span className="text-xs text-muted-foreground font-semibold">Km Livre • Seguro Incluso</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                {car?.title || "Veículo Econômico 1.0 (Com Ar)"}
+                {car?.title || "Veículo sob consulta"}
               </h1>
-              <p className="text-xs text-muted-foreground">
-                {car?.subtitle || "Chevrolet Onix, Hyundai HB20 ou similar"}
-              </p>
+              {car?.subtitle && (
+                <p className="text-xs text-muted-foreground">
+                  {car.subtitle}
+                </p>
+              )}
             </div>
 
             <div className="text-right">

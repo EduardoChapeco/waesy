@@ -304,7 +304,7 @@ export function BoostBottomSheet({
   if (isMobile) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="bottom" className="rounded-t-2xl p-0 max-h-screen bg-card border-t border-border/70 overflow-y-auto no-scrollbar overscroll-contain">
+        <SheetContent side="bottom" className="rounded-t-2xl p-0 max-h-dvh bg-card border-t border-border/70 overflow-y-auto no-scrollbar overscroll-contain">
           {content}
         </SheetContent>
       </Sheet>

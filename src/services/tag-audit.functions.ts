@@ -50,12 +50,29 @@ export const submitPostOrderAudit = createServerFn({ method: "POST" })
  }),
  )
  .handler(async ({ data }) => {
+ const { getServerIdentity } = await import("@/lib/server-access");
+ const identity = await getServerIdentity().catch(() => null);
+ if (!identity?.id) {
+   throw new Error("Unauthorized: Faça login para registrar auditoria pós-compra.");
+ }
  const supabase = getServerClient();
+ if (data.order_id) {
+   const { data: order } = await supabase
+     .from("orders")
+     .select("id, customer_id, store_id")
+     .eq("id", data.order_id)
+     .eq("store_id", data.store_id)
+     .maybeSingle();
+   if (!order || (order.customer_id && order.customer_id !== identity.id)) {
+     throw new Error("Forbidden: Pedido inválido para auditoria deste usuário.");
+   }
+ }
 
  try {
  const { error } = await supabase.from("forensic_audit_events").insert({
  target_entity_type: "store",
  target_entity_id: data.store_id,
+ actor_id: identity.id,
  action: "tag_compliance_audit",
  payload_snapshot: {
  order_id: data.order_id || null,
@@ -92,12 +109,18 @@ export const reportTagFraud = createServerFn({ method: "POST" })
  }),
  )
  .handler(async ({ data }) => {
+ const { getServerIdentity } = await import("@/lib/server-access");
+ const identity = await getServerIdentity().catch(() => null);
+ if (!identity?.id) {
+   throw new Error("Unauthorized: Faça login para reportar fraude.");
+ }
  const supabase = getServerClient();
 
  try {
  const { error } = await supabase.from("moderation_reports").insert({
  entity_type: "product",
  entity_id: data.product_id,
+ reporter_id: identity.id,
  reason: data.report_reason,
  description: data.description,
  status: "pending_review",

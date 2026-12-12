@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
 
 import { listAbandonedCarts, markRecoveryAttempt, scanAbandonedCarts } from "@/services/marketing.functions";
+import { updateAbandonedCartStatus } from "@/services/marketing-engagement.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 
@@ -74,6 +75,16 @@ function AbandonedCartsPage() {
  }
  };
 
+ const handleUpdateCartStatus = async (id: string, status: "recovered" | "lost") => {
+   try {
+     await updateAbandonedCartStatus({ data: { id, status } });
+     toast.success(status === "recovered" ? "Carrinho marcado como recuperado" : "Carrinho arquivado");
+     router.invalidate();
+   } catch (e: unknown) {
+     toast.error(e instanceof Error ? e.message : "Erro ao atualizar status do carrinho.");
+   }
+ };
+
  const getStatusBadge = (status: string) => {
  switch (status) {
  case "abandoned":
@@ -91,7 +102,7 @@ function AbandonedCartsPage() {
  eyebrow="Marketing"
  title="Carrinhos possivelmente abandonados"
  actions={
- <Button onClick={handleScan} disabled={isScanning} size="sm" variant="outline" className="rounded-lg font-semibold text-xs h-9">
+ <Button onClick={handleScan} disabled={isScanning} size="sm" variant="outline" className="rounded-lg font-semibold text-xs h-11 min-h-11 sm:h-9">
  <RefreshCw className={`mr-2 size-3.5 ${isScanning ? "animate-spin motion-reduce:animate-none" : ""}`} />
  Atualizar
  </Button>
@@ -128,9 +139,11 @@ function AbandonedCartsPage() {
  {carts.map((c: any) => {
  // Calcular total a partir do snapshot
  const items = Array.isArray(c.snapshot?.items) ? c.snapshot.items : [];
- const totalCents = items.length > 0
+ const totalCents = typeof c.totalCents === "number" && c.totalCents > 0
+ ? c.totalCents
+ : items.length > 0
  ? items.reduce(
- (acc: number, item: any) => acc + Number(item.price_cents ?? item.price_snapshot_cents ?? 0) * Number(item.quantity ?? item.qty ?? 0),
+ (acc: number, item: any) => acc + Number(item.price_cents ?? item.unit_price_cents ?? item.price_snapshot_cents ?? 0) * Number(item.quantity ?? item.qty ?? 0),
  0,
  )
  : null;
@@ -145,6 +158,12 @@ function AbandonedCartsPage() {
  <div className="mt-1 text-xs text-muted-foreground">
  Última atividade: {c.lastActivityAt ? formatDateTime(c.lastActivityAt) : "não registrada"}
  </div>
+ {(c.utmSource || c.utmCampaign) && (
+ <div className="mt-1 flex flex-wrap items-center gap-1">
+ {c.utmSource && <Badge variant="secondary" className="text-2xs font-mono">{c.utmSource}</Badge>}
+ {c.utmCampaign && <Badge variant="outline" className="text-2xs font-mono">{c.utmCampaign}</Badge>}
+ </div>
+ )}
  </TableCell>
  <TableCell className="font-medium">{c.customerName}</TableCell>
  <TableCell>
@@ -168,6 +187,7 @@ function AbandonedCartsPage() {
  <TableCell className="text-center font-mono">{c.recoveryAttempts}x</TableCell>
  <TableCell className="text-center">{getStatusBadge(c.status)}</TableCell>
  <TableCell className="text-right">
+ <div className="inline-flex items-center justify-end gap-1">
  <Button
  size="sm"
  variant="ghost"
@@ -177,6 +197,25 @@ function AbandonedCartsPage() {
  <Send className="mr-2 size-3.5 text-primary" />
  Recuperar
  </Button>
+ {c.status !== "recovered" && (
+ <Button
+ size="sm"
+ variant="outline"
+ onClick={() => handleUpdateCartStatus(c.id, "recovered")}
+ >
+ Concluir
+ </Button>
+ )}
+ {c.status !== "lost" && c.status !== "recovered" && (
+ <Button
+ size="sm"
+ variant="ghost"
+ onClick={() => handleUpdateCartStatus(c.id, "lost")}
+ >
+ Arquivar
+ </Button>
+ )}
+ </div>
  </TableCell>
  </TableRow>
  );

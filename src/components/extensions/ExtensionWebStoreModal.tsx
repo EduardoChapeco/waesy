@@ -25,7 +25,7 @@ import {
   Loader2,
   ExternalLink,
   Layers,
-  Sparkles,
+  Zap,
   Info,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -73,7 +73,7 @@ const EXTENSION_CATALOG: Record<
       {
         title: "Qualquer Portal Infotravel",
         desc: "Compatível nativamente com Orinter, FRT, Incomum, Schultz e qualquer subdomínio white-label via botão Ativar neste Portal.",
-        icon: Sparkles,
+        icon: Zap,
       },
       {
         title: "Sincronização em Nuvem & CRM",
@@ -127,7 +127,7 @@ const EXTENSION_CATALOG: Record<
       {
         title: "Varredura com Auto-Scroll",
         desc: "Percorre automaticamente listas virtualizadas de participantes, atributos JID (@c.us) e subtítulos de grupos grandes.",
-        icon: Sparkles,
+        icon: Zap,
       },
       {
         title: "Sanitização E.164 Brasil",
@@ -181,7 +181,7 @@ const EXTENSION_CATALOG: Record<
       {
         title: "Extração Paginada Playwright",
         desc: "O script miner.mjs navega automaticamente pelas páginas de reservas com jitter randômico anti-bloqueio e retomada via progresso.json.",
-        icon: Sparkles,
+        icon: Zap,
       },
       {
         title: "Coletor Local Porta 3333",
@@ -215,11 +215,12 @@ const EXTENSION_CATALOG: Record<
       "Acesso ativo ao portal Infotravel da operadora",
     ],
     steps: [
+      "ATENÇÃO: Este pacote é um script Node.js (não é extensão do Chrome e não possui manifest.json — não carregue em chrome://extensions).",
       "Baixe e extraia o arquivo ZIP em uma pasta permanente (ex: C:\\waesy-miner).",
       "Execute 'npm install' na pasta (ou dê dois cliques em iniciar_teste_piloto.bat).",
       "Para espelhar a extensão Chrome no disco, execute iniciar_coletor_local.bat.",
       "Para mineração em lote, execute iniciar_teste_piloto.bat ou iniciar_extracao_completa.bat e faça login no portal.",
-      "Importe o CSV gerado em output/ na tela Turismo > Operadoras Infotravel.",
+      "Para instalar no chrome://extensions, baixe o pacote 'Waesy Sync • InfoTravel (Extensão Chrome)'.",
     ],
   },
 };
@@ -487,15 +488,13 @@ export function ExtensionWebStoreModal({
                   <span>Baixar Extensão (.zip)</span>
                 </Button>
               ) : isPending ? (
-                <Button
-                  variant="outline"
-                  size="default"
-                  disabled
-                  className="h-11 min-h-11 px-6 font-semibold gap-2 opacity-80 cursor-not-allowed"
+                <div
+                  role="status"
+                  className="inline-flex items-center justify-center h-11 min-h-11 px-5 rounded-xl border border-border bg-muted/50 text-sm font-semibold text-foreground gap-2"
                 >
-                  <Clock className="size-4 text-warning-strong" />
+                  <Clock className="size-4 text-warning-strong shrink-0" />
                   <span>Aguardando Liberação</span>
-                </Button>
+                </div>
               ) : (
                 <Button
                   variant="outline"
@@ -608,7 +607,7 @@ export function ExtensionWebStoreModal({
         {/* Body Tabs */}
         <div className="p-6 sm:p-8 space-y-6 max-h-96 overflow-y-auto">
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-6">
-            <TabsList className="grid grid-cols-1 sm:grid-cols-3 w-full h-auto sm:h-11 p-1 bg-muted/60 rounded-xl gap-1">
+            <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 p-1 bg-muted/60 rounded-xl gap-1">
               <TabsTrigger value="overview" className="h-9 text-xs font-semibold cursor-pointer">
                 Visão Geral
               </TabsTrigger>
@@ -699,14 +698,14 @@ export function ExtensionWebStoreModal({
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-sm font-bold text-foreground">Passo a Passo de Instalação no Navegador</h3>
+                <h3 className="text-sm font-bold text-foreground">Instalação no Navegador</h3>
                 <div className="space-y-2">
                   {meta.steps.map((step, idx) => (
                     <div
                       key={idx}
                       className="p-3 rounded-lg border border-border bg-card flex items-start gap-3 text-xs"
                     >
-                      <span className="size-6 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center shrink-0">
+                      <span className="size-6 rounded-full bg-muted text-foreground font-bold flex items-center justify-center shrink-0">
                         {idx + 1}
                       </span>
                       <span className="text-foreground leading-relaxed pt-1">

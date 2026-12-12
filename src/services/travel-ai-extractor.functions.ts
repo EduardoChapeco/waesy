@@ -10,9 +10,19 @@ import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
+import {
+  extractJsonFromAiText,
+  inferMimeTypeFromFileName,
+  normalizeMultimodalMedia,
+} from "@/lib/ai/multimodal-payload";
 import { getDefaultCity } from "@/lib/brand.config";
 import { getHotelByNameOrSlug, normalizeHotelName } from "@/lib/data/hotels-resorts-catalog";
 import { internalEvaluateOfferMatches } from "./travel-commercial-intelligence.functions";
+import {
+  matchQuotedRoom,
+  resolveCanonicalHotel,
+  upsertCanonicalHotelAndRooms,
+} from "./hotel-canonical-resolver.server";
 
 // ============================================================
 // Schemas e Contratos de Dados
@@ -31,18 +41,76 @@ export const ExtractedTravelAdSchema = z.object({
   return_date: z.string().optional().nullable(),
   duration_text: z.string().optional().nullable(),
   hotel_name: z.string().optional().nullable(),
+  hotel_address: z.string().optional().nullable(),
+  hotel_cnpj: z.string().optional().nullable(),
+  room_name: z.string().optional().nullable(),
   meal_plan: z.string().optional().nullable(),
+  hotels: z
+    .array(
+      z.object({
+        hotel_name: z.string(),
+        city: z.string().optional().nullable(),
+        checkin_date: z.string().optional().nullable(),
+        checkout_date: z.string().optional().nullable(),
+        nights_count: z.number().int().optional().nullable(),
+        room_type: z.string().optional().nullable(),
+        board_basis: z.string().optional().nullable(),
+      }),
+    )
+    .optional()
+    .default([]),
+  transfers: z
+    .array(
+      z.object({
+        name: z.string(),
+        kind: z.string().optional().nullable(),
+        date: z.string().optional().nullable(),
+        vehicle: z.string().optional().nullable(),
+      }),
+    )
+    .optional()
+    .default([]),
+  itinerary_days: z
+    .array(
+      z.object({
+        day_number: z.coerce.number().int().min(1),
+        date: z.string().optional().nullable(),
+        city: z.string().optional().nullable(),
+        title: z.string(),
+        description: z.string().default(""),
+        hotel_name: z.string().optional().nullable(),
+        included_meals: z.array(z.string()).optional().default([]),
+      }),
+    )
+    .optional()
+    .default([]),
   transport_type: z.enum(["airplane", "bus", "cruise", "combo", "car", "hotel_only"]).default("airplane"),
   inclusions: z.array(z.string()).default([]),
   highlights: z.array(z.string()).default([]),
   price_cents: z.number().int().nonnegative().optional().nullable(),
-  max_installments: z.number().int().min(1).max(24).default(12),
+  max_installments: z.number().int().min(1).max(36).default(12),
   installment_cents: z.number().int().nonnegative().optional().nullable(),
   pricing_mode: z.enum(["per_person", "total_package"]).default("per_person"),
   visibility: z.enum(["public", "unlisted"]).default("public"),
   package_id: z.string().uuid().optional().nullable(),
   suggested_background_url: z.string().optional().nullable(),
   matched_hotel_id: z.string().optional().nullable(),
+  matched_global_hotel_id: z.string().optional().nullable(),
+  matched_hotel_slug: z.string().optional().nullable(),
+  matched_room_name: z.string().optional().nullable(),
+  matched_room_snapshot: z
+    .object({
+      id: z.string().optional(),
+      name: z.string().optional(),
+      description: z.string().optional(),
+      size_m2: z.number().optional(),
+      bedding: z.string().optional(),
+      max_guests: z.number().optional(),
+      amenities: z.array(z.string()).optional(),
+      cover_photo_url: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   matched_destination_id: z.string().optional().nullable(),
   confidence_score: z.number().min(0).max(1).default(0),
   raw_notes: z.string().optional().nullable(),
@@ -105,7 +173,40 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
   "departure_date": "YYYY-MM-DD ou null",
   "return_date": "YYYY-MM-DD ou null",
   "duration_text": "Ex: 5D / 4N ou 7 dias",
-  "hotel_name": "Nome do Hotel/Resort ou null",
+  "hotel_name": "Nome do Hotel/Resort principal ou null",
+  "hotel_address": "Endereço do hotel se visível ou null",
+  "hotel_cnpj": "CNPJ do hotel se visível ou null",
+  "room_name": "Categoria/nome do quarto cotado (ex: Gran Standard, Superior, Suíte Luxo) ou null",
+  "hotels": [
+    {
+      "hotel_name": "Nome do Hotel",
+      "city": "Cidade",
+      "checkin_date": "YYYY-MM-DD",
+      "checkout_date": "YYYY-MM-DD",
+      "nights_count": 3,
+      "room_type": "Standard",
+      "board_basis": "Café da Manhã"
+    }
+  ],
+  "transfers": [
+    {
+      "name": "Transfer Aeroporto / Hotel Regular",
+      "kind": "round_trip",
+      "date": "YYYY-MM-DD",
+      "vehicle": "Van Executiva"
+    }
+  ],
+  "itinerary_days": [
+    {
+      "day_number": 1,
+      "date": "YYYY-MM-DD",
+      "city": "Cidade",
+      "title": "Embarque e Chegada",
+      "description": "Descrição das atividades do dia",
+      "hotel_name": "Nome do Hotel",
+      "included_meals": ["Café da Manhã"]
+    }
+  ],
   "meal_plan": "Café da Manhã, All Inclusive ou null",
   "transport_type": "airplane",
   "inclusions": ["Aéreo desde Chapecó", "Hospedagem com café", "Traslados ao aeroporto"],
@@ -119,34 +220,49 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
 }`;
 
     let extracted: any = null;
+    let resolvedRawText = data.rawText?.trim() || "";
+    const normalizedFlyerMedia = data.fileBase64
+      ? normalizeMultimodalMedia({
+          base64: data.fileBase64,
+          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "image/jpeg"),
+          filename: data.fileName,
+        })
+      : null;
+    let visionPayloads: Array<{ mimeType: string; base64: string }> = normalizedFlyerMedia
+      ? [{ mimeType: normalizedFlyerMedia.mimeType, base64: normalizedFlyerMedia.base64 }]
+      : [];
 
-    if (data.fileBase64 && data.fileMime) {
+    if (normalizedFlyerMedia?.isPdf && !resolvedRawText) {
       try {
-        const aiRes = await executeUnifiedAiCall({
-          systemPrompt,
-          userPrompt: `Analise cuidadosamente esta imagem/print de viagem e extraia os dados com fidelidade absoluta.${data.destinationHint ? ` Dica de destino: ${data.destinationHint}` : ""}`,
-          images: [{ mimeType: data.fileMime, base64: data.fileBase64 }],
-          taskType: "ocr",
-          feature: "travel_ocr_extractor",
-          storeId: identity.store_id || undefined,
-          ownerId: identity.id || undefined,
-          preferredProvider: "gemini",
-          responseFormat: "json_object",
-          expectJson: true,
-          temperature: 0.1,
+        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+        const mech = await extractDocumentMechanically({
+          base64: normalizedFlyerMedia.base64,
+          mimeType: "application/pdf",
+          name: data.fileName,
         });
-
-        if (aiRes?.parsedJson) {
-          extracted = aiRes.parsedJson;
+        if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
+          resolvedRawText = mech.text.trim();
+          visionPayloads = [];
+        } else if (mech?.imagePages && mech.imagePages.length > 0) {
+          visionPayloads = mech.imagePages;
+        } else if (mech?.imageBase64) {
+          visionPayloads = [
+            {
+              mimeType: mech.imageMime || "image/jpeg",
+              base64: mech.imageBase64,
+            },
+          ];
         }
-      } catch (err: any) {
-        console.warn("[parseTravelMediaAI] Falha na chamada de visão:", err?.message);
+      } catch (mechErr) {
+        console.warn("[parseTravelMediaAI] Extração mecânica de PDF indisponível:", mechErr);
       }
-    } else if (data.rawText) {
+    }
+
+    if (resolvedRawText) {
       try {
         const aiRes = await executeUnifiedAiCall({
           systemPrompt,
-          userPrompt: `Analise o seguinte texto de promoção turística:\n\n${data.rawText}`,
+          userPrompt: `Analise o seguinte texto de promoção/cotação turística:\n\n${resolvedRawText.slice(0, 30000)}${data.destinationHint ? `\nDica de destino: ${data.destinationHint}` : ""}`,
           taskType: "fast_json",
           feature: "travel_text_extractor",
           storeId: identity.store_id || undefined,
@@ -157,30 +273,49 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
           temperature: 0.1,
         });
 
-        if (aiRes?.parsedJson) {
-          extracted = aiRes.parsedJson;
+        const parsedText =
+          aiRes?.parsedJson ??
+          extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
+        if (parsedText && typeof parsedText === "object") {
+          extracted = parsedText;
         }
       } catch (err: any) {
         console.warn("[parseTravelMediaAI] Falha no texto:", err?.message);
       }
     }
 
-    // Fallback seguro: ausência de resposta do provider nunca pode virar uma
-    // oferta comercial fictícia. O resultado permanece explicitamente revisável.
+    if (!extracted && visionPayloads.length > 0) {
+      try {
+        const aiRes = await executeUnifiedAiCall({
+          systemPrompt,
+          userPrompt: `Analise cuidadosamente esta imagem/print/PDF de viagem e extraia os dados com fidelidade absoluta.${data.destinationHint ? ` Dica de destino: ${data.destinationHint}` : ""}`,
+          images: visionPayloads,
+          taskType: "ocr",
+          feature: "travel_ocr_extractor",
+          storeId: identity.store_id || undefined,
+          ownerId: identity.id || undefined,
+          preferredProvider: "gemini",
+          responseFormat: "json_object",
+          expectJson: true,
+          temperature: 0.1,
+        });
+
+        const parsedVision =
+          aiRes?.parsedJson ??
+          extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
+        if (parsedVision && typeof parsedVision === "object") {
+          extracted = parsedVision;
+        }
+      } catch (err: any) {
+        console.warn("[parseTravelMediaAI] Falha na chamada de visão:", err?.message);
+      }
+    }
+
+    // Proibido fabricar placeholder "Destino a Definir" com success: true em erro de IA.
     if (!extracted) {
-      extracted = {
-        title: data.destinationHint ? `Extração pendente — ${data.destinationHint}` : "Extração pendente",
-        destination_city: data.destinationHint || "Destino a Definir",
-        destination_country: "Brasil",
-        inclusions: [],
-        highlights: [],
-        price_cents: null,
-        installment_cents: null,
-        max_installments: 1,
-        pricing_mode: "per_person",
-        confidence_score: 0,
-        raw_notes: "Nenhum resultado estruturado foi retornado pelo provider; revisão humana obrigatória.",
-      };
+      throw new Error(
+        "O provedor de IA não conseguiu extrair dados estruturados desta mídia/texto no momento. Verifique o arquivo ou tente novamente.",
+      );
     }
 
     // ============================================================
@@ -188,6 +323,10 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
     // ============================================================
     let matchedDestinationId: string | null = null;
     let matchedHotelId: string | null = null;
+    let matchedGlobalHotelId: string | null = null;
+    let matchedHotelSlug: string | null = null;
+    let matchedRoomName: string | null = extracted.room_name || null;
+    let matchedRoomSnapshot: ExtractedTravelAdDTO["matched_room_snapshot"] = null;
     let suggestedBackgroundUrl: string | null = null;
 
     const searchDestination = extracted.destination_city || data.destinationHint;
@@ -206,32 +345,72 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
     }
 
     if (extracted.hotel_name) {
-      const { data: matchedHotel } = await supabase
-        .from("hotels_bank")
-        .select("id, name, cover_photo_url, photos, regime_options")
-        .ilike("name", `%${extracted.hotel_name.trim()}%`)
-        .limit(1)
-        .maybeSingle();
+      const canonicalHit = await resolveCanonicalHotel(supabase, {
+        name: extracted.hotel_name,
+        city: extracted.destination_city || data.destinationHint || null,
+        cnpj: extracted.hotel_cnpj || null,
+        storeId: identity?.store_id || null,
+      });
 
-      if (matchedHotel) {
-        matchedHotelId = matchedHotel.id;
-        if (matchedHotel.cover_photo_url || matchedHotel.photos?.[0]) {
-          suggestedBackgroundUrl = matchedHotel.cover_photo_url || matchedHotel.photos[0];
+      if (canonicalHit) {
+        matchedGlobalHotelId = canonicalHit.global_hotel_id;
+        matchedHotelSlug = canonicalHit.canonical_slug;
+        matchedHotelId = canonicalHit.hotels_bank_id || canonicalHit.global_hotel_id;
+
+        if (canonicalHit.global_hotel_id) {
+          const { data: ghDetails } = await supabase
+            .from("global_hotels")
+            .select("cover_photo_url")
+            .eq("id", canonicalHit.global_hotel_id)
+            .maybeSingle();
+          if (ghDetails?.cover_photo_url && !suggestedBackgroundUrl) {
+            suggestedBackgroundUrl = ghDetails.cover_photo_url;
+          }
+
+          if (extracted.room_name) {
+            const { data: hotelRooms } = await supabase
+              .from("hotel_rooms")
+              .select("id, name, normalized_name, description, size_m2, bedding, max_guests, amenities, cover_photo_url")
+              .eq("global_hotel_id", canonicalHit.global_hotel_id)
+              .eq("is_active", true);
+            const matchedRoom = matchQuotedRoom(extracted.room_name, hotelRooms || []);
+            if (matchedRoom) {
+              matchedRoomName = matchedRoom.name;
+              matchedRoomSnapshot = {
+                id: matchedRoom.id,
+                name: matchedRoom.name,
+                description: (matchedRoom as any).description || "",
+                size_m2: Number((matchedRoom as any).size_m2 || 0),
+                bedding: (matchedRoom as any).bedding || "",
+                max_guests: Number((matchedRoom as any).max_guests || 2),
+                amenities: Array.isArray((matchedRoom as any).amenities) ? (matchedRoom as any).amenities : [],
+                cover_photo_url: (matchedRoom as any).cover_photo_url || null,
+              };
+            }
+          }
         }
-        if (matchedHotel.regime_options?.length > 0 && !extracted.meal_plan) {
-          extracted.meal_plan = matchedHotel.regime_options[0];
-        }
-      } else {
-        // Busca fallback em global_hotels e catalogo SSOT
-        const { data: gh } = await supabase
-          .from("global_hotels")
-          .select("id, name, canonical_slug")
-          .or(`name.ilike.%${extracted.hotel_name.trim()}%,normalized_name.ilike.%${extracted.hotel_name.trim()}%`)
+      }
+
+      if (!matchedHotelId) {
+        const { data: matchedHotel } = await supabase
+          .from("hotels_bank")
+          .select("id, name, cover_photo_url, photos, regime_options, room_categories")
+          .ilike("name", `%${extracted.hotel_name.trim()}%`)
           .limit(1)
           .maybeSingle();
 
-        if (gh) {
-          matchedHotelId = gh.id;
+        if (matchedHotel) {
+          matchedHotelId = matchedHotel.id;
+          if (matchedHotel.cover_photo_url || matchedHotel.photos?.[0]) {
+            suggestedBackgroundUrl = matchedHotel.cover_photo_url || matchedHotel.photos[0];
+          }
+          if (matchedHotel.regime_options?.length > 0 && !extracted.meal_plan) {
+            extracted.meal_plan = matchedHotel.regime_options[0];
+          }
+          if (extracted.room_name && Array.isArray(matchedHotel.room_categories)) {
+            const matchedRoom = matchQuotedRoom(extracted.room_name, matchedHotel.room_categories);
+            if (matchedRoom) matchedRoomName = matchedRoom.name;
+          }
         } else {
           const staticHotel = getHotelByNameOrSlug(extracted.hotel_name);
           if (staticHotel) {
@@ -244,26 +423,57 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
             }
           } else if (identity?.store_id && extracted.hotel_name.trim().length >= 3) {
             try {
-              const { data: autoCreatedHotel } = await supabase
-                .from("hotels_bank")
-                .insert({
-                  store_id: identity.store_id,
-                  created_by_profile_id: identity.id || null,
-                  destination_id: matchedDestinationId,
-                  name: extracted.hotel_name.trim(),
-                  city: (extracted.destination_city || data.destinationHint || "Destino").split(",")[0].trim(),
-                  state: extracted.destination_state || null,
-                  country: extracted.destination_country || "Brasil",
-                  stars: 4,
-                  regime_options: extracted.meal_plan ? [extracted.meal_plan] : ["Café da Manhã"],
-                  description: `Catalogado automaticamente via OCR: ${extracted.title || extracted.hotel_name}`,
-                  badges: ["Catalogado via OCR"],
-                  is_active: true,
-                })
-                .select("id")
-                .maybeSingle();
-              if (autoCreatedHotel?.id) {
-                matchedHotelId = autoCreatedHotel.id;
+              const cityClean = (extracted.destination_city || data.destinationHint || "Destino").split(",")[0].trim();
+              const canonicalCreated = await upsertCanonicalHotelAndRooms(supabase, {
+                name: extracted.hotel_name.trim(),
+                city: cityClean,
+                state: extracted.destination_state || null,
+                country: extracted.destination_country || "Brasil",
+                address: extracted.hotel_address || null,
+                cnpj: extracted.hotel_cnpj || null,
+                room_categories: extracted.room_name ? [{ name: extracted.room_name.trim() }] : [],
+                profileId: identity.id || null,
+              });
+              matchedGlobalHotelId = canonicalCreated?.global_hotel_id || null;
+              matchedHotelSlug = canonicalCreated?.canonical_slug || null;
+
+              let existingBankHotel: { id: string } | null = null;
+              if (matchedGlobalHotelId) {
+                const { data: foundByGlobal } = await supabase
+                  .from("hotels_bank")
+                  .select("id")
+                  .eq("store_id", identity.store_id)
+                  .eq("global_hotel_id", matchedGlobalHotelId)
+                  .limit(1)
+                  .maybeSingle();
+                existingBankHotel = foundByGlobal;
+              }
+
+              if (existingBankHotel?.id) {
+                matchedHotelId = existingBankHotel.id;
+              } else {
+                const { data: autoCreatedHotel } = await supabase
+                  .from("hotels_bank")
+                  .insert({
+                    store_id: identity.store_id,
+                    created_by_profile_id: identity.id || null,
+                    global_hotel_id: matchedGlobalHotelId,
+                    destination_id: matchedDestinationId,
+                    name: extracted.hotel_name.trim(),
+                    city: cityClean,
+                    state: extracted.destination_state || null,
+                    country: extracted.destination_country || "Brasil",
+                    stars: 4,
+                    regime_options: extracted.meal_plan ? [extracted.meal_plan] : ["Café da Manhã"],
+                    description: `Catalogado automaticamente via OCR: ${extracted.title || extracted.hotel_name}`,
+                    badges: ["Catalogado via OCR"],
+                    is_active: true,
+                  })
+                  .select("id")
+                  .maybeSingle();
+                if (autoCreatedHotel?.id) {
+                  matchedHotelId = autoCreatedHotel.id;
+                }
               }
             } catch (autoHotelErr: any) {
               console.warn("[parseTravelMediaAI] Notice auto-cataloging hotel:", autoHotelErr?.message);
@@ -294,7 +504,13 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
       return_date: extracted.return_date || null,
       duration_text: extracted.duration_text || null,
       hotel_name: extracted.hotel_name || null,
+      hotel_address: extracted.hotel_address || null,
+      hotel_cnpj: extracted.hotel_cnpj || null,
+      room_name: extracted.room_name || null,
       meal_plan: extracted.meal_plan || null,
+      hotels: Array.isArray(extracted.hotels) ? extracted.hotels : [],
+      transfers: Array.isArray(extracted.transfers) ? extracted.transfers : [],
+      itinerary_days: Array.isArray(extracted.itinerary_days) ? extracted.itinerary_days : [],
       transport_type: extracted.transport_type || "airplane",
       inclusions: Array.isArray(extracted.inclusions) ? extracted.inclusions : [],
       highlights: Array.isArray(extracted.highlights) ? extracted.highlights : [],
@@ -306,6 +522,10 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
       package_id: data.packageId || extracted.package_id || null,
       suggested_background_url: suggestedBackgroundUrl,
       matched_hotel_id: matchedHotelId,
+      matched_global_hotel_id: matchedGlobalHotelId,
+      matched_hotel_slug: matchedHotelSlug,
+      matched_room_name: matchedRoomName,
+      matched_room_snapshot: matchedRoomSnapshot,
       matched_destination_id: matchedDestinationId,
       confidence_score: extracted.confidence_score ?? 0,
       raw_notes: extracted.raw_notes || null,
@@ -516,28 +736,43 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
       extracted_via_ocr: true,
     };
 
-    const { data: createdOffer, error: insertError } = await supabase
+    const effectiveListingTitle = title || `Pacote ${destination_city}`;
+    const { data: existingOffer } = await supabase
       .from("classifieds")
-      .insert({
-        store_id: identity.store_id,
-        user_id: identity.id,
-        title: title || `Pacote ${destination_city}`,
-        slug: baseSlug,
-        description: descriptionParts.join("\n\n") || `Pacote completo para ${destination_city}.`,
-        category_slug: "turismo",
-        subcategory_slug: "pacotes-viagens",
-        price: priceInReais,
-        price_cents: price_cents || 0,
-        city_name: destination_city || getDefaultCity(),
-        images: resolvedPhotos,
-        status: "active",
-        dynamic_fields: dynamicFields,
-      })
       .select("id, title, slug, city_name, price_cents")
-      .single();
+      .eq("store_id", identity.store_id)
+      .eq("category_slug", "turismo")
+      .eq("status", "active")
+      .eq("title", effectiveListingTitle)
+      .limit(1)
+      .maybeSingle();
 
-    if (insertError || !createdOffer) {
-      throw new Error(`Falha ao autopublicar pacote no catálogo: ${insertError?.message}`);
+    let createdOffer = existingOffer;
+    if (!createdOffer) {
+      const { data: insertedOffer, error: insertError } = await supabase
+        .from("classifieds")
+        .insert({
+          store_id: identity.store_id,
+          user_id: identity.id,
+          title: effectiveListingTitle,
+          slug: baseSlug,
+          description: descriptionParts.join("\n\n") || `Pacote completo para ${destination_city}.`,
+          category_slug: "turismo",
+          subcategory_slug: "pacotes-viagens",
+          price: priceInReais,
+          price_cents: price_cents || 0,
+          city_name: destination_city || getDefaultCity(),
+          images: resolvedPhotos,
+          status: "active",
+          dynamic_fields: dynamicFields,
+        })
+        .select("id, title, slug, city_name, price_cents")
+        .single();
+
+      if (insertError || !insertedOffer) {
+        throw new Error(`Falha ao autopublicar pacote no catálogo: ${insertError?.message}`);
+      }
+      createdOffer = insertedOffer;
     }
 
     // 2. Dispara o motor de cruzamento de oportunidades (Travel Interests Radar)
@@ -547,18 +782,59 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
       supabase,
     );
 
-    // 3. Verifica também leads abertos no Kanban Comercial com mesmo destino para alerta imediato
-    const normalizedDest = (destination_city || "").trim();
-    let matchedLeads: Array<{ id: string; name: string; phone: string | null; destination: string | null; status: string }> = [];
-    if (normalizedDest.length >= 3) {
-      const { data: crmLeads } = await supabase
-        .from("leads_crm")
-        .select("id, name, phone, destination, status")
-        .eq("store_id", identity.store_id)
-        .in("status", ["new", "contacted", "qualified", "proposal"])
-        .ilike("destination", `%${normalizedDest}%`)
-        .limit(20);
-      matchedLeads = crmLeads || [];
+    // 3. Executa também o motor unificado contra leads ativos do Kanban CRM e persiste oportunidades reais
+    let matchedLeads: Array<{
+      id: string;
+      name: string;
+      phone: string | null;
+      destination: string | null;
+      status: string;
+      matchScore?: number;
+      requiresChildRequote?: boolean;
+      effectiveTotalCents?: number;
+    }> = [];
+    try {
+      const [{ internalEvaluateSupplyAgainstAllLeads }, { normalizeLegacyOfferToCanonical }] = await Promise.all([
+        import("./opportunity-radar.functions"),
+        import("@/lib/travel/opportunity-matching-engine"),
+      ]);
+      const canonicalOffer = normalizeLegacyOfferToCanonical({
+        id: createdOffer.id,
+        source_type: "ocr_quote",
+        title: createdOffer.title,
+        destination_city: destination_city || title,
+        destination_iata: arrival_iata || null,
+        origin_city: departure_city || null,
+        origin_iata: departure_iata || null,
+        departure_date: departure_date || null,
+        return_date: return_date || null,
+        total_cents: price_cents || 0,
+        adults_count: 2,
+        children_count: 0,
+        inclusions,
+        meal_plan: dynamicFields.meal_plan,
+        hotel_stars: dynamicFields.hotel_stars,
+      });
+      const radarRes = await internalEvaluateSupplyAgainstAllLeads({
+        storeId: identity.store_id,
+        offer: canonicalOffer,
+        sourceClassifiedId: createdOffer.id,
+      });
+      matchedLeads = radarRes.matchedLeads
+        .filter((m) => Boolean(m.leadId))
+        .slice(0, 20)
+        .map((m) => ({
+          id: String(m.leadId),
+          name: m.fullName,
+          phone: m.whatsapp,
+          destination: m.destinationRequested,
+          status: m.matchTier,
+          matchScore: m.matchScore,
+          requiresChildRequote: m.requiresChildRequote,
+          effectiveTotalCents: m.effectiveTotalCents,
+        }));
+    } catch {
+      // Fallback defensivo caso alguma tabela auxiliar não exista
     }
 
     return {

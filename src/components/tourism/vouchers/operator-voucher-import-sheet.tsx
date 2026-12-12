@@ -1,13 +1,29 @@
-import { useState, useRef } from "react";
-import { UploadCloud, FileText, Plane, Building2, Car, ShieldCheck, Users, Check, AlertCircle, AlertTriangle, Loader2, ExternalLink, ChevronRight, Ticket, Copy, Plus, Trash2, Calendar, CreditCard, Receipt, Phone, Clock, Luggage, X } from "lucide-react";
+import { useState, useRef, useEffect, useMemo } from "react";
+import { UploadCloud, FileText, Plane, Building2, Car, ShieldCheck, Users, Check, AlertCircle, AlertTriangle, Loader2, ExternalLink, ChevronRight, Ticket, Copy, Plus, Trash2, Calendar, CreditCard, Receipt, Phone, Clock, Luggage, X, Landmark } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { parseOperatorVoucherAI, applyParsedVoucherToTrip, type OperatorParsedVoucherDTO } from "@/services/travel-lifecycle.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
+import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
+import { formatMoney } from "@/lib/money";
 import { extractMediaFromClipboard } from "@/lib/clipboard-media";
+import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
+import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
+
+function inferVoucherDocCategory(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.includes("recibo") || lower.includes("fatura")) return "recibo_pagamento";
+  if (lower.includes("voucher")) return "voucher_oficial";
+  if (lower.includes("bilhete") || lower.includes("etk") || lower.includes("aereo")) return "bilhete_aereo";
+  if (lower.includes("contrato")) return "contrato";
+  return "confirmacao_operadora";
+}
 
 interface UploadedDocumentItem {
   id: string;
@@ -15,6 +31,8 @@ interface UploadedDocumentItem {
   size: number;
   type: string;
   base64: string;
+  category: string;
+  isVisibleToClient: boolean;
 }
 
 interface OperatorVoucherImportSheetProps {
@@ -39,10 +57,38 @@ export function OperatorVoucherImportSheet({
   const [isApplying, setIsApplying] = useState(false);
   const [parsedData, setParsedData] = useState<OperatorParsedVoucherDTO | null>(null);
   const [activeReviewTab, setActiveReviewTab] = useState<
-    "resumo" | "passageiros" | "voos" | "hospedagem" | "transfers" | "financeiro"
+    "resumo" | "passageiros" | "voos" | "hospedagem" | "transfers" | "roteiro" | "financeiro"
   >("resumo");
   const [step, setStep] = useState<"input" | "review" | "done">("input");
   const [createdVoucherUrl, setCreatedVoucherUrl] = useState<string>("");
+  const [financialAccounts, setFinancialAccounts] = useState<StoreFinancialAccountDTO[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    listStoreFinancialAccountsFn()
+      .then((list) => setFinancialAccounts(Array.isArray(list) ? list : []))
+      .catch(() => setFinancialAccounts([]));
+  }, [open]);
+
+  const settlementPreview = useMemo(() => {
+    const fin = (parsedData?.financial_details || {}) as Record<string, any>;
+    const gross = Number(fin.total_amount_cents || 0);
+    const taxes = Number(fin.taxes_cents || 0) + Number(fin.fees_cents || 0);
+    const rav = Number(fin.agency_service_fee_cents || 0);
+    const opNet = Number(fin.operator_net_cents || 0);
+    const commPct = fin.agency_commission_pct != null ? Number(fin.agency_commission_pct) : null;
+    const suggestedComm =
+      opNet > 0
+        ? Math.max(0, gross - taxes - opNet) + rav
+        : commPct !== null
+          ? Math.round((Math.max(0, gross - taxes) * commPct) / 100) + rav
+          : (fin.suggested_commission_cents ?? Math.round(gross * 0.1) + rav);
+    return computeOperatorSettlement({
+      grossSaleCents: gross,
+      agencyRevenueCents: suggestedComm,
+      splits: (parsedData?.financial_details?.payment_splits || []) as any,
+    });
+  }, [parsedData]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -71,11 +117,13 @@ export function OperatorVoucherImportSheet({
         setDocuments((prev) => [
           ...prev,
           {
-            id: Math.random().toString(36).substring(2, 9),
+            id: crypto.randomUUID().slice(0, 8),
             name: file.name,
             size: file.size,
             type: file.type || "application/pdf",
             base64,
+            category: inferVoucherDocCategory(file.name),
+            isVisibleToClient: true,
           },
         ]);
       };
@@ -102,11 +150,13 @@ export function OperatorVoucherImportSheet({
           setDocuments((prev) => [
             ...prev,
             {
-              id: Math.random().toString(36).substring(2, 9),
+              id: crypto.randomUUID().slice(0, 8),
               name: file.name || "voucher_clipboard.png",
               size: file.size,
               type: file.type || "image/png",
               base64,
+              category: inferVoucherDocCategory(file.name || "voucher_clipboard.png"),
+              isVisibleToClient: true,
             },
           ]);
         };
@@ -155,7 +205,26 @@ export function OperatorVoucherImportSheet({
       });
 
       if (res.success && res.parsed) {
-        setParsedData(res.parsed);
+        const nextParsed = { ...res.parsed };
+        if (nextParsed.financial_details?.payment_splits && financialAccounts.length > 0) {
+          nextParsed.financial_details = {
+            ...nextParsed.financial_details,
+            payment_splits: nextParsed.financial_details.payment_splits.map((sp) => {
+              if (sp.financial_account_id) return sp;
+              const matched =
+                financialAccounts.find(
+                  (a) =>
+                    a.custody_holder === sp.custody_holder &&
+                    (a.settlement_channel === sp.payment_method ||
+                      (sp.payment_method === "boleto_operadora" && a.account_type === "operator_billed")),
+                ) ||
+                financialAccounts.find((a) => a.custody_holder === sp.custody_holder) ||
+                financialAccounts[0];
+              return matched ? { ...sp, financial_account_id: matched.id } : sp;
+            }),
+          };
+        }
+        setParsedData(nextParsed);
         setStep("review");
         toast.success(`OCR Multimodal concluiu a leitura de ${payloadFiles.length} documento(s)!`);
       } else {
@@ -178,6 +247,11 @@ export function OperatorVoucherImportSheet({
           tripId: tripId || undefined,
           storeId: storeId || undefined,
           parsedData,
+          attachedDocuments: documents.map((d) => ({
+            title: d.name,
+            category: d.category,
+            isVisibleToClient: d.isVisibleToClient,
+          })),
         },
       });
 
@@ -228,8 +302,8 @@ export function OperatorVoucherImportSheet({
         className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col justify-between bg-background text-foreground overflow-hidden overscroll-contain border-l border-border"
       >
         {/* ── HEADER ── */}
-        <div className="p-5 border-b border-border bg-muted/20">
-          <div className="flex items-center justify-between">
+        <div className="p-5 pr-12 border-b border-border bg-muted/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                 <FileText className="size-5" />
@@ -382,6 +456,53 @@ export function OperatorVoucherImportSheet({
           {/* PASSO 2: REVISÃO COMPLETA PELO AGENTE (STUDIO) */}
           {step === "review" && parsedData && (
             <div className="space-y-5">
+              {/* Painel de Completude Pós-OCR */}
+              <div className="p-3 rounded-xl border border-border bg-muted/20 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-foreground mr-1">Completude OCR:</span>
+                <Badge variant={(parsedData.passengers?.length || 0) > 0 ? "default" : "secondary"}>
+                  Passageiros: {parsedData.passengers?.length || 0}
+                </Badge>
+                {(parsedData.contractors?.length || 0) > 0 && (
+                  <Badge variant="default">
+                    Contratantes: {parsedData.contractors?.length}
+                  </Badge>
+                )}
+                <Badge variant={(parsedData.flights?.length || 0) > 0 ? "default" : "secondary"}>
+                  Voos: {parsedData.flights?.length || 0}
+                </Badge>
+                <Badge variant={(parsedData.hotels?.length || 0) > 0 ? "default" : "secondary"}>
+                  Hotéis: {parsedData.hotels?.length || 0}
+                </Badge>
+                <Badge
+                  variant={
+                    (parsedData.transfers?.length || 0) + (parsedData.tours?.length || 0) > 0
+                      ? "default"
+                      : "secondary"
+                  }
+                >
+                  Transfers/Tours: {(parsedData.transfers?.length || 0) + (parsedData.tours?.length || 0)}
+                </Badge>
+                <Badge
+                  variant={
+                    parsedData.tariff_rules?.hotel_policies ||
+                    parsedData.tariff_rules?.air_policies ||
+                    parsedData.tariff_rules?.cancellation_penalty
+                      ? "default"
+                      : "secondary"
+                  }
+                >
+                  Políticas: {parsedData.tariff_rules?.penalty_tiers?.length || 0} timer(s)
+                </Badge>
+                <Badge variant={parsedData.financial_details?.receipt ? "default" : "secondary"}>
+                  Recibo: {parsedData.financial_details?.receipt ? "Estruturado" : "Resumo"}
+                </Badge>
+                {documents.length > 0 && (
+                  <Badge variant="outline">
+                    Anexos: {documents.length} PDF(s)
+                  </Badge>
+                )}
+              </div>
+
               {/* Navegação por Abas do Studio */}
               <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 border-b border-border text-xs font-bold">
                 <button
@@ -447,6 +568,20 @@ export function OperatorVoucherImportSheet({
                   } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
                 >
                   Transfers e Tours
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveReviewTab("roteiro")}
+                  className={`px-3 py-2 rounded-lg transition-colors duration-200 cursor-pointer shrink-0 ${
+                    activeReviewTab === "roteiro"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted/50 text-muted-foreground hover:text-foreground"
+                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                >
+                  Roteiro
+                  <Badge variant="secondary" className="text-xs h-4 px-1 ml-1">
+                    {parsedData.itinerary_days?.length || 0}
+                  </Badge>
                 </button>
                 <button
                   type="button"
@@ -613,6 +748,129 @@ export function OperatorVoucherImportSheet({
               {/* ABA 2: VIAJANTES & VALIDADES DE DOCUMENTOS */}
               {activeReviewTab === "passageiros" && (
                 <div className="space-y-4">
+                  {/* Contratantes / Pagadores identificados pelo OCR */}
+                  <div className="p-4 rounded-lg bg-muted/20 border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        Contratantes / Pagadores ({parsedData.contractors?.length || 0})
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setParsedData({
+                            ...parsedData,
+                            contractors: [
+                              ...(parsedData.contractors || []),
+                              { name: "", cpf: "", phone: "", email: "", payment_share_cents: 0, payment_method: "" },
+                            ],
+                          })
+                        }
+                        className="text-xs h-11"
+                      >
+                        <Plus className="size-3.5 mr-1" /> Adicionar Contratante
+                      </Button>
+                    </div>
+                    {(parsedData.contractors || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Nenhum contratante separado identificado; adicione caso o pagador seja diferente dos passageiros.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(parsedData.contractors || []).map((c, cIdx) => (
+                          <div key={cIdx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-card border border-border items-end">
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">Nome:</label>
+                              <Input
+                                value={c.name || ""}
+                                onChange={(e) => {
+                                  const next = [...(parsedData.contractors || [])];
+                                  next[cIdx] = { ...next[cIdx], name: e.target.value };
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="text-xs h-9"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">CPF / Doc:</label>
+                              <Input
+                                value={c.cpf || ""}
+                                onChange={(e) => {
+                                  const next = [...(parsedData.contractors || [])];
+                                  next[cIdx] = { ...next[cIdx], cpf: e.target.value };
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="text-xs h-9 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">Telefone:</label>
+                              <Input
+                                value={c.phone || ""}
+                                onChange={(e) => {
+                                  const next = [...(parsedData.contractors || [])];
+                                  next[cIdx] = { ...next[cIdx], phone: e.target.value };
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="text-xs h-9"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const defaultAcc = financialAccounts.find((a) => a.is_default) || financialAccounts[0];
+                                  const currentSplits = parsedData.financial_details?.payment_splits || [];
+                                  setParsedData({
+                                    ...parsedData,
+                                    financial_details: {
+                                      ...parsedData.financial_details,
+                                      payment_splits: [
+                                        ...currentSplits,
+                                        {
+                                          payer_name: c.name || "Contratante",
+                                          payer_document: c.cpf || null,
+                                          pax_group_label: c.name || "Pagador",
+                                          financial_account_id: defaultAcc?.id || null,
+                                          payment_method: defaultAcc?.settlement_channel || "pix",
+                                          custody_holder: defaultAcc?.custody_holder || "agency",
+                                          amount_cents: c.payment_share_cents || 0,
+                                          installments_count: 1,
+                                          status: "paid",
+                                          receipt_reference: c.payment_method || null,
+                                        },
+                                      ],
+                                    },
+                                  });
+                                  setActiveReviewTab("financeiro");
+                                  toast.success("Pagador vinculado ao rateio financeiro!");
+                                }}
+                                className="text-xs h-11 flex-1"
+                              >
+                                + Vincular Pagamento
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  const next = (parsedData.contractors || []).filter((_, idx) => idx !== cIdx);
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="h-11 px-2 text-destructive"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-foreground">
                       Passageiros da Viagem ({parsedData.passengers?.length || 0})
@@ -724,14 +982,15 @@ export function OperatorVoucherImportSheet({
                                 Tipo de Documento:
                               </label>
                               <select
-                                value={pax.document_type || "passport"}
+                                value={pax.document_type || ""}
                                 onChange={(e) => {
                                   const updated = [...parsedData.passengers];
-                                  updated[index].document_type = e.target.value;
+                                  updated[index].document_type = e.target.value || null;
                                   setParsedData({ ...parsedData, passengers: updated });
                                 }}
                                 className="w-full text-xs h-8 px-3 rounded-md border border-input bg-background"
                               >
+                                <option value="">Não informado no voucher</option>
                                 <option value="passport">Passaporte</option>
                                 <option value="rg">RG</option>
                                 <option value="cnh">CNH</option>
@@ -749,7 +1008,45 @@ export function OperatorVoucherImportSheet({
                                   updated[index].document = e.target.value;
                                   setParsedData({ ...parsedData, passengers: updated });
                                 }}
+                                placeholder="Somente se constar no doc"
                                 className="text-xs h-8 font-mono"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Bilhete Aéreo (ETK):
+                              </label>
+                              <Input
+                                value={pax.ticket_number || ""}
+                                onChange={(e) => {
+                                  const updated = [...parsedData.passengers];
+                                  updated[index].ticket_number = e.target.value;
+                                  setParsedData({ ...parsedData, passengers: updated });
+                                }}
+                                placeholder="Ex: MCFBRFQ-"
+                                className="text-xs h-8 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Idade / Categoria:
+                              </label>
+                              <Input
+                                value={
+                                  [pax.age != null ? `${pax.age} anos` : null, pax.age_category]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                }
+                                onChange={(e) => {
+                                  const updated = [...parsedData.passengers];
+                                  updated[index].age_category = e.target.value;
+                                  setParsedData({ ...parsedData, passengers: updated });
+                                }}
+                                placeholder="Ex: 26 anos · Adulto"
+                                className="text-xs h-8"
                               />
                             </div>
                           </div>
@@ -834,6 +1131,10 @@ export function OperatorVoucherImportSheet({
                               locator: "",
                               baggage: "",
                               class: "Econômica",
+                              stops_count: 0,
+                              connection_airports: [],
+                              connection_wait: "",
+                              total_duration: "",
                             },
                           ],
                         })
@@ -983,6 +1284,85 @@ export function OperatorVoucherImportSheet({
                                 setParsedData({ ...parsedData, flights: updated });
                               }}
                               placeholder="1x 23kg"
+                              className="text-xs h-8"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <div>
+                            <label className="text-xs font-bold text-muted-foreground block mb-1">
+                              Paradas / Conexões:
+                            </label>
+                            <select
+                              aria-label={`Paradas do voo ${index + 1}`}
+                              value={Math.min(2, Number(flight.stops_count ?? (Array.isArray(flight.connection_airports) ? flight.connection_airports.length : 0)) || 0)}
+                              onChange={(e) => {
+                                const updated = [...parsedData.flights];
+                                const nextStops = Number(e.target.value) || 0;
+                                updated[index].stops_count = nextStops;
+                                if (nextStops === 0) {
+                                  updated[index].connection_airports = [];
+                                  updated[index].connection_wait = "";
+                                }
+                                setParsedData({ ...parsedData, flights: updated });
+                              }}
+                              className="w-full text-xs h-11 sm:h-8 rounded-md border border-border bg-background px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <option value={0}>Voo Direto</option>
+                              <option value={1}>1 Parada</option>
+                              <option value={2}>2+ Paradas</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-muted-foreground block mb-1">
+                              Conexões (IATA):
+                            </label>
+                            <Input
+                              value={Array.isArray(flight.connection_airports) ? flight.connection_airports.join(", ") : ""}
+                              onChange={(e) => {
+                                const updated = [...parsedData.flights];
+                                const parsed = e.target.value
+                                  .split(/[,;/\s]+/)
+                                  .map((c) => c.trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+                                  .filter((c) => c.length === 3);
+                                updated[index].connection_airports = parsed;
+                                if (parsed.length > 0) {
+                                  updated[index].stops_count = Math.max(parsed.length, Number(updated[index].stops_count ?? 0) || 0);
+                                }
+                                setParsedData({ ...parsedData, flights: updated });
+                              }}
+                              placeholder="Ex: GRU"
+                              className="text-xs h-8 uppercase font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-muted-foreground block mb-1">
+                              Tempo de Conexão:
+                            </label>
+                            <Input
+                              value={flight.connection_wait || ""}
+                              onChange={(e) => {
+                                const updated = [...parsedData.flights];
+                                updated[index].connection_wait = e.target.value;
+                                setParsedData({ ...parsedData, flights: updated });
+                              }}
+                              placeholder="Ex: 1h 45m"
+                              className="text-xs h-8"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-muted-foreground block mb-1">
+                              Duração Total:
+                            </label>
+                            <Input
+                              value={flight.total_duration || ""}
+                              onChange={(e) => {
+                                const updated = [...parsedData.flights];
+                                updated[index].total_duration = e.target.value;
+                                setParsedData({ ...parsedData, flights: updated });
+                              }}
+                              placeholder="Ex: 6h 40m"
                               className="text-xs h-8"
                             />
                           </div>
@@ -1154,6 +1534,52 @@ export function OperatorVoucherImportSheet({
                             />
                           </div>
                         </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                          <div>
+                            <label className="text-xs font-bold text-muted-foreground block mb-1">
+                              Endereço Completo:
+                            </label>
+                            <Input
+                              value={hotel.address || ""}
+                              onChange={(e) => {
+                                const updated = [...parsedData.hotels];
+                                updated[index].address = e.target.value;
+                                setParsedData({ ...parsedData, hotels: updated });
+                              }}
+                              className="text-xs h-8"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-muted-foreground block mb-1">
+                              Telefone & Horários (Check-in / Check-out):
+                            </label>
+                            <Input
+                              value={[hotel.phone, hotel.checkin_time ? `In: ${hotel.checkin_time}` : null, hotel.checkout_time ? `Out: ${hotel.checkout_time}` : null].filter(Boolean).join(" · ")}
+                              onChange={(e) => {
+                                const updated = [...parsedData.hotels];
+                                updated[index].phone = e.target.value;
+                                setParsedData({ ...parsedData, hotels: updated });
+                              }}
+                              className="text-xs h-8"
+                            />
+                          </div>
+                        </div>
+
+                        {(hotel.cancellation_policy || hotel.child_policy || hotel.general_policies) && (
+                          <div className="p-3 rounded-lg bg-muted/30 border border-border/60 space-y-1 text-xs">
+                            <span className="font-bold text-foreground block">Políticas Extraídas do Hotel:</span>
+                            {hotel.cancellation_policy && (
+                              <p className="text-muted-foreground whitespace-pre-line">{hotel.cancellation_policy}</p>
+                            )}
+                            {hotel.child_policy && (
+                              <p className="text-muted-foreground whitespace-pre-line">Crianças: {hotel.child_policy}</p>
+                            )}
+                            {hotel.general_policies && (
+                              <p className="text-muted-foreground whitespace-pre-line">{hotel.general_policies}</p>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1189,10 +1615,10 @@ export function OperatorVoucherImportSheet({
                               Trecho:
                             </label>
                             <Input
-                              value={`${trf.origin || ""}  ${trf.destination || ""}`}
+                              value={`${trf.origin || ""} → ${trf.destination || ""}`}
                               onChange={(e) => {
                                 const updated = [...parsedData.transfers];
-                                const parts = e.target.value.split("");
+                                const parts = e.target.value.split("→");
                                 updated[index].origin = parts[0]?.trim();
                                 updated[index].destination = parts[1]?.trim();
                                 setParsedData({ ...parsedData, transfers: updated });
@@ -1215,8 +1641,68 @@ export function OperatorVoucherImportSheet({
                             />
                           </div>
                         </div>
+                        {(trf.description || trf.baggage_rules || trf.observations) && (
+                          <p className="text-xs text-muted-foreground whitespace-pre-line pt-1 border-t border-border/50">
+                            {[trf.baggage_rules, trf.description, trf.observations].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
                       </div>
                     ))}
+                  </div>
+
+                  {/* Passeios, Combos e Experiências Extraídas */}
+                  <div className="space-y-3">
+                    <span className="text-xs font-bold text-foreground block">
+                      Passeios & Combos ({parsedData.tours?.length || 0})
+                    </span>
+                    {(parsedData.tours || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">Nenhum passeio identificado nos documentos.</p>
+                    ) : (
+                      (parsedData.tours || []).map((tour, index) => (
+                        <div key={index} className="p-3 rounded-lg bg-card border border-border space-y-2 text-xs">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div className="sm:col-span-2">
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Título do Passeio / Combo:
+                              </label>
+                              <Input
+                                value={tour.title || ""}
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].title = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-8"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Data / Duração:
+                              </label>
+                              <Input
+                                value={[tour.date, tour.duration].filter(Boolean).join(" · ")}
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].duration = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-8"
+                              />
+                            </div>
+                          </div>
+                          {tour.description && (
+                            <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">
+                              {tour.description}
+                            </p>
+                          )}
+                          {Array.isArray(tour.options) && tour.options.length > 0 && (
+                            <div className="text-xs text-foreground/90">
+                              <span className="font-bold">Opções:</span> {tour.options.join(" | ")}
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
                   </div>
 
                   {/* Seguro Viagem */}
@@ -1273,6 +1759,129 @@ export function OperatorVoucherImportSheet({
                       </div>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* ABA 5B: ROTEIRO DIA A DIA (CIRCUITOS) */}
+              {activeReviewTab === "roteiro" && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground">
+                      Roteiro Dia a Dia ({parsedData.itinerary_days?.length || 0} dias)
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setParsedData({
+                          ...parsedData,
+                          itinerary_days: [
+                            ...(parsedData.itinerary_days || []),
+                            {
+                              day_number: (parsedData.itinerary_days?.length || 0) + 1,
+                              title: `Dia ${(parsedData.itinerary_days?.length || 0) + 1}`,
+                              description: "",
+                              city: parsedData.destination_city || "",
+                              hotel_name: "",
+                            },
+                          ],
+                        })
+                      }
+                      className="h-11 min-h-11 text-xs gap-1"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>Adicionar Dia</span>
+                    </Button>
+                  </div>
+
+                  {(!parsedData.itinerary_days || parsedData.itinerary_days.length === 0) ? (
+                    <div className="p-4 rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+                      Nenhum roteiro dia a dia extraído. Clique em &quot;Adicionar Dia&quot; para montar manualmente.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {parsedData.itinerary_days.map((day, idx) => (
+                        <div key={idx} className="p-4 rounded-lg bg-card border border-border space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-primary">Dia {day.day_number || idx + 1}</span>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              onClick={() =>
+                                setParsedData({
+                                  ...parsedData,
+                                  itinerary_days: (parsedData.itinerary_days || [])
+                                    .filter((_, i) => i !== idx)
+                                    .map((d, k) => ({ ...d, day_number: k + 1 })),
+                                })
+                              }
+                              aria-label="Remover dia"
+                              className="size-11 text-destructive"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <Input
+                              value={day.title || ""}
+                              onChange={(e) =>
+                                setParsedData({
+                                  ...parsedData,
+                                  itinerary_days: (parsedData.itinerary_days || []).map((d, i) =>
+                                    i === idx ? { ...d, title: e.target.value } : d,
+                                  ),
+                                })
+                              }
+                              placeholder="Título do dia"
+                              className="text-xs h-11"
+                            />
+                            <Input
+                              value={day.city || ""}
+                              onChange={(e) =>
+                                setParsedData({
+                                  ...parsedData,
+                                  itinerary_days: (parsedData.itinerary_days || []).map((d, i) =>
+                                    i === idx ? { ...d, city: e.target.value } : d,
+                                  ),
+                                })
+                              }
+                              placeholder="Cidade"
+                              className="text-xs h-11"
+                            />
+                            <Input
+                              value={day.hotel_name || ""}
+                              onChange={(e) =>
+                                setParsedData({
+                                  ...parsedData,
+                                  itinerary_days: (parsedData.itinerary_days || []).map((d, i) =>
+                                    i === idx ? { ...d, hotel_name: e.target.value } : d,
+                                  ),
+                                })
+                              }
+                              placeholder="Hotel da pernoite"
+                              className="text-xs h-11"
+                            />
+                          </div>
+                          <Textarea
+                            value={day.description || ""}
+                            onChange={(e) =>
+                              setParsedData({
+                                ...parsedData,
+                                itinerary_days: (parsedData.itinerary_days || []).map((d, i) =>
+                                  i === idx ? { ...d, description: e.target.value } : d,
+                                ),
+                              })
+                            }
+                            placeholder="Descrição das atividades, transfers e visitas do dia..."
+                            rows={2}
+                            className="text-xs resize-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1372,6 +1981,382 @@ export function OperatorVoucherImportSheet({
                         className="text-xs h-8"
                       />
                     </div>
+
+                    {parsedData.financial_details?.receipt && (
+                      <div className="p-3 rounded-lg bg-muted/30 border border-border/60 space-y-1 text-xs">
+                        <span className="font-bold text-foreground block">
+                          Recibo Estruturado ({parsedData.financial_details.payment_type || "Pagamento"})
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-muted-foreground">
+                          {parsedData.financial_details.receipt.receipt_number && (
+                            <span>Recibo: {parsedData.financial_details.receipt.receipt_number}</span>
+                          )}
+                          {parsedData.financial_details.receipt.payment_date && (
+                            <span>
+                              Data: {parsedData.financial_details.receipt.payment_date}{" "}
+                              {parsedData.financial_details.receipt.payment_time || ""}
+                            </span>
+                          )}
+                          {parsedData.financial_details.receipt.card_brand && (
+                            <span>
+                              Cartão: {parsedData.financial_details.receipt.card_brand}{" "}
+                              {parsedData.financial_details.receipt.card_masked || ""}
+                            </span>
+                          )}
+                          {parsedData.financial_details.receipt.authorization_code && (
+                            <span>
+                              Autorização: {parsedData.financial_details.receipt.authorization_code} · Aprovação:{" "}
+                              {parsedData.financial_details.receipt.approval_code || "-"}
+                            </span>
+                          )}
+                          {parsedData.financial_details.receipt.tid && (
+                            <span className="sm:col-span-2 font-mono">
+                              TID: {parsedData.financial_details.receipt.tid}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Precificação & Comissão Editável (Override de Campanha / Net / RAV) */}
+                  <div className="p-4 rounded-lg bg-card border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        Precificação & Comissão da Agência (Editável p/ Campanha ou Net)
+                      </span>
+                      <span className="text-2xs font-mono text-muted-foreground">
+                        Receita Agência Estimada: <strong className="text-foreground">{formatMoney(settlementPreview.agencyRevenueCents)}</strong>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Regime Tarifário
+                        </label>
+                        <select
+                          value={(parsedData.financial_details as any)?.fare_pricing_mode || "gross"}
+                          onChange={(e) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                fare_pricing_mode: e.target.value,
+                              } as any,
+                            })
+                          }
+                          className="w-full h-11 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                        >
+                          <option value="gross">Gross (Comissão %)</option>
+                          <option value="net">Net + Markup</option>
+                          <option value="gross_plus_over">Gross + Over / RAV</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Comissão Agência (%)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          value={(parsedData.financial_details as any)?.agency_commission_pct ?? ""}
+                          placeholder="Padrão fornecedor"
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                agency_commission_pct: raw === "" ? undefined : Math.max(0, Math.min(100, Number(raw) || 0)),
+                              } as any,
+                            });
+                          }}
+                          className="h-11 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Custo Net Operador (R$)
+                        </label>
+                        <CurrencyField
+                          value={Number(parsedData.financial_details?.operator_net_cents || 0)}
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                operator_net_cents: cents ?? 0,
+                              },
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-2xs font-semibold text-muted-foreground block mb-1">
+                          Taxa Serviço / RAV (R$)
+                        </label>
+                        <CurrencyField
+                          value={Number((parsedData.financial_details as any)?.agency_service_fee_cents || 0)}
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                agency_service_fee_cents: cents ?? 0,
+                              } as any,
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Rateio por Pagador / Casal / Pax & Conta Pré-Configurada */}
+                  <div className="p-4 rounded-lg bg-card border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Landmark className="size-4 text-primary" />
+                        <span className="text-xs font-bold text-foreground">
+                          Rateio por Pessoa / Casal / Pax e Conta de Destino ({parsedData.financial_details?.payment_splits?.length || 0})
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const defaultAcc = financialAccounts.find((a) => a.is_default) || financialAccounts[0];
+                          const currentSplits = parsedData.financial_details?.payment_splits || [];
+                          setParsedData({
+                            ...parsedData,
+                            financial_details: {
+                              ...parsedData.financial_details,
+                              payment_splits: [
+                                ...currentSplits,
+                                {
+                                  payer_name: parsedData.client_name || "",
+                                  pax_group_label: "",
+                                  financial_account_id: defaultAcc?.id || null,
+                                  payment_method: defaultAcc?.settlement_channel || "pix",
+                                  custody_holder: defaultAcc?.custody_holder || "agency",
+                                  amount_cents: settlementPreview.unallocatedCents || 0,
+                                  installments_count: 1,
+                                  status: defaultAcc?.account_type === "operator_billed" ? "billed" : "paid",
+                                  receipt_reference: "",
+                                },
+                              ],
+                            },
+                          });
+                        }}
+                        className="text-xs h-11"
+                      >
+                        <Plus className="size-3.5 mr-1" /> Adicionar Pagador / Forma
+                      </Button>
+                    </div>
+
+                    {(parsedData.financial_details?.payment_splits || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Nenhum rateio detalhado. Clique em &quot;Adicionar Pagador / Forma&quot; para vincular cada casal/pessoa a um caixa, banco, Pix ou faturado.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {(parsedData.financial_details?.payment_splits || []).map((split, sIdx) => (
+                          <div key={sIdx} className="p-3 rounded-lg bg-muted/20 border border-border space-y-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Quem Pagou (Pagador):</label>
+                                <Input
+                                  value={split.payer_name || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], payer_name: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Ex: Eloir / Casal 1"
+                                  className="text-xs h-9"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Casal / Pax Vinculados:</label>
+                                <Input
+                                  value={split.pax_group_label || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], pax_group_label: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Ex: Volmir e Janete"
+                                  className="text-xs h-9"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Conta / Caixa / Meio Configurado:</label>
+                                <Select
+                                  value={split.financial_account_id || ""}
+                                  onValueChange={(accId) => {
+                                    const acc = financialAccounts.find((a) => a.id === accId);
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = {
+                                      ...next[sIdx],
+                                      financial_account_id: accId,
+                                      custody_holder: acc?.custody_holder || next[sIdx].custody_holder,
+                                      payment_method:
+                                        acc?.account_type === "operator_billed"
+                                          ? "faturado"
+                                          : acc?.settlement_channel || next[sIdx].payment_method,
+                                      status: acc?.account_type === "operator_billed" ? "billed" : next[sIdx].status,
+                                    };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                >
+                                  <SelectTrigger className="text-xs h-9">
+                                    <SelectValue placeholder="Selecione conta/meio" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {financialAccounts.map((acc) => (
+                                      <SelectItem key={acc.id} value={acc.id}>
+                                        {acc.name} ({acc.custody_holder === "agency" ? "Agência" : "Operadora"})
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Valor (R$):</label>
+                                <CurrencyField
+                                  compact
+                                  value={split.amount_cents ?? 0}
+                                  onChange={(cents) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], amount_cents: cents ?? 0 };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="text-xs h-9"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Parcelas:</label>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  max={48}
+                                  value={split.installments_count || 1}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], installments_count: parseInt(e.target.value) || 1 };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="text-xs h-9 font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Situação:</label>
+                                <Select
+                                  value={split.status || "paid"}
+                                  onValueChange={(st) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], status: st as any };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                >
+                                  <SelectTrigger className="text-xs h-9">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="paid">Pago / Recebido</SelectItem>
+                                    <SelectItem value="pending">Pendente / A Vencer</SelectItem>
+                                    <SelectItem value="billed">Faturado (Gera Boleto Operadora)</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  value={split.receipt_reference || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], receipt_reference: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Recibo / Obs"
+                                  className="text-xs h-9"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    const next = (parsedData.financial_details?.payment_splits || []).filter((_, i) => i !== sIdx);
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="h-11 px-2 text-destructive shrink-0"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Resumo Contábil Agência x Operadora */}
+                    <div className="p-3 rounded-lg bg-muted/30 border border-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div>
+                        <span className="text-muted-foreground block">Recebido na Agência</span>
+                        <span className="font-mono font-bold text-foreground">{formatMoney(settlementPreview.collectedByAgencyTotalCents)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Direto na Operadora</span>
+                        <span className="font-mono font-bold text-foreground">{formatMoney(settlementPreview.collectedByOperatorCents)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Faturado (Boleto)</span>
+                        <span className="font-mono font-bold text-foreground">{formatMoney(settlementPreview.billedToAgencyCents)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">
+                          {settlementPreview.operatorPayableCents > 0 ? "Saldo a Pagar à Operadora" : "Comissão a Receber"}
+                        </span>
+                        <span className={`font-mono font-bold ${settlementPreview.operatorPayableCents > 0 ? "text-destructive" : "text-emerald-600"}`}>
+                          {formatMoney(
+                            settlementPreview.operatorPayableCents > 0
+                              ? settlementPreview.operatorPayableCents
+                              : settlementPreview.operatorReceivableCents,
+                          )}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Regras Tarifárias & Políticas de Cancelamento */}
@@ -1416,7 +2401,7 @@ export function OperatorVoucherImportSheet({
                               },
                             })
                           }
-                          placeholder="Ex: 1x 23kg por pessoa"
+                          placeholder="Ex: 1x Item Pessoal + 1x Mala de mão"
                           className="text-xs h-8"
                         />
                       </div>
@@ -1442,7 +2427,80 @@ export function OperatorVoucherImportSheet({
                         className="text-xs rounded-lg"
                       />
                     </div>
+
+                    {Array.isArray(parsedData.tariff_rules?.penalty_tiers) &&
+                      parsedData.tariff_rules.penalty_tiers.length > 0 && (
+                        <div className="p-3 rounded-lg bg-warning/5 border border-warning/30 space-y-2 text-xs">
+                          <span className="font-bold text-foreground block">
+                            Faixas e Timers de Multa Extraídos ({parsedData.tariff_rules.penalty_tiers.length}):
+                          </span>
+                          {parsedData.tariff_rules.penalty_tiers.map((tier, tIdx) => (
+                            <div key={tIdx} className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                              <span className="font-medium text-foreground">{tier.label}</span>
+                              <span className="font-mono">
+                                {tier.penalty_type === "free"
+                                  ? "Gratuito"
+                                  : tier.penalty_type === "full"
+                                    ? "100% / Integral"
+                                    : tier.penalty_cents
+                                      ? `R$ ${(tier.penalty_cents / 100).toFixed(2)}`
+                                      : `${tier.penalty_pct || 0}%`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {parsedData.tariff_rules?.hotel_policies && (
+                        <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1 text-xs">
+                          <span className="font-bold text-foreground block">Políticas de Hospedagem</span>
+                          <p className="text-muted-foreground whitespace-pre-line max-h-28 overflow-y-auto">
+                            {parsedData.tariff_rules.hotel_policies}
+                          </p>
+                        </div>
+                      )}
+                      {parsedData.tariff_rules?.air_policies && (
+                        <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1 text-xs">
+                          <span className="font-bold text-foreground block">Regras Tarifárias Aéreas</span>
+                          <p className="text-muted-foreground whitespace-pre-line max-h-28 overflow-y-auto">
+                            {parsedData.tariff_rules.air_policies}
+                          </p>
+                        </div>
+                      )}
+                      {parsedData.tariff_rules?.transfer_tour_policies && (
+                        <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1 text-xs">
+                          <span className="font-bold text-foreground block">Políticas de Transfers & Passeios</span>
+                          <p className="text-muted-foreground whitespace-pre-line max-h-28 overflow-y-auto">
+                            {parsedData.tariff_rules.transfer_tour_policies}
+                          </p>
+                        </div>
+                      )}
+                      {parsedData.tariff_rules?.general_operator_policies && (
+                        <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1 text-xs">
+                          <span className="font-bold text-foreground block">Condições Gerais da Operadora</span>
+                          <p className="text-muted-foreground whitespace-pre-line max-h-28 overflow-y-auto">
+                            {parsedData.tariff_rules.general_operator_policies}
+                          </p>
+                        </div>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Preview Visual do Recibo & Timers de Multa */}
+                  <div className="rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">
+                    Ao confirmar, o valor total será contabilizado apenas como <strong className="text-foreground">Faturamento Bruto</strong> na Planilha de Vendas &amp; Comissões, e somente a <strong className="text-foreground">Comissão + Over</strong> da agência entrará como lançamento financeiro.
+                  </div>
+                  <TripPaymentReceiptCard
+                    financialDetails={parsedData.financial_details}
+                    operatorName={parsedData.operator_name}
+                    totalTripCents={parsedData.financial_details?.total_amount_cents || 0}
+                  />
+                  <PenaltyMiniTimer
+                    tiers={parsedData.tariff_rules?.penalty_tiers}
+                    agencyPenaltyPct={parsedData.tariff_rules?.agency_penalty_pct ?? 0}
+                    totalPackageCents={parsedData.financial_details?.total_amount_cents || 0}
+                  />
                 </div>
               )}
             </div>

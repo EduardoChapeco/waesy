@@ -1,5 +1,5 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { DollarSign, CheckCircle, Users, Percent, Edit2, Search, FileSpreadsheet, TrendingUp, Clock, CheckCircle2, Wallet, ArrowDownLeft, Loader2, ShieldCheck } from "lucide-react";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { DollarSign, CheckCircle, Users, Percent, Edit2, Search, FileSpreadsheet, TrendingUp, Clock, CheckCircle2, Wallet, ArrowDownLeft, Loader2, ShieldCheck, Award } from "lucide-react";
 import { toast } from "sonner";
 import { useState, useMemo } from "react";
 import { PageHeader } from "@/components/commerce/page-header";
@@ -210,17 +210,14 @@ function CommissionsPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Financeiro"
-        title="Comissões de Vendas"
-        description="Acompanhe repasses por pedido, defina regras percentuais e realize quitações individuais ou em lote."
+        title="Comissões"
         actions={
           <Button
             onClick={handleExportCSV}
             variant="outline"
-            size="sm"
-            className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <FileSpreadsheet className="size-3.5 text-emerald-600" />
+            <FileSpreadsheet className="size-4 text-muted-foreground" />
             <span>Exportar CSV</span>
           </Button>
         }
@@ -283,35 +280,51 @@ function CommissionsPage() {
 
       {/* ── ABAS CANÔNICAS ── */}
       <Tabs defaultValue="extrato" className="w-full space-y-4">
-        <TabsList className="bg-muted/60 p-1 rounded-lg border border-border/60">
-          <TabsTrigger value="extrato" className="rounded-lg text-xs font-bold gap-2">
-            <DollarSign className="size-4" />
+        <div className="p-3 rounded-xl border border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-foreground">
+            <Award className="size-4 text-primary shrink-0" />
+            <span>
+              Para agências de viagens: gestão de Over, borderôs de operadoras e recibos automáticos de <strong>premiação por desempenho comercial</strong>.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+              <Link to="/workspace/turismo/minhas-vendas">Vendas & Recibos de Premiação</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+              <Link to="/workspace/turismo/comissoes">Comissões & Operadoras</Link>
+            </Button>
+          </div>
+        </div>
+        <TabsList className="waesy-tab-strip items-center justify-start gap-1 w-full sm:w-auto max-w-full min-w-0 bg-muted/60 p-1 rounded-lg border border-border/60 h-11 min-h-11 sm:h-10 sm:min-h-10">
+          <TabsTrigger value="extrato" className="rounded-lg text-xs font-bold gap-2 shrink-0 whitespace-nowrap">
+            <DollarSign className="size-4 shrink-0" />
             <span>Extrato de Comissões ({commissions.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="equipe" className="rounded-lg text-xs font-bold gap-2">
-            <Users className="size-4" />
+          <TabsTrigger value="equipe" className="rounded-lg text-xs font-bold gap-2 shrink-0 whitespace-nowrap">
+            <Users className="size-4 shrink-0" />
             <span>Equipe, Regras & Quitação em Lote ({sellers.length})</span>
           </TabsTrigger>
         </TabsList>
 
         {/* ── ABA 1: EXTRATO ── */}
         <TabsContent value="extrato" className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border/70">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border/70 min-w-0">
+            <div className="relative flex-1 min-w-44 max-w-sm">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
               <Input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar por vendedor ou pedido..."
-                className="pl-10 h-10 rounded-lg text-xs bg-background"
+                className="pl-9 h-11 min-h-11 sm:h-9 rounded-lg text-xs bg-background"
               />
             </div>
 
-            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 self-start sm:self-auto">
+            <div className="waesy-tab-strip items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 min-w-0 max-w-full">
               <button
                 type="button"
                 onClick={() => setStatusFilter("all")}
-                className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-3 py-2 h-11 min-h-11 sm:h-8 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
                   statusFilter === "all"
                     ? "bg-background text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -322,7 +335,7 @@ function CommissionsPage() {
               <button
                 type="button"
                 onClick={() => setStatusFilter("pending")}
-                className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-3 py-2 h-11 min-h-11 sm:h-8 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
                   statusFilter === "pending"
                     ? "bg-background text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -333,7 +346,7 @@ function CommissionsPage() {
               <button
                 type="button"
                 onClick={() => setStatusFilter("paid")}
-                className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-3 py-2 h-11 min-h-11 sm:h-8 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
                   statusFilter === "paid"
                     ? "bg-background text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"

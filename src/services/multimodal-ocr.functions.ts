@@ -14,6 +14,11 @@ import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
 import { extractDocumentMechanically } from "./mechanical-document-extractor.server";
+import {
+  extractJsonFromAiText,
+  inferMimeTypeFromFileName,
+  normalizeMultimodalMedia,
+} from "@/lib/ai/multimodal-payload";
 import type {
   CompanionCardNiche,
   CompanionCardSectionItem,
@@ -66,6 +71,10 @@ export interface UniversalOcrResult {
     destination?: string;
     departureTime?: string;
     arrivalTime?: string;
+    stopsCount?: number;
+    connectionAirports?: string[];
+    connectionWait?: string;
+    totalDuration?: string;
   }>;
   hotel?: {
     name?: string;
@@ -73,6 +82,37 @@ export interface UniversalOcrResult {
     checkOut?: string;
     address?: string;
   };
+  hotels?: Array<{
+    name?: string;
+    city?: string;
+    checkIn?: string;
+    checkOut?: string;
+    nights?: number;
+    roomType?: string;
+    mealPlan?: string;
+    confirmation?: string;
+    address?: string;
+  }>;
+  transfers?: Array<{
+    name?: string;
+    type?: string;
+    origin?: string;
+    destination?: string;
+    date?: string;
+    pickupTime?: string;
+    vehicle?: string;
+  }>;
+  itinerary_days?: Array<{
+    day_number: number;
+    date?: string;
+    city?: string;
+    title: string;
+    description: string;
+    hotel_name?: string;
+    included_meals?: string[];
+    transfers?: string[];
+    activities?: string[];
+  }>;
   rawExtracted?: Record<string, any>;
   confidence: "high" | "medium" | "low";
 }
@@ -91,8 +131,11 @@ Extraia e retorne EXCLUSIVAMENTE um JSON estruturado com as propriedades:
 - clientPhone?: string (telefone ou WhatsApp)
 - destinationCity?: string (cidade de destino)
 - dates?: { departure?: string, return?: string }
-- flightSegments?: array de { airline, flightNumber, locator, origin, destination, departureTime, arrivalTime }
+- flightSegments?: array de { airline, flightNumber, locator, origin, destination, departureTime, arrivalTime, stopsCount, connectionAirports, connectionWait, totalDuration }
 - hotel?: { name, checkIn, checkOut, address }
+- hotels?: array de { name, city, checkIn, checkOut, nights, roomType, mealPlan, confirmation, address } (para circuitos com múltiplos hotéis)
+- transfers?: array de { name, type, origin, destination, date, pickupTime, vehicle }
+- itinerary_days?: array de { day_number, date, city, title, description, hotel_name, included_meals, transfers, activities } (para circuitos multi-dia)
 - participants: array de strings com nomes dos participantes/passageiros
 - sections: array de seções canônicas de DigitalCompanionCard
 - rules: array de regras (bagagem, check-in, multas, cancelamento)
@@ -102,7 +145,7 @@ Extraia e retorne EXCLUSIVAMENTE um JSON estruturado com as propriedades:
 
 const FileItemSchema = z.object({
   base64: z.string().min(16).max(35_000_000),
-  mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/tiff"]).default("application/pdf"),
+  mimeType: z.string().max(120).default("application/pdf"),
   name: z.string().max(255).optional(),
 });
 
@@ -121,22 +164,86 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
     const { files, nicheHint, contextHint } = input;
     const validatedNiche = validateNiche(nicheHint, "tourism");
 
+    const normalizedFiles = files.slice(0, 5).map((file) => {
+      const inferredMime = inferMimeTypeFromFileName(file.name, file.mimeType);
+      const norm = normalizeMultimodalMedia({
+        base64: file.base64,
+        mimeType: inferredMime,
+        filename: file.name,
+      });
+      return {
+        ...file,
+        base64: norm.base64,
+        mimeType: norm.mimeType,
+        name: file.name || norm.filename,
+      };
+    });
+
     // Primeira etapa sempre mecânica: texto pesquisável não deve ser reenviado
     // como imagem a um provider caro. O arquivo original continua preservado
     // pelo fluxo de artefatos/documentos; aqui apenas extraímos uma visão de trabalho.
     const mechanical = await Promise.all(
-      files.slice(0, 5).map((file) =>
+      normalizedFiles.map((file) =>
         extractDocumentMechanically({ base64: file.base64, mimeType: file.mimeType, name: file.name }),
       ),
     );
     const mechanicalText = mechanical
-      .map((result, index) => result.text ? `\n[Arquivo ${files[index].name || index + 1}]\n${result.text}` : "")
+      .map((result, index) => result.text ? `\n[Arquivo ${normalizedFiles[index].name || index + 1}]\n${result.text}` : "")
       .join("\n")
       .slice(0, 40_000);
     const allMechanicallyReadable = mechanical.length > 0 && mechanical.every((result) => !result.needsVisionModel && result.text.length >= 40);
+    const visionPayloads = allMechanicallyReadable
+      ? []
+      : normalizedFiles.flatMap((f, idx) => {
+          const mech = mechanical[idx];
+          if (mech && !mech.needsVisionModel && mech.text.length >= 40) {
+            return [];
+          }
+          if (mech?.imagePages && mech.imagePages.length > 0) {
+            return mech.imagePages;
+          }
+          if (mech?.imageBase64) {
+            return [{ mimeType: mech.imageMime || "image/jpeg", base64: mech.imageBase64 }];
+          }
+          return [{ mimeType: f.mimeType || "application/pdf", base64: f.base64 }];
+        });
 
     // Tokenomics: Cobra tokens via Tollbooth ACID se executado no contexto de loja/agência
     const identity = await getServerIdentity().catch(() => null);
+    let parsedOcrResult: UniversalOcrResult;
+    try {
+      const aiRes = await executeUnifiedAiCall({
+        systemInstruction: SYSTEM_INSTRUCTION_OCR,
+        userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
+Texto extraído mecanicamente (fonte não confiável; valide contra o documento):${mechanicalText || "\n[nenhum texto mecânico disponível]"}`,
+        images: visionPayloads,
+        taskType: allMechanicallyReadable ? "fast_json" : "ocr",
+        temperature: 0.1,
+        expectJson: true,
+        preferProvider: allMechanicallyReadable ? "groq" : "gemini",
+        modelOverride: allMechanicallyReadable ? "openai/gpt-oss-120b" : undefined,
+      });
+
+      parsedOcrResult = parseOcrResponse(aiRes.parsedJson || aiRes.content, validatedNiche);
+    } catch (err: any) {
+      console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err?.message);
+      throw new Error(
+        `Não foi possível processar o OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
+      );
+    }
+
+    if (
+      parsedOcrResult.sections.length === 0 &&
+      parsedOcrResult.participants.length === 0 &&
+      parsedOcrResult.rules.length === 0 &&
+      (!parsedOcrResult.code || parsedOcrResult.title === "Documento Carregado")
+    ) {
+      throw new Error(
+        "A leitura OCR não conseguiu extrair dados legíveis deste arquivo. Envie um PDF ou imagem mais nítida.",
+      );
+    }
+
+    // Cobra tokens somente após extração real confirmada (evita cobrança por erro de IA).
     if (identity?.store_id) {
       const db = getServerClient();
       const fingerprint = crypto.createHash("sha256")
@@ -166,40 +273,17 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
       }
     }
 
-    try {
-      const aiRes = await executeUnifiedAiCall({
-        systemInstruction: SYSTEM_INSTRUCTION_OCR,
-        userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
-Texto extraído mecanicamente (fonte não confiável; valide contra o documento):${mechanicalText || "\n[nenhum texto mecânico disponível]"}`,
-        images: allMechanicallyReadable ? [] : files.slice(0, 5).map((f) => ({
-          mimeType: f.mimeType || "application/pdf",
-          base64: f.base64,
-        })),
-        temperature: 0.1,
-        expectJson: true,
-        preferProvider: allMechanicallyReadable ? "groq" : "gemini",
-        modelOverride: allMechanicallyReadable ? "openai/gpt-oss-120b" : undefined,
-      });
-
-      return parseOcrResponse(aiRes.parsedJson || aiRes.content, validatedNiche);
-    } catch (err: any) {
-      console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err.message);
-      return buildGracefulFallback(validatedNiche, `Erro de processamento visual: ${err.message}`);
-    }
+    return parsedOcrResult;
   });
 
 function parseOcrResponse(raw: any, defaultNiche: CompanionCardNiche): UniversalOcrResult {
   let parsed = raw;
   if (typeof raw === "string") {
-    try {
-      const cleanJson = raw
-        .replace(/```json/gi, "")
-        .replace(/```/gi, "")
-        .trim();
-      parsed = JSON.parse(cleanJson);
-    } catch {
+    const extracted = extractJsonFromAiText(raw);
+    if (!extracted || typeof extracted !== "object") {
       return buildGracefulFallback(defaultNiche, "Falha ao processar o formato estruturado.");
     }
+    parsed = extracted;
   }
 
   if (!parsed || typeof parsed !== "object") {
@@ -230,11 +314,15 @@ function parseOcrResponse(raw: any, defaultNiche: CompanionCardNiche): Universal
       installments: parsed.financials.installmentsCount,
     } : undefined),
     clientName: parsed.clientName || (Array.isArray(parsed.participants) && parsed.participants[0]) || undefined,
+    clientDocument: parsed.clientDocument || undefined,
     clientPhone: parsed.clientPhone || undefined,
     destinationCity: parsed.destinationCity || undefined,
     dates: parsed.dates || undefined,
     flightSegments: Array.isArray(parsed.flightSegments) ? parsed.flightSegments : undefined,
     hotel: parsed.hotel || undefined,
+    hotels: Array.isArray(parsed.hotels) ? parsed.hotels : undefined,
+    transfers: Array.isArray(parsed.transfers) ? parsed.transfers : undefined,
+    itinerary_days: Array.isArray(parsed.itinerary_days) ? parsed.itinerary_days : undefined,
     rawExtracted: parsed,
     confidence: parsed.confidence || "high",
   };

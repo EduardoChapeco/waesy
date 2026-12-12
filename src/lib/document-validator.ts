@@ -114,7 +114,7 @@ export function formatCnpj(val?: string | null): string {
 export function validateBirthDate(
   val?: string | null,
   options?: { minAge?: number; maxAge?: number }
-): { isValid: boolean; age?: number; error?: string } {
+): { isValid: boolean; age?: number; isoDate?: string; error?: string } {
   if (!val || typeof val !== "string" || !val.trim()) {
     return { isValid: false, error: "Data de nascimento não informada." };
   }
@@ -188,7 +188,9 @@ export function validateBirthDate(
     return { isValid: false, age, error: "Data de nascimento fora do intervalo plausível." };
   }
 
-  return { isValid: true, age };
+  const isoDate = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  return { isValid: true, age, isoDate };
 }
 
 /**

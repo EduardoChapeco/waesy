@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { FaqBlockData, OmniBlockStyling } from "../types";
+import { getSectionStyle } from "../utils";
 import { ChevronDown, HelpCircle } from "lucide-react";
 
 export interface FaqCleanAccordionProps {
   id: string;
-  data: FaqBlockData;
+  data: FaqBlockData & { variant?: "bordered" | "soft_cards" | "dark_dividers" };
   styling?: OmniBlockStyling;
   className?: string;
 }
@@ -35,12 +36,12 @@ export const FaqCleanAccordion: React.FC<FaqCleanAccordionProps> = ({
     full: "rounded-lg",
   }[styling?.borderRadius || "xl"];
 
-  const customStyle: React.CSSProperties = {
-    backgroundColor: styling?.backgroundColor || undefined,
-    color: styling?.textColor || undefined,
-  };
+  const customStyle = getSectionStyle(styling).style;
 
   const items = data.items ?? [];
+  const variant = data.variant || "bordered";
+  const isDark = variant === "dark_dividers";
+  const isSoftCards = variant === "soft_cards";
 
   const toggleItem = (index: number) => {
     setOpenIndex(openIndex === index ? null : index);
@@ -50,20 +51,26 @@ export const FaqCleanAccordion: React.FC<FaqCleanAccordionProps> = ({
     <section
       id={id}
       style={customStyle}
-      className={`relative w-full ${paddingYClasses} border-b border-border/40 ${className}`}
+      className={`relative w-full ${paddingYClasses} border-b border-border/40 ${
+        isDark ? "bg-foreground text-background" : ""
+      } ${className}`}
     >
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Cabeçalho */}
         <div className="text-center max-w-xl mx-auto mb-10 sm:mb-14">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-muted/60 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          <div
+            className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider mb-3 ${
+              isDark ? "bg-background/10 text-background/80" : "bg-muted/60 text-muted-foreground"
+            }`}
+          >
             <HelpCircle className="size-3.5" />
             <span>Tire Suas Dúvidas</span>
           </div>
-          <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-foreground mb-3">
+          <h2 className={`text-3xl sm:text-4xl font-black tracking-tight mb-3 ${isDark ? "text-background" : "text-foreground"}`}>
             {data.title || "Perguntas Frequentes"}
           </h2>
           {data.subtitle && (
-            <p className="text-base text-muted-foreground leading-relaxed">
+            <p className={`text-base leading-relaxed ${isDark ? "text-background/75" : "text-muted-foreground"}`}>
               {data.subtitle}
             </p>
           )}
@@ -74,27 +81,37 @@ export const FaqCleanAccordion: React.FC<FaqCleanAccordionProps> = ({
           <p role="note" className="mx-auto max-w-xl rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
             Nenhuma pergunta foi configurada. Adicione respostas verificadas antes de publicar esta seção.
           </p>
-        ) : <div className="space-y-3">
+        ) : <div className={isDark ? "divide-y divide-background/20 border-y border-background/20" : "space-y-3"}>
           {items.map((item, index) => {
             const isOpen = openIndex === index;
             return (
               <div
                 key={item.id}
-                className={`border border-border/70 ${radiusClass} overflow-hidden bg-card transition-colors ${
-                  isOpen ? "border-foreground/30 shadow-xs" : "hover:border-border"
-                }`}
+                className={
+                  isDark
+                    ? "overflow-hidden transition-colors"
+                    : isSoftCards
+                      ? `${radiusClass} overflow-hidden bg-primary/5 transition-colors`
+                      : `border border-border/70 ${radiusClass} overflow-hidden bg-card transition-colors ${
+                          isOpen ? "border-foreground/30 shadow-xs" : "hover:border-border"
+                        }`
+                }
               >
                 <button
                   type="button"
                   onClick={() => toggleItem(index)}
-                  className="w-full p-5 sm:p-6 text-left flex items-center justify-between gap-4 select-none focus:outline-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full min-h-11 p-5 sm:p-6 text-left flex items-center justify-between gap-4 select-none focus:outline-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="text-base sm:text-lg font-bold text-foreground">
+                  <span className={`text-base sm:text-lg font-bold ${isDark ? "text-background" : "text-foreground"}`}>
                     {item.question}
                   </span>
                   <div
-                    className={`size-8 rounded-full bg-muted/50 flex items-center justify-center shrink-0 transition-transform duration-200 ${
-                      isOpen ? "rotate-180 bg-foreground/10 text-foreground" : "text-muted-foreground"
+                    className={`size-8 rounded-full flex items-center justify-center shrink-0 transition-transform duration-200 ${
+                      isDark
+                        ? `bg-background/10 text-background ${isOpen ? "rotate-180" : ""}`
+                        : isSoftCards
+                          ? `bg-foreground text-background ${isOpen ? "rotate-180" : ""}`
+                          : `bg-muted/50 ${isOpen ? "rotate-180 bg-foreground/10 text-foreground" : "text-muted-foreground"}`
                     }`}
                   >
                     <ChevronDown className="size-4" />
@@ -102,7 +119,11 @@ export const FaqCleanAccordion: React.FC<FaqCleanAccordionProps> = ({
                 </button>
 
                 {isOpen && (
-                  <div className="px-5 sm:px-6 pb-6 pt-0 text-sm sm:text-base text-muted-foreground leading-relaxed border-t border-border/30 mt-1">
+                  <div
+                    className={`px-5 sm:px-6 pb-6 pt-0 text-sm sm:text-base leading-relaxed border-t mt-1 ${
+                      isDark ? "text-background/80 border-background/15" : "text-muted-foreground border-border/30"
+                    }`}
+                  >
                     <p className="pt-3">{item.answer}</p>
                   </div>
                 )}

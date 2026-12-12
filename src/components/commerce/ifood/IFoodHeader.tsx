@@ -2,7 +2,9 @@ import React from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { List, CaretDown, Bell, Diamond, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { useSuperAppDrawer } from "@/lib/drawer-store";
+import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import { getStoredLocation } from "@/components/location/location-master-pill";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 export interface IFoodHeaderProps {
@@ -38,6 +40,7 @@ export function IFoodHeader({
 }: IFoodHeaderProps) {
   const navigate = useNavigate();
   const { open: openSuperApp } = useSuperAppDrawer();
+  const brandScope = useBrandedAppScope();
 
   const greeting = (() => {
     const hour = new Date().getHours();
@@ -46,6 +49,7 @@ export function IFoodHeader({
     return "Boa noite";
   })();
 
+  const { isMobile, isForcedViewport } = useEffectiveViewport();
   const displayName = userName?.trim() ? userName.trim().split(" ")[0] : "Visitante";
 
   const resolvedAddress = (() => {
@@ -57,10 +61,17 @@ export function IFoodHeader({
     return "Escolher localização";
   })();
 
+  const visibilityClass = isForcedViewport
+    ? isMobile
+      ? "flex"
+      : "hidden"
+    : "flex md:hidden";
+
   return (
     <header
       className={cn(
-        "w-full bg-background/95 backdrop-blur-md py-2 px-3 sm:px-4 flex flex-col gap-2 sticky top-0 z-30 border-b border-border/40 md:hidden pt-safe",
+        "w-full bg-background py-2 px-3 sm:px-4 flex-col gap-2 sticky top-0 z-30 border-b border-border pt-safe",
+        visibilityClass,
         className,
       )}
       data-testid="ifood-canonical-header"
@@ -71,7 +82,7 @@ export function IFoodHeader({
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
-            onClick={openSuperApp}
+            onClick={brandScope.isBrandedApp ? () => brandScope.onOpenCatalog?.() : openSuperApp}
             aria-label="Abrir menu de módulos"
             className="size-11 min-w-11 min-h-11 rounded-lg bg-transparent hover:bg-muted/50 active:scale-95 transition-transform flex items-center justify-center text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
           >
@@ -84,7 +95,12 @@ export function IFoodHeader({
             </span>
             <button
               type="button"
-              onClick={onAddressClick || (() => navigate({ to: "/conta/enderecos" }))}
+              onClick={
+                onAddressClick ||
+                (brandScope.isBrandedApp
+                  ? () => brandScope.onOpenPortalModule?.("profile")
+                  : () => navigate({ to: "/conta/enderecos" }))
+              }
               aria-label="Alterar endereço ou cidade"
               className="flex items-center gap-1 text-xs font-bold text-foreground hover:text-primary transition-colors text-left leading-tight truncate cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs"
             >
@@ -100,7 +116,12 @@ export function IFoodHeader({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={onClubClick || (() => navigate({ to: "/conta/creditos" }))}
+            onClick={
+              onClubClick ||
+              (brandScope.isBrandedApp
+                ? () => brandScope.onOpenPortalModule?.("coupons")
+                : () => navigate({ to: "/conta/creditos" }))
+            }
             aria-label="Clube de Benefícios e Cupons"
             className="size-11 min-w-11 min-h-11 rounded-lg bg-transparent hover:bg-muted/40 text-purple-600 dark:text-purple-400 transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 relative"
           >
@@ -112,7 +133,12 @@ export function IFoodHeader({
 
           <button
             type="button"
-            onClick={onNotificationsClick || (() => navigate({ to: "/conta/notificacoes" }))}
+            onClick={
+              onNotificationsClick ||
+              (brandScope.isBrandedApp
+                ? () => brandScope.onOpenPortalModule?.("notifications")
+                : () => navigate({ to: "/conta/notificacoes" }))
+            }
             aria-label="Notificações"
             className="size-11 min-w-11 min-h-11 rounded-lg hover:bg-muted/50 text-foreground transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 relative"
           >

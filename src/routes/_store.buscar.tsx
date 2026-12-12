@@ -15,6 +15,7 @@ import { PageSkeleton } from "@/components/state/loading";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import { DiscoveryControlBar, type ViewModeType, type FilterChipOption } from "@/components/commerce/discovery-control-bar";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { MapLibreCanvas, type MapMarkerItem } from "@/components/mobility/maplibre-canvas";
 
 const SearchSchema = z.object({
@@ -181,15 +182,15 @@ function EventCard({ event, isMobileList = false }: { event: SearchResultEvent; 
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-bold text-xs text-foreground truncate group-hover:text-primary transition-colors">
+          <p className="font-bold text-xs text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
             {event.title}
           </p>
-          <div className="flex items-center gap-2 text-2xs text-muted-foreground truncate">
+          <div className="flex items-center gap-2 text-2xs text-muted-foreground flex-wrap">
             <span>{formatted}</span>
             {event.location && (
               <>
                 <span>•</span>
-                <span className="truncate">{event.location}</span>
+                <span className="line-clamp-1">{event.location}</span>
               </>
             )}
           </div>
@@ -206,7 +207,7 @@ function EventCard({ event, isMobileList = false }: { event: SearchResultEvent; 
     <Link
       to="/evento/$id"
       params={{ id: event.id }}
-      className="flex items-stretch rounded-lg bg-card hover:bg-muted/50 transition-colors overflow-hidden p-0 group border border-border/60"
+      className="flex items-stretch rounded-lg bg-card hover:bg-muted transition-colors overflow-hidden p-0 group border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="relative w-20 sm:w-24 bg-muted shrink-0 overflow-hidden">
         {event.cover_image ? (
@@ -222,14 +223,14 @@ function EventCard({ event, isMobileList = false }: { event: SearchResultEvent; 
         )}
       </div>
       <div className="flex-1 min-w-0 p-3 space-y-1">
-        <p className="font-semibold text-xs sm:text-sm text-foreground truncate group-hover:text-primary">
+        <p className="font-semibold text-xs sm:text-sm text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary">
           {event.title}
         </p>
         <p className="text-xs text-muted-foreground">{formatted}</p>
         {event.location && (
-          <p className="text-xs text-muted-foreground truncate">{event.location}</p>
+          <p className="text-xs text-muted-foreground line-clamp-1">{event.location}</p>
         )}
-        <Badge variant="outline" className="mt-1 text-2xs font-mono border-border/70 py-0 px-2">
+        <Badge variant="outline" className="mt-1 text-2xs font-mono border-border py-1 px-2">
           {event.is_free ? "Gratuito" : "Pago"}
         </Badge>
       </div>
@@ -244,9 +245,9 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
       <Link
         to="/classificados/$id"
         params={{ id: classified.id }}
-        className="p-3 flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors group cursor-pointer"
+        className="p-3 flex items-center justify-between gap-3 hover:bg-muted transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="size-12 rounded-lg bg-muted/20 border border-border/40 shrink-0 overflow-hidden flex items-center justify-center">
+        <div className="size-12 rounded-lg bg-muted border border-border shrink-0 overflow-hidden flex items-center justify-center">
           {classified.images && classified.images[0] ? (
             <img
               src={classified.images[0]}
@@ -255,16 +256,16 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
               loading="lazy"
             />
           ) : (
-            <Tag size={20} className="text-muted-foreground/40" />
+            <Tag size={20} className="text-muted-foreground" />
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <h4 className="font-bold text-xs text-foreground truncate group-hover:text-primary transition-colors">
+            <h4 className="font-bold text-xs text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
               {classified.title}
             </h4>
             {classified.category && (
-              <span className="text-3xs font-mono uppercase px-1 py-0 rounded border border-border/60 text-muted-foreground">
+              <span className="text-3xs font-mono uppercase px-1 py-1 rounded border border-border text-muted-foreground">
                 {classified.category}
               </span>
             )}
@@ -276,7 +277,7 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
             {classified.location_text && (
               <>
                 <span className="text-muted-foreground">•</span>
-                <span className="text-muted-foreground text-2xs truncate">{classified.location_text}</span>
+                <span className="text-muted-foreground text-2xs line-clamp-1">{classified.location_text}</span>
               </>
             )}
           </div>
@@ -290,7 +291,7 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
     <Link
       to="/classificados/$id"
       params={{ id: classified.id }}
-      className="flex items-stretch justify-between rounded-lg bg-card hover:border-foreground/30 transition-colors duration-200 overflow-hidden p-0 group border border-border/60"
+      className="flex items-stretch justify-between rounded-lg bg-card hover:border-ring transition-colors duration-200 overflow-hidden p-0 group border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="relative w-24 sm:w-28 bg-muted shrink-0 overflow-hidden">
         {classified.images && classified.images[0] ? (
@@ -301,7 +302,7 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
             loading="lazy"
           />
         ) : (
-          <div className="size-full flex items-center justify-center text-muted-foreground/30">
+          <div className="size-full flex items-center justify-center text-muted-foreground">
             <Tag size={24} />
           </div>
         )}
@@ -310,7 +311,7 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
       <div className="flex-1 min-w-0 p-3 space-y-1">
         <div className="flex items-center gap-2 flex-wrap">
           {classified.category && (
-            <Badge variant="outline" className="text-3xs uppercase font-mono px-2 py-0 border-border/70">
+            <Badge variant="outline" className="text-3xs uppercase font-mono px-2 py-1 border-border">
               {classified.category}
             </Badge>
           )}
@@ -321,7 +322,7 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
           )}
         </div>
 
-        <h3 className="font-bold text-xs sm:text-sm text-foreground truncate group-hover:text-primary transition-colors">
+        <h3 className="font-bold text-xs sm:text-sm text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
           {classified.title}
         </h3>
 
@@ -332,7 +333,7 @@ function ClassifiedCard({ classified, isMobileList = false }: { classified: Sear
           {classified.location_text && (
             <>
               <span className="text-muted-foreground">•</span>
-              <span className="text-muted-foreground truncate">{classified.location_text}</span>
+              <span className="text-muted-foreground line-clamp-1">{classified.location_text}</span>
             </>
           )}
         </div>
@@ -347,21 +348,21 @@ function StoreCard({ store, isMobileList = false }: { store: SearchResultStore; 
       <Link
         to="/vendedora/$slug"
         params={{ slug: store.slug }}
-        className="p-3 flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors group cursor-pointer"
+        className="p-3 flex items-center justify-between gap-3 hover:bg-muted transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="size-11 rounded-lg bg-muted/20 border border-border/40 shrink-0 overflow-hidden flex items-center justify-center">
+        <div className="size-11 rounded-lg bg-muted border border-border shrink-0 overflow-hidden flex items-center justify-center">
           {store.logo_url ? (
             <img src={store.logo_url} alt={store.name} className="size-full object-cover" />
           ) : (
-            <Store className="size-5 text-muted-foreground/50" />
+            <Store className="size-5 text-muted-foreground" />
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-bold text-xs text-foreground truncate group-hover:text-primary transition-colors">
+          <p className="font-bold text-xs text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
             {store.name}
           </p>
           {store.description && (
-            <p className="text-2xs text-muted-foreground truncate">{store.description}</p>
+            <p className="text-2xs text-muted-foreground line-clamp-1">{store.description}</p>
           )}
         </div>
         <ChevronRight className="size-4 text-muted-foreground shrink-0 group-hover:translate-x-0.5 transition-transform" />
@@ -373,7 +374,7 @@ function StoreCard({ store, isMobileList = false }: { store: SearchResultStore; 
     <Link
       to="/vendedora/$slug"
       params={{ slug: store.slug }}
-      className="flex gap-3 p-3 rounded-lg bg-card hover:bg-muted transition-colors group border border-border/60"
+      className="flex gap-3 p-3 rounded-lg bg-card hover:bg-muted transition-colors group border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {store.logo_url ? (
         <img
@@ -387,11 +388,11 @@ function StoreCard({ store, isMobileList = false }: { store: SearchResultStore; 
         </div>
       )}
       <div className="flex-1 min-w-0 self-center">
-        <p className="font-semibold text-sm text-foreground group-hover:text-primary">
+        <p className="font-semibold text-sm text-foreground group-hover:text-primary line-clamp-2 text-anti-truncate">
           {store.name}
         </p>
         {store.description && (
-          <p className="text-xs text-muted-foreground truncate">{store.description}</p>
+          <p className="text-xs text-muted-foreground line-clamp-2">{store.description}</p>
         )}
       </div>
       <ChevronRight className="size-4 text-muted-foreground self-center shrink-0" />
@@ -432,8 +433,9 @@ function SearchPage() {
     userAffinities = [],
   } = ((Route.useLoaderData() as any) || {});
   const navigate = useNavigate();
+  const { isCompact } = useWindowSizeClass();
   const [input, setInput] = useState(initialQuery ?? "");
-  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
@@ -785,7 +787,7 @@ function SearchPage() {
           )}
 
           {/* Atalhos Rápidos para Verticais */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
             {[
               { to: "/mercado", label: "Mercado e Feira", icon: ShoppingBag, color: "text-foreground bg-muted/30 border border-border/40" },
               { to: "/gastronomia", label: "Gastronomia", icon: Store, color: "text-foreground bg-muted/30 border border-border/40" },
@@ -797,12 +799,12 @@ function SearchPage() {
                 <Link
                   key={cat.to}
                   to={cat.to as any}
-                  className="flex items-center gap-3 p-3 rounded-lg bg-card border border-border/60 hover:bg-muted/40 transition-colors duration-200 group"
+                  className="flex items-center gap-3 p-3 min-h-11 rounded-lg bg-card border border-border/60 hover:bg-muted/40 transition-colors duration-200 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <div className={`flex size-9 items-center justify-center rounded-lg ${cat.color} shrink-0 group-hover:scale-105 transition-transform`}>
                     <Icon className="size-4.5" />
                   </div>
-                  <span className="text-xs font-bold text-foreground truncate">
+                  <span className="text-xs font-semibold text-foreground truncate">
                     {cat.label}
                   </span>
                 </Link>
@@ -814,7 +816,7 @@ function SearchPage() {
           {discoveryData?.products && discoveryData.products.length > 0 && (
             <div className="space-y-3 pt-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black tracking-tight text-foreground">
+                <h3 className="text-sm font-semibold tracking-tight text-foreground">
                   Destaques da Comunidade
                 </h3>
                 <Link to="/mercado" className="text-xs font-semibold text-primary hover:underline">
@@ -827,7 +829,7 @@ function SearchPage() {
                     key={p.id}
                     to="/produto/$slug"
                     params={{ slug: p.slug || p.id }}
-                    className="flex flex-col rounded-lg overflow-hidden bg-card border border-border/60 hover:border-border transition-colors duration-200 group"
+                    className="flex flex-col rounded-lg overflow-hidden bg-card border border-border/60 hover:border-border transition-colors duration-200 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="aspect-square bg-muted overflow-hidden relative">
                       {p.cover_url ? (
@@ -843,10 +845,10 @@ function SearchPage() {
                       )}
                     </div>
                     <div className="p-3 space-y-1">
-                      <p className="text-xs font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                      <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                         {p.title}
                       </p>
-                      <p className="text-xs font-black font-mono text-foreground">
+                      <p className="text-xs font-semibold font-mono text-foreground">
                         {formatMoney(p.price_cents)}
                       </p>
                     </div>
@@ -860,14 +862,14 @@ function SearchPage() {
           {discoveryData?.stores && discoveryData.stores.length > 0 && (
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black tracking-tight text-foreground">
+                <h3 className="text-sm font-semibold tracking-tight text-foreground">
                   Lojas e Negócios Locais
                 </h3>
                 <Link to="/diretorio" className="text-xs font-semibold text-primary hover:underline">
                   Guia completo
                 </Link>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {discoveryData.stores.slice(0, 4).map((s: any) => (
                   <Link
                     key={s.id}
@@ -941,7 +943,7 @@ function SearchPage() {
 
  {/* Bottom Card Flutuante de Estabelecimento Selecionado */}
  {selectedStoreMarker && (
- <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-80 p-4 rounded-lg border border-border/60 bg-card/95 backdrop-blur-md flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2">
+ <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-80 p-4 rounded-lg border border-border bg-card flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2">
  <div className="flex items-center gap-3 min-w-0">
  <div className="size-10 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center">
  {selectedStoreMarker.logo_url ? (
@@ -951,7 +953,7 @@ function SearchPage() {
  )}
  </div>
  <div className="min-w-0">
- <span className="text-xs font-bold text-foreground truncate block">{selectedStoreMarker.name}</span>
+ <span className="text-xs font-bold text-foreground line-clamp-2 text-anti-truncate block">{selectedStoreMarker.name}</span>
  <span className="text-2xs text-success font-semibold">• Aberto agora</span>
  </div>
  </div>
@@ -976,18 +978,19 @@ function SearchPage() {
         count={filteredStores.length}
         icon={Store}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredStores.map((store) => (
-            <StoreCard key={store.id} store={store} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 gap-2">
-          {filteredStores.map((store) => (
-            <StoreCard key={store.id} store={store} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredStores.map((store) => (
+              <StoreCard key={store.id} store={store} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {filteredStores.map((store) => (
+              <StoreCard key={store.id} store={store} />
+            ))}
+          </div>
+        )}
       </ResultSection>
 
       {/* Seção de Produtos */}
@@ -1017,18 +1020,19 @@ function SearchPage() {
         count={filteredClassifieds.length}
         icon={Tag}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredClassifieds.map((classified) => (
-            <ClassifiedCard key={classified.id} classified={classified} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 gap-3">
-          {filteredClassifieds.map((classified) => (
-            <ClassifiedCard key={classified.id} classified={classified} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredClassifieds.map((classified) => (
+              <ClassifiedCard key={classified.id} classified={classified} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {filteredClassifieds.map((classified) => (
+              <ClassifiedCard key={classified.id} classified={classified} />
+            ))}
+          </div>
+        )}
       </ResultSection>
 
       
@@ -1038,18 +1042,19 @@ function SearchPage() {
         count={filteredRecipes.length}
         icon={CookingPot}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredRecipes.map((recipe) => (
-            <RecipeCard key={recipe.id} recipe={recipe} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {filteredRecipes.map((recipe) => (
-            <RecipeCard key={recipe.id} recipe={recipe} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredRecipes.map((recipe) => (
+              <RecipeCard key={recipe.id} recipe={recipe} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {filteredRecipes.map((recipe) => (
+              <RecipeCard key={recipe.id} recipe={recipe} />
+            ))}
+          </div>
+        )}
       </ResultSection>
 
       {/* Seção de Eventos */}
@@ -1058,18 +1063,19 @@ function SearchPage() {
         count={filteredEvents.length}
         icon={Calendar}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredEvents.map((event) => (
-            <EventCard key={event.id} event={event} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 gap-2">
-          {filteredEvents.map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredEvents.map((event) => (
+              <EventCard key={event.id} event={event} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {filteredEvents.map((event) => (
+              <EventCard key={event.id} event={event} />
+            ))}
+          </div>
+        )}
       </ResultSection>
     </div>
   )}

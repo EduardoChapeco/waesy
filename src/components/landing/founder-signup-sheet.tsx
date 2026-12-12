@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Star, Building2, Phone, User, MapPin, Loader2, Ticket, ArrowRight, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { submitFounderLead } from "@/services/launch.functions";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import type { CnpjCompanyDTO } from "@/services/public-apis.functions";
 
 interface FounderSignupSheetProps {
@@ -87,6 +88,7 @@ export function FounderSignupSheet({
           instagram_handle: instagramPayload,
           company_name: companyNamePayload,
           city: city.trim(),
+          attribution: collectClientAttribution() as unknown as Record<string, unknown>,
         },
       });
 

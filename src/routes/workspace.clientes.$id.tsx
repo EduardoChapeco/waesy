@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { User, Save, MapPin, ShieldCheck, FileText, Mail, Phone, AlertTriangle, Gift, HeartPulse, Calendar, CreditCard, History, Tag, TrendingUp, Plane, Users2, Smartphone, ExternalLink, Copy, Award, Luggage, QrCode, CheckCircle2, ChevronRight, Share2, Compass, Armchair, Utensils, Receipt, Megaphone, Lock, Plus, Trash2, Printer, Check, MoreHorizontal } from "lucide-react";
+import { User, Save, MapPin, ShieldCheck, FileText, Mail, Phone, AlertTriangle, Gift, HeartPulse, Calendar, CreditCard, History, Tag, TrendingUp, Plane, Users2, Smartphone, ExternalLink, Copy, Award, Luggage, QrCode, CheckCircle2, ChevronRight, Share2, Compass, Armchair, Utensils, Receipt, Megaphone, Lock, Plus, Trash2, Printer, Check, MoreHorizontal, GitMerge } from "lucide-react";
 import { CommercialBudgetPadSheet } from "@/components/documents/CommercialBudgetPadSheet";
+import { MergeCustomerDialog } from "@/components/crm/merge-customer-dialog";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,13 +22,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/state/states";
-import { getCustomer360, updateCustomer, updateCustomerCrm, addCustomerClinicalRecord, grantCustomerStoreCredit, saveTravelerPreferences } from "@/services/crm.functions";
+import { MediaUploader } from "@/components/ui/media-uploader";
+import { getCustomer360, updateCustomer, updateCustomerCrm, addCustomerClinicalRecord, grantCustomerStoreCredit, saveTravelerPreferences, upsertCustomerAddress, deleteCustomerAddress } from "@/services/crm.functions";
 import { DocumentsPanel } from "@/components/crm/DocumentsPanel";
 import { formatMoney } from "@/lib/money";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
 import { recordLeadOrCustomerConsent, revokeConsentAction } from "@/services/legal-telemetry.functions";
+import { generateCustomerAppMagicAccessFn } from "@/services/branded-app.functions";
 import { CANONICAL_LEGAL_POLICIES, type LegalPolicyType, type ConsentRecordItem } from "@/types/legal-consent";
+import { useNicheTranslation } from "@/hooks/use-niche-translation";
 
 export const Route = createFileRoute("/workspace/clientes/$id")({
   head: () => ({ meta: [{ title: "Ficha do Cliente | Workspace" }] }),
@@ -44,8 +48,11 @@ export const Route = createFileRoute("/workspace/clientes/$id")({
 
 function CustomerDetailPage() {
   const data = Route.useLoaderData() as any;
+  const routeCtx = Route.useRouteContext() as any;
   const { id } = Route.useParams();
   const router = useRouter();
+  const { nicheId } = useNicheTranslation(data?.store ?? routeCtx?.store ?? routeCtx?.activeStore);
+  const isTourism = nicheId === "tourism";
 
   const [activeTab, setActiveTab] = useState("timeline");
   const [isBudgetPadOpen, setIsBudgetPadOpen] = useState(false);
@@ -61,6 +68,67 @@ function CustomerDetailPage() {
   const [creditDescription, setCreditDescription] = useState("");
   const [isSavingCredit, setIsSavingCredit] = useState(false);
   const [isExportingDossier, setIsExportingDossier] = useState(false);
+
+  // Gestão de Múltiplos Endereços (REG-15)
+  const [isAddressFormOpen, setIsAddressFormOpen] = useState(false);
+  const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [addrZipcode, setAddrZipcode] = useState("");
+  const [addrStreet, setAddrStreet] = useState("");
+  const [addrNumber, setAddrNumber] = useState("");
+  const [addrComplement, setAddrComplement] = useState("");
+  const [addrNeighborhood, setAddrNeighborhood] = useState("");
+  const [addrCity, setAddrCity] = useState("");
+  const [addrState, setAddrState] = useState("");
+  const [addrIsDefault, setAddrIsDefault] = useState(false);
+
+  const handleSaveCustomerAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addrZipcode.trim() || !addrStreet.trim() || !addrNumber.trim() || !addrNeighborhood.trim() || !addrCity.trim() || addrState.trim().length !== 2) {
+      toast.error("Preencha CEP, rua, número, bairro, cidade e UF (2 letras).");
+      return;
+    }
+    setIsSavingAddress(true);
+    try {
+      await upsertCustomerAddress({
+        data: {
+          customer_id: id,
+          zipcode: addrZipcode.trim(),
+          street: addrStreet.trim(),
+          number: addrNumber.trim(),
+          complement: addrComplement.trim() || null,
+          neighborhood: addrNeighborhood.trim(),
+          city: addrCity.trim(),
+          state: addrState.trim().toUpperCase(),
+          is_default: addrIsDefault,
+        },
+      });
+      toast.success("Endereço salvo com sucesso!");
+      setIsAddressFormOpen(false);
+      setAddrZipcode("");
+      setAddrStreet("");
+      setAddrNumber("");
+      setAddrComplement("");
+      setAddrNeighborhood("");
+      setAddrCity("");
+      setAddrState("");
+      setAddrIsDefault(false);
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar endereço.");
+    } finally {
+      setIsSavingAddress(false);
+    }
+  };
+
+  const handleDeleteCustomerAddress = async (addressId: string) => {
+    try {
+      await deleteCustomerAddress({ data: { addressId, customerId: id } });
+      toast.success("Endereço removido.");
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao remover endereço.");
+    }
+  };
 
   // Governança LGPD & Consentimentos Forenses
   const [selectedCertificate, setSelectedCertificate] = useState<any | null>(null);
@@ -122,16 +190,16 @@ function CustomerDetailPage() {
     setIsExportingDossier(true);
     try {
       const cleanName = (data?.profile?.name || "cliente").replace(/\s+/g, "_");
-      await exportElementAsPdf("customer-360-dossier", `Dossie_360_${cleanName}.pdf`);
-      toast.success("Dossiê 360° em PDF baixado com sucesso!");
+      await exportElementAsPdf("customer-360-dossier", `Perfil_Cliente_${cleanName}.pdf`);
+      toast.success("Perfil do Cliente em PDF baixado com sucesso!");
     } catch (err: any) {
-      toast.error(err?.message || "Falha ao gerar Dossiê 360° em PDF.");
+      toast.error(err?.message || "Falha ao gerar Perfil do Cliente em PDF.");
     } finally {
       setIsExportingDossier(false);
     }
   };
 
-  // Modal de Prontuário / Anamnese (Padrão Belasis 360°)
+  // Modal de Prontuário / Anamnese (Padrão Completo)
   const [isClinicalModalOpen, setIsClinicalModalOpen] = useState(false);
   const [serviceTitle, setServiceTitle] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
@@ -160,6 +228,7 @@ function CustomerDetailPage() {
   const [isPcd, setIsPcd] = useState(Boolean(data?.travelerPreferences?.special_assistance?.pcd));
   const [isWheelchair, setIsWheelchair] = useState(Boolean(data?.travelerPreferences?.special_assistance?.wheelchair));
   const [isSavingTraveler, setIsSavingTraveler] = useState(false);
+  const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
 
   // ── Guard defensivo: loader pode retornar null em falha ─────────────────────
   if (!data?.profile) {
@@ -365,44 +434,49 @@ function CustomerDetailPage() {
         title={data.profile.name}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {isTourism && (
+              <>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="gap-2 font-bold text-xs min-h-11"
+                >
+                  <Link
+                    to="/workspace/turismo/cotacoes"
+                    search={{
+                      leadName: data.profile.name,
+                      leadPhone: data.profile.phone || undefined,
+                      leadEmail: data.profile.email || undefined,
+                      clientId: data.profile.id,
+                    } as any}
+                  >
+                    <Plane className="size-3.5 text-primary" />
+                    Nova Cotação
+                  </Link>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSharePortalLink}
+                  title="Compartilhar Central do Passageiro"
+                  className="gap-2 font-bold text-xs min-h-11 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                >
+                  <Smartphone className="size-3.5" />
+                  Central do Passageiro
+                </Button>
+              </>
+            )}
             <Button
               asChild
               variant="outline"
               size="sm"
-              className="gap-2 font-bold text-xs min-h-11"
-            >
-              <Link
-                to="/workspace/turismo/cotacoes"
-                search={{
-                  leadName: data.profile.name,
-                  leadPhone: data.profile.phone || undefined,
-                  leadEmail: data.profile.email || undefined,
-                  clientId: data.profile.id,
-                } as any}
-              >
-                <Plane className="size-3.5 text-primary" />
-                Nova Cotação
-              </Link>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSharePortalLink}
-              title="Compartilhar Central do Passageiro"
-              className="gap-2 font-bold text-xs min-h-11 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
-            >
-              <Smartphone className="size-3.5" />
-              Central do Passageiro
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsBudgetPadOpen(true)}
               className="gap-2 font-bold text-xs min-h-11 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Receipt className="size-3.5 text-primary" />
-              Novo Orçamento
+              <Link to="/workspace/orcamentos/novo" search={{ customerId: id, mode: "commercial" }}>
+                <Receipt className="size-3.5 text-primary" />
+                Novo Orçamento
+              </Link>
             </Button>
 
             {/* Menu Suspenso de Ações Secundárias */}
@@ -451,11 +525,44 @@ function CustomerDetailPage() {
                   Copiar Link
                 </DropdownMenuItem>
                 <DropdownMenuItem
+                  onClick={async () => {
+                    try {
+                      const res = await generateCustomerAppMagicAccessFn({
+                        data: {
+                          storeId: data?.profile?.store_id || null,
+                          customerId: data?.profile?.id || id,
+                          crmCustomerId: data?.crm?.id || null,
+                          customerName: data?.profile?.name || null,
+                          customerPhone: data?.profile?.phone || null,
+                          customerDocument: data?.profile?.taxId || null,
+                          customerEmail: data?.profile?.email || null,
+                          originHint: typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br",
+                        },
+                      });
+                      await navigator.clipboard.writeText(res.portal_url);
+                      toast.success(`Magic Link (${res.client_code}) do App Oficial copiado!`);
+                    } catch (err: any) {
+                      toast.error(err?.message || "Não foi possível gerar o Magic Link do App.");
+                    }
+                  }}
+                  className="gap-2 text-xs font-semibold py-2 cursor-pointer"
+                >
+                  <Smartphone className="size-4 text-primary" />
+                  Magic Link App Oficial
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   onClick={() => setIsClinicalModalOpen(true)}
                   className="gap-2 text-xs font-semibold py-2 cursor-pointer"
                 >
                   <HeartPulse className="size-4" />
                   Atendimento Clínico
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setIsMergeModalOpen(true)}
+                  className="gap-2 text-xs font-semibold py-2 cursor-pointer"
+                >
+                  <GitMerge className="size-4 text-primary" />
+                  Mesclar Duplicata
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -633,7 +740,7 @@ function CustomerDetailPage() {
 
       {/* ── 2. Abas de Detalhamento 360° ── */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="flex items-center justify-start h-11 w-full gap-2 mb-6 p-1 bg-muted/50 rounded-lg overflow-x-auto no-scrollbar whitespace-nowrap">
+        <TabsList className="waesy-tab-strip items-center justify-start h-11 min-h-11 w-full gap-2 mb-6 p-1 bg-muted/50 rounded-lg whitespace-nowrap">
           <TabsTrigger value="timeline" className="text-xs font-semibold gap-2 shrink-0 px-3 py-2 rounded-lg min-h-9 whitespace-nowrap cursor-pointer">
             <History className="size-3.5" />
             <span>Timeline</span>
@@ -756,14 +863,15 @@ function CustomerDetailPage() {
                       Faturas e Orçamentos Comerciais ({data.commercialInvoices.length})
                     </h3>
                     <Button
-                      type="button"
+                      asChild
                       variant="outline"
                       size="sm"
-                      onClick={() => setIsBudgetPadOpen(true)}
                       className="h-11 min-h-11 px-3 text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Receipt className="size-3.5 text-primary" />
-                      <span>Emitir no Bloco</span>
+                      <Link to="/workspace/orcamentos/novo" search={{ customerId: id, mode: "commercial" }}>
+                        <Receipt className="size-3.5 text-primary" />
+                        <span>Novo Orçamento</span>
+                      </Link>
                     </Button>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -971,11 +1079,90 @@ function CustomerDetailPage() {
                 </div>
               )}
 
+              {/* Termômetro Histórico & Oportunidades Verificadas pelo Radar */}
+              {(data as any).historicalBenchmark && (
+                <div className="p-4 rounded-lg bg-muted/40 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-xs font-bold text-foreground block">
+                      Benchmark Histórico de Tarifas
+                    </span>
+                    <span className="text-xs text-muted-foreground block">
+                      {(data as any).historicalBenchmark.verdictLabelPt}
+                    </span>
+                  </div>
+                  <Badge
+                    variant={(data as any).historicalBenchmark.verdict === "great_deal" ? "success" : "secondary"}
+                    className="text-xs shrink-0"
+                  >
+                    {(data as any).historicalBenchmark.sampleCount >= 2 &&
+                    (data as any).historicalBenchmark.historicalSavingsPct != null
+                      ? `${(data as any).historicalBenchmark.historicalSavingsPct > 0 ? "-" : "+"}${Math.abs(Math.round((data as any).historicalBenchmark.historicalSavingsPct))}% histórico`
+                      : `${(data as any).historicalBenchmark.sampleCount} amostras`}
+                  </Badge>
+                </div>
+              )}
+
+              {Array.isArray((data as any).verifiedOpportunities) && (data as any).verifiedOpportunities.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2 pt-2">
+                    <TrendingUp className="size-3.5 text-primary" />
+                    Oportunidades Verificadas pelo Radar ({(data as any).verifiedOpportunities.length})
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(data as any).verifiedOpportunities.map((opp: any) => (
+                      <div
+                        key={opp.id}
+                        className="p-4 rounded-lg bg-card border border-border/60 flex flex-col justify-between gap-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-sm text-foreground truncate">
+                              {opp.offerTitle || opp.destinationCity}
+                            </h4>
+                            <p className="text-xs text-muted-foreground">
+                              Destino: {opp.destinationCity}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {opp.alreadyProposedRecently && (
+                              <Badge variant="outline" className="text-xs text-warning-strong border-warning/40">
+                                Recente
+                              </Badge>
+                            )}
+                            <Badge variant="success" className="text-xs tabular-nums">
+                              {Math.round(Number(opp.matchScore || 0))}% Match
+                            </Badge>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-muted/30 px-3 py-2 rounded-lg">
+                          <span className="text-muted-foreground">
+                            {opp.requiresChildRequote ? "Valor simulado (c/ crianças)" : "Valor compatível"}
+                          </span>
+                          <span className="font-mono font-bold text-foreground">
+                            {formatMoney(opp.effectiveTotalCents || opp.quotedTotalCents || 0)}
+                          </span>
+                        </div>
+                        {Array.isArray(opp.matchReasons) && opp.matchReasons.length > 0 && (
+                          <p className="text-xs text-muted-foreground line-clamp-2">
+                            {opp.matchReasons.slice(0, 2).join(" · ")}
+                          </p>
+                        )}
+                        {Array.isArray(opp.warnings) && opp.warnings.length > 0 && (
+                          <p className="text-2xs text-warning-strong">
+                            {opp.warnings[0]}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Contratos Digitais */}
               {(data.contracts || []).length > 0 && (
                 <div className="space-y-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2 pt-2">
-                    <ShieldCheck className="size-3.5 text-emerald-500" />
+                    <ShieldCheck className="size-3.5 text-success" />
                     Contratos Digitais Emitidos ({data.contracts.length})
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -988,7 +1175,7 @@ function CustomerDetailPage() {
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3">
-                              <div className="size-10 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+                              <div className="size-10 rounded-lg bg-success/10 text-success flex items-center justify-center shrink-0">
                                 <ShieldCheck className="size-5" />
                               </div>
                               <div className="min-w-0">
@@ -1041,7 +1228,7 @@ function CustomerDetailPage() {
               {(data.commercialLeads || []).length > 0 && (
                 <div className="space-y-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2 pt-2">
-                    <TrendingUp className="size-3.5 text-emerald-500" />
+                    <TrendingUp className="size-3.5 text-success" />
                     Propostas & Oportunidades no Funil ({data.commercialLeads.length})
                   </h3>
                   <div className="space-y-2">
@@ -1280,28 +1467,163 @@ function CustomerDetailPage() {
           <DocumentsPanel customerId={id} documents={data.documents || []} onRefresh={() => router.invalidate()} />
         </TabsContent>
 
-        {/* ── Aba 5: Endereços Múltiplos ── */}
+        {/* ── Aba 5: Endereços Múltiplos (REG-15) ── */}
         <TabsContent value="addresses" className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-foreground">Endereços Cadastrados</h3>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddressFormOpen((prev) => !prev)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-4" />
+              {isAddressFormOpen ? "Cancelar" : "Novo Endereço"}
+            </Button>
+          </div>
+
+          {isAddressFormOpen && (
+            <form
+              onSubmit={handleSaveCustomerAddress}
+              className="p-4 rounded-xl bg-card border border-border/60 space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-zip" className="text-xs font-semibold">CEP</Label>
+                  <Input
+                    id="cust-addr-zip"
+                    value={addrZipcode}
+                    onChange={(e) => setAddrZipcode(e.target.value)}
+                    placeholder="00000-000"
+                    className="h-11 min-h-11 text-sm font-mono"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-street" className="text-xs font-semibold">Rua / Logradouro</Label>
+                  <Input
+                    id="cust-addr-street"
+                    value={addrStreet}
+                    onChange={(e) => setAddrStreet(e.target.value)}
+                    placeholder="Av. Brasil"
+                    className="h-11 min-h-11 text-sm"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-num" className="text-xs font-semibold">Número</Label>
+                  <Input
+                    id="cust-addr-num"
+                    value={addrNumber}
+                    onChange={(e) => setAddrNumber(e.target.value)}
+                    placeholder="123"
+                    className="h-11 min-h-11 text-sm"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-comp" className="text-xs font-semibold">Complemento</Label>
+                  <Input
+                    id="cust-addr-comp"
+                    value={addrComplement}
+                    onChange={(e) => setAddrComplement(e.target.value)}
+                    placeholder="Apto / Sala"
+                    className="h-11 min-h-11 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-neigh" className="text-xs font-semibold">Bairro</Label>
+                  <Input
+                    id="cust-addr-neigh"
+                    value={addrNeighborhood}
+                    onChange={(e) => setAddrNeighborhood(e.target.value)}
+                    placeholder="Centro"
+                    className="h-11 min-h-11 text-sm"
+                    required
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="space-y-1 flex-1">
+                    <Label htmlFor="cust-addr-city" className="text-xs font-semibold">Cidade</Label>
+                    <Input
+                      id="cust-addr-city"
+                      value={addrCity}
+                      onChange={(e) => setAddrCity(e.target.value)}
+                      placeholder="Chapecó"
+                      className="h-11 min-h-11 text-sm"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1 sm:w-24">
+                    <Label htmlFor="cust-addr-state" className="text-xs font-semibold">UF</Label>
+                    <Input
+                      id="cust-addr-state"
+                      value={addrState}
+                      onChange={(e) => setAddrState(e.target.value.slice(0, 2).toUpperCase())}
+                      placeholder="SC"
+                      maxLength={2}
+                      className="h-11 min-h-11 text-sm uppercase font-mono"
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={addrIsDefault}
+                    onChange={(e) => setAddrIsDefault(e.target.checked)}
+                    className="size-4 rounded border-border"
+                  />
+                  Definir como endereço principal
+                </label>
+                <Button
+                  type="submit"
+                  disabled={isSavingAddress}
+                  className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {isSavingAddress ? "Salvando..." : "Salvar Endereço"}
+                </Button>
+              </div>
+            </form>
+          )}
+
           {(data.addresses || []).length === 0 ? (
             <EmptyState
               title="Nenhum endereço cadastrado"
-              description="Os endereços salvos pelo cliente no checkout ou no perfil aparecerão aqui."
+              description="Os endereços salvos pelo cliente no checkout ou cadastrados acima aparecerão aqui."
             />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {(data.addresses || []).map((addr: any) => (
                 <div key={addr.id} className="p-4 rounded-lg bg-card border border-border/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-foreground flex items-center gap-2">
-                      <MapPin className="size-4 text-primary" />
-                      {addr.street}{addr.number ? `, ${addr.number}` : ""}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-foreground flex items-center gap-2 min-w-0 truncate">
+                      <MapPin className="size-4 text-primary shrink-0" />
+                      <span className="truncate">{addr.street}{addr.number ? `, ${addr.number}` : ""}</span>
                     </span>
-                    {addr.is_default && (
-                      <Badge variant="secondary" className="text-xs">Principal</Badge>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {addr.is_default && (
+                        <Badge variant="secondary" className="text-xs">Principal</Badge>
+                      )}
+                      {addr.id && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Remover endereço"
+                          onClick={() => handleDeleteCustomerAddress(addr.id)}
+                          className="h-11 min-h-11 w-11 sm:h-9 sm:min-h-9 sm:w-9 text-muted-foreground hover:text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      )}
+                    </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {[addr.neighborhood, addr.city, addr.state].filter(Boolean).join(" • ")}
+                    {[addr.complement, addr.neighborhood, addr.city, addr.state].filter(Boolean).join(" • ")}
                   </p>
                   {addr.zipcode && (
                     <span className="text-xs font-mono text-muted-foreground block">CEP: {addr.zipcode}</span>
@@ -1348,13 +1670,13 @@ function CustomerDetailPage() {
 
         {/* ── Aba 7: Prontuários Clínicos / Anamnese (Padrão Belasis 360°) ── */}
         <TabsContent value="clinical" className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/60">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <HeartPulse className="size-4 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">Dossiê Clínico & Anamnese</h3>
-                <Badge variant="outline" className="text-2xs font-bold bg-primary/10 text-primary border-none">
-                  Saúde & Estética
+                <HeartPulse className="size-4 text-foreground" />
+                <h3 className="text-sm font-bold text-foreground">Prontuário e Anamnese</h3>
+                <Badge variant="outline" className="text-2xs font-bold bg-muted text-foreground border-border">
+                  Saúde
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -1697,7 +2019,7 @@ function CustomerDetailPage() {
                 <span>Registro de Atendimento e Anamnese</span>
               </SheetTitle>
               <SheetDescription>
-                Dossiê clínico 360° para saúde, estética, odontologia, terapias e bem-estar.
+                Prontuário clínico completo para saúde, estética, odontologia, terapias e bem-estar.
               </SheetDescription>
             </SheetHeader>
             <form id="clinical-form" onSubmit={handleSaveClinical} className="space-y-4 py-2">
@@ -2135,12 +2457,15 @@ function CustomerDetailPage() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">URL / Link do Documento Escaneado (Opcional)</Label>
-              <Input
-                value={physicalProofUrl}
-                onChange={(e) => setPhysicalProofUrl(e.target.value)}
-                placeholder="https://... termo_assinado.pdf"
-                className="text-xs h-11"
+              <MediaUploader
+                value={physicalProofUrl ? [physicalProofUrl] : []}
+                onChange={(urls) => setPhysicalProofUrl(urls[0] || "")}
+                maxFiles={1}
+                bucket="legal-documents"
+                folder="physical-consents"
+                label="Documento Escaneado (Opcional — Bucket)"
+                showExternalUrlOption={false}
+                enableCrop={false}
               />
             </div>
 
@@ -2169,6 +2494,14 @@ function CustomerDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <MergeCustomerDialog
+        open={isMergeModalOpen}
+        onOpenChange={setIsMergeModalOpen}
+        targetCustomerId={id}
+        targetCustomerName={data?.profile?.name || "este cliente"}
+        onMerged={() => router.invalidate()}
+      />
     </div>
   );
 }

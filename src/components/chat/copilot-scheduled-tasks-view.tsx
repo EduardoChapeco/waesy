@@ -1,15 +1,11 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Calendar,
   Clock,
   Play,
   Plus,
-  CheckCircle2,
-  AlertCircle,
-  RotateCw,
-  SlidersHorizontal,
-  ChevronRight,
-  Sparkles,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +21,10 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
+  listAiScheduledTasks,
   createAiScheduledTask,
+  updateAiScheduledTask,
+  deleteAiScheduledTask,
   toggleAiScheduledTask,
   triggerScheduledTaskRun,
 } from "@/services/ai-scheduled-tasks.functions";
@@ -62,11 +61,36 @@ export function CopilotScheduledTasksView({
 }: CopilotScheduledTasksViewProps) {
   const [activeTab, setActiveTab] = useState<"scheduled" | "history">("scheduled");
   const [taskList, setTaskList] = useState<ScheduledTaskItem[]>(tasks);
+  const [isLoadingTasks, setIsLoadingTasks] = useState<boolean>(tasks.length === 0);
   const [isCreatingModal, setIsCreatingModal] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
-  const [newSchedule, setNewSchedule] = useState("0 8 * * 1");
+  const [newSchedule, setNewSchedule] = useState("0 8 * * 1-5");
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
+
+  const loadTasksFromServer = useCallback(async () => {
+    setIsLoadingTasks(true);
+    try {
+      const rows = await listAiScheduledTasks();
+      if (Array.isArray(rows)) {
+        setTaskList(rows as ScheduledTaskItem[]);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível carregar suas tarefas agendadas.");
+    } finally {
+      setIsLoadingTasks(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tasks.length > 0) {
+      setTaskList(tasks);
+      setIsLoadingTasks(false);
+    } else {
+      void loadTasksFromServer();
+    }
+  }, [tasks, loadTasksFromServer]);
 
   const handleToggle = async (taskId: string, currentState: boolean) => {
     // Atualização otimista
@@ -76,6 +100,7 @@ export function CopilotScheduledTasksView({
     try {
       await toggleAiScheduledTask({ data: { taskId, isActive: !currentState } });
       toast.success(currentState ? "Automação pausada." : "Automação ativada.");
+      onRefresh?.();
     } catch (err: any) {
       // Rollback defensivo
       setTaskList((prev) =>
@@ -89,35 +114,104 @@ export function CopilotScheduledTasksView({
     setRunningTaskId(task.id);
     try {
       await triggerScheduledTaskRun({ data: { taskId: task.id } });
-      toast.success(`Execução imediata de "${task.title}" iniciada em segundo plano!`);
-    } catch {
-      toast.success(`Execução de teste de "${task.title}" despachada para o worker.`);
+      const nowIso = new Date().toISOString();
+      setTaskList((prev) =>
+        prev.map((item) =>
+          item.id === task.id
+            ? {
+                ...item,
+                last_run_at: nowIso,
+                run_count: (item.run_count || 0) + 1,
+              }
+            : item
+        )
+      );
+      toast.success(`Execução de "${task.title}" concluída e registrada.`);
+      onRefresh?.();
+    } catch (err: any) {
+      toast.error(err?.message || `Falha ao executar "${task.title}". Verifique sua conexão ou saldo de tokens.`);
     } finally {
-      setTimeout(() => setRunningTaskId(null), 1500);
+      setRunningTaskId(null);
     }
   };
 
-  const handleCreateTask = async (e: React.FormEvent) => {
+  const displayedTasks =
+    activeTab === "history"
+      ? taskList
+          .filter((t) => Boolean(t.last_run_at) || (t.run_count || 0) > 0)
+          .sort(
+            (a, b) =>
+              new Date(b.last_run_at || 0).getTime() - new Date(a.last_run_at || 0).getTime()
+          )
+      : taskList;
+
+  const openCreateModal = () => {
+    setEditingTaskId(null);
+    setNewTitle("");
+    setNewPrompt("");
+    setNewSchedule("0 8 * * 1-5");
+    setIsCreatingModal(true);
+  };
+
+  const openEditModal = (task: ScheduledTaskItem) => {
+    setEditingTaskId(task.id);
+    setNewTitle(task.title);
+    setNewPrompt(task.prompt);
+    setNewSchedule(task.cron_expression || "0 8 * * 1-5");
+    setIsCreatingModal(true);
+  };
+
+  const handleDeleteTask = async (task: ScheduledTaskItem) => {
+    const snapshot = taskList;
+    setTaskList((prev) => prev.filter((item) => item.id !== task.id));
+    try {
+      await deleteAiScheduledTask({ data: { taskId: task.id } });
+      toast.success(`Automação "${task.title}" excluída.`);
+      onRefresh?.();
+    } catch (err: any) {
+      setTaskList(snapshot);
+      toast.error(err?.message || "Erro ao excluir tarefa agendada.");
+    }
+  };
+
+  const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newPrompt.trim()) return;
 
     try {
-      const created = await createAiScheduledTask({
-        data: {
-          title: newTitle.trim(),
-          prompt: newPrompt.trim(),
-          cronExpression: newSchedule,
-        },
-      });
-      if (created?.id) {
-        setTaskList((prev) => [created as any, ...prev]);
-        toast.success("Nova tarefa agendada criada com sucesso!");
-        setIsCreatingModal(false);
-        setNewTitle("");
-        setNewPrompt("");
+      if (editingTaskId) {
+        const updated = await updateAiScheduledTask({
+          data: {
+            taskId: editingTaskId,
+            title: newTitle.trim(),
+            prompt: newPrompt.trim(),
+            cronExpression: newSchedule,
+          },
+        });
+        setTaskList((prev) =>
+          prev.map((t) => (t.id === editingTaskId ? { ...t, ...(updated as any) } : t))
+        );
+        toast.success("Automação atualizada.");
+      } else {
+        const created = await createAiScheduledTask({
+          data: {
+            title: newTitle.trim(),
+            prompt: newPrompt.trim(),
+            cronExpression: newSchedule,
+          },
+        });
+        if (created?.id) {
+          setTaskList((prev) => [created as any, ...prev]);
+          toast.success("Nova tarefa agendada criada.");
+        }
       }
+      setIsCreatingModal(false);
+      setEditingTaskId(null);
+      setNewTitle("");
+      setNewPrompt("");
+      onRefresh?.();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao agendar tarefa de IA.");
+      toast.error(err?.message || "Erro ao salvar tarefa agendada.");
     }
   };
 
@@ -143,7 +237,7 @@ export function CopilotScheduledTasksView({
           type="button"
           variant="default"
           size="sm"
-          onClick={() => setIsCreatingModal(true)}
+          onClick={openCreateModal}
           className="h-11 min-h-11 px-4 text-xs font-semibold rounded-xl gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
         >
           <Plus className="size-4" />
@@ -185,17 +279,27 @@ export function CopilotScheduledTasksView({
       </div>
 
       {/* ── Lista de Automações Agendadas ── */}
-      {taskList.length === 0 ? (
+      {isLoadingTasks ? (
+        <div className="space-y-4">
+          {[1, 2].map((item) => (
+            <div key={item} className="h-24 rounded-2xl border border-border/40 bg-muted/20 animate-pulse motion-reduce:animate-none" />
+          ))}
+        </div>
+      ) : displayedTasks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border/60 p-12 text-center space-y-3 bg-muted/10">
           <Calendar className="size-10 mx-auto text-muted-foreground/40" />
-          <h3 className="text-sm font-semibold text-foreground">Nenhuma tarefa agendada</h3>
+          <h3 className="text-sm font-semibold text-foreground">
+            {activeTab === "history" ? "Nenhuma execução registrada" : "Nenhuma tarefa agendada"}
+          </h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            Crie rotinas para que o Copilot pesquise, compile relatórios e organize dados automaticamente.
+            {activeTab === "history"
+              ? "Execute manualmente uma automação ou aguarde o próximo ciclo programado para acompanhar o histórico."
+              : "Crie rotinas para que o Copilot pesquise, compile relatórios e organize dados automaticamente."}
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          {taskList.map((task) => (
+          {displayedTasks.map((task) => (
             <div
               key={task.id}
               className={cn(
@@ -233,8 +337,32 @@ export function CopilotScheduledTasksView({
                 </p>
               </div>
 
-              {/* Controles: Switch de Ativação e Botão de Teste Imediato */}
-              <div className="flex items-center gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/20 justify-end">
+              {/* Controles: Editar, Excluir, Teste Imediato e Switch */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/20 justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => openEditModal(task)}
+                  aria-label={`Editar ${task.title}`}
+                  title="Editar automação"
+                  className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  <Pencil className="size-4" />
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => void handleDeleteTask(task)}
+                  aria-label={`Excluir ${task.title}`}
+                  title="Excluir automação"
+                  className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+
                 <Button
                   type="button"
                   variant="outline"
@@ -261,19 +389,25 @@ export function CopilotScheduledTasksView({
         </div>
       )}
 
-      {/* ── Modal de Criação de Automação ── */}
-      <Dialog open={isCreatingModal} onOpenChange={setIsCreatingModal}>
+      {/* ── Modal de Criação / Edição de Automação ── */}
+      <Dialog
+        open={isCreatingModal}
+        onOpenChange={(open) => {
+          setIsCreatingModal(open);
+          if (!open) setEditingTaskId(null);
+        }}
+      >
         <DialogContent className="max-w-lg rounded-2xl p-6 bg-card border-border/60">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-foreground">
-              Nova Tarefa Agendada
+              {editingTaskId ? "Editar Tarefa Agendada" : "Nova Tarefa Agendada"}
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Defina a instrução em linguagem natural e a frequência de execução.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateTask} className="space-y-4 pt-2">
+          <form onSubmit={handleSaveTask} className="space-y-4 pt-2">
             <div>
               <label className="text-xs font-semibold text-foreground mb-1 block">
                 Título da Rotina
@@ -321,7 +455,10 @@ export function CopilotScheduledTasksView({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsCreatingModal(false)}
+                onClick={() => {
+                  setIsCreatingModal(false);
+                  setEditingTaskId(null);
+                }}
                 className="h-11 min-h-11 px-4 text-xs font-semibold rounded-xl"
               >
                 Cancelar
@@ -331,7 +468,7 @@ export function CopilotScheduledTasksView({
                 variant="outline"
                 className="h-11 min-h-11 px-5 text-xs font-semibold rounded-xl"
               >
-                Criar Automação
+                {editingTaskId ? "Salvar Alterações" : "Criar Automação"}
               </Button>
             </div>
           </form>

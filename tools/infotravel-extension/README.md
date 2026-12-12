@@ -36,5 +36,5 @@ Extensão oficial do ecossistema Waesy para extração em segundo plano de reser
 
 ## Segurança e Anti-Rate Limit
 
-- O ritmo randômico ajustável (1s a 9s) evita rajadas artificiais e respeita a sessão ativa da agência no portal.
+- O ritmo randômico conservador ajustável (3s a 13s, padrão 3s a 8s) evita rajadas artificiais e previne rate-limit no Cloud Armor, respeitando a sessão ativa da agência no portal.
 - Credenciais da operadora nunca deixam o navegador; o servidor Waesy recebe apenas os dados estruturados via token Bearer autenticado.

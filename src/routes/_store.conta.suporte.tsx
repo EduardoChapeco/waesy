@@ -1,15 +1,26 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { MessagesSquare, Send, ChevronLeft, Lock, Plus, CheckCircle2 } from "lucide-react";
+import { MessagesSquare, Send, ChevronLeft, Lock, Plus, CheckCircle2, Paperclip, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDate } from "@/lib/datetime";
-import { getTicketThread, sendTicketMessage, listCustomerTickets, createCustomerTicket, closeCustomerTicket } from "@/services/support-tickets.functions";
+import { getBrowserClient } from "@/lib/supabase";
+import { TaskMediaAttachmentsPanel } from "@/components/tasks/task-media-and-links";
+import type { TaskAttachmentItem } from "@/lib/tasks/pipe-engine";
+import {
+  getTicketThread,
+  sendTicketMessage,
+  listCustomerTickets,
+  createCustomerTicket,
+  closeCustomerTicket,
+  submitCustomerTicketCsat,
+  filterPublicSupportMessages,
+} from "@/services/support-tickets.functions";
 import { NativeMobileHeader } from "@/components/navigation/native-mobile-header";
 
 export const Route = createFileRoute("/_store/conta/suporte")({
@@ -32,8 +43,15 @@ function CustomerSupportPage() {
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [thread, setThread] = useState<any>(null);
   const [message, setMessage] = useState("");
+  const [replyAttachments, setReplyAttachments] = useState<TaskAttachmentItem[]>([]);
+  const [showAttach, setShowAttach] = useState(false);
   const [sending, setSending] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
+
+  // CSAT cliente ao encerrar/resolver
+  const [csatScore, setCsatScore] = useState(5);
+  const [csatComment, setCsatComment] = useState("");
+  const [savingCsat, setSavingCsat] = useState(false);
 
   // Modal de Novo Chamado
   const [isNewTicketOpen, setIsNewTicketOpen] = useState(false);
@@ -44,8 +62,34 @@ function CustomerSupportPage() {
 
   useEffect(() => {
     if (selectedTicketId) {
-      loadThread(selectedTicketId);
+      void loadThread(selectedTicketId);
     }
+  }, [selectedTicketId]);
+
+  useEffect(() => {
+    if (!selectedTicketId || typeof window === "undefined") return;
+    let supabase: any = null;
+    try {
+      supabase = getBrowserClient();
+    } catch {
+      return;
+    }
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`customer-ticket-live:${selectedTicketId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "ticket_messages", filter: `ticket_id=eq.${selectedTicketId}` },
+        () => {
+          void loadThread(selectedTicketId);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [selectedTicketId]);
 
   const loadThread = async (id: string) => {
@@ -62,20 +106,45 @@ function CustomerSupportPage() {
   };
 
   const handleSend = async () => {
-    if (!message.trim() || !selectedTicketId) return;
+    if ((!message.trim() && replyAttachments.length === 0) || !selectedTicketId) return;
 
     setSending(true);
     try {
       await sendTicketMessage({
-        data: { ticketId: selectedTicketId, content: message, isInternal: false },
+        data: {
+          ticketId: selectedTicketId,
+          content: message.trim() || "Anexo enviado pelo cliente.",
+          isInternal: false,
+          attachments: replyAttachments.length > 0 ? replyAttachments : undefined,
+        },
       });
       setMessage("");
+      setReplyAttachments([]);
+      setShowAttach(false);
       await loadThread(selectedTicketId);
       router.invalidate();
     } catch (e: unknown) {
       toast.error((e instanceof Error ? e.message : String(e)) || "Erro ao enviar mensagem");
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSaveCsat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicketId) return;
+    setSavingCsat(true);
+    try {
+      const res = await submitCustomerTicketCsat({
+        data: { ticketId: selectedTicketId, score: csatScore, comment: csatComment.trim() || undefined },
+      });
+      setThread((prev: any) => (prev ? { ...prev, csat: res } : prev));
+      setCsatComment("");
+      toast.success(`Avaliação ${csatScore}/5 registrada`);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar avaliação");
+    } finally {
+      setSavingCsat(false);
     }
   };
 
@@ -261,9 +330,16 @@ function CustomerSupportPage() {
                     <div className="animate-pulse motion-reduce:animate-none h-4 bg-muted rounded w-40"></div>
                   ) : (
                     <div>
-                      <h3 className="font-semibold text-xs sm:text-sm text-foreground truncate">
-                        {thread?.subject || selectedTicket?.subject}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        {thread?.protocolCode && (
+                          <span className="font-mono text-2xs font-bold text-primary">
+                            {thread.protocolCode}
+                          </span>
+                        )}
+                        <h3 className="font-semibold text-xs sm:text-sm text-foreground truncate">
+                          {thread?.subject || selectedTicket?.subject}
+                        </h3>
+                      </div>
                       <span className="text-xs text-muted-foreground">
                         {thread?.storeName || selectedTicket?.storeName || "Suporte Waesy"}
                       </span>
@@ -293,8 +369,7 @@ function CustomerSupportPage() {
                   </div>
                 </div>
 
-                {thread?.messages
-                  ?.filter((m: any) => !m.isInternal)
+                {filterPublicSupportMessages(thread?.messages || [])
                   .map((m: any) => (
                     <div key={m.id} className={`flex ${m.isMe ? "justify-end" : "justify-start"}`}>
                       <div
@@ -305,6 +380,22 @@ function CustomerSupportPage() {
                         }`}
                       >
                         <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                        {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-2">
+                            {m.attachments.map((att: any) => (
+                              <a
+                                key={att.id || att.url}
+                                href={att.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-background text-2xs text-primary hover:underline"
+                              >
+                                <Paperclip className="size-3" />
+                                <span className="max-w-40 truncate">{att.name}</span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex items-center justify-between gap-3 mt-1 text-xs text-muted-foreground">
                           <span>{m.isMe ? "Você" : m.senderName || "Atendimento"}</span>
                           <span>
@@ -317,34 +408,108 @@ function CustomerSupportPage() {
                       </div>
                     </div>
                   ))}
+
+                {/* Pesquisa CSAT automática ao resolver ou encerrar */}
+                {(thread?.ticketStatus === "resolved" || thread?.ticketStatus === "closed") && (
+                  <div className="p-4 rounded-xl border border-border/70 bg-card space-y-3 mt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground inline-flex items-center gap-2">
+                        <Star className="size-4 text-warning-strong" />
+                        <span>Avalie este atendimento (CSAT)</span>
+                      </span>
+                      {thread?.csat?.score && (
+                        <Badge variant="secondary" className="font-mono text-xs">
+                          {thread.csat.score}/5
+                        </Badge>
+                      )}
+                    </div>
+                    {thread?.csat?.score ? (
+                      <p className="text-xs text-muted-foreground">
+                        {thread.csat.comment || "Obrigado pela sua avaliação."}
+                      </p>
+                    ) : (
+                      <form onSubmit={handleSaveCsat} className="space-y-3">
+                        <div className="flex items-center gap-2">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => setCsatScore(s)}
+                              aria-label={`Nota ${s} de 5`}
+                              className={`size-11 min-h-11 min-w-11 rounded-lg border text-xs font-bold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                csatScore >= s
+                                  ? "border-warning bg-warning/15 text-warning-strong"
+                                  : "border-border bg-background text-muted-foreground"
+                              }`}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <Input
+                            value={csatComment}
+                            onChange={(e) => setCsatComment(e.target.value)}
+                            placeholder="Comentário opcional..."
+                            className="h-11 min-h-11 rounded-lg text-xs flex-1"
+                          />
+                          <Button type="submit" disabled={savingCsat} className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer">
+                            {savingCsat ? "Enviando..." : "Enviar"}
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Message Input */}
               {thread?.ticketStatus !== "closed" ? (
-                <div className="p-2 sm:p-3 border-t border-border/40 bg-background flex items-center gap-2">
-                  <input
-                    placeholder="Digite sua resposta..."
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleSend();
-                    }}
-                    className="flex-1 h-11 min-h-11 rounded-lg bg-muted/50 px-4 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/20 transition-colors duration-200 border border-border/40"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSend}
-                    disabled={sending || !message.trim()}
-                    className="size-11 min-h-11 min-w-11 flex items-center justify-center text-primary disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-80 transition-opacity cursor-pointer shrink-0 rounded-lg focus-visible:ring-2 focus-visible:ring-primary"
-                    title="Enviar"
-                    aria-label="Enviar mensagem"
-                  >
-                    <Send className="size-5" strokeWidth={1.75} />
-                  </button>
+                <div className="p-2 sm:p-3 border-t border-border/40 bg-background space-y-2">
+                  {showAttach && thread?.storeId && (
+                    <TaskMediaAttachmentsPanel
+                      storeId={thread.storeId}
+                      bucket="support-attachments"
+                      compact
+                      attachments={replyAttachments}
+                      onChange={setReplyAttachments}
+                    />
+                  )}
+                  <div className="flex items-center gap-2">
+                    {thread?.storeId && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAttach((v) => !v)}
+                        aria-label="Anexar arquivo"
+                        className="size-11 min-h-11 min-w-11 flex items-center justify-center rounded-lg border border-border/60 text-muted-foreground hover:text-foreground cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Paperclip className="size-4" />
+                      </button>
+                    )}
+                    <input
+                      placeholder="Digite sua resposta..."
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleSend();
+                      }}
+                      className="flex-1 h-11 min-h-11 rounded-lg bg-muted/50 px-4 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/20 transition-colors duration-200 border border-border/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSend()}
+                      disabled={sending || (!message.trim() && replyAttachments.length === 0)}
+                      className="size-11 min-h-11 min-w-11 flex items-center justify-center text-primary disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-80 transition-opacity cursor-pointer shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      title="Enviar"
+                      aria-label="Enviar mensagem"
+                    >
+                      <Send className="size-5" strokeWidth={1.75} />
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="p-3 bg-muted/20 border-t border-border/30 text-center text-xs text-muted-foreground font-medium flex items-center justify-center gap-2">
-                  <CheckCircle2 className="size-3.5 text-emerald-500" />
+                  <CheckCircle2 className="size-4 text-success" />
                   <span>Este atendimento foi encerrado.</span>
                 </div>
               )}
@@ -355,12 +520,9 @@ function CustomerSupportPage() {
 
       {/* ── Dialog de Novo Chamado ── */}
       <Dialog open={isNewTicketOpen} onOpenChange={setIsNewTicketOpen}>
-        <DialogContent className="sm:max-w-md p-5 sm:p-6">
+        <DialogContent className="sm:max-w-md p-5 sm:p-6 pt-safe-modal">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">Abrir Novo Chamado</DialogTitle>
-            <DialogDescription className="text-xs">
-              Envie sua dúvida ou solicitação diretamente para a equipe de atendimento.
-            </DialogDescription>
+            <DialogTitle className="text-base font-bold">Novo Chamado</DialogTitle>
           </DialogHeader>
 
           <form onSubmit={handleCreateTicket} className="space-y-4 pt-2">

@@ -7,10 +7,26 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
+import { buildUnifiedDomainIntelligence } from "@/lib/compliance/domain-intelligence-engine";
+import { publishDomainEvent } from "./domain-events.functions";
 
 // ============================================================
 // Schemas
 // ============================================================
+
+const serviceOrderPartSchema = z.object({
+ variant_id: z.string().uuid().optional(),
+ name: z.string(),
+ quantity: z.number().int().positive(),
+ unit_price_cents: z.number().int().nonnegative(),
+});
+
+const inspectionChecklistItemSchema = z.object({
+ item: z.string().min(1),
+ ok: z.boolean().default(true),
+ note: z.string().optional(),
+});
 
 export const createServiceOrderSchema = z.object({
  store_id: z.string().uuid(),
@@ -20,18 +36,37 @@ export const createServiceOrderSchema = z.object({
  serial_number: z.string().optional(),
  reported_issue: z.string().min(5, "Defeito relatado obrigatório"),
  technical_diagnosis: z.string().optional(),
- parts_used: z
- .array(
- z.object({
- variant_id: z.string().uuid().optional(),
- name: z.string(),
- quantity: z.number().int().positive(),
- unit_price_cents: z.number().int().nonnegative(),
- }),
- )
- .default([]),
+ niche_id: z.string().optional(),
+ vehicle_plate: z.string().optional().nullable(),
+ vehicle_brand_model: z.string().optional().nullable(),
+ vehicle_year: z.number().int().min(1900).max(2100).optional().nullable(),
+ odometer_km: z.number().int().nonnegative().optional().nullable(),
+ chassis_vin: z.string().optional().nullable(),
+ inspection_checklist: z.array(inspectionChecklistItemSchema).default([]),
+ assigned_technician_id: z.string().uuid().optional().nullable(),
+ estimated_delivery_at: z.string().optional().nullable(),
+ parts_used: z.array(serviceOrderPartSchema).default([]),
  labor_cost_cents: z.number().int().nonnegative().default(0),
  parts_cost_cents: z.number().int().nonnegative().default(0),
+});
+
+export const updateServiceOrderSchema = z.object({
+ order_id: z.string().uuid(),
+ equipment_name: z.string().min(2).optional(),
+ serial_number: z.string().optional().nullable(),
+ reported_issue: z.string().min(3).optional(),
+ technical_diagnosis: z.string().optional().nullable(),
+ vehicle_plate: z.string().optional().nullable(),
+ vehicle_brand_model: z.string().optional().nullable(),
+ vehicle_year: z.number().int().min(1900).max(2100).optional().nullable(),
+ odometer_km: z.number().int().nonnegative().optional().nullable(),
+ chassis_vin: z.string().optional().nullable(),
+ inspection_checklist: z.array(inspectionChecklistItemSchema).optional(),
+ assigned_technician_id: z.string().uuid().optional().nullable(),
+ estimated_delivery_at: z.string().optional().nullable(),
+ parts_used: z.array(serviceOrderPartSchema).optional(),
+ labor_cost_cents: z.number().int().nonnegative().optional(),
+ parts_cost_cents: z.number().int().nonnegative().optional(),
 });
 
 // ============================================================
@@ -80,6 +115,31 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  const totalCostCents = (data.parts_cost_cents || 0) + (data.labor_cost_cents || 0);
  const supabase = getServerClient();
 
+ const { data: storeRow } = await supabase
+ .from("stores")
+ .select(
+ "id, name, slug, is_platform_root, plan_tier, subscription_status, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings"
+ )
+ .eq("id", identity.store_id)
+ .maybeSingle();
+
+ if (storeRow) {
+ assertStoreEntitlement(storeRow, { capability: "service_orders" });
+ }
+
+ const resolvedNicheId = data.niche_id || storeRow?.primary_niche_id || "services";
+ const autoChecklist =
+ Array.isArray(data.inspection_checklist) && data.inspection_checklist.length > 0
+ ? data.inspection_checklist
+ : buildUnifiedDomainIntelligence({
+ nicheId: resolvedNicheId,
+ serviceName: data.equipment_name,
+ referenceDate: data.estimated_delivery_at || null,
+ }).checklistItems.map((c) => ({
+ item: c.label,
+ ok: c.done,
+ }));
+
  const { data: os, error } = await supabase
  .from("service_orders")
  .insert({
@@ -90,6 +150,15 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  serial_number: data.serial_number || null,
  reported_issue: data.reported_issue,
  technical_diagnosis: data.technical_diagnosis || null,
+ niche_id: data.niche_id || storeRow?.primary_niche_id || null,
+ vehicle_plate: data.vehicle_plate || null,
+ vehicle_brand_model: data.vehicle_brand_model || null,
+ vehicle_year: data.vehicle_year ?? null,
+ odometer_km: data.odometer_km ?? null,
+ chassis_vin: data.chassis_vin || null,
+ inspection_checklist: autoChecklist,
+ assigned_technician_id: data.assigned_technician_id || null,
+ estimated_delivery_at: data.estimated_delivery_at || null,
  parts_used: data.parts_used,
  labor_cost_cents: data.labor_cost_cents,
  parts_cost_cents: data.parts_cost_cents,
@@ -100,7 +169,73 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw new Error(`Falha ao abrir OS: ${error.message}`);
+
+ await publishDomainEvent({
+ eventName: "service_order.opened",
+ entityType: "service_order",
+ entityId: (os as any).id,
+ storeId: identity.store_id,
+ title: `OS aberta: ${data.equipment_name}`,
+ description: `Cliente ${data.client_name} · ${autoChecklist.length} item(ns) de checklist`,
+ }).catch(() => null);
+
  return os;
+ });
+
+/**
+ * 2.1 Atualiza dados técnicos, veículo, checklist e valores de uma OS
+ */
+export const updateServiceOrder = createServerFn({ method: "POST" })
+ .validator(updateServiceOrderSchema)
+ .handler(async ({ data }) => {
+ const identity = await getServerIdentity();
+ assertStoreAccess(identity);
+
+ const supabase = getServerClient();
+ const { data: existing, error: fetchErr } = await supabase
+ .from("service_orders")
+ .select("id, store_id, labor_cost_cents, parts_cost_cents")
+ .eq("id", data.order_id)
+ .eq("store_id", identity.store_id)
+ .maybeSingle();
+
+ if (fetchErr || !existing) {
+ throw new Error("Ordem de serviço não encontrada.");
+ }
+
+ const laborCost = data.labor_cost_cents ?? existing.labor_cost_cents ?? 0;
+ const partsCost = data.parts_cost_cents ?? existing.parts_cost_cents ?? 0;
+
+ const patch: Record<string, any> = {
+ updated_at: new Date().toISOString(),
+ total_cost_cents: laborCost + partsCost,
+ };
+ if (data.equipment_name !== undefined) patch.equipment_name = data.equipment_name;
+ if (data.serial_number !== undefined) patch.serial_number = data.serial_number;
+ if (data.reported_issue !== undefined) patch.reported_issue = data.reported_issue;
+ if (data.technical_diagnosis !== undefined) patch.technical_diagnosis = data.technical_diagnosis;
+ if (data.vehicle_plate !== undefined) patch.vehicle_plate = data.vehicle_plate;
+ if (data.vehicle_brand_model !== undefined) patch.vehicle_brand_model = data.vehicle_brand_model;
+ if (data.vehicle_year !== undefined) patch.vehicle_year = data.vehicle_year;
+ if (data.odometer_km !== undefined) patch.odometer_km = data.odometer_km;
+ if (data.chassis_vin !== undefined) patch.chassis_vin = data.chassis_vin;
+ if (data.inspection_checklist !== undefined) patch.inspection_checklist = data.inspection_checklist;
+ if (data.assigned_technician_id !== undefined) patch.assigned_technician_id = data.assigned_technician_id;
+ if (data.estimated_delivery_at !== undefined) patch.estimated_delivery_at = data.estimated_delivery_at;
+ if (data.parts_used !== undefined) patch.parts_used = data.parts_used;
+ if (data.labor_cost_cents !== undefined) patch.labor_cost_cents = data.labor_cost_cents;
+ if (data.parts_cost_cents !== undefined) patch.parts_cost_cents = data.parts_cost_cents;
+
+ const { data: updated, error } = await supabase
+ .from("service_orders")
+ .update(patch)
+ .eq("id", data.order_id)
+ .eq("store_id", identity.store_id)
+ .select()
+ .single();
+
+ if (error) throw new Error(`Falha ao atualizar OS: ${error.message}`);
+ return updated;
  });
 
 /**
@@ -176,9 +311,9 @@ export const updateServiceOrderStatus = createServerFn({ method: "POST" })
  try {
  const { data: variant } = await supabase
  .from("product_variants")
- .select("id, stock_on_hand, store_id")
+ .select("id, stock_on_hand, products!inner(store_id)")
  .eq("id", part.variant_id)
- .eq("store_id", identity.store_id)
+ .eq("products.store_id", identity.store_id)
  .maybeSingle();
 
  if (!variant) continue;
@@ -196,7 +331,7 @@ export const updateServiceOrderStatus = createServerFn({ method: "POST" })
  channel_origin: "workspace_services",
  channel_source: "service_order",
  note: `Consumo de peça na OS #${data.order_id.slice(0, 8)} (${part.name || "Peça/Insumo"})`,
- actor_id: identity.user_id,
+ actor_id: identity.id,
  created_at: new Date().toISOString(),
  });
 

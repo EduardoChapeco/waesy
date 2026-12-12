@@ -7,7 +7,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { Link } from "@tanstack/react-router";
-import { Clock, Phone, MapPin, SlidersHorizontal, Shield, Star, ShieldCheck, Share2, ArrowLeft, Store, ShoppingBag, Layers, UtensilsCrossed, Briefcase, Building2, ChevronRight, Search, ExternalLink, Plus, MessageSquare, Award, CreditCard, Truck, CheckCircle, Eye, Check, Navigation, Ticket, FileCheck, Grid, List, Camera, Edit3, Package, LayoutGrid, Tag, Sparkles, ArrowRight, Handshake } from "lucide-react";
+import { Clock, Phone, MapPin, SlidersHorizontal, Shield, Star, ShieldCheck, Share2, ArrowLeft, Store, Smartphone, ShoppingBag, Layers, UtensilsCrossed, Briefcase, Building2, ChevronRight, Search, ExternalLink, Plus, MessageSquare, Award, CreditCard, Truck, CheckCircle, Eye, Check, Navigation, Ticket, FileCheck, Grid, List, Camera, Edit3, Package, LayoutGrid, Tag, ArrowRight, Handshake } from "lucide-react";
 import { WhatsappLogo, PaperPlaneTilt, Globe, InstagramLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -43,7 +43,6 @@ import { listActiveStoreFlyers, type PromotionalFlyerDTO } from "@/services/stor
 import { ClaimBusinessModal } from "@/components/commerce/claim-business-modal";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
 import { TetrisActionGrid } from "@/components/layout/tetris-action-grid";
-import { OmniPageRenderer } from "@/components/builder/OmniPageRenderer";
 import { formatCanonicalAddress } from "@/lib/format-address";
 import { buildCompanyPublicLegalFicha, buildCompanySeoGeoJsonLd } from "@/lib/agentic/agentic-readiness-engine";
 import { toast } from "sonner";
@@ -90,7 +89,7 @@ export function CanonicalStoreProfileView({
   concursos = [],
   employerStats = null,
   associatedMembers = [],
-  omniPageDoc = null,
+  omniPageDoc: _omniPageDoc = null,
   initialTab = "vitrine",
   isOwner = false,
   source = "storefront",
@@ -625,7 +624,12 @@ function cleanAddressSegment(text: string): string {
     <div className="w-full max-w-6xl mx-auto space-y-4 sm:space-y-5 pb-20 md:pb-12 animate-in fade-in duration-200">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(companySeoGeoJsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(companySeoGeoJsonLd)
+            .replace(/</g, "\\u003c")
+            .replace(/>/g, "\\u003e")
+            .replace(/&/g, "\\u0026"),
+        }}
       />
       {/* ── 1. NATIVE MOBILE HEADER CANÔNICO (Apple HIG / Safe Area) ── */}
       <NativeMobileHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
@@ -717,7 +721,7 @@ function cleanAddressSegment(text: string): string {
                   onError={() => setLogoLoadError(true)}
                 />
               ) : (
-                <span className="text-xl sm:text-2xl font-black bg-muted text-foreground font-mono">
+                <span className="text-xl sm:text-2xl font-semibold bg-muted text-foreground font-mono">
                   {(store.name || store.business_name || "WD").slice(0, 2).toUpperCase()}
                 </span>
               )}
@@ -738,19 +742,19 @@ function cleanAddressSegment(text: string): string {
           {/* Stats em Linha Horizontal Limpa (Padrão Threads / Instagram) */}
           <div className="flex items-center gap-4 sm:gap-8 flex-1 justify-around max-w-sm">
             <div className="text-center">
-              <p className="text-base sm:text-lg font-black text-foreground font-mono tabular-nums leading-none">
+              <p className="text-base sm:text-lg font-semibold text-foreground font-mono tabular-nums leading-none">
                 {catalog?.length || 0}
               </p>
               <p className="text-xs text-muted-foreground font-medium mt-1">Produtos</p>
             </div>
             <div className="text-center">
-              <p className="text-base sm:text-lg font-black text-foreground font-mono tabular-nums leading-none">
+              <p className="text-base sm:text-lg font-semibold text-foreground font-mono tabular-nums leading-none">
                 {store.followers_count || store.followersCount || 0}
               </p>
               <p className="text-xs text-muted-foreground font-medium mt-1">Seguidores</p>
             </div>
             <div className="text-center">
-              <p className="text-base sm:text-lg font-black text-foreground font-mono tabular-nums leading-none">
+              <p className="text-base sm:text-lg font-semibold text-foreground font-mono tabular-nums leading-none">
                 {store.likes_count || (Array.isArray(posts) ? posts.reduce((acc, p) => acc + (p.likes_count || p.likes || 0), 0) : 0)}
               </p>
               <p className="text-xs text-muted-foreground font-medium mt-1">Curtidas</p>
@@ -809,7 +813,7 @@ function cleanAddressSegment(text: string): string {
               {store.is_verified && (
                 <>
                   <span className="text-muted-foreground/40">•</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Verificado</span>
+                  <span className="text-success font-medium">Verificado</span>
                 </>
               )}
             </div>
@@ -924,6 +928,16 @@ function cleanAddressSegment(text: string): string {
                   <span className="hidden sm:inline ml-2">Studio</span>
                 </Button>
                 <Button
+                  asChild
+                  variant="outline"
+                  className="w-full h-11 min-h-11 px-3 rounded-lg font-semibold text-xs bg-muted/60 hover:bg-muted text-foreground border border-border/50 transition-colors inline-flex items-center justify-center gap-2 shadow-none"
+                >
+                  <Link to="/app/$slug" params={{ slug: store.slug }}>
+                    <Smartphone className="size-4 text-primary" />
+                    <span>App Oficial</span>
+                  </Link>
+                </Button>
+                <Button
                   variant="outline"
                   onClick={handleShare}
                   aria-label="Compartilhar Perfil"
@@ -934,6 +948,16 @@ function cleanAddressSegment(text: string): string {
               </>
             ) : (
               <>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="w-full h-11 min-h-11 px-3 rounded-lg font-semibold text-xs bg-muted/60 hover:bg-muted text-foreground border border-border/50 transition-colors inline-flex items-center justify-center gap-2 shadow-none"
+                >
+                  <Link to="/app/$slug" params={{ slug: store.slug }}>
+                    <Smartphone className="size-4 text-primary shrink-0" />
+                    <span>App Oficial</span>
+                  </Link>
+                </Button>
                 {whatsappNumber && (
                   <Button
                     variant="outline"
@@ -950,7 +974,7 @@ function cleanAddressSegment(text: string): string {
                     }
                     className="w-full h-11 min-h-11 px-3 rounded-lg font-semibold text-xs bg-muted/60 hover:bg-muted text-foreground border border-border/50 transition-colors inline-flex items-center justify-center gap-2 shadow-none cursor-pointer"
                   >
-                    <WhatsappLogo size={15} weight="bold" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <WhatsappLogo size={15} weight="bold" className="text-success shrink-0" />
                     <span>WhatsApp</span>
                   </Button>
                 )}
@@ -999,7 +1023,7 @@ function cleanAddressSegment(text: string): string {
 
                     {hasQuoted ? (
                       <div className="py-6 text-center space-y-3">
-                        <CheckCircle className="size-12 text-emerald-500 mx-auto" />
+                        <CheckCircle className="size-12 text-success mx-auto" />
                         <h4 className="font-bold text-sm">Solicitação Enviada!</h4>
                         <p className="text-xs text-muted-foreground">
                           A empresa recebeu sua mensagem e responderá pelo telefone ou e-mail informado.
@@ -1120,14 +1144,14 @@ function cleanAddressSegment(text: string): string {
               className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                 "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                 activeTab === "catalogo"
-                  ? "bg-background text-foreground font-bold shadow-2xs"
+                  ? "bg-background text-foreground font-bold border border-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
               <CatalogIcon className="size-4 sm:size-4" />
               <span>{catalogTabTitle}</span>
               {catalog.length > 0 && (
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {catalog.length}
                 </span>
               )}
@@ -1140,7 +1164,7 @@ function cleanAddressSegment(text: string): string {
               className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                 "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                 activeTab === "sobre"
-                  ? "bg-background text-foreground font-bold shadow-2xs"
+                  ? "bg-background text-foreground font-bold border border-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -1156,7 +1180,7 @@ function cleanAddressSegment(text: string): string {
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                 activeTab === "informacoes"
-                  ? "bg-background text-foreground font-bold shadow-2xs"
+                  ? "bg-background text-foreground font-bold border border-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -1171,14 +1195,14 @@ function cleanAddressSegment(text: string): string {
               className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                 "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                 activeTab === "posts"
-                  ? "bg-background text-foreground font-bold shadow-2xs"
+                  ? "bg-background text-foreground font-bold border border-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
               <MessageSquare className="size-4 sm:size-4" />
               <span>Posts</span>
               {posts.length > 0 && (
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {posts.length}
                 </span>
               )}
@@ -1191,14 +1215,14 @@ function cleanAddressSegment(text: string): string {
               className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                 "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                 activeTab === "avaliacoes"
-                  ? "bg-background text-foreground font-bold shadow-2xs"
+                  ? "bg-background text-foreground font-bold border border-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
               <Star className="size-4 sm:size-4" />
               <span>Avaliações</span>
               {reviews.length > 0 && (
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {reviews.length}
                 </span>
               )}
@@ -1211,14 +1235,14 @@ function cleanAddressSegment(text: string): string {
               className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                 "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                 activeTab === "vagas"
-                  ? "bg-background text-foreground font-bold shadow-2xs"
+                  ? "bg-background text-foreground font-bold border border-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
               <Briefcase className="size-4 sm:size-4" />
               <span>Vagas</span>
               {jobs.length > 0 && (
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {jobs.length}
                 </span>
               )}
@@ -1232,13 +1256,13 @@ function cleanAddressSegment(text: string): string {
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                   "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                   activeTab === "classificados"
-                    ? "bg-background text-foreground font-bold shadow-2xs"
+                    ? "bg-background text-foreground font-bold border border-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Tag className="size-4 sm:size-4" />
                 <span>Classificados</span>
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {ads.length}
                 </span>
               </button>
@@ -1252,13 +1276,13 @@ function cleanAddressSegment(text: string): string {
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                   "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                   activeTab === "concursos"
-                    ? "bg-background text-foreground font-bold shadow-2xs"
+                    ? "bg-background text-foreground font-bold border border-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Ticket className="size-4 sm:size-4" />
                 <span>Sorteios</span>
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {concursos.length}
                 </span>
               </button>
@@ -1272,13 +1296,13 @@ function cleanAddressSegment(text: string): string {
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
                   "h-11 min-h-11 flex-1 sm:flex-initial px-4 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer snap-start shrink-0 text-xs",
                   activeTab === "associadas"
-                    ? "bg-background text-foreground font-bold shadow-2xs"
+                    ? "bg-background text-foreground font-bold border border-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Handshake className="size-4 sm:size-4" />
                 <span>Empresas Associadas</span>
-                <span className="text-xs px-2 py-0.2 rounded-full bg-muted text-muted-foreground font-bold font-mono">
+                <span className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground font-bold font-mono">
                   {associatedMembers.length}
                 </span>
               </button>
@@ -1294,38 +1318,33 @@ function cleanAddressSegment(text: string): string {
             <div className="space-y-8 animate-in fade-in duration-150">
               {/* Gestão Silenciosa (Apple HIG — Zero Texto Conversacional) */}
               {isOwner && (
-                <div className="flex items-center justify-between py-1 px-1">
+                <div className="flex items-center justify-between py-1 px-1 gap-2">
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Star className="size-4 text-primary" />
-                    <span className="font-semibold text-foreground">Vitrine Modular</span>
+                    <span className="font-semibold text-foreground">Perfil no Marketplace</span>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setIsSectionsEditorOpen(true)}
-                    className="h-7 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer hover:bg-muted/60 text-muted-foreground hover:text-foreground min-h-11 sm:min-h-0"
-                  >
-                    <SlidersHorizontal className="size-4 text-primary" />
-                    <span>Personalizar</span>
-                  </Button>
-                </div>
-              )}
-
-              {Array.isArray(omniPageDoc?.blocks) && omniPageDoc.blocks.length > 0 && (
-                <div className="rounded-2xl overflow-hidden border border-border/60 bg-background">
-                  <OmniPageRenderer
-                    document={omniPageDoc}
-                    products={catalog}
-                    categories={categories}
-                    storeData={store}
-                    classifieds={ads}
-                    posts={posts}
-                    flyers={flyersList}
-                    jobs={jobs}
-                    banners={banners}
-                    hotpages={hotpages}
-                    sponsors={sponsors}
-                  />
+                  <div className="flex items-center gap-2">
+                    <Button
+                      asChild
+                      size="sm"
+                      variant="outline"
+                      className="h-9 px-3 rounded-lg text-xs font-semibold gap-2 min-h-11 sm:min-h-0"
+                    >
+                      <Link to="/workspace/configuracoes/pwa" search={{ tab: undefined }}>
+                        <Smartphone className="size-4 text-primary" />
+                        <span>Configurar App Oficial</span>
+                      </Link>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setIsSectionsEditorOpen(true)}
+                      className="h-9 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer hover:bg-muted/60 text-muted-foreground hover:text-foreground min-h-11 sm:min-h-0"
+                    >
+                      <SlidersHorizontal className="size-4 text-primary" />
+                      <span>Personalizar Perfil</span>
+                    </Button>
+                  </div>
                 </div>
               )}
 
@@ -1426,10 +1445,10 @@ function cleanAddressSegment(text: string): string {
                               <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                                 key={card.id}
                                 onClick={handleCardClick}
-                                className="group rounded-lg border border-border/60 bg-card overflow-hidden hover:border-foreground/30 transition-colors duration-200 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="group rounded-lg border border-border bg-card overflow-hidden hover:border-ring transition-colors duration-200 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               >
                                 {card.imageUrl ? (
-                                  <div className="aspect-21/9 w-full overflow-hidden bg-muted/30 relative">
+                                  <div className="aspect-21/9 w-full overflow-hidden bg-muted relative">
                                     <img
                                       src={card.imageUrl}
                                       alt={card.title}
@@ -1437,7 +1456,7 @@ function cleanAddressSegment(text: string): string {
                                       loading="lazy"
                                     />
                                     {card.tag && (
-                                      <span className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-background/90 backdrop-blur-md text-xs font-bold text-foreground">
+                                      <span className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-background border border-border text-xs font-bold text-foreground">
                                         {card.tag}
                                       </span>
                                     )}
@@ -1524,7 +1543,7 @@ function cleanAddressSegment(text: string): string {
                                   </div>
                                   <div className="p-4 space-y-1 min-w-0">
                                     <h4 className="text-xs font-bold text-foreground line-clamp-2 leading-snug group-hover:text-primary transition-colors">{p.title}</h4>
-                                    <p className="text-sm font-black text-foreground font-mono">
+                                    <p className="text-sm font-semibold text-foreground font-mono">
                                       {formatMoney(priceCents)}
                                     </p>
                                   </div>
@@ -1590,8 +1609,61 @@ function cleanAddressSegment(text: string): string {
                   }
 
                   if (section.type === "infinite_feed") {
-                    // Zero Context Bleeding: não vaza outras lojas na vitrine privada desta empresa
-                    return null;
+                    const feedProducts = (catalog || []).slice(0, 24);
+                    if (feedProducts.length === 0) return null;
+                    return (
+                      <div key={section.id} className="space-y-4 pt-2 border-t border-border/40">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-bold text-foreground">
+                            {section.title || "Catálogo Completo da Empresa"}
+                          </h3>
+                          <span className="text-xs font-mono text-muted-foreground">
+                            {feedProducts.length} itens
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                          {feedProducts.map((p: any) => {
+                            const priceCents = p.price_cents || p.price || 0;
+                            const imageUrl = p.images?.[0] || p.image_url || null;
+                            return (
+                              <div
+                                key={p.id}
+                                className="rounded-lg border border-border/60 bg-card overflow-hidden flex flex-col justify-between"
+                              >
+                                <Link
+                                  to="/produto/$slug"
+                                  params={{ slug: p.slug || p.id }}
+                                  className="block flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <div className="aspect-square w-full overflow-hidden bg-muted/20">
+                                    {imageUrl ? (
+                                      <img
+                                        src={imageUrl}
+                                        alt={p.title}
+                                        className="size-full object-cover"
+                                        loading="lazy"
+                                      />
+                                    ) : (
+                                      <div className="size-full flex items-center justify-center">
+                                        <Package className="size-8 text-muted-foreground/30" />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="p-3 space-y-1">
+                                    <h4 className="text-xs font-bold text-foreground line-clamp-2">
+                                      {p.title}
+                                    </h4>
+                                    <p className="text-sm font-semibold font-mono text-foreground">
+                                      {formatMoney(priceCents)}
+                                    </p>
+                                  </div>
+                                </Link>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
                   }
 
                   return null;
@@ -1789,7 +1861,7 @@ function cleanAddressSegment(text: string): string {
                             {p.description && (
                               <p className="text-xs text-muted-foreground line-clamp-1">{p.description}</p>
                             )}
-                            <div className="text-xs font-black font-mono text-foreground">
+                            <div className="text-xs font-semibold font-mono text-foreground">
                               {formatMoney(priceCents)}
                             </div>
                           </div>
@@ -1821,8 +1893,8 @@ function cleanAddressSegment(text: string): string {
                     })}
                   </div>
 
-                  {/* Visualização Desktop: Grid de Cards */}
-                  <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {/* Visualização Desktop: Grid de Cards Horizontais (DL-32 max 2 cols >=400px) */}
+                  <div className="hidden sm:grid grid-cols-1 lg:grid-cols-2 gap-4">
                     {filteredProducts.map((p: any) => {
                       const priceCents = p.price_cents || p.price || 0;
                       const imageUrl = p.images?.[0] || p.image_url || null;
@@ -1830,16 +1902,16 @@ function cleanAddressSegment(text: string): string {
                       return (
                         <div
                           key={p.id}
-                          className="flex flex-col justify-between rounded-lg border border-border/60 bg-card overflow-hidden hover:border-foreground/30 transition-colors duration-200 group"
+                          className="flex flex-col justify-between rounded-lg border border-border bg-card overflow-hidden hover:border-ring transition-colors duration-200 group"
                         >
                           <div className="flex items-start gap-3 p-4">
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <h3 className="text-sm font-bold text-foreground line-clamp-2 leading-snug">
+                                <h3 className="text-sm font-bold text-foreground line-clamp-2 text-anti-truncate leading-snug">
                                   {p.title}
                                 </h3>
                                 {p.is_mined && (
-                                  <Badge variant="outline" className="text-xs font-mono py-0 px-1 border-border/70">
+                                  <Badge variant="outline" className="text-xs font-mono px-2 py-1 border-border">
                                     Catálogo Web
                                   </Badge>
                                 )}
@@ -1850,7 +1922,7 @@ function cleanAddressSegment(text: string): string {
                                 </p>
                               )}
                               <div className="pt-2">
-                                <span className="text-sm font-black text-foreground font-mono">
+                                <span className="text-sm font-semibold text-foreground font-mono">
                                   {formatMoney(priceCents)}
                                 </span>
                               </div>
@@ -1971,7 +2043,7 @@ function cleanAddressSegment(text: string): string {
                     {employerStats.avgRating && (
                       <div className="flex items-center gap-2 bg-warning/10 text-warning-strong px-3 py-2 rounded-lg border border-warning/20 shrink-0">
                         <Star className="size-4 fill-warning text-muted-foreground" />
-                        <span className="text-sm font-black font-mono">{employerStats.avgRating} / 5.0</span>
+                        <span className="text-sm font-semibold font-mono">{employerStats.avgRating} / 5.0</span>
                       </div>
                     )}
                   </div>
@@ -1981,7 +2053,7 @@ function cleanAddressSegment(text: string): string {
                       <span className="text-xs text-muted-foreground font-medium flex items-center gap-2">
                         <Award className="size-4 text-primary" /> Recomendação
                       </span>
-                      <p className="text-base font-black text-foreground font-mono">
+                      <p className="text-base font-semibold text-foreground font-mono">
                         {employerStats.recommendRate != null ? `${employerStats.recommendRate}%` : null}
                       </p>
                       <span className="text-xs text-muted-foreground block">
@@ -1991,9 +2063,9 @@ function cleanAddressSegment(text: string): string {
 
                     <div className="p-4 rounded-lg bg-muted/30 border border-border/40 space-y-1">
                       <span className="text-xs text-muted-foreground font-medium flex items-center gap-2">
-                        <Briefcase className="size-4 text-emerald-600" /> Média Salarial
+                        <Briefcase className="size-4 text-success" /> Média Salarial
                       </span>
-                      <p className="text-base font-black text-foreground font-mono">
+                      <p className="text-base font-semibold text-foreground font-mono">
                         {employerStats.avgSalaryCents ? formatMoney(employerStats.avgSalaryCents) : null}
                       </p>
                       <span className="text-xs text-muted-foreground block">
@@ -2005,7 +2077,7 @@ function cleanAddressSegment(text: string): string {
                       <span className="text-xs text-muted-foreground font-medium flex items-center gap-2">
                         <FileCheck className="size-4 text-sky-600" /> Avaliações
                       </span>
-                      <p className="text-base font-black text-foreground font-mono">
+                      <p className="text-base font-semibold text-foreground font-mono">
                         {employerStats.reviewsCount > 0 ? employerStats.reviewsCount : null}
                       </p>
                       <span className="text-xs text-muted-foreground block">
@@ -2078,9 +2150,9 @@ function cleanAddressSegment(text: string): string {
                       key={ad.id}
                       to="/classificados/$id"
                       params={{ id: ad.id }}
-                      className="group flex flex-col rounded-lg bg-card border border-border/70 overflow-hidden hover:border-primary/50 transition-colors duration-200 cursor-pointer shadow-xs"
+                      className="group flex flex-col rounded-lg bg-card border border-border overflow-hidden hover:border-ring transition-colors duration-200 cursor-pointer"
                     >
-                      <div className="aspect-16/10 w-full bg-muted/40 relative overflow-hidden">
+                      <div className="aspect-16/10 w-full bg-muted relative overflow-hidden">
                         {firstImage ? (
                           <img
                             src={firstImage}
@@ -2089,18 +2161,18 @@ function cleanAddressSegment(text: string): string {
                           />
                         ) : (
                           <div className="size-full flex items-center justify-center text-muted-foreground">
-                            <Tag className="size-8 opacity-40" />
+                            <Tag className="size-8 text-muted-foreground" />
                           </div>
                         )}
                         {ad.deal_type && (
-                          <span className="absolute top-2.5 left-2.5 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-background/90 backdrop-blur-xs text-foreground border border-border/50">
+                          <span className="absolute top-2.5 left-2.5 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-background text-foreground border border-border">
                             {ad.deal_type === "sale" ? "Venda" : ad.deal_type === "rent" ? "Aluguel" : ad.deal_type}
                           </span>
                         )}
                       </div>
-                      <div className="p-4 sm:p-4 flex flex-col flex-1 justify-between gap-2">
+                      <div className="p-4 flex flex-col flex-1 justify-between gap-2">
                         <div>
-                          <h4 className="text-sm font-bold text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+                          <h4 className="text-sm font-bold text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
                             {ad.title}
                           </h4>
                           {ad.category && (
@@ -2110,7 +2182,7 @@ function cleanAddressSegment(text: string): string {
                           )}
                         </div>
                         <div className="flex items-center justify-between pt-2 border-t border-border/40">
-                          <span className="text-sm font-black font-mono text-foreground">
+                          <span className="text-sm font-semibold font-mono text-foreground">
                             {ad.price_cents ? formatMoney(ad.price_cents) : "Sob Consulta"}
                           </span>
                           <span className="text-xs text-primary font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
@@ -2131,7 +2203,7 @@ function cleanAddressSegment(text: string): string {
               <div className="space-y-4">
                 <div className="p-5 rounded-lg bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="size-12 rounded-lg bg-warning/10 text-warning-strong flex items-center justify-center font-black text-xl font-mono">
+                    <div className="size-12 rounded-lg bg-warning/10 text-warning-strong flex items-center justify-center font-semibold text-xl font-mono">
                       {store.rating ? Number(store.rating).toFixed(1) : "—"}
                     </div>
                     <div>
@@ -2230,10 +2302,12 @@ function cleanAddressSegment(text: string): string {
                                 <Star key={i} className="size-3 fill-warning" />
                               ))}
                             </div>
+                          {rev.exit_reason && (
                             <Badge variant="outline" className="text-xs text-muted-foreground">
-                              {rev.exit_reason || ""}
+                              {rev.exit_reason}
                             </Badge>
-                          </div>
+                          )}
+                        </div>
                           {rev.review_text && (
                             <p className="text-xs text-foreground leading-relaxed italic">
                               "{rev.review_text}"
@@ -2263,11 +2337,11 @@ function cleanAddressSegment(text: string): string {
           {/* ── CONTEÚDO DA ABA 6: PATROCINADORES & APOIADORES ── */}
           {activeTab === "patrocinadores" && hasSponsors && (
             <div className="space-y-4 animate-in fade-in duration-150">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-4">
                 {sponsors.map((sp: any) => (
                   <div
                     key={sp.id}
-                    className="p-5 rounded-lg border border-border/60 bg-card flex flex-col justify-between space-y-3 hover:border-foreground/30 transition-colors duration-200"
+                    className="p-5 rounded-lg border border-border bg-card flex flex-col justify-between space-y-3 hover:border-ring transition-colors duration-200"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -2276,10 +2350,10 @@ function cleanAddressSegment(text: string): string {
                           className={cn(
                             "text-xs uppercase font-bold",
                             sp.tier === "gold"
-                              ? "bg-warning/10 text-warning-strong border-warning/30"
+                              ? "bg-muted text-warning-strong border-border"
                               : sp.tier === "silver"
-                              ? "bg-slate-500/10 text-slate-600 border-slate-500/30"
-                              : "bg-muted/30"
+                              ? "bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700"
+                              : "bg-muted border-border text-muted-foreground"
                           )}
                         >
                           {sp.tier || "Apoiador Oficial"}
@@ -2291,7 +2365,7 @@ function cleanAddressSegment(text: string): string {
                           <img
                             src={sp.logo_url}
                             alt={sp.name}
-                            className="size-12 rounded-lg object-contain bg-muted/20 border border-border/40 p-1"
+                            className="size-12 rounded-lg object-contain bg-muted border border-border p-1"
                           />
                         ) : (
                           <div className="size-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold text-sm">
@@ -2345,7 +2419,7 @@ function cleanAddressSegment(text: string): string {
                         className={cn(
                           "text-xs font-mono font-bold",
                           openStatus.isOpenNow
-                            ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10"
+                            ? "border-success/40 text-success bg-success/10"
                             : "border-border/60 text-muted-foreground bg-muted/20"
                         )}
                       >
@@ -2448,7 +2522,7 @@ function cleanAddressSegment(text: string): string {
                   <div className="space-y-2 text-xs">
                     <div className="flex items-center justify-between py-1 border-b border-border/30">
                       <span className="text-muted-foreground">PIX Instantâneo</span>
-                      <span className="font-semibold text-emerald-600">Disponível</span>
+                      <span className="font-semibold text-success">Disponível</span>
                     </div>
                     <div className="flex items-center justify-between py-1 border-b border-border/30">
                       <span className="text-muted-foreground">Cartões de Crédito / Débito</span>
@@ -2490,7 +2564,7 @@ function cleanAddressSegment(text: string): string {
                     {whatsappNumber && (
                       <div className="flex items-center justify-between py-1 border-b border-border/30">
                         <span className="text-muted-foreground flex items-center gap-2">
-                          <WhatsappLogo size={14} className="text-emerald-500" /> WhatsApp
+                          <WhatsappLogo size={14} className="text-success" /> WhatsApp
                         </span>
                         <span className="font-mono font-medium text-foreground">{whatsappNumber}</span>
                       </div>
@@ -2521,15 +2595,15 @@ function cleanAddressSegment(text: string): string {
                 </div>
               </div>
 
-              {/* 5. Atendimento por Setor & Tempo de Resposta */}
-              <div className="p-5 sm:p-6 rounded-lg bg-card border border-border/60 space-y-4">
+              {/* 5. Atendimento por Setor */}
+              <div className="p-5 sm:p-6 rounded-lg bg-card border border-border space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Clock className="size-4 text-primary" />
-                    <h3 className="text-sm font-bold text-foreground">Horários por Setor & Tempo de Resposta</h3>
+                    <Clock className="size-4 text-foreground" />
+                    <h3 className="text-sm font-bold text-foreground">Atendimento por Setor</h3>
                   </div>
-                  <Badge variant="outline" className="text-xs font-mono font-semibold w-fit border-primary/30 text-primary bg-primary/5">
-                    Tempo de Resposta Médio
+                  <Badge variant="outline" className="text-xs font-mono font-semibold w-fit border-border text-foreground bg-muted">
+                    Resposta Média
                   </Badge>
                 </div>
 
@@ -2557,7 +2631,7 @@ function cleanAddressSegment(text: string): string {
                                 dept.is24h
                                   ? "border-blue-500/40 text-blue-600 bg-blue-500/10"
                                   : dept.isOpenNow
-                                  ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10"
+                                  ? "border-success/40 text-success bg-success/10"
                                   : "border-border/60 text-muted-foreground bg-muted/20"
                               )}
                             >
@@ -2600,7 +2674,7 @@ function cleanAddressSegment(text: string): string {
                               }}
                               className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer border-border/70 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
                             >
-                              <WhatsappLogo size={16} className="text-emerald-500 shrink-0" />
+                              <WhatsappLogo size={16} className="text-success shrink-0" />
                               <span className="truncate">Falar com {dept.name.split(" ")[0]}</span>
                             </Button>
                           )}
@@ -2777,7 +2851,7 @@ function cleanAddressSegment(text: string): string {
                             className={
                               isCompleted
                                 ? "bg-muted text-muted-foreground font-mono text-xs"
-                                : "bg-emerald-600 text-foreground font-mono text-xs font-bold"
+                                : "bg-success text-success-foreground font-mono text-xs font-semibold"
                             }
                           >
                             {isCompleted ? "Sorteio Encerrado" : "Sorteio Aberto"}
@@ -3065,8 +3139,8 @@ function cleanAddressSegment(text: string): string {
                   </div>
                   <div className="rounded-lg bg-card border border-border/50 p-3 space-y-2 text-xs">
                     <div className="flex items-center gap-2 font-semibold text-foreground">
-                      <Sparkles className="size-4 text-primary shrink-0" />
-                      <span>Capa dos Feeds & Vitrines</span>
+                      <Layers className="size-4 text-primary shrink-0" />
+                      <span>Capa nos Feeds</span>
                     </div>
                     <p className="text-muted-foreground leading-relaxed">
                       A capa da sua empresa é exibida exclusivamente nos cards de destaque, feeds do guia e vitrines. Ela é configurada e padronizada diretamente no Brand Kit.

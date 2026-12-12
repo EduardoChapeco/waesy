@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
 import {
   PaxAnamnesisSchema,
   validatePaxDocumentMutationPermission,
@@ -27,10 +27,10 @@ export const updatePaxAccessibilityAndAnamnesis = createServerFn({ method: "POST
       throw new Error("Acesso não autorizado.");
     }
 
-    // Busca o estado atual do passageiro
+    // Busca o estado atual do passageiro + conta corporativa para validar isolamento multi-tenant
     const { data: currentPax, error: fetchErr } = await supabase
       .from("corporate_travelers")
-      .select("id, full_name, metadata")
+      .select("id, company_id, email, full_name, metadata")
       .eq("id", data.paxId)
       .maybeSingle();
 
@@ -41,8 +41,43 @@ export const updatePaxAccessibilityAndAnamnesis = createServerFn({ method: "POST
     const currentMetadata = (currentPax.metadata as Record<string, unknown>) || {};
     const currentDocStatus = (currentMetadata.document_status as DocumentValidationStatus) || "draft";
 
-    // Verifica se o usuário atual é staff/agente
-    const isStaff = identity.role === "admin" || identity.role === "staff" || identity.role === "collaborator";
+    let accountRow: { agency_id?: string | null; company_id?: string | null } | null = null;
+    if ((currentPax as any).company_id) {
+      const { data: acc } = await supabase
+        .from("corporate_travel_accounts")
+        .select("id, agency_id, company_id")
+        .eq("id", (currentPax as any).company_id)
+        .maybeSingle();
+      accountRow = acc;
+    }
+
+    const allowedStoreIds = [
+      accountRow?.agency_id,
+      accountRow?.company_id,
+      typeof currentMetadata.store_id === "string" ? currentMetadata.store_id : null,
+    ].filter((v): v is string => Boolean(v));
+
+    const hasStaffTenantAccess = Boolean(
+      identity.isPlatformAdmin ||
+      (allowedStoreIds.length > 0 &&
+        identity.memberships?.some(
+          (m) =>
+            allowedStoreIds.includes(m.store_id) &&
+            ["owner", "admin", "manager", "staff", "seller", "support", "collaborator"].includes(String(m.role)),
+        )),
+    );
+    const isSelfTraveler = Boolean(
+      currentMetadata.profile_id === identity.id ||
+      (identity.email &&
+        (currentPax as any).email &&
+        identity.email.toLowerCase() === String((currentPax as any).email).toLowerCase()),
+    );
+
+    if (!hasStaffTenantAccess && !isSelfTraveler) {
+      throw new Error("Acesso negado: passageiro pertence a outra organização.");
+    }
+
+    const isStaff = hasStaffTenantAccess;
 
     // Checa trava de imutabilidade
     const permission = validatePaxDocumentMutationPermission({
@@ -105,7 +140,7 @@ export const homologatePaxDocumentsByAgent = createServerFn({ method: "POST" })
 
     const { data: currentPax, error: fetchErr } = await supabase
       .from("corporate_travelers")
-      .select("id, full_name, metadata")
+      .select("id, company_id, full_name, metadata")
       .eq("id", data.paxId)
       .maybeSingle();
 
@@ -114,6 +149,27 @@ export const homologatePaxDocumentsByAgent = createServerFn({ method: "POST" })
     }
 
     const currentMetadata = (currentPax.metadata as Record<string, unknown>) || {};
+    let accountRow: { agency_id?: string | null; company_id?: string | null } | null = null;
+    if ((currentPax as any).company_id) {
+      const { data: acc } = await supabase
+        .from("corporate_travel_accounts")
+        .select("id, agency_id, company_id")
+        .eq("id", (currentPax as any).company_id)
+        .maybeSingle();
+      accountRow = acc;
+    }
+
+    const ownerStoreId =
+      accountRow?.agency_id ||
+      accountRow?.company_id ||
+      (typeof currentMetadata.store_id === "string" ? currentMetadata.store_id : null);
+
+    if (!identity.isPlatformAdmin) {
+      if (!ownerStoreId) {
+        throw new Error("Forbidden: passageiro sem vínculo de organização verificável.");
+      }
+      assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], ownerStoreId);
+    }
 
     const updatedMetadata = {
       ...currentMetadata,

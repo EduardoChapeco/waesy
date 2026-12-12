@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -7,9 +7,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Plane, Hotel, Calendar, Users, MapPin, DollarSign, CheckCircle2, FileText, Loader2, Phone, User, ShieldCheck } from "lucide-react";
+import { Plane, Hotel, Calendar, Users, MapPin, DollarSign, CheckCircle2, FileText, Loader2, Phone, User, ShieldCheck, Upload, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { createManualTrip } from "@/services/travel-lifecycle.functions";
+import { processOperatorQuoteOcr } from "@/services/travel-operator-ocr.functions";
 
 export interface NewTripSheetProps {
   open: boolean;
@@ -39,7 +40,16 @@ export function NewTripSheet({
   const [hotelName, setHotelName] = useState("");
   const [airlineName, setAirlineName] = useState("");
   const [flightLocator, setFlightLocator] = useState("");
+  const [operatorName, setOperatorName] = useState("");
+  const [saleDate, setSaleDate] = useState("");
+  const [generateContract, setGenerateContract] = useState(true);
   const [notes, setNotes] = useState("");
+  const [isImportingDoc, setIsImportingDoc] = useState(false);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pastedText, setPastedText] = useState("");
+  const [keepOpenForNext, setKeepOpenForNext] = useState(false);
+  const [extractedOcrPayload, setExtractedOcrPayload] = useState<any | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const resetForm = () => {
     setTitle("");
@@ -57,7 +67,95 @@ export function NewTripSheet({
     setHotelName("");
     setAirlineName("");
     setFlightLocator("");
+    setOperatorName("");
+    setSaleDate("");
     setNotes("");
+    setPastedText("");
+    setExtractedOcrPayload(null);
+  };
+
+  const applyExtractedTripData = (q: any) => {
+    setExtractedOcrPayload(q);
+    const dest = q.destination && q.destination !== "Destino a definir"
+      ? q.destination
+      : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || "");
+    if (dest) {
+      setDestinationCity(dest);
+      setTitle((prev) => prev || `Viagem ${dest}`);
+    }
+    if (q.travel_start) setTravelStartDate(String(q.travel_start).slice(0, 10));
+    if (q.travel_end) setTravelEndDate(String(q.travel_end).slice(0, 10));
+    if (typeof q.adults_count === "number" && q.adults_count > 0) setAdultsCount(q.adults_count);
+    if (typeof q.children_count === "number") setChildrenCount(q.children_count);
+    if (q.gross_price_cents && q.gross_price_cents > 0) {
+      setTotalBrl((q.gross_price_cents / 100).toFixed(2).replace(".", ","));
+    }
+    if (q.client_name) setClientName(q.client_name);
+    if (q.client_phone) setClientWhatsapp(q.client_phone);
+    if (q.client_email) setClientEmail(q.client_email);
+    if (q.client_document) setClientDocument(q.client_document);
+    if (q.operator_name) setOperatorName(q.operator_name);
+    if (q.hotels?.[0]?.hotel_name) setHotelName(q.hotels[0].hotel_name);
+    if (q.flights?.[0]?.airline || q.flights?.[0]?.airline_name) {
+      setAirlineName(q.flights[0].airline || q.flights[0].airline_name);
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsImportingDoc(true);
+    const toastId = toast.loading(`Extraindo dados de ${file.name}...`);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+        reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
+        reader.readAsDataURL(file);
+      });
+      const res = await processOperatorQuoteOcr({
+        data: {
+          fileBase64: base64,
+          fileMime: file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg"),
+          fileName: file.name,
+          storeId,
+        },
+      });
+      if (res?.data) {
+        applyExtractedTripData(res.data);
+        toast.success("Dados da venda extraídos! Confira e salve.", { id: toastId });
+      } else {
+        toast.error("Não foi possível extrair dados deste arquivo.", { id: toastId });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao ler documento.", { id: toastId });
+    } finally {
+      setIsImportingDoc(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleImportText = async () => {
+    if (!pastedText.trim()) return;
+    setIsImportingDoc(true);
+    const toastId = toast.loading("Extraindo dados do texto...");
+    try {
+      const res = await processOperatorQuoteOcr({
+        data: { rawText: pastedText.trim(), storeId },
+      });
+      if (res?.data) {
+        applyExtractedTripData(res.data);
+        setShowPasteBox(false);
+        setPastedText("");
+        toast.success("Dados extraídos! Confira e salve.", { id: toastId });
+      } else {
+        toast.error("Não foi possível extrair dados do texto.", { id: toastId });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao analisar texto.", { id: toastId });
+    } finally {
+      setIsImportingDoc(false);
+    }
   };
 
   const createMutation = useMutation({
@@ -69,6 +167,23 @@ export function NewTripSheet({
       // Parse BRL currency to integer cents
       const cleanedNum = parseFloat(totalBrl.replace(/[^\d,.-]/g, "").replace(",", ".")) || 0;
       const totalCents = Math.round(cleanedNum * 100);
+
+      const ocr = extractedOcrPayload;
+      const tariffRules = ocr ? {
+        cancellation_penalty: ocr.cancellation_rules || null,
+        hotel_policies: ocr.hotel_policies || null,
+        air_policies: ocr.air_policies || null,
+        transfer_tour_policies: ocr.transfer_tour_policies || null,
+        car_rental_policies: ocr.car_rental_policies || null,
+        general_operator_policies: ocr.general_policies || null,
+        minor_travel_policy: ocr.minor_travel_policy || null,
+        local_hotel_fees: ocr.local_hotel_fees || null,
+        online_checkin_url: ocr.online_checkin_url || null,
+        booking_emission_deadline: ocr.booking_emission_deadline || null,
+        agency_penalty_pct: typeof ocr.agency_penalty_pct === "number" ? ocr.agency_penalty_pct : null,
+        penalty_tiers: Array.isArray(ocr.penalty_tiers) ? ocr.penalty_tiers : null,
+        faq_items: Array.isArray(ocr.faq_items) ? ocr.faq_items : null,
+      } : null;
 
       return createManualTrip({
         data: {
@@ -89,14 +204,37 @@ export function NewTripSheet({
           hotelName: hotelName.trim() || null,
           airlineName: airlineName.trim() || null,
           flightLocator: flightLocator.trim() || null,
+          operatorName: operatorName.trim() || null,
+          saleDate: saleDate || null,
+          generateContract,
+          tariffRules,
+          flights: Array.isArray(ocr?.flights) ? ocr.flights : null,
+          hotels: Array.isArray(ocr?.hotels) ? ocr.hotels : null,
+          transfers: Array.isArray(ocr?.transfers) ? ocr.transfers : null,
+          tours: Array.isArray(ocr?.tours) ? ocr.tours : null,
+          itinerary: Array.isArray(ocr?.itinerary_days) ? ocr.itinerary_days : null,
+          inclusions: Array.isArray(ocr?.inclusions) ? ocr.inclusions : null,
+          exclusions: Array.isArray(ocr?.exclusions) ? ocr.exclusions : null,
+          financialDetails: ocr ? {
+            total_amount_cents: totalCents || ocr.gross_price_cents || 0,
+            fare_cents: ocr.products_subtotal_cents || null,
+            taxes_cents: ocr.taxes_cents || null,
+            installments_count: ocr.max_installments || null,
+          } : null,
         },
       });
     },
     onSuccess: (res) => {
-      toast.success(`Viagem ${res.tripNumber} cadastrada com sucesso!`);
+      toast.success(
+        res.contractId
+          ? `Viagem ${res.tripNumber} e contrato gerados!`
+          : `Viagem ${res.tripNumber} cadastrada com sucesso!`,
+      );
       resetForm();
-      onOpenChange(false);
       onSuccess?.();
+      if (!keepOpenForNext) {
+        onOpenChange(false);
+      }
     },
     onError: (err: any) => {
       toast.error(err?.message || "Erro ao salvar viagem.");
@@ -310,6 +448,106 @@ export function NewTripSheet({
               />
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Operadora / Fornecedor</Label>
+                <Input
+                  placeholder="Ex: Orinter, FRT, CVC, Azul..."
+                  value={operatorName}
+                  onChange={(e) => setOperatorName(e.target.value)}
+                  className="h-10 rounded-lg"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Data da Venda (Competência)</Label>
+                <Input
+                  type="date"
+                  value={saleDate}
+                  onChange={(e) => setSaleDate(e.target.value)}
+                  className="h-10 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">Preenchimento Rápido por Documento</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/pdf,image/*"
+                    onChange={handleImportFile}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isImportingDoc}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-11 sm:h-9 text-xs gap-1"
+                  >
+                    {isImportingDoc ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Upload className="size-3.5" />}
+                    <span>Importar PDF / Imagem</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isImportingDoc}
+                    onClick={() => setShowPasteBox((v) => !v)}
+                    className="h-11 sm:h-9 text-xs gap-1"
+                  >
+                    <FileText className="size-3.5" />
+                    <span>Colar Texto</span>
+                  </Button>
+                </div>
+              </div>
+              {showPasteBox && (
+                <div className="space-y-2 pt-2">
+                  <Textarea
+                    value={pastedText}
+                    onChange={(e) => setPastedText(e.target.value)}
+                    placeholder="Cole aqui o resumo da reserva / confirmação da operadora..."
+                    rows={3}
+                    className="text-xs rounded-lg bg-background"
+                  />
+                  <div className="flex justify-end">
+                    <Button type="button" size="sm" onClick={handleImportText} disabled={isImportingDoc || !pastedText.trim()} className="h-11 sm:h-9 text-xs font-semibold">
+                      Extrair Dados
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {extractedOcrPayload && (
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center gap-2 text-xs">
+                  <ShieldCheck className="size-3.5 text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-foreground">Políticas e itens prontos para salvar:</span>
+                  {extractedOcrPayload.hotel_policies && <Badge variant="secondary" className="text-2xs">Hotel</Badge>}
+                  {extractedOcrPayload.air_policies && <Badge variant="secondary" className="text-2xs">Aéreo</Badge>}
+                  {extractedOcrPayload.transfer_tour_policies && <Badge variant="secondary" className="text-2xs">Receptivo</Badge>}
+                  {extractedOcrPayload.car_rental_policies && <Badge variant="secondary" className="text-2xs">Locação</Badge>}
+                  {Array.isArray(extractedOcrPayload.penalty_tiers) && extractedOcrPayload.penalty_tiers.length > 0 && (
+                    <Badge variant="outline" className="text-2xs font-mono">
+                      {extractedOcrPayload.penalty_tiers.length} prazo(s) de multa
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <label className="inline-flex items-center gap-2 h-11 min-h-11 px-3 rounded-lg border border-border/60 bg-card cursor-pointer text-xs font-semibold text-foreground">
+              <input
+                type="checkbox"
+                checked={generateContract}
+                onChange={(e) => setGenerateContract(e.target.checked)}
+                className="size-4"
+              />
+              <FileText className="size-4 text-primary shrink-0" />
+              <span>Gerar contrato automaticamente para assinatura do cliente</span>
+            </label>
+
             <div className="space-y-2">
               <Label className="text-xs font-semibold">Observações Internas</Label>
               <Textarea
@@ -324,20 +562,36 @@ export function NewTripSheet({
         </div>
 
         {/* FOOTER ACTIONS */}
-        <div className="p-4 border-t border-border/60 bg-muted/10 flex items-center justify-end gap-2 shrink-0">
+        <div className="p-4 border-t border-border/60 bg-muted/10 flex flex-wrap items-center justify-end gap-2 shrink-0">
           <Button
             type="button"
             variant="outline"
             onClick={() => onOpenChange(false)}
-            className="rounded-lg text-xs font-bold"
+            className="h-11 min-h-11 rounded-lg text-xs font-bold"
           >
             Cancelar
           </Button>
           <Button
             type="button"
-            onClick={() => createMutation.mutate()}
+            variant="outline"
+            onClick={() => {
+              setKeepOpenForNext(true);
+              createMutation.mutate();
+            }}
             disabled={createMutation.isPending}
-            className="rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
+            className="h-11 min-h-11 rounded-lg text-xs font-bold gap-1 cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+            <span>Salvar & Lançar Próxima</span>
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setKeepOpenForNext(false);
+              createMutation.mutate();
+            }}
+            disabled={createMutation.isPending}
+            className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
           >
             {createMutation.isPending ? (
               <>

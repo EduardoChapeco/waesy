@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { dispatchScheduledMiningJobFn } from "@/services/mining.functions";
 import { z } from "zod";
 import { enrichListingContacts } from "@/services/mining/contact-enrichment";
+import { timingSafeCompare } from "@/lib/crypto-vault.server";
 
 import type {} from "@tanstack/react-start";
 export const cronBodySchema = z.object({
@@ -25,15 +26,16 @@ export const cronBodySchema = z.object({
   ]),
   triggeredAt: z.string().optional(),
   source: z.string().optional(),
+  manualTrigger: z.boolean().optional(),
 });
 
 export async function handleCronWorker(request: Request): Promise<Response> {
   try {
     const authHeader = (request.headers.get("authorization") || "").trim();
-    const envToken = process.env.WAESY_CRON_TOKEN || "waesy_omni_cron_key_v2026";
+    const envToken = (process.env.WAESY_CRON_TOKEN || process.env.CRON_SECRET || "").trim();
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : authHeader;
 
-    if (!token || token !== envToken) {
+    if (!envToken || !token || !timingSafeCompare(token, envToken)) {
       console.warn("[cron-mining-worker] Unauthorized access attempt from:", request.headers.get("x-forwarded-for") || "unknown");
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
@@ -52,7 +54,27 @@ export async function handleCronWorker(request: Request): Promise<Response> {
       );
     }
 
-    const { jobType, triggeredAt, source } = parsed.data;
+    const { jobType, triggeredAt, source, manualTrigger } = parsed.data;
+
+    // EARS-RES-01: Zero consumo ocioso — bloqueia disparos autônomos de pg_cron sem gatilho manual explícito
+    const isManual =
+      manualTrigger === true ||
+      source === "manual" ||
+      request.headers.get("x-waesy-manual-trigger") === "true" ||
+      (typeof process !== "undefined" && process.env?.ENABLE_AUTONOMOUS_MINING_CRON === "true");
+
+    if (!isManual) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          skipped: true,
+          reason: "autonomous_mining_disabled_ears_res_01",
+          jobType,
+          timestamp: new Date().toISOString(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
 
     console.info(`[cron-mining-worker] Dispatching job="${jobType}" triggered_at="${triggeredAt}" source="${source}"`);
 

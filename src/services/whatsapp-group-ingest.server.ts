@@ -49,17 +49,16 @@ export function isExcelenciaTourStore(store?: {
   const city = (store.city || "").toLowerCase();
 
   const isExcelenciaSlug =
-    slug.startsWith("excelencia-tour") ||
-    slug.includes("excelencia") ||
-    slug === "excelencia-tour-smo" ||
-    slug === "excelencia-tour-sao-miguel-do-oeste";
+    slug === "excelencia-tour" ||
+    slug === "excelenciatour" ||
+    slug.startsWith("excelencia-tour-");
 
   const isExcelenciaName =
     name.includes("excelência tour") ||
     name.includes("excelencia tour");
 
   const isExcelenciaInSmo =
-    (name.includes("excelencia") || slug.includes("excelencia")) &&
+    (name.includes("excelencia tour") || name.includes("excelência tour") || slug.startsWith("excelencia-tour")) &&
     (city.includes("miguel") || name.includes("miguel") || slug.includes("smo"));
 
   return isExcelenciaSlug || isExcelenciaName || isExcelenciaInSmo;

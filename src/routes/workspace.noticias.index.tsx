@@ -21,6 +21,9 @@ import {
   Loader2,
   CheckSquare,
   X,
+  BookOpen,
+  CreditCard,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,17 +55,30 @@ import { EmptyState } from "@/components/state/states";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { AiCurationUpgradeModal } from "@/components/commerce/ai-curation-upgrade-modal";
 import { ImageUpload } from "@/components/ui/image-upload";
+import { WorkspaceMagazineManager } from "@/components/news/workspace-magazine-manager";
+import { WorkspaceSubscriptionsManager } from "@/components/news/workspace-subscriptions-manager";
+import {
+  listWorkspaceMagazineIssues,
+  listWorkspaceSubscriptionPlans,
+  listWorkspaceSubscribers,
+  type MagazineIssueDTO,
+  type NewsSubscriptionPlanDTO,
+  type NewsReaderSubscriptionDTO,
+} from "@/services/magazine.functions";
 
 export const Route = createFileRoute("/workspace/noticias/")({
   head: () => ({ meta: [{ title: "Notícias & Automação Editorial | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const [articles, tips, mined, schedules, socialSettings] = await Promise.all([
+      const [articles, tips, mined, schedules, socialSettings, magazineIssues, subscriptionPlans, subscribers] = await Promise.all([
         listWorkspaceArticles().catch(() => []),
         listCommunityNewsTips().catch(() => []),
         listMinedArticles({ data: { limit: 20, status: "pending_review" } }).catch(() => ({ items: [], total: 0 })),
         listEditorialSocialSchedulesFn({ data: {} }).catch(() => []),
         getEditorialSocialSettingsFn({ data: {} }).catch(() => null),
+        listWorkspaceMagazineIssues().catch(() => []),
+        listWorkspaceSubscriptionPlans().catch(() => []),
+        listWorkspaceSubscribers().catch(() => []),
       ]);
       return {
         articles: Array.isArray(articles) ? articles : [],
@@ -70,10 +86,22 @@ export const Route = createFileRoute("/workspace/noticias/")({
         mined: Array.isArray(mined?.items) ? mined.items : [],
         schedules: Array.isArray(schedules) ? schedules : [],
         socialSettings: socialSettings || null,
+        magazineIssues: Array.isArray(magazineIssues) ? magazineIssues : [],
+        subscriptionPlans: Array.isArray(subscriptionPlans) ? subscriptionPlans : [],
+        subscribers: Array.isArray(subscribers) ? subscribers : [],
       };
     } catch (err) {
       console.error("[loader:workspace.noticias.index] Unhandled loader error:", err);
-      return { articles: [], tips: [], mined: [], schedules: [], socialSettings: null };
+      return {
+        articles: [],
+        tips: [],
+        mined: [],
+        schedules: [],
+        socialSettings: null,
+        magazineIssues: [],
+        subscriptionPlans: [],
+        subscribers: [],
+      };
     }
   },
   component: WorkspaceNoticiasIndexPage,
@@ -85,6 +113,9 @@ function WorkspaceNoticiasIndexPage() {
   const initialMined = Array.isArray(rawLoaderData.mined) ? rawLoaderData.mined : [];
   const initialTips = Array.isArray(rawLoaderData.tips) ? rawLoaderData.tips : [];
   const initialSchedules = Array.isArray(rawLoaderData.schedules) ? rawLoaderData.schedules : [];
+  const initialMagazineIssues = (Array.isArray(rawLoaderData.magazineIssues) ? rawLoaderData.magazineIssues : []) as MagazineIssueDTO[];
+  const initialSubscriptionPlans = (Array.isArray(rawLoaderData.subscriptionPlans) ? rawLoaderData.subscriptionPlans : []) as NewsSubscriptionPlanDTO[];
+  const initialSubscribers = (Array.isArray(rawLoaderData.subscribers) ? rawLoaderData.subscribers : []) as NewsReaderSubscriptionDTO[];
   const initialSettings = (rawLoaderData.socialSettings as EditorialSocialSettingsDTO) || {
     store_id: "",
     auto_publish_stories_enabled: false,
@@ -324,13 +355,13 @@ function WorkspaceNoticiasIndexPage() {
               size="sm"
               variant="ghost"
               onClick={() => setIsUpgradeModalOpen(true)}
-              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Configurar Chave IA"
             >
               <Star className="size-4 text-primary" />
               <span>Curadoria IA</span>
             </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-xl font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-lg font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Link to="/workspace/marketing/patrocinadores">
                 <Megaphone className="size-4" />
                 <span>Ad Server</span>
@@ -341,12 +372,12 @@ function WorkspaceNoticiasIndexPage() {
               variant="outline"
               size="sm"
               onClick={() => handleOpenScheduleModal()}
-              className="h-11 min-h-11 px-3 rounded-xl font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Instagram className="size-4" />
               <span>Agendar Post</span>
             </Button>
-            <Button asChild size="sm" className="h-11 min-h-11 px-4 rounded-xl font-bold gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Button asChild size="sm" className="h-11 min-h-11 px-4 rounded-lg font-bold gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Link to="/workspace/noticias/novo">
                 <Plus className="size-4" />
                 <span>Nova Matéria</span>
@@ -393,20 +424,28 @@ function WorkspaceNoticiasIndexPage() {
 
       {/* Abas Principais */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-4 h-11 w-full max-w-2xl p-1 bg-muted/40 rounded-2xl">
-          <TabsTrigger value="materias" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start h-auto min-h-11 w-full max-w-4xl p-1 bg-muted/40 rounded-lg gap-1">
+          <TabsTrigger value="materias" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Newspaper className="size-4 shrink-0" />
             <span className="truncate">Matérias ({articles.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="mineradas" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabsTrigger value="revista" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <BookOpen className="size-4 shrink-0" />
+            <span className="truncate">Revista ({initialMagazineIssues.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="assinaturas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <CreditCard className="size-4 shrink-0" />
+            <span className="truncate">Assinaturas ({initialSubscriptionPlans.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="mineradas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Radio className="size-4 shrink-0" />
             <span className="truncate">Curadoria IA ({minedArticles.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="social" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabsTrigger value="social" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Instagram className="size-4 shrink-0" />
-            <span className="truncate">Instagram & Fila ({schedules.length})</span>
+            <span className="truncate">Instagram ({schedules.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="pautas" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabsTrigger value="pautas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Inbox className="size-4 shrink-0" />
             <span className="truncate">Pautas ({tips.length})</span>
           </TabsTrigger>
@@ -543,11 +582,22 @@ function WorkspaceNoticiasIndexPage() {
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                     <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Link to="/workspace/noticias/$id" params={{ id: art.id }}>
+                        <Pencil className="size-4" />
+                        <span>Editar</span>
+                      </Link>
+                    </Button>
+                    <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => handleOpenScheduleModal(art)}
-                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Instagram className="size-4 text-primary" />
                       <span>Agendar</span>
@@ -572,6 +622,20 @@ function WorkspaceNoticiasIndexPage() {
               ))}
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="revista" className="space-y-4">
+          <WorkspaceMagazineManager
+            initialIssues={initialMagazineIssues}
+            articles={articles}
+          />
+        </TabsContent>
+
+        <TabsContent value="assinaturas" className="space-y-4">
+          <WorkspaceSubscriptionsManager
+            initialPlans={initialSubscriptionPlans}
+            initialSubscribers={initialSubscribers}
+          />
         </TabsContent>
 
         {/* ── Aba 2: Curadoria & Mineração IA ── */}
@@ -603,7 +667,7 @@ function WorkspaceNoticiasIndexPage() {
                       size="sm"
                       disabled={isBatchProcessing}
                       onClick={() => handleBatchCurate("approve")}
-                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {isBatchProcessing ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
                       <span>Aprovar & Publicar ({selectedMinedIds.length})</span>
@@ -613,7 +677,7 @@ function WorkspaceNoticiasIndexPage() {
                       variant="outline"
                       disabled={isBatchProcessing}
                       onClick={() => handleBatchCurate("reject")}
-                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Trash2 className="size-4" />
                     </Button>
@@ -667,7 +731,7 @@ function WorkspaceNoticiasIndexPage() {
                         <Button
                           size="sm"
                           onClick={() => handleApproveMined(m)}
-                          className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <CheckCircle2 className="size-4" />
                           <span>Aprovar</span>
@@ -676,7 +740,7 @@ function WorkspaceNoticiasIndexPage() {
                           size="sm"
                           variant="ghost"
                           onClick={() => handleRejectMined(m.id)}
-                          className="h-11 min-h-11 px-3 rounded-xl text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -709,7 +773,7 @@ function WorkspaceNoticiasIndexPage() {
               <Button
                 type="button"
                 onClick={() => handleOpenScheduleModal()}
-                className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-4" />
                 <span>Novo Agendamento</span>
@@ -801,7 +865,7 @@ function WorkspaceNoticiasIndexPage() {
                 <Button
                   type="submit"
                   disabled={isSavingSettings}
-                  className="h-11 min-h-11 px-5 rounded-2xl font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isSavingSettings ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
                   <span>Salvar Configurações Sociais</span>
@@ -812,7 +876,7 @@ function WorkspaceNoticiasIndexPage() {
 
           {/* Fila de Postagens e Histórico */}
           <div className="space-y-3">
-            <h3 className="text-sm font-bold text-foreground">Fila de Agendamentos & Postagens Recentes</h3>
+            <h3 className="text-sm font-bold text-foreground">Agendamentos Recentes</h3>
             {schedules.length === 0 ? (
               <EmptyState
                 title="Nenhum agendamento social na fila"
@@ -913,7 +977,7 @@ function WorkspaceNoticiasIndexPage() {
                         minute: "2-digit",
                       })}
                     </span>
-                    <Button asChild size="sm" variant="outline" className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <Button asChild size="sm" variant="outline" className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <Link to="/workspace/noticias/novo">
                         <Plus className="size-4" />
                         <span>Escrever Matéria</span>
@@ -933,18 +997,19 @@ function WorkspaceNoticiasIndexPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Agendar Publicação no Instagram"
-          className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-overlay flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg bg-background text-foreground rounded-3xl border border-border p-6 space-y-5 ">
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div className="w-full max-w-lg bg-card text-foreground rounded-3xl border border-border p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <Instagram className="size-5 text-primary" />
                 <h3 className="text-base font-bold text-foreground">Agendar no Instagram</h3>
               </div>
               <button
                 type="button"
+                aria-label="Fechar"
                 onClick={() => setIsScheduleModalOpen(false)}
-                className="size-11 min-h-11 rounded-full border border-border bg-muted/30 hover:bg-muted flex items-center justify-center text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="size-11 min-h-11 sm:size-9 sm:min-h-9 rounded-lg border border-border/70 bg-muted/40 hover:bg-accent flex items-center justify-center text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <X className="size-4" />
               </button>
@@ -1033,14 +1098,14 @@ function WorkspaceNoticiasIndexPage() {
                   type="button"
                   variant="outline"
                   onClick={() => setIsScheduleModalOpen(false)}
-                  className="h-11 min-h-11 px-4 rounded-2xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Cancelar
                 </Button>
                 <Button
                   type="submit"
                   disabled={isSubmittingSchedule}
-                  className="h-11 min-h-11 px-5 rounded-2xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isSubmittingSchedule ? <Loader2 className="size-4 animate-spin" /> : <CalendarClock className="size-4" />}
                   <span>Confirmar Agendamento</span>

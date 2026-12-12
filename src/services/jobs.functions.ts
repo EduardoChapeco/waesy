@@ -277,15 +277,15 @@ export const listStoreJobApplications = createServerFn({ method: "GET" })
  .validator(z.object({ jobId: z.string().uuid().optional() }).optional())
  .handler(async ({ data }) => {
  const supabase = getServerClient();
- const identity = await getCurrentIdentity();
-
- if (!identity.customer_id) {
- return [];
- }
+ const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+ const identity = await getServerIdentity();
+ const checkAccess: typeof assertStoreAccess = assertStoreAccess;
+ checkAccess(identity);
 
  let query = supabase
  .from("job_applications")
  .select("*, jobs!inner(id, title, company_name, author_profile_id, store_id)")
+ .eq("jobs.store_id", identity.store_id)
  .order("created_at", { ascending: false });
 
  if (data?.jobId) {
@@ -308,6 +308,9 @@ export const listStoreJobApplications = createServerFn({ method: "GET" })
  candidate_email: row.candidate_email,
  candidate_phone: row.candidate_phone,
  resume_url: row.resume_url,
+ resume_snapshot: row.resume_snapshot || null,
+ matched_skills: Array.isArray(row.matched_skills) ? row.matched_skills : [],
+ match_score_percentage: row.match_score_percentage != null ? Number(row.match_score_percentage) : null,
  cover_letter: row.cover_letter,
  status: row.status,
  rating: row.rating || null,
@@ -347,10 +350,24 @@ export const updateJobApplication = createServerFn({ method: "POST" })
  )
  .handler(async ({ data }) => {
  const supabase = getServerClient();
- const identity = await getCurrentIdentity();
+ const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+ const identity = await getServerIdentity();
+ const checkAccess: typeof assertStoreAccess = assertStoreAccess;
+ checkAccess(identity);
 
- if (!identity.customer_id) {
- throw new Error("Não autorizado.");
+ const { data: existingApp, error: checkErr } = await supabase
+ .from("job_applications")
+ .select("id, jobs!inner(id, store_id, author_profile_id)")
+ .eq("id", data.applicationId)
+ .maybeSingle();
+
+ if (checkErr || !existingApp) {
+ throw new Error("Candidatura não encontrada.");
+ }
+
+ const jobRow = Array.isArray((existingApp as any).jobs) ? (existingApp as any).jobs[0] : (existingApp as any).jobs;
+ if (jobRow?.store_id && jobRow.store_id !== identity.store_id) {
+ throw new Error("Acesso negado: candidatura pertence a outra empresa.");
  }
 
  const { data: updated, error } = await supabase
@@ -411,21 +428,34 @@ export const hireJobCandidate = createServerFn({ method: "POST" })
       throw new Error("Candidatura não encontrada para processar a admissão.");
     }
 
+    if (app.status === "hired") {
+      throw new Error("Candidato já foi admitido anteriormente para esta vaga.");
+    }
+
+    if (app.jobs?.store_id && app.jobs.store_id !== identity.store_id) {
+      throw new Error("Acesso negado: esta candidatura pertence a outra loja.");
+    }
+
     const targetStoreId = app.jobs?.store_id || identity.store_id;
     if (!targetStoreId) {
       throw new Error("Loja do processo seletivo não identificada.");
     }
 
-    // 2. Resolver perfil do usuário (se houver conta existente)
+    // 2. Resolver perfil do usuário (se houver conta existente — profiles não possui coluna email)
     let targetProfileId = app.candidate_profile_id || null;
     if (!targetProfileId && app.candidate_email) {
-      const { data: existingProfile } = await supabase
-        .from("profiles")
-        .select("id")
-        .ilike("email", app.candidate_email.trim())
-        .maybeSingle();
-      if (existingProfile?.id) {
-        targetProfileId = existingProfile.id;
+      try {
+        const { data: authUser } = await (supabase as any)
+          .schema("auth")
+          .from("users")
+          .select("id")
+          .ilike("email", app.candidate_email.trim())
+          .maybeSingle();
+        if (authUser?.id) {
+          targetProfileId = authUser.id;
+        }
+      } catch {
+        // segue sem vínculo auth.users caso o schema auth não esteja exposto
       }
     }
 
@@ -723,12 +753,13 @@ export interface EmployerProfileInsightsDTO {
 }
 
 export const getEmployerProfileInsights = createServerFn({ method: "GET" })
- .validator(z.object({ companyName: z.string().min(2) }))
+ .validator(z.object({ companyName: z.string().min(2), storeId: z.string().uuid().optional() }))
  .handler(async ({ data }) => {
  const supabase = getServerClient();
- const cleanCompany = data.companyName.trim();
+ const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+ const cleanCompany = sanitizePostgrestFilterValue(data.companyName.trim());
 
- // 1. Consultar avaliações de ex-funcionários em job_applications
+ // 1. Consultar avaliações em job_applications
  const { data: jobApps, error: jobErr } = await supabase
  .from("job_applications")
  .select("previous_company_rating, previous_company_feedback, reason_for_leaving, last_salary_cents, created_at")
@@ -736,17 +767,67 @@ export const getEmployerProfileInsights = createServerFn({ method: "GET" })
  .not("previous_company_rating", "is", null);
 
  if (jobErr) {
- console.error("[jobs] Erro ao buscar insights do empregador:", jobErr);
+ const { logSystemError } = await import("@/lib/logger");
+ logSystemError({
+   route: "jobs.getEmployerProfileInsights",
+   contractName: "getEmployerProfileInsights.job_applications",
+   schemaName: "public",
+   tableName: "job_applications",
+   error: jobErr,
+ });
  }
 
  // 2. Consultar avaliações em classified_applications
- const { data: classApps } = await supabase
+ const { data: classApps, error: clsAppErr } = await supabase
  .from("classified_applications")
- .select("previous_company_rating, previous_company_feedback, reason_for_leaving, last_salary_cents, created_at")
+ .select("previous_company_rating, previous_company_feedback, reason_for_leaving, last_salary_cents, applied_at")
  .ilike("previous_company_name", `%${cleanCompany}%`)
  .not("previous_company_rating", "is", null);
 
- const allReviews = [...(jobApps || []), ...(classApps || [])];
+ if (clsAppErr) {
+ const { logSystemError } = await import("@/lib/logger");
+ logSystemError({
+   route: "jobs.getEmployerProfileInsights",
+   contractName: "getEmployerProfileInsights.classified_applications",
+   schemaName: "public",
+   tableName: "classified_applications",
+   error: clsAppErr,
+ });
+ }
+
+ // 3. Consultar avaliações estruturadas de employer_reviews (currículos & perfis)
+ let empQuery = supabase
+ .from("employer_reviews")
+ .select("company_rating, pros, exit_reason, salary_cents, created_at, store_id, company_name")
+ .eq("status", "published");
+
+ if (data.storeId) {
+   empQuery = empQuery.or(`store_id.eq.${data.storeId},company_name.ilike.%${cleanCompany}%`);
+ } else {
+   empQuery = empQuery.ilike("company_name", `%${cleanCompany}%`);
+ }
+
+ const { data: empReviews, error: empErr } = await empQuery;
+ if (empErr) {
+ const { logSystemError } = await import("@/lib/logger");
+ logSystemError({
+   route: "jobs.getEmployerProfileInsights",
+   contractName: "getEmployerProfileInsights.employer_reviews",
+   schemaName: "public",
+   tableName: "employer_reviews",
+   error: empErr,
+ });
+ }
+
+ const mappedEmpReviews = (empReviews || []).map((r: any) => ({
+   previous_company_rating: r.company_rating,
+   previous_company_feedback: r.pros,
+   reason_for_leaving: r.exit_reason,
+   last_salary_cents: r.salary_cents,
+   created_at: r.created_at,
+ }));
+
+ const allReviews = [...(jobApps || []), ...(classApps || []), ...mappedEmpReviews];
 
  if (allReviews.length === 0) {
  return {
@@ -760,13 +841,16 @@ export const getEmployerProfileInsights = createServerFn({ method: "GET" })
  } as EmployerProfileInsightsDTO;
  }
 
+ const ratedEntries = allReviews.filter((r) => typeof r.previous_company_rating === "number" && r.previous_company_rating > 0);
  const totalReviews = allReviews.length;
- const avgRating =
- allReviews.reduce((sum, r) => sum + (r.previous_company_rating || 0), 0) / totalReviews;
+ const avgRating = ratedEntries.length > 0
+ ? ratedEntries.reduce((sum, r) => sum + Number(r.previous_company_rating || 0), 0) / ratedEntries.length
+ : 0;
 
  const salaryEntries = allReviews.filter((r) => r.last_salary_cents && r.last_salary_cents > 0);
+ // k-anonymity LGPD: exibir média salarial pública somente quando houver >= 3 amostras independentes
  const avgSalaryCents =
- salaryEntries.length > 0
+ salaryEntries.length >= 3
  ? Math.round(
  salaryEntries.reduce((sum, r) => sum + Number(r.last_salary_cents), 0) /
  salaryEntries.length
@@ -784,7 +868,7 @@ export const getEmployerProfileInsights = createServerFn({ method: "GET" })
  rating: r.previous_company_rating ?? null,
  feedback: r.previous_company_feedback || null,
  reason_for_leaving: r.reason_for_leaving || null,
- date: r.created_at,
+ date: (r as any).created_at || (r as any).applied_at,
  }));
 
   return {

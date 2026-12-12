@@ -13,12 +13,13 @@
  */
 
 import React from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { purgeAllClientCaches } from "@/lib/cache";
 import {
   User,
   Store,
   Bike,
-  Sparkles,
   ShoppingBag,
   Wallet,
   MapPin,
@@ -46,7 +47,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAccountSwitcherDrawer } from "@/lib/drawer-store";
 import { VerifiedBadge } from "@/components/common/VerifiedBadge";
-import { setClientContextCookies, getClientActiveContext } from "@/lib/context-auth";
+import { setClientContextCookies, getClientActiveContext, purgeClientSessionResidue } from "@/lib/context-auth";
 import { signOut } from "@/services/auth.functions";
 import { getBrowserClient } from "@/lib/supabase";
 
@@ -73,10 +74,13 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
     (typeof user?.email === "string" ? user.email.split("@")[0] : null);
 
   // Determina o contexto ativo atual via cookie canônico
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const currentContext = getClientActiveContext();
 
-  const handleSwitchContext = (type: "civil" | "store" | "courier" | "creator") => {
+  const handleSwitchContext = async (type: "civil" | "store" | "courier" | "creator") => {
     setOpen(false);
+    await purgeAllClientCaches({ router, queryClient, fullSignOut: false });
     if (type === "civil") {
       setClientContextCookies({ context: "civil" });
       navigate({ to: "/conta" });
@@ -113,6 +117,7 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
       // Ignora erro de rede em logout
     }
     if (typeof window !== "undefined") {
+      await purgeAllClientCaches({ router, queryClient, fullSignOut: true });
       setClientContextCookies({ context: "civil" });
       window.location.href = "/entrar";
     }
@@ -231,7 +236,7 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
                         : "text-muted-foreground hover:text-foreground hover:bg-background/40"
                     )}
                   >
-                    <Sparkles className={cn("size-4 shrink-0", currentContext === "creator" ? "text-primary" : "")} />
+                    <Tag className={cn("size-4 shrink-0", currentContext === "creator" ? "text-primary" : "")} />
                     <span className="text-xs font-semibold truncate">Criadores</span>
                   </button>
                 </div>

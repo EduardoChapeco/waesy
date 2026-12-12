@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, ChevronDown } from "lucide-react";
+import { ChevronRight, ChevronDown, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NavGroup } from "@/lib/workspace-navigation";
 
@@ -58,6 +58,34 @@ export function WorkspaceSidebarFlyout({
  singleItem.path === "/workspace"
  ? currentPath === "/workspace"
  : currentPath.startsWith(singleItem.path);
+
+ if (singleItem.externalNewTab) {
+ return (
+ <a
+ href={singleItem.path}
+ target="_blank"
+ rel="noopener noreferrer"
+ title={group.label}
+ className={cn(
+ "group flex min-h-11 items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ isSingleActive
+ ? "text-foreground bg-muted font-bold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+ )}
+ >
+ <div className="flex items-center gap-3 min-w-0">
+ <Icon
+ className={cn(
+ "size-4 shrink-0 transition-colors",
+ isSingleActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
+ )}
+ />
+ <span className="truncate">{group.label}</span>
+ </div>
+ <ExternalLink className="size-3.5 text-muted-foreground shrink-0" />
+ </a>
+ );
+ }
 
  return (
  <Link
@@ -129,7 +157,24 @@ export function WorkspaceSidebarFlyout({
  ? currentPath === "/workspace"
  : currentPath.startsWith(item.path);
 
- return (
+ return item.externalNewTab ? (
+ <a
+ key={item.path}
+ href={item.path}
+ target="_blank"
+ rel="noopener noreferrer"
+ title={item.label}
+ className={cn(
+ "flex min-h-11 items-center px-3 py-2 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ isItemActive
+ ? "bg-muted text-foreground font-bold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
+ )}
+ >
+ <span className={cn("size-1.5 rounded-full mr-2 shrink-0 transition-transform", isItemActive ? "bg-primary scale-100" : "bg-transparent scale-0")} />
+ <span>{item.label}</span>
+ </a>
+ ) : (
  <Link
  key={item.path}
  to={item.path}
@@ -213,7 +258,29 @@ export function WorkspaceSidebarFlyout({
  ? currentPath === "/workspace"
  : currentPath.startsWith(item.path);
 
- return (
+ return item.externalNewTab ? (
+ <a
+ key={item.path}
+ href={item.path}
+ target="_blank"
+ rel="noopener noreferrer"
+ title={item.label}
+ className={cn(
+ "flex min-h-11 items-center px-3 py-2 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ isItemActive
+ ? "bg-muted text-foreground font-bold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+ )}
+ >
+ <span
+ className={cn(
+ "size-1.5 rounded-full mr-2 shrink-0 transition-transform",
+ isItemActive ? "bg-primary scale-100" : "bg-transparent scale-0"
+ )}
+ />
+ <span className="truncate">{item.label}</span>
+ </a>
+ ) : (
  <Link
  key={item.path}
  to={item.path}
@@ -259,7 +326,33 @@ export function WorkspaceSidebarFlyout({
 
  const ItemIcon = item.icon;
 
- return (
+ return item.externalNewTab ? (
+ <a
+ key={item.path}
+ href={item.path}
+ target="_blank"
+ rel="noopener noreferrer"
+ onClick={() => setIsFlyoutOpen(false)}
+ className={cn(
+ "flex min-h-11 items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ isItemActive
+ ? "bg-muted text-foreground font-bold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+ )}
+ >
+ {ItemIcon ? (
+ <ItemIcon className={cn("size-3.5 shrink-0", isItemActive ? "text-primary" : "opacity-70")} />
+ ) : (
+ <span
+ className={cn(
+ "size-1.5 rounded-full shrink-0 transition-transform",
+ isItemActive ? "bg-primary scale-100" : "bg-muted-foreground/40 scale-75"
+ )}
+ />
+ )}
+ <span className="truncate">{item.label}</span>
+ </a>
+ ) : (
  <Link
  key={item.path}
  to={item.path}

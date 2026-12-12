@@ -12,6 +12,11 @@ import { getRequest, getResponseHeaders, setResponseHeader } from "@tanstack/sta
 import { z } from "zod";
 
 import { getSSRClient, getServerIdentity } from "@/lib/server-access";
+import {
+  isPlatformAdminRole,
+  isPlatformAdminSession,
+  type ServerIdentity,
+} from "@/lib/identity-core";
 import { getServerClient } from "@/lib/supabase";
 import { logSystemError } from "@/lib/logger";
 import { mergeGuestCart } from "./cart.functions";
@@ -20,7 +25,7 @@ import { LoginSchema, RegisterSchema, ResetPasswordSchema } from "@/lib/contract
 import { Provider } from "@supabase/supabase-js";
 import { getEnvVar } from "@/lib/env";
 import { readCookieFromRequest, serializeCookieHeader } from "@/lib/http-cookies";
-import { normalizeInternalReturnPath } from "@/lib/return-path";
+import { normalizeInternalReturnPath, resolveCanonicalOAuthOrigin } from "@/lib/return-path";
 import { checkRateLimit, recordFailedAttempt, resetAttempts, formatRetryAfter } from "@/lib/rate-limiter";
 import { recordAuthAuditEvent } from "@/lib/session-audit.server";
 import { getRealClientIP, captureRequestTelemetry } from "@/lib/network-telemetry.server";
@@ -50,70 +55,108 @@ function getClientIp(req: Request): string {
 // Functions
 // ---------------------------------------------------------------------------
 
-export const getUserSession = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const identity = await getServerIdentity();
+/**
+ * Constrói a sessão canônica do usuário a partir da identidade de servidor,
+ * garantindo preservação absoluta de `isPlatformAdmin` / `isMaster` mesmo quando
+ * o Admin Master atua dentro do contexto de uma loja (`store_id` com `role: "owner"`).
+ */
+export function buildCanonicalUserSessionFromIdentity(
+  identity: Partial<ServerIdentity> | null | undefined,
+) {
+  const effectiveUserId = identity?.id;
+  if (!effectiveUserId) {
+    return null;
+  }
 
-    // Se a identidade não tem user, não há sessão ativa.
-    const effectiveUserId = identity.id;
-    if (!effectiveUserId) {
-      return null;
-    }
+  const user = (identity as any).user || null;
+  const profile = (identity as any).profile || null;
+  const userMeta = user?.user_metadata || {};
+  const effectiveEmail = (identity as any).email || user?.email || "";
+  const effectiveFullName =
+    (identity as any).fullName ||
+    profile?.full_name ||
+    userMeta?.full_name ||
+    effectiveEmail?.split("@")[0] ||
+    "Membro Waesy";
 
-    const user = (identity as any).user || null;
-    const profile = (identity as any).profile || null;
-    const userMeta = user?.user_metadata || {};
-    const effectiveEmail = (identity as any).email || user?.email || "";
-    const effectiveFullName =
-      (identity as any).fullName ||
-      profile?.full_name ||
-      userMeta?.full_name ||
-      effectiveEmail?.split("@")[0] ||
-      "Membro Waesy";
+  const identityData = user?.identities?.[0]?.identity_data || {};
+  const effectiveAvatar =
+    (identity as any).avatar_url ||
+    (identity as any).avatarUrl ||
+    profile?.avatar_url ||
+    userMeta?.avatar_url ||
+    userMeta?.picture ||
+    identityData?.avatar_url ||
+    identityData?.picture ||
+    null;
+  const effectiveUsername =
+    (identity as any).username ||
+    profile?.username ||
+    userMeta?.username ||
+    effectiveEmail?.split("@")[0] ||
+    "membro";
 
-    const identityData = user?.identities?.[0]?.identity_data || {};
-    const effectiveAvatar =
-      (identity as any).avatar_url ||
-      (identity as any).avatarUrl ||
-      profile?.avatar_url ||
-      userMeta?.avatar_url ||
-      userMeta?.picture ||
-      identityData?.avatar_url ||
-      identityData?.picture ||
-      null;
-    const effectiveUsername =
-      (identity as any).username ||
-      profile?.username ||
-      userMeta?.username ||
-      effectiveEmail?.split("@")[0] ||
-      "membro";
+  const memberships = Array.isArray(identity?.memberships) ? identity.memberships : [];
+  const activeStoreId = identity?.store_id ?? null;
+  const activeMembership = activeStoreId
+    ? memberships.find((m) => m.store_id === activeStoreId) || null
+    : null;
 
-    return {
+  const storeBoundRole =
+    identity?.role && identity.role !== "customer" ? identity.role : null;
+  const resolvedRole = storeBoundRole || profile?.role || identity?.role || "customer";
+
+  const resolvedIsPlatformAdmin = Boolean(
+    isPlatformAdminSession(identity) ||
+      isPlatformAdminRole(profile?.role) ||
+      isPlatformAdminRole(user?.app_metadata?.role) ||
+      user?.app_metadata?.is_master === true ||
+      user?.app_metadata?.is_platform_admin === true,
+  );
+
+  const canonicalRole = resolvedIsPlatformAdmin ? "platform_admin" : resolvedRole;
+
+  return {
+    id: effectiveUserId,
+    avatar_url: effectiveAvatar,
+    avatarUrl: effectiveAvatar,
+    isPlatformAdmin: resolvedIsPlatformAdmin,
+    isMaster: resolvedIsPlatformAdmin,
+    storeRole: activeMembership?.role || (!isPlatformAdminRole(storeBoundRole) ? storeBoundRole : null),
+    profile: profile || {
       id: effectiveUserId,
+      full_name: effectiveFullName,
       avatar_url: effectiveAvatar,
-      avatarUrl: effectiveAvatar,
-      profile: profile || {
-        id: effectiveUserId,
+      username: effectiveUsername,
+      ...(resolvedIsPlatformAdmin ? { role: "platform_admin" } : {}),
+    },
+    user: {
+      id: effectiveUserId,
+      email: effectiveEmail,
+      role: canonicalRole,
+      avatar_url: effectiveAvatar,
+      app_metadata: {
+        ...(user?.app_metadata || {}),
+        ...(resolvedIsPlatformAdmin ? { is_master: true } : {}),
+      },
+      user_metadata: {
+        ...userMeta,
         full_name: effectiveFullName,
         avatar_url: effectiveAvatar,
         username: effectiveUsername,
       },
-      user: {
-        id: effectiveUserId,
-        email: effectiveEmail,
-        avatar_url: effectiveAvatar,
-        user_metadata: {
-          ...userMeta,
-          full_name: effectiveFullName,
-          avatar_url: effectiveAvatar,
-          username: effectiveUsername,
-        },
-      },
-      email: effectiveEmail,
-      role: profile?.role || identity.role || "customer",
-      store_id: identity.store_id,
-      memberships: identity.memberships,
-    };
+    },
+    email: effectiveEmail,
+    role: canonicalRole,
+    store_id: activeStoreId,
+    memberships,
+  };
+}
+
+export const getUserSession = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const identity = await getServerIdentity();
+    return buildCanonicalUserSessionFromIdentity(identity);
   } catch (e) {
     logSystemError({ route: "auth.functions.getUserSession", error: e });
     console.error("[auth] Erro em getUserSession:", e);
@@ -189,15 +232,18 @@ export const checkIdentifierExists = createServerFn({ method: "POST" })
 
  // CPF / telefone / @username → busca em profiles
  const cleanDigits = raw.replace(/\D/g, "");
- const cleanUser = raw.startsWith("@") ? raw.slice(1) : raw;
+ const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+ const cleanUser = sanitizePostgrestFilterValue(raw.startsWith("@") ? raw.slice(1) : raw, 80);
 
  let q = db.from("profiles").select("id");
  if (cleanDigits.length >= 10) {
  q = q.or(
- `cpf.eq.${cleanDigits},phone.eq.${cleanDigits},username.eq.${cleanUser}`,
+ `cpf.eq.${cleanDigits},phone.eq.${cleanDigits}${cleanUser ? `,username.eq.${cleanUser}` : ""}`,
  );
- } else {
+ } else if (cleanUser) {
  q = q.or(`username.eq.${cleanUser},phone.eq.${cleanUser}`);
+ } else {
+ return { exists: false };
  }
 
  const { data } = await q.limit(1).maybeSingle();
@@ -263,16 +309,32 @@ export const signInWithPassword = createServerFn({ method: "POST" })
  const cleanUser = targetEmail.startsWith("@") ? targetEmail.slice(1) : targetEmail;
  const cleanDigits = targetEmail.replace(/\D/g, "");
 
+ const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+ const safeCleanUser = sanitizePostgrestFilterValue(cleanUser, 80);
+
  let profileQuery = adminDb.from("profiles").select("id");
  if (cleanDigits.length >= 10) {
  profileQuery = profileQuery.or(
- `cpf.eq.${cleanDigits},tax_id.eq.${cleanDigits},phone.eq.${cleanDigits},username.eq.${cleanUser}`,
+ `cpf.eq.${cleanDigits},tax_id.eq.${cleanDigits},phone.eq.${cleanDigits}${safeCleanUser ? `,username.eq.${safeCleanUser}` : ""}`,
  );
- } else {
- profileQuery = profileQuery.or(`username.eq.${cleanUser},phone.eq.${cleanUser}`);
+ } else if (safeCleanUser) {
+ profileQuery = profileQuery.or(`username.eq.${safeCleanUser},phone.eq.${safeCleanUser}`);
  }
 
- const { data: matchedProfile } = await profileQuery.limit(1).maybeSingle();
+ const { data: matchedProfile, error: profileLookupError } = await profileQuery.limit(1).maybeSingle();
+ if (
+   profileLookupError &&
+   (profileLookupError.code === "PGRST002" ||
+     /502|503|504|522|544|schema cache|upstream connect error|fetch failed/i.test(
+       profileLookupError.message || "",
+     ))
+ ) {
+   return {
+     status: "error" as const,
+     message:
+       "O banco de dados (Supabase) está temporariamente indisponível (HTTP 503/522 — verifique a utilização de disco do projeto no painel do Supabase).",
+   };
+ }
  if (matchedProfile?.id) {
  matchedProfileId = matchedProfile.id;
  const { data: authUser } = await adminDb.auth.admin.getUserById(matchedProfile.id);
@@ -288,7 +350,22 @@ export const signInWithPassword = createServerFn({ method: "POST" })
  });
 
  if (error) {
- // Record the failed attempt for rate limiting
+ const isInfraUpstreamError =
+   (typeof error.status === "number" && error.status >= 500) ||
+   error.name === "AuthRetryableFetchError" ||
+   /502|503|504|522|544|upstream connect error|connection refused|schema cache|fetch failed|timed out/i.test(
+     error.message || "",
+   );
+
+ if (isInfraUpstreamError) {
+   console.error("[auth] Upstream auth service unavailable:", error.status, error.message);
+   return {
+     status: "error" as const,
+     message: "Serviço de autenticação temporariamente indisponível. Tente novamente em instantes.",
+   };
+ }
+
+ // Record the failed attempt for rate limiting (only for genuine credential failures)
  recordFailedAttempt(ip, "auth_login");
 
  // Grava auditoria forense de falha de login em background
@@ -347,6 +424,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
     // Se o usuário possui empresa/loja vinculada, ativa automaticamente o contexto 'store'
     // e seu tenant primário, garantindo que o redirecionamento ao Workspace não caia em laço civil.
     let targetStoreId: string | null = null;
+    let targetStoreRole: string | null = null;
     try {
       const { setCookie } = await import("@tanstack/start-server-core");
       const isProd = process.env.NODE_ENV === "production";
@@ -355,11 +433,12 @@ export const signInWithPassword = createServerFn({ method: "POST" })
       if (data.user?.id) {
         const wmRes = await adminDb
           .from("workspace_members")
-          .select("store_id")
+          .select("store_id, role")
           .or(`profile_id.eq.${data.user.id},user_id.eq.${data.user.id}`)
           .limit(1)
           .maybeSingle();
         targetStoreId = wmRes?.data?.store_id || null;
+        targetStoreRole = wmRes?.data?.role || null;
       }
 
       if (targetStoreId) {
@@ -421,19 +500,15 @@ export const signInWithPassword = createServerFn({ method: "POST" })
       console.warn("[auth:signInWithPassword] Erro ao sanitizar cookies:", cookieErr);
     }
 
-    const MASTER_EMAILS = [
-      "contato@usewaesy.com",
-      "admin@usewaesy.com",
-      "meuwaesy@gmail.com",
-      "meuwider@gmail.com",
-      "excelenciatour.smo@gmail.com",
-      "admin@jah.com",
-    ];
-    const userEmail = (data.user?.email || "").toLowerCase();
+    const { isBootstrapPlatformAdminEmail } = await import("@/lib/identity.server");
+    const appRole = String(data.user?.app_metadata?.role || "").toLowerCase();
     const isMaster = Boolean(
-      data.user?.user_metadata?.is_admin_master ||
-      data.user?.user_metadata?.is_superadmin ||
-      MASTER_EMAILS.includes(userEmail)
+      data.user?.app_metadata?.is_master ||
+      appRole === "platform_admin" ||
+      appRole === "master" ||
+      appRole === "admin_master" ||
+      appRole === "superadmin" ||
+      isBootstrapPlatformAdminEmail(data.user?.email)
     );
     const defaultDestination = targetStoreId ? "/workspace" : isMaster ? "/admin-master" : "/";
 
@@ -456,7 +531,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           }
         : null,
       store_id: targetStoreId,
-      role: targetStoreId ? "owner" : ((data.user?.app_metadata?.role as any) || "customer"),
+      role: targetStoreId ? (targetStoreRole || "owner") : ((data.user?.app_metadata?.role as any) || "customer"),
     };
   } catch (e: unknown) {
  logSystemError({ route: "auth.functions.signInWithPassword", error: e, payload: { email, identifier } });
@@ -470,12 +545,31 @@ export const signInWithOAuth = createServerFn({ method: "POST" })
  z.object({
  provider: z.enum(["google", "github", "apple", "azure"]),
  redirectTo: z.string().optional(),
+ origin: z.string().optional(),
  }),
  )
- .handler(async ({ data: { provider, redirectTo } }) => {
+ .handler(async ({ data: { provider, redirectTo, origin } }) => {
  try {
+ let requestOrigin: string | null = null;
+ let forwardedHost: string | null = null;
+ let forwardedProto: string | null = null;
+ try {
+   const req = getRequest();
+   if (req) {
+     requestOrigin = req.headers.get("origin");
+     forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+     forwardedProto = req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.replace(":", "");
+   }
+ } catch {}
+
  const supabase = await getSSRClient();
- const siteUrl = getEnvVar("VITE_SITE_URL") || "https://waesy.pages.dev";
+ const siteUrl = resolveCanonicalOAuthOrigin({
+   clientOrigin: origin,
+   requestOrigin,
+   forwardedHost,
+   forwardedProto,
+   envSiteUrl: getEnvVar("VITE_SITE_URL"),
+ });
  const safeNext = normalizeInternalReturnPath(redirectTo, "/");
  const safeRedirectTo = `${siteUrl}/api/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
@@ -625,10 +719,22 @@ export const signUpWithPassword = createServerFn({ method: "POST" })
  // 4. Provisiona explicitamente o perfil. O banco não possui mais trigger de
  // criação automática e nenhum cadastro recebe organização, loja ou membership.
  if (createdUserId) {
+ let requireUserApproval = false;
+ try {
+   const { data: approvalSetting } = await adminDb
+     .from("platform_brand_settings")
+     .select("require_user_approval")
+     .limit(1)
+     .maybeSingle();
+   requireUserApproval = Boolean(approvalSetting?.require_user_approval);
+ } catch {
+   requireUserApproval = false;
+ }
  const profilePayload = {
    id: createdUserId,
    full_name: fullName || email.split("@")[0],
    role: "customer" as const,
+   approval_status: requireUserApproval ? ("pending" as const) : ("approved" as const),
    is_consent_lgpd: isConsentLgpd ?? true,
    ...(cleanCpf ? { cpf: cleanCpf } : {}),
    ...(cleanPhone ? { phone: cleanPhone } : {}),
@@ -795,6 +901,8 @@ export const signOut = createServerFn({ method: "POST" }).handler(async () => {
  return { status: "error" as const, message: `Erro ao realizar logout: ${message}` };
  }
 });
+
+export const signOutFn = signOut;
 
 export const updatePassword = createServerFn({ method: "POST" })
  .validator(ResetPasswordSchema)
@@ -1224,41 +1332,11 @@ export async function _updateProfile(data: UpdateProfileInput) {
 
  // Sincroniza avaliações de empregadores para inteligência corporativa comunitária
  if (data.resumeData && Array.isArray((data.resumeData as any).experiences)) {
- for (const exp of (data.resumeData as any).experiences) {
- if (exp.company && (exp.company_rating || exp.salary_cents || exp.exit_reason || exp.review_text)) {
- try {
- await adminDb.from("employer_reviews").delete().eq("user_id", user.id).eq("company_name", exp.company);
- const { error: revErr } = await adminDb.from("employer_reviews").insert({
- user_id: user.id,
- company_name: exp.company,
- store_id: exp.store_id || null,
- job_title: exp.title || "Colaborador",
- employment_type: exp.employment_type || null,
- start_date: exp.start_date || null,
- end_date: exp.end_date || null,
- is_current: exp.is_current ?? false,
- salary_cents: exp.salary_cents ? Number(exp.salary_cents) : null,
- exit_reason: exp.exit_reason || null,
- company_rating: exp.company_rating ? Number(exp.company_rating) : null,
- would_recommend: exp.would_recommend ?? true,
- pros: exp.review_text || null,
- is_anonymous: exp.is_anonymous ?? true,
- status: "published",
- });
- if (revErr) {
- console.error("[auth] Erro ao sincronizar employer_reviews:", {
- error: revErr,
- userId: user.id,
- company: exp.company,
- schema: "public",
- table: "employer_reviews",
- });
- }
- } catch (revErr) {
- console.error("[auth] Falha inesperada ao sincronizar review de empregador:", revErr);
- }
- }
- }
+   const { syncEmployerReviewsForUser } = await import("@/lib/careers/employer-reviews.server");
+   await syncEmployerReviewsForUser(adminDb, user.id, (data.resumeData as any).experiences, {
+     route: "auth.updateProfile",
+     defaultAnonymous: true,
+   });
  }
 
  return { status: "success" as const };
@@ -1951,7 +2029,7 @@ export const adminAuditHandleLookup = createServerFn({ method: "POST" })
     // 1. Perfil atual
     const { data: currentOwner } = await db
       .from("profiles")
-      .select("id, full_name, username, role, email, phone, created_at")
+      .select("id, full_name, username, role, phone, created_at")
       .eq("username", clean)
       .maybeSingle();
 

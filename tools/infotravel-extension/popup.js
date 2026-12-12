@@ -100,6 +100,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       "cotacoesRecentes",
       "waesyServerUrl",
       "waesyToken",
+      "autoSyncCloud",
       "autoSyncReservas",
       "syncLogs",
     ]);
@@ -123,12 +124,19 @@ document.addEventListener("DOMContentLoaded", async () => {
       waesyTokenInput.value = data.waesyToken;
     }
     if (autoSyncCheckbox) {
-      autoSyncCheckbox.checked = data.autoSyncReservas !== false;
+      const effectiveAutoSync =
+        data.autoSyncCloud !== undefined ? data.autoSyncCloud : data.autoSyncReservas !== false;
+      autoSyncCheckbox.checked = Boolean(effectiveAutoSync);
     }
 
-    if (data.pacingMin && pacingSlider && pacingLabel) {
-      pacingSlider.value = String(data.pacingMin);
-      pacingLabel.textContent = `${data.pacingMin}.0s a ${data.pacingMax || data.pacingMin + 3}.0s`;
+    if (pacingSlider && pacingLabel) {
+      const safeMin = Math.max(3, Number(data.pacingMin) || 3);
+      const safeMax = Math.max(safeMin + 5, Number(data.pacingMax) || safeMin + 5);
+      pacingSlider.value = String(safeMin);
+      pacingLabel.textContent = `${safeMin}.0s a ${safeMax}.0s`;
+      if (data.pacingMin !== safeMin || data.pacingMax !== safeMax) {
+        chrome.storage.local.set({ pacingMin: safeMin, pacingMax: safeMax });
+      }
     }
 
     if (toggleSyncBtn && toggleSyncText) {
@@ -143,7 +151,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (Array.isArray(data.syncLogs) && logBox && logBox.childElementCount === 0) {
       data.syncLogs.slice(-50).forEach((entry) => {
-        appendLog(entry.text, entry.type, entry.time);
+        appendLog(entry.text, entry.logType || entry.type || "info", entry.time);
       });
     }
 
@@ -186,12 +194,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // 3. Slider de Ritmo Humano
+  // 3. Slider de Ritmo Humano (piso conservador >= 3s para evitar rate-limit Cloud Armor)
   if (pacingSlider && pacingLabel) {
     pacingSlider.addEventListener("input", (e) => {
-      const val = parseInt(e.target.value, 10);
+      const val = Math.max(3, parseInt(e.target.value, 10) || 3);
       const min = val;
-      const max = val + 3;
+      const max = val + 5;
       pacingLabel.textContent = `${min}.0s a ${max}.0s`;
       chrome.storage.local.set({ pacingMin: min, pacingMax: max });
     });
@@ -207,6 +215,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await chrome.storage.local.set({
         waesyServerUrl: serverUrl || "https://waesy.com.br",
         waesyToken: token,
+        autoSyncCloud: autoSync,
         autoSyncReservas: autoSync,
       });
 
@@ -352,12 +361,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       isSyncing = !isSyncing;
       await chrome.storage.local.set({ isSyncing });
 
+      const safeMin = Math.max(3, parseInt(pacingSlider?.value || "3", 10) || 3);
+      const safeMax = safeMin + 5;
+
       chrome.tabs.sendMessage(
         activeTab.id,
         {
           action: isSyncing ? "START_SYNC" : "STOP_SYNC",
-          pacingMin: parseInt(pacingSlider?.value || "2", 10),
-          pacingMax: parseInt(pacingSlider?.value || "2", 10) + 3,
+          pacingMin: safeMin,
+          pacingMax: safeMax,
         },
         (response) => {
           if (chrome.runtime.lastError) {
@@ -387,8 +399,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           showBanner(msg, "error");
           appendLog(msg, "error");
         } else {
-          const s = res.summary || {};
-          const summaryMsg = `CRM atualizado: ${res.syncedCount || 0} reservas enviadas (Trips: +${s.tripsCreated || 0}/${s.tripsUpdated || 0}, Pax: ${s.passengersUpserted || 0}).`;
+          const summaryMsg = `CRM atualizado: ${res.totalSent || 0} reservas enviadas (Viagens +${res.reconciledTripsCount || 0}/${res.updatedTripsCount || 0} atualiz., Viajantes: ${res.totalPax || 0}, Leads: ${res.reconciledLeadsCount || 0}, Boletos: ${res.boletosUpserted || 0}, Docs: ${res.documentsUpserted || 0}).`;
           showBanner(summaryMsg, "success");
           appendLog(summaryMsg, "success");
         }
@@ -510,13 +521,20 @@ document.addEventListener("DOMContentLoaded", async () => {
         "Telefone Contato",
         "Nome Passageiro",
         "CPF Passageiro",
+        "RG Passageiro",
+        "Passaporte",
+        "Email Passageiro",
+        "Telefone Passageiro",
         "Data Nascimento",
         "Idade",
         "Tipo (ADT/CHD/INF)",
         "E Titular?",
         "Destino / Hotel",
         "Acomodacao",
+        "Regime Alimentar",
         "Localizador",
+        "Vendedor",
+        "Unidade",
         "Valor Total Venda (R$)",
         "Taxas Inclusas (R$)",
         "Impostos Inclusos (R$)",
@@ -526,6 +544,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         "Banco Emissor",
         "Parcelamento",
         "Comissao Agencia (R$)",
+        "Qtd Boletos",
+        "Qtd Documentos",
       ];
 
       function escapeCsv(val) {
@@ -538,7 +558,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       reservas.forEach((r) => {
         const paxList = r.passageiros && r.passageiros.length > 0
           ? r.passageiros
-          : [{ nome: r.contato || "Titular", cpf: "", nasc: "", idade: "", tipo: "ADT", titular: true }];
+          : [{ nome: r.contato || "Titular", cpf: "", rg: "", passaporte: "", email: "", telefone: "", nasc: "", idade: "", tipo: "ADT", titular: true }];
 
         paxList.forEach((p) => {
           rows.push(
@@ -554,13 +574,20 @@ document.addEventListener("DOMContentLoaded", async () => {
               r.telefone,
               p.nome,
               p.cpf,
-              p.nasc,
-              p.idade,
+              p.rg || "",
+              p.passaporte || "",
+              p.email || "",
+              p.telefone || "",
+              p.nasc || p.birthDate || "",
+              p.idade || "",
               p.tipo || "ADT",
               p.titular ? "SIM" : "NAO",
               r.hotel || r.destino,
               r.acomodacao || "Standard",
+              r.regimeAlimentar || "",
               r.localizador || "",
+              r.vendedor || "",
+              r.unidade || "",
               r.valorTotal,
               r.taxas,
               r.impostos || "0,00",
@@ -570,6 +597,8 @@ document.addEventListener("DOMContentLoaded", async () => {
               r.bancoEmissor || "Operadora Direto",
               r.parcelamento || "1x",
               r.comissao,
+              Array.isArray(r.boletos) ? r.boletos.length : 0,
+              Array.isArray(r.documentos) ? r.documentos.length : 0,
             ]
               .map(escapeCsv)
               .join(";")
@@ -618,8 +647,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   // 13. Escuta eventos em tempo real do background / content script
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg) return;
-    if (msg.type === "SYNC_LOG" && msg.payload) {
-      appendLog(msg.payload.text, msg.payload.type, msg.payload.time);
+    if (msg.type === "SYNC_LOG") {
+      const text = msg.text || msg.payload?.text;
+      const level = msg.logType || msg.payload?.type || "info";
+      const time = msg.time || msg.payload?.time;
+      if (text) appendLog(text, level, time);
     } else if (msg.type === "SYNC_STATE_CHANGED" || msg.type === "RESERVATIONS_UPDATED") {
       refreshState();
     }

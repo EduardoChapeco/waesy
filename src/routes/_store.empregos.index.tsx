@@ -16,7 +16,7 @@ import { listActiveBanners } from "@/services/banner.functions";
 import { listHotpages } from "@/services/hotpage.functions";
 import { listPublicJobs, type JobItemDTO } from "@/services/jobs.functions";
 import { EmptyState } from "@/components/state/states";
-import { resolveNicheDepartments } from "@/lib/niche-helpers";
+import { resolveNicheDepartments } from "@/lib/niches/niche-helpers";
 import { findProfessionByTitle } from "@/lib/data/professions-catalog";
 import { formatMoney } from "@/lib/money";
 import { ProfessionSearchDialog } from "@/components/admin/professions/profession-search-dialog";
@@ -130,10 +130,10 @@ function JobsMasterPage() {
         searchPlaceholder="Buscar cargo, empresa ou vaga..."
       />
       {/* ── Cabeçalho Inpage Desktop (Apple HIG) ── */}
-      <div className="hidden md:flex items-center justify-between pt-4 pb-3 border-b border-border/40">
+      <div className="hidden md:flex items-center justify-between pt-4 pb-3 border-b border-border">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">Vagas & Oportunidades</h1>
-          <p className="text-xs text-muted-foreground mt-1">Encontre vagas de trabalho, estágios e carreiras em empresas locais</p>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">Vagas</h1>
+          <p className="text-xs text-muted-foreground mt-1">Vagas de trabalho, estágios e carreiras locais</p>
         </div>
       </div>
  {/* ── 1. Banners Contextuais de Empregos ── */}

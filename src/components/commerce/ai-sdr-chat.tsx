@@ -17,11 +17,16 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { chatWithSDR } from "@/services/ai-sdr.functions";
 import { startCustomerChatThread } from "@/services/chat.functions";
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { CopilotMessageRenderer } from "@/components/chat/copilot-message-renderer";
+import { StructuredMessageView, type AIChatAction } from "@/components/chat/structured-message-view";
+import { dispatchCopilotClientAction } from "@/lib/copilot-action-dispatcher";
 
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  structuredPayload?: Record<string, any>;
 }
 
 interface AiSdrChatProps {
@@ -30,9 +35,10 @@ interface AiSdrChatProps {
   sellerProfileId?: string;
   storeName?: string;
   sellerName?: string;
+  niche?: string;
 }
 
-export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, sellerName }: AiSdrChatProps) {
+export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, sellerName, niche }: AiSdrChatProps) {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
@@ -41,17 +47,23 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
   const [isLoading, setIsLoading] = useState(false);
   const [isEscalating, setIsEscalating] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sessionIdRef = useRef<string | null>(null);
 
-  // Sessão anônima persistida no sessionStorage
+  // Sessão anônima persistida por item + sessionStorage sem fragmentação
   const getSessionId = () => {
+    if (sessionIdRef.current) return sessionIdRef.current;
     if (typeof window === "undefined") return undefined;
-    let sid = sessionStorage.getItem("sdr_session_id");
+    const key = `sdr_session_id:classified:${classifiedId}`;
+    let sid = sessionStorage.getItem(key) || sessionStorage.getItem("sdr_session_id");
     if (!sid) {
       sid = crypto.randomUUID();
-      sessionStorage.setItem("sdr_session_id", sid);
     }
+    sessionStorage.setItem(key, sid);
+    sessionIdRef.current = sid;
     return sid;
   };
+
+  const quickChips = getNicheChatProfile(niche || "generic").sdrQuickChips;
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -59,15 +71,16 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
     }
   }, [messages, isLoading]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+  const handleSend = async (overrideText?: string) => {
+    const raw = typeof overrideText === "string" ? overrideText : input;
+    if (!raw.trim() || isLoading) return;
 
-    const userContent = input.trim().slice(0, 1000); // Limite anti-injection no cliente
+    const userContent = raw.trim().slice(0, 1000); // Limite anti-injection no cliente
     const newMsg: ChatMessage = { role: "user", content: userContent };
     const updatedMessages = [...messages, newMsg];
 
     setMessages(updatedMessages);
-    setInput("");
+    if (typeof overrideText !== "string") setInput("");
     setIsLoading(true);
 
     try {
@@ -81,7 +94,14 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
       });
 
       if (result?.reply) {
-        setMessages((prev) => [...prev, { role: "assistant", content: result.reply }]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: result.reply,
+            structuredPayload: (result as any).structuredPayload,
+          },
+        ]);
       } else {
         throw new Error("Resposta vazia do assistente");
       }
@@ -122,6 +142,21 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
     }
   };
 
+  const handleSdrAction = async (action: AIChatAction) => {
+    return dispatchCopilotClientAction(action, {
+      navigate: (opts) => {
+        setIsOpen(false);
+        navigate({ to: opts.to as any, search: opts.search as any });
+      },
+      notify: {
+        success: (msg) => toast.success(msg),
+        info: (msg) => toast.info(msg),
+        error: (msg) => toast.error(msg),
+      },
+      mode: "concierge",
+    });
+  };
+
   const displayName = storeName || sellerName || "este anúncio";
 
   return (
@@ -132,11 +167,11 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
               <Bot className="size-5 text-primary" />
-              Vendedor Inteligente (IA)
+              Assistente do Anúncio
             </DialogTitle>
             <DialogDescription className="text-sm text-muted-foreground space-y-3 pt-2 text-left">
               <p>
-                Este anúncio conta com um <strong>Agente SDR</strong> — um assistente de vendas com Inteligência Artificial treinado para responder suas dúvidas sobre o produto.
+                Este anúncio conta com um assistente de vendas para responder suas dúvidas sobre o produto.
               </p>
               <p>
                 O agente pode te ajudar com:
@@ -270,13 +305,21 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
                     <Bot className="size-3.5 text-primary" />
                   </div>
                 )}
-                <div className={cn(
-                  "text-xs rounded-lg px-4 py-3 max-w-17/20 whitespace-pre-wrap leading-relaxed",
-                  m.role === "user"
-                    ? "bg-primary text-primary-foreground rounded-tr-sm"
-                    : "bg-muted text-foreground rounded-tl-sm"
-                )}>
-                  {m.content}
+                <div className="flex-1 min-w-0 space-y-2 flex flex-col">
+                  <div className={cn(
+                    "text-xs rounded-lg px-4 py-3 max-w-17/20 leading-relaxed",
+                    m.role === "user"
+                      ? "bg-primary text-primary-foreground rounded-tr-sm self-end whitespace-pre-wrap"
+                      : "bg-muted text-foreground rounded-tl-sm"
+                  )}>
+                    <CopilotMessageRenderer content={m.content} isUser={m.role === "user"} />
+                  </div>
+                  {m.role === "assistant" && m.structuredPayload && (
+                    <StructuredMessageView
+                      payload={m.structuredPayload as any}
+                      onActionClick={handleSdrAction}
+                    />
+                  )}
                 </div>
               </div>
             ))}
@@ -294,6 +337,23 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
               </div>
             )}
           </div>
+
+          {/* Sugestões rápidas por nicho */}
+          {messages.length === 0 && (
+            <div className="px-3 py-2 bg-background border-t border-border flex flex-wrap gap-2 shrink-0">
+              {quickChips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => handleSend(chip)}
+                  disabled={isLoading}
+                  className="min-h-11 px-3 py-2 rounded-md text-xs bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Input */}
           <div className="p-3 bg-background border-t border-border shrink-0">

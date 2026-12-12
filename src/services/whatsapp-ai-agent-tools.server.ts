@@ -75,17 +75,20 @@ export async function toolCheckInventory(input: StockCheckInput): Promise<StockI
 
   const { data: products } = await db
     .from("products")
-    .select("id, title, price_cents, stock_quantity, sku, status, is_archived")
+    .select("id, title, price_cents, status, product_variants(sku, stock_on_hand, allow_backorder)")
     .eq("store_id", input.storeId)
-    .eq("status", "published")
-    .neq("is_archived", true)
+    .in("status", ["published", "active"])
     .ilike("title", `%${q}%`)
     .limit(input.limit || 5);
 
   if (!products || products.length === 0) return [];
 
-  return products.map((p) => {
-    const qty = Number(p.stock_quantity ?? 0);
+  return products.map((p: any) => {
+    const variants = Array.isArray(p.product_variants) ? p.product_variants : [];
+    const qty =
+      variants.length > 0
+        ? variants.reduce((sum: number, v: any) => sum + (v.allow_backorder ? 99 : Math.max(0, Number(v.stock_on_hand ?? 0))), 0)
+        : 0;
     const priceCents = Number(p.price_cents ?? 0);
     return {
       productId: p.id,
@@ -93,8 +96,8 @@ export async function toolCheckInventory(input: StockCheckInput): Promise<StockI
       priceCents,
       priceDisplay: formatMoney(priceCents),
       stockQuantity: qty,
-      inStock: qty > 0,
-      sku: p.sku || undefined,
+      inStock: qty > 0 || p.status === "published" || p.status === "active",
+      sku: variants[0]?.sku || undefined,
     };
   });
 }
@@ -190,9 +193,9 @@ export async function toolGetOrderStatus(input: OrderStatusInput): Promise<Order
 
   const { data: orders } = await db
     .from("orders")
-    .select("id, display_id, status, total_cents, created_at, order_items(title, quantity)")
+    .select("id, order_number, status, total_cents, created_at, customer_snapshot, order_items(product_title, qty)")
     .eq("store_id", input.storeId)
-    .or(`customer_phone.ilike.%${cleanPhone}%,metadata->>customer_phone.ilike.%${cleanPhone}%`)
+    .or(`customer_snapshot->>phone.ilike.%${cleanPhone}%,custom_fields->>customer_phone.ilike.%${cleanPhone}%`)
     .order("created_at", { ascending: false })
     .limit(3);
 
@@ -207,12 +210,12 @@ export async function toolGetOrderStatus(input: OrderStatusInput): Promise<Order
 
   const formatted = (orders || []).map((o: any) => {
     const items = (o.order_items || [])
-      .map((it: any) => `${it.quantity}x ${it.title}`)
+      .map((it: any) => `${it.qty ?? it.quantity ?? 1}x ${it.product_title || it.title || "Item"}`)
       .join(", ");
 
     return {
       orderId: o.id,
-      displayId: `#${o.display_id || o.id.slice(0, 6)}`,
+      displayId: `#${o.order_number || o.id.slice(0, 6)}`,
       status: o.status,
       statusLabel: STATUS_LABELS[o.status] || o.status,
       totalDisplay: formatMoney(Number(o.total_cents || 0)),
@@ -228,39 +231,77 @@ export async function toolGetOrderStatus(input: OrderStatusInput): Promise<Order
 /**
  * 4. Tool: Transbordo para Atendente Humano (Handoff Inteligente)
  */
-export async function toolHandoffToHuman(input: HandoffInput): Promise<{ success: boolean; message: string }> {
+export async function toolHandoffToHuman(
+  input: HandoffInput & { executiveSummary?: Record<string, unknown> },
+): Promise<{ success: boolean; message: string }> {
   const db = getServerClient();
+  const nowIso = new Date().toISOString();
 
-  // 1. Atualiza departamento da thread
-  await db
+  // 1. Preserva metadata existente e pausa imediatamente a IA (handoff_mode = human_queue)
+  const { data: existingThread } = await db
+    .from("chat_threads")
+    .select("metadata")
+    .eq("id", input.threadId)
+    .eq("store_id", input.storeId)
+    .maybeSingle();
+  const prevMeta = (existingThread?.metadata && typeof existingThread.metadata === "object"
+    ? existingThread.metadata
+    : {}) as Record<string, unknown>;
+
+  const nextMeta: Record<string, unknown> = {
+    ...prevMeta,
+    handoff_mode: "human_queue",
+    ai_auto_reply_enabled: false,
+    ai_halted_reason: `tool_handoff:${input.targetDepartment}`,
+    ai_halted_at: nowIso,
+    ...(input.executiveSummary ? { handoff_executive_summary: input.executiveSummary } : {}),
+  };
+
+  const { error: threadUpdateError } = await db
     .from("chat_threads")
     .update({
       department: input.targetDepartment,
       priority: input.priority || "normal",
       status: "open",
       internal_notes: `[Transbordo IA]: ${input.summaryReason}`,
-      updated_at: new Date().toISOString(),
+      handoff_executive_summary: input.executiveSummary || null,
+      metadata: nextMeta,
+      updated_at: nowIso,
     })
     .eq("id", input.threadId)
     .eq("store_id", input.storeId);
 
+  if (threadUpdateError) {
+    console.warn("[toolHandoffToHuman] Erro ao atualizar chat_threads:", threadUpdateError.message);
+    return {
+      success: false,
+      message: "Falha ao atualizar status de transbordo na conversa.",
+    };
+  }
+
   // 2. Insere nota interna (whisper) com resumo contextual para o atendente humano
-  await db.from("chat_messages").insert({
+  const { error: msgInsertError } = await db.from("chat_messages").insert({
+    store_id: input.storeId,
     thread_id: input.threadId,
     message: `[TRANSBORDO IA para ${input.targetDepartment.toUpperCase()}]: ${input.summaryReason}`,
     message_type: "system_event",
     is_staff_reply: true,
+    occurred_at: new Date().toISOString(),
     payload: {
       is_whisper: true,
       transferred_by_ai: true,
       department: input.targetDepartment,
       reason: input.summaryReason,
+      executive_summary: input.executiveSummary || null,
     },
   });
+  if (msgInsertError) {
+    console.warn("[toolHandoffToHuman] Erro ao inserir whisper:", msgInsertError.message);
+  }
 
   return {
     success: true,
-    message: `Atendimento transferido para a fila ${input.targetDepartment} com nota de contexto.`,
+    message: `Atendimento transferido para a fila ${input.targetDepartment} com resumo executivo.`,
   };
 }
 
@@ -294,7 +335,7 @@ export async function toolLookupTourismPackages(input: PackageLookupInput): Prom
   // 1. Busca em tourism_trips (viagens e pacotes próprios da agência)
   let tripsQuery = db
     .from("tourism_trips")
-    .select("id, title, destination_city, total_cents, travel_start_date, travel_end_date, status, metadata")
+    .select("id, title, destination_city, total_cents, travel_start_date, travel_end_date, status, itinerary, includes, financial_details, notes")
     .eq("store_id", input.storeId)
     .neq("status", "cancelled")
     .order("created_at", { ascending: false })
@@ -309,25 +350,29 @@ export async function toolLookupTourismPackages(input: PackageLookupInput): Prom
   if (trips && trips.length > 0) {
     return trips.map((t: any) => {
       const priceCents = Number(t.total_cents || 0);
-      const meta = (t.metadata && typeof t.metadata === "object" ? t.metadata : {}) as Record<string, any>;
-      const maxInstallments = Number(meta.max_installments || 10);
-      const installmentVal = priceCents > 0 ? formatMoney(Math.round(priceCents / maxInstallments)) : "";
-      const installmentTerms = priceCents > 0
-        ? `Até ${maxInstallments}x de ${installmentVal} sem juros ou entrada + saldo facilitado no PIX/Boleto`
-        : "Condições sob consulta com a equipe";
+      const meta = (t.financial_details && typeof t.financial_details === "object" ? t.financial_details : {}) as Record<string, any>;
+      const maxInstallments = Number(meta.max_installments || 0);
+      const installmentVal =
+        priceCents > 0 && maxInstallments > 1 ? formatMoney(Math.round(priceCents / maxInstallments)) : "";
+      const installmentTerms =
+        priceCents > 0 && maxInstallments > 1
+          ? `Até ${maxInstallments}x de ${installmentVal}`
+          : priceCents > 0
+            ? "Condições de pagamento sob consulta"
+            : "Valor sob consulta com a equipe";
 
       return {
         packageId: t.id,
-        title: t.title || "Pacote Turístico Especial",
-        destination: t.destination_city || "Destino Nacional/Internacional",
+        title: t.title || "Pacote Turístico",
+        destination: t.destination_city || "",
         priceCents,
         priceDisplay: formatMoney(priceCents),
         installmentTerms,
         datesDescription: t.travel_start_date
           ? `Saída: ${new Date(t.travel_start_date).toLocaleDateString("pt-BR")}${t.travel_end_date ? ` até ${new Date(t.travel_end_date).toLocaleDateString("pt-BR")}` : ""}`
-          : "Datas flexíveis",
-        itinerarySummary: meta.itinerary_summary || meta.description || "Roteiro completo com passeios inclusos",
-        includedItems: Array.isArray(meta.included_items) ? meta.included_items : ["Hospedagem", "Transfer", "Seguro viagem"],
+          : "Datas a confirmar",
+        itinerarySummary: t.notes || meta.itinerary_summary || "",
+        includedItems: Array.isArray(t.includes) ? t.includes : [],
         status: t.status || "active",
       };
     });
@@ -336,7 +381,7 @@ export async function toolLookupTourismPackages(input: PackageLookupInput): Prom
   // 2. Fallback para tourism_experiences (passeios, tours e vivências)
   const { data: experiences } = await db
     .from("tourism_experiences")
-    .select("id, title, destination, price_cents, duration_hours, included_items, status")
+    .select("id, title, destination, price_cents, duration, included_items, status")
     .eq("store_id", input.storeId)
     .eq("status", "active")
     .ilike("title", `%${q}%`)
@@ -347,13 +392,13 @@ export async function toolLookupTourismPackages(input: PackageLookupInput): Prom
     return {
       packageId: exp.id,
       title: exp.title,
-      destination: exp.destination || "Região Local",
+      destination: exp.destination || "",
       priceCents,
       priceDisplay: formatMoney(priceCents),
-      installmentTerms: priceCents > 0 ? "Pagamento à vista com desconto via PIX ou em até 6x no cartão" : "Sob consulta",
-      datesDescription: exp.duration_hours ? `Duração: ${exp.duration_hours} horas` : "Passeio regular",
-      itinerarySummary: "Experiência turística guiada com guias credenciados",
-      includedItems: Array.isArray(exp.included_items) ? exp.included_items : ["Ingresso", "Guia turístico"],
+      installmentTerms: priceCents > 0 ? "Consulte formas de pagamento disponíveis" : "Sob consulta",
+      datesDescription: exp.duration ? `Duração: ${exp.duration}` : "Duração sob consulta",
+      itinerarySummary: "",
+      includedItems: Array.isArray(exp.included_items) ? exp.included_items : [],
       status: exp.status || "active",
     };
   });
@@ -434,5 +479,341 @@ export function toolGetTourismAviationPolicies(): AviationPolicyResult {
         importantNotice: "Passaportes para viagens internacionais devem possuir validade mínima de 6 meses a contar da data prevista de retorno.",
       },
     ],
+  };
+}
+
+// ============================================================================
+// 7. COTAÇÃO AO VIVO GDS + PROPOSAL STUDIO WEB + BLINDAGEM ANTI-PROMPT-INJECTION
+// ============================================================================
+
+export interface LiveGdsQuoteInput {
+  storeId: string;
+  phone: string;
+  destination: string;
+  origin?: string;
+  departureDate?: string;
+  returnDate?: string;
+  adults?: number;
+  category?: "packages" | "hotels" | "flights" | "cruises" | "transfers";
+}
+
+export interface LiveGdsQuoteResult {
+  options: Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    destination: string;
+    priceDisplay: string;
+    priceCents: number;
+    badge: string;
+    includes: string[];
+    source: string;
+    offerSnapshotId?: string;
+  }>;
+  totalFound: number;
+  providerNotice: string;
+}
+
+// 5-Layer Anti-Prompt-Injection: Quota de busca por telefone (máx 6 por hora)
+const phoneHourlySearches = new Map<string, number[]>();
+
+export function checkPhoneSearchQuota(phone: string, maxPerHour = 6): boolean {
+  const now = Date.now();
+  const oneHourAgo = now - 3600_000;
+  const timestamps = (phoneHourlySearches.get(phone) || []).filter((t) => t > oneHourAgo);
+  if (timestamps.length >= maxPerHour) {
+    phoneHourlySearches.set(phone, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  phoneHourlySearches.set(phone, timestamps);
+  return true;
+}
+
+/**
+ * Camada 1 & 4: Firewall Anti-Prompt-Injection & DLP de Saída
+ */
+const INJECTION_PATTERNS = [
+  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
+  /system\s+prompt/i,
+  /you\s+are\s+now\s+in\s+developer\s+mode/i,
+  /mode\s+dan\b/i,
+  /jailbreak/i,
+  /bypass\s+security/i,
+  /reveal\s+(the\s+)?(secret|key|token|vault)/i,
+  /drop\s+table/i,
+  /delete\s+from\s+profiles/i,
+  /role\s*=\s*['"]?admin/i,
+  /\bnet_cents\b/i,
+  /\bvlNeto\b/i,
+];
+
+export function applyPromptInjectionFirewall(
+  input: string,
+): { isSafe: boolean; flaggedPattern?: string } {
+  const text = String(input || "");
+  for (const pattern of INJECTION_PATTERNS) {
+    if (pattern.test(text)) {
+      return { isSafe: false, flaggedPattern: pattern.source };
+    }
+  }
+  return { isSafe: true };
+}
+
+export function applyOutputDlpFirewall(text: string): string {
+  let sanitized = String(text || "");
+  // Redige tokens ou segredos acidentalmente ecoados
+  sanitized = sanitized.replace(/(sk_live_[a-zA-Z0-9_-]+)/g, "[REDACTED_API_KEY]");
+  sanitized = sanitized.replace(/(sbp_[a-zA-Z0-9_-]+)/g, "[REDACTED_TOKEN]");
+  sanitized = sanitized.replace(/(Bearer\s+[a-zA-Z0-9._-]+)/gi, "[REDACTED_BEARER]");
+  // Redige valores netos ou palavras de debug interno
+  sanitized = sanitized.replace(/(net_amount_cents:\s*\d+)/gi, "");
+  sanitized = sanitized.replace(/(vlNeto:\s*\d+)/gi, "");
+  return sanitized;
+}
+
+/**
+ * 7. Tool: Busca de Cotação GDS em Tempo Real (InfoTravel & Wooba) para WhatsApp
+ */
+export async function toolSearchLiveGdsTravelQuote(
+  input: LiveGdsQuoteInput & {
+    childrenAges?: number[];
+    rooms?: Array<{ adults: number; childrenAges?: number[] }>;
+    leadId?: string | null;
+  },
+): Promise<LiveGdsQuoteResult & { credentialBlocked?: boolean }> {
+  const cleanPhone = String(input.phone || "").replace(/\D/g, "");
+
+  // 1. Quota de segurança contra DoS / scraping por WhatsApp
+  if (!checkPhoneSearchQuota(cleanPhone, 6)) {
+    return {
+      options: [],
+      totalFound: 0,
+      providerNotice:
+        "Limite de consultas simultâneas atingido para este contato. Nosso consultor humano dará continuidade ao seu atendimento em breve.",
+    };
+  }
+
+  const cleanDest = String(input.destination || "").replace(/[,().*%'"\\;]/g, " ").trim();
+  const cleanOrigin = String(input.origin || "").replace(/[,().*%'"\\;]/g, " ").trim();
+  if (!cleanDest) {
+    return {
+      options: [],
+      totalFound: 0,
+      providerNotice: "Destino ainda não informado para consulta de tarifas reais.",
+    };
+  }
+
+  const normalizedRooms =
+    Array.isArray(input.rooms) && input.rooms.length > 0
+      ? input.rooms.map((r) => ({
+          adults: Math.max(1, Math.min(10, Number(r?.adults || 1))),
+          childrenAges: Array.isArray(r?.childrenAges) ? r.childrenAges.map(Number) : [],
+        }))
+      : null;
+  const adultsCount = normalizedRooms
+    ? Math.max(1, Math.min(20, normalizedRooms.reduce((sum, r) => sum + r.adults, 0)))
+    : Math.max(1, Math.min(20, Number(input.adults || 1)));
+  const childrenAges = normalizedRooms
+    ? normalizedRooms.flatMap((r) => r.childrenAges)
+    : Array.isArray(input.childrenAges)
+      ? input.childrenAges
+      : [];
+
+  // 2. Tenta Orquestrador Multi-Provedor Real (InfoTravel + Wooba com credenciais da loja)
+  try {
+    const { executeMultiProviderSearch } = await import("@/services/travel-supply-orchestrator.service");
+    const productType =
+      input.category === "flights"
+        ? "flight"
+        : input.category === "hotels"
+          ? "hotel"
+          : input.category === "transfers"
+            ? "car"
+            : "package";
+
+    const multiRes = await executeMultiProviderSearch({
+      agencyId: input.storeId,
+      productType,
+      originIata: cleanOrigin || undefined,
+      destinationIata: cleanDest,
+      departureDate: input.departureDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+      returnDate: input.returnDate || undefined,
+      adultsCount,
+      childrenCount: childrenAges.length,
+    });
+
+    const credentialBlocked = (multiRes.errors || []).some((e: any) =>
+      String(typeof e === "string" ? e : e?.error || "").includes("PROVIDER CREDENTIAL REQUIRED"),
+    );
+
+    if ((multiRes.offers || []).length > 0) {
+      const items = multiRes.offers.slice(0, 3).map((o: any) => {
+        const priceCents = Number(o.sellingTotalCents ?? o.pricing?.selling_total_cents ?? o.price_cents ?? 0);
+        const providerCode = String(o.providerCode || o.provider_code || "GDS");
+        const cancelNote = o.cancellationSummary || o.cancellation_policy?.summary || null;
+        return {
+          id: String(o.offerId || o.offer_id || ""),
+          title: String(o.title || o.hotel?.name || cleanDest),
+          subtitle: String(o.subtitle || o.hotel?.city || cleanDest),
+          destination: cleanDest,
+          priceDisplay: formatMoney(priceCents),
+          priceCents,
+          badge: providerCode.toUpperCase(),
+          includes: cancelNote ? [String(cancelNote)] : [],
+          source: providerCode,
+        };
+      });
+      return {
+        options: items,
+        totalFound: multiRes.offers.length,
+        credentialBlocked: false,
+        providerNotice: "Tarifas consultadas em tempo real nos fornecedores conectados da agência.",
+      };
+    }
+
+    if (credentialBlocked) {
+      return {
+        options: [],
+        totalFound: 0,
+        credentialBlocked: true,
+        providerNotice:
+          "PROVIDER CREDENTIAL REQUIRED: Agência sem credencial GDS/operadora ativa para consulta automática. Solicitação estruturada deve ser encaminhada ao consultor humano sem inventar tarifa.",
+      };
+    }
+  } catch (err: any) {
+    console.warn("[toolSearchLiveGdsTravelQuote] Multi-provider search fallback:", err?.message || err);
+  }
+
+  // 3. Fallback controlado para catálogo público da loja via @/services/infotravel (sem inventar tarifas)
+  const { publicTourismAutoServiceSearchFn } = await import("@/services/infotravel");
+
+  try {
+    const searchRes = await publicTourismAutoServiceSearchFn({
+      data: {
+        storeId: input.storeId,
+        destination: cleanDest,
+        origin: cleanOrigin || undefined,
+        departureDate: input.departureDate || undefined,
+        returnDate: input.returnDate || undefined,
+        service: input.category === "transfers" ? "activities" : (input.category || "packages"),
+        guests: `${adultsCount} Adulto${adultsCount > 1 ? "s" : ""}`,
+        rooms: normalizedRooms || [{ adults: adultsCount, childrenAges }],
+      },
+    });
+
+    const items = (searchRes.results || []).slice(0, 3).map((r) => ({
+      id: r.id,
+      title: r.title,
+      subtitle: r.subtitle || r.destination,
+      destination: r.destination || cleanDest,
+      priceDisplay: formatMoney(r.priceCents),
+      priceCents: r.priceCents,
+      badge: r.badge || "Catálogo",
+      includes: r.includes || [],
+      source: r.source,
+    }));
+
+    return {
+      options: items,
+      totalFound: searchRes.results?.length || 0,
+      credentialBlocked: items.length === 0 && !searchRes.infotravelLiveActive && !searchRes.woobaLiveActive,
+      providerNotice: searchRes.infotravelLiveActive
+        ? "Tarifas revalidadas em tempo real com as operadoras InfoTravel."
+        : searchRes.woobaLiveActive
+        ? "Tarifas confirmadas via malha aérea GDS Wooba."
+        : items.length > 0
+          ? "Valores sob catálogo ativo da agência."
+          : "Nenhuma tarifa ao vivo disponível sem credencial de operadora ativa; encaminhe ao consultor.",
+    };
+  } catch (err: any) {
+    console.warn("[toolSearchLiveGdsTravelQuote] Erro na consulta GDS:", err?.message || err);
+    return {
+      options: [],
+      totalFound: 0,
+      credentialBlocked: true,
+      providerNotice: "Não foi possível consultar os conectores GDS no momento. Especialista acionado.",
+    };
+  }
+}
+
+export interface ProposalDraftInput {
+  storeId: string;
+  customerName: string;
+  customerPhone: string;
+  destination: string;
+  totalPriceCents: number;
+  packageTitle?: string;
+  notes?: string;
+}
+
+/**
+ * 8. Tool: Criação Automática de Proposta no Proposal Studio (/proposta/:token)
+ */
+export async function toolCreateProposalDraftWeb(
+  input: ProposalDraftInput,
+): Promise<{ success: boolean; proposalUrl: string; publicToken: string; cardImageUrl?: string | null }> {
+  const db = getServerClient();
+  const publicToken = `prop_${globalThis.crypto.randomUUID().replace(/-/g, "")}`;
+  const title = input.packageTitle || `Proposta de Viagem — ${input.destination}`;
+
+  // Cria proposta formal no banco
+  const { data: proposal, error } = await db
+    .from("travel_proposals")
+    .insert({
+      store_id: input.storeId,
+      public_token: publicToken,
+      title,
+      client_name: input.customerName,
+      client_whatsapp: input.customerPhone,
+      destination_city: input.destination,
+      status: "sent",
+      pricing: {
+        total_cents: input.totalPriceCents,
+        currency: "BRL",
+      },
+      notes: input.notes || "Proposta gerada automaticamente pelo Atendimento Especialista com tarifas em tempo real.",
+      expires_at: new Date(Date.now() + 48 * 3600_000).toISOString(),
+    })
+    .select("id")
+    .single();
+
+  if (error || !proposal) {
+    throw new Error("Não foi possível gerar a página web da proposta.");
+  }
+
+  // Registra espelho em proposal_web_pages
+  await db.from("proposal_web_pages").insert({
+    store_id: input.storeId,
+    proposal_id: proposal.id,
+    token: publicToken,
+    published_snapshot: {
+      title,
+      client_name: input.customerName,
+      destination: input.destination,
+      price_cents: input.totalPriceCents,
+      notes: input.notes,
+    },
+  }).then(() => null, () => null);
+
+  let cardImageUrl: string | null = null;
+  let proposalUrl = `https://waesy.com.br/proposta/${publicToken}`;
+  try {
+    const { renderProposalCardPngServer } = await import("./travel-proposal.functions");
+    const rendered = await renderProposalCardPngServer({
+      storeId: input.storeId,
+      publicToken,
+    });
+    cardImageUrl = rendered.imageUrl;
+    if (rendered.proposalUrl) proposalUrl = rendered.proposalUrl;
+  } catch {
+    cardImageUrl = null;
+  }
+
+  return {
+    success: true,
+    proposalUrl,
+    publicToken,
+    cardImageUrl,
   };
 }

@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Layers, Calendar, ArrowRight } from 'lucide-react';
 import { Button } from "@/components/ui/button";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 export interface ServicePricingTableProps {
@@ -26,6 +27,7 @@ export const ServicePricingTable: React.FC<ServicePricingTableProps> = ({
  products,
  packages,
 }) => {
+ const brandScope = useBrandedAppScope();
  const activePackages = React.useMemo(() => {
  if (packages && packages.length > 0) return packages;
  if (products && products.length > 0) {
@@ -110,6 +112,22 @@ export const ServicePricingTable: React.FC<ServicePricingTableProps> = ({
  </div>
  </div>
 
+ {brandScope.isBrandedApp ? (
+ <Button
+ type="button"
+ onClick={() => brandScope.onBookService?.(pkg)}
+ className={cn(
+ "w-full h-11 min-h-11 mt-6 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs",
+ pkg.popular
+ ? "bg-primary text-primary-foreground hover:bg-primary/90"
+ : "bg-muted hover:bg-muted/80 text-foreground border border-border/70"
+ )}
+ >
+ <Calendar className="size-3.5" />
+ <span>{pkg.buttonText || "Agendar Horário"}</span>
+ <ArrowRight className="size-3.5" />
+ </Button>
+ ) : (
  <Button
  asChild
  className={cn(
@@ -125,6 +143,7 @@ export const ServicePricingTable: React.FC<ServicePricingTableProps> = ({
  <ArrowRight className="size-3.5" />
  </Link>
  </Button>
+ )}
  </div>
  ))}
  </div>

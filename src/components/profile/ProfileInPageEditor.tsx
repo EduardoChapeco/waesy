@@ -29,6 +29,7 @@ import { uploadProfileMediaDirect } from "@/services/storage.functions";
 import { toast } from "sonner";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
+import { maskCpf, maskPhone, normalizeGenderValue } from "@/lib/formatters";
 import {
   User,
   Briefcase,
@@ -41,7 +42,7 @@ import {
   Plus,
   ShieldCheck,
   Building2,
-  Sparkles, ArrowRight,
+  ArrowRight,
   ArrowUp,
   ArrowDown,
   Store,
@@ -78,30 +79,6 @@ const SHOWCASE_SECTION_LABELS: Record<string, string> = {
   products: "Produtos Recomendados Fixados",
   events: "Agenda & Eventos",
 };
-
-function maskCpf(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 11);
-  return digits
-    .replace(/(\d{3})(\d)/, "$1.$2")
-    .replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
-    .replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, "$1.$2.$3-$4");
-}
-
-function maskPhone(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 11);
-  if (digits.length <= 10) {
-    return digits.replace(/(\d{2})(\d{4})(\d{0,4})/, "($1) $2-$3").trim();
-  }
-  return digits.replace(/(\d{2})(\d{5})(\d{0,4})/, "($1) $2-$3").trim();
-}
-
-function normalizeGenderValue(g?: string): "feminino" | "masculino" | "outro" | "prefiro_nao_dizer" {
-  if (!g || g === "not_informed") return "prefiro_nao_dizer";
-  if (g === "female" || g === "feminino") return "feminino";
-  if (g === "male" || g === "masculino") return "masculino";
-  if (g === "other" || g === "non_binary" || g === "outro") return "outro";
-  return "prefiro_nao_dizer";
-}
 
 export function ProfileInPageEditor({
   isOpen,
@@ -597,7 +574,7 @@ export function ProfileInPageEditor({
             <div className="flex items-start gap-3 min-w-0">
               <div className="size-9 rounded-lg bg-card border border-border/50 text-foreground flex items-center justify-center shrink-0 mt-1 shadow-2xs">
                 {isBrandPersonaView ? (
-                  <Sparkles className="size-5 text-primary" />
+                  <Store className="size-5 text-primary" />
                 ) : (
                   <ShieldCheck className="size-5 text-primary" />
                 )}
@@ -622,30 +599,30 @@ export function ProfileInPageEditor({
 
           {/* ── 2. Régua Horizontal Canônica de Abas (B.39) ── */}
           <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-            <div className="tab-list flex items-center overflow-x-auto no-scrollbar pb-1">
-              <TabsList className="bg-transparent p-0 gap-2 h-auto flex flex-nowrap">
+            <div className="waesy-tab-strip tab-list items-center pb-1 min-w-0 max-w-full">
+              <TabsList className="bg-transparent p-0 gap-2 h-auto flex flex-nowrap justify-start min-w-0">
                 <TabsTrigger
                   value="identidade"
-                  className="h-9 px-4 rounded-full text-xs font-semibold gap-2 data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/20 border border-transparent text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-full text-xs font-semibold gap-2 shrink-0 whitespace-nowrap data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/20 border border-transparent text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <User className="size-3.5" strokeWidth={1.75} />
+                  <User className="size-3.5 shrink-0" strokeWidth={1.75} />
                   <span>Identidade</span>
                 </TabsTrigger>
 
                 {isBrandPersonaView ? (
                   <TabsTrigger
                     value="vitrine"
-                    className="h-9 px-4 rounded-full text-xs font-semibold gap-2 data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/20 border border-transparent text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-full text-xs font-semibold gap-2 shrink-0 whitespace-nowrap data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/20 border border-transparent text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    <ShoppingBag className="size-3.5" strokeWidth={1.75} />
+                    <ShoppingBag className="size-3.5 shrink-0" strokeWidth={1.75} />
                     <span>Vitrine</span>
                   </TabsTrigger>
                 ) : (
                   <TabsTrigger
                     value="curriculo"
-                    className="h-9 px-4 rounded-full text-xs font-semibold gap-2 data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/20 border border-transparent text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-full text-xs font-semibold gap-2 shrink-0 whitespace-nowrap data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/20 border border-transparent text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    <Briefcase className="size-3.5" strokeWidth={1.75} />
+                    <Briefcase className="size-3.5 shrink-0" strokeWidth={1.75} />
                     <span>Currículo</span>
                   </TabsTrigger>
                 )}
@@ -743,7 +720,7 @@ export function ProfileInPageEditor({
                   {/* Informação BrandKit para Empresas / Marcas */}
                   <div className="rounded-xl bg-muted/20 border border-border/40 p-4 space-y-2 text-xs">
                     <div className="flex items-center gap-2 font-semibold text-foreground">
-                      <Sparkles className="size-4 text-primary shrink-0" />
+                      <Building2 className="size-4 text-primary shrink-0" />
                       <span>Capa dos Feeds & Vitrines</span>
                     </div>
                     <p className="text-muted-foreground leading-relaxed">
@@ -938,7 +915,7 @@ export function ProfileInPageEditor({
                 <div className="bg-card rounded-lg p-4 sm:p-5 space-y-4 border border-border/60">
                   <div className="flex items-center justify-between pb-3 border-b border-border/40">
                     <div className="flex items-center gap-2 text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">
-                      <Sparkles className="size-4 text-primary shrink-0" />
+                      <Building2 className="size-4 text-primary shrink-0" />
                       <span>Banner Promocional da Vitrine</span>
                     </div>
                     <Badge variant="outline" className="text-xs font-mono border-primary/30 text-primary">
@@ -967,7 +944,7 @@ export function ProfileInPageEditor({
                         variant="secondary"
                         onClick={() => showcaseBannerInputRef.current?.click()}
                         disabled={isUploadingMedia}
-                        className="bg-background/85 hover:bg-background text-foreground backdrop-blur-md border border-border/80 px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-xs h-11 min-h-11"
+                        className="bg-card hover:bg-muted text-foreground border border-border px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer h-11 min-h-11"
                       >
                         <Camera className="size-3.5" />
                         <span>Alterar Banner (16:9)</span>
@@ -979,7 +956,7 @@ export function ProfileInPageEditor({
                           variant="destructive"
                           onClick={() => setShowcaseBannerUrl("")}
                           disabled={isUploadingMedia}
-                          className="bg-destructive/85 hover:bg-destructive text-destructive-foreground px-3 py-2 rounded-lg text-xs font-semibold flex items-center cursor-pointer h-11 min-h-11 min-w-11"
+                          className="bg-destructive hover:bg-destructive/90 text-destructive-foreground px-3 py-2 rounded-lg text-xs font-semibold flex items-center cursor-pointer h-11 min-h-11 min-w-11"
                           title="Remover Banner"
                         >
                           <Trash2 className="size-3.5" />

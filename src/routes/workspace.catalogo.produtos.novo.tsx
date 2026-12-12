@@ -1,16 +1,17 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ShoppingBag, Package, Plane, Maximize2, Minimize2, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/state/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CanonicalPage, CanonicalSplit } from "@/components/ui/canonical/page-layout";
 import { listCategories, listProductTypes, listOptionGroups, listStoreBrands } from "@/services/admin-catalog.functions";
 import { ProductBomCard } from "@/components/admin/catalog/product-bom-card";
 import { ProductFoodSpecsCard } from "@/components/admin/catalog/product-food-specs-card";
-import { getNicheCatalogContext } from "@/lib/catalog-niche-context";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheCatalogContext } from "@/lib/niches/catalog-niche-context";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getClientActiveTenant } from "@/lib/context-auth";
 import { getStoreSettings } from "@/services/store.functions";
 import { MasterCatalogSearchDialog } from "@/components/admin/catalog/master-catalog-search-dialog";
@@ -38,11 +39,11 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/novo")({
     try {
       const sessionStoreId = (context as any)?.session?.store_id;
       const [catsRes, typesRes, groupsRes, storeRes, brandsRes] = await Promise.all([
-        listCategories().catch(() => []),
-        listProductTypes().catch(() => []),
-        listOptionGroups().catch(() => []),
-        getStoreSettings(sessionStoreId ? { data: { store_id: sessionStoreId } } : undefined).catch(() => null),
-        listStoreBrands().catch(() => []),
+        listCategories(),
+        listProductTypes(),
+        listOptionGroups(),
+        getStoreSettings(sessionStoreId ? { data: { store_id: sessionStoreId } } : undefined),
+        listStoreBrands(),
       ]);
       return {
         categories: catsRes || [],
@@ -50,24 +51,45 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/novo")({
         optionGroupsList: groupsRes || [],
         store: storeRes,
         brands: brandsRes || [],
+        loadError: null as string | null,
       };
-    } catch (e) {
+    } catch (e: any) {
       console.warn("[workspace.catalogo.produtos.novo] Falha no loader:", e);
-      return { categories: [], productTypes: [], optionGroupsList: [], store: null, brands: [] };
+      return {
+        categories: [],
+        productTypes: [],
+        optionGroupsList: [],
+        store: null,
+        brands: [],
+        loadError: e?.message || "Não foi possível carregar os metadados do catálogo.",
+      };
     }
   },
   component: UnifiedNewProductPage,
 });
 
 export function UnifiedNewProductPage() {
-  const { categories, productTypes = [], optionGroupsList, store: loaderStore, brands = [] } = ((Route.useLoaderData?.() as any) || {});
+  const { categories, productTypes = [], optionGroupsList, store: loaderStore, brands = [], loadError } = ((Route.useLoaderData?.() as any) || {});
+  const router = useRouter();
   const clientTenant = typeof window !== "undefined" ? getClientActiveTenant() : null;
-  const store = loaderStore || (clientTenant ? { id: clientTenant, name: "Minha Empresa" } : null);
+  const store = loaderStore || (clientTenant ? { id: clientTenant, name: "Loja Atual" } : null);
   const semantics = getNicheSemantics(store);
   const nicheCtx = getNicheCatalogContext(store);
 
   const editor = useProductEditor(categories, optionGroupsList, store, nicheCtx, semantics, brands);
   const [isWideMode, setIsWideMode] = useState(false);
+
+  if (loadError) {
+    return (
+      <div className="py-8">
+        <ErrorState
+          title="Erro ao iniciar novo produto"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
   const selectedProductType = (productTypes || []).find(
     (pt: any) => pt.id === editor.formValues.type_id
   ) || null;
@@ -216,8 +238,8 @@ export function UnifiedNewProductPage() {
         {(() => {
           const tabsContent = (
             <Tabs value={editor.activeTab} onValueChange={editor.setActiveTab} className="w-full space-y-4">
-              <div className="flex items-center justify-between gap-2 overflow-x-auto scroll-area-carousel pb-1">
-                <TabsList className="justify-start overflow-x-auto bg-muted p-1 rounded-lg h-auto flex flex-nowrap gap-1">
+              <div className="flex items-center justify-between gap-2 pb-1 min-w-0 max-w-full">
+                <TabsList className="flex items-center justify-start bg-muted p-1 rounded-lg h-11 min-h-11 gap-1 overflow-x-auto no-scrollbar max-w-full flex-1 min-w-0">
                   {editor.isTravelPackageMode ? (
                     <>
                       <TabsTrigger value="roteiro" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
@@ -280,7 +302,10 @@ export function UnifiedNewProductPage() {
                       <TabsTrigger value="midias" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
                         Fotos
                       </TabsTrigger>
-                      {(nicheCtx?.isFoodBusiness || semantics.nicheId === "gastronomy") && (
+                      {(nicheCtx?.isFoodBusiness ||
+                        semantics.capabilities?.hasAutoDeductSupplies ||
+                        semantics.capabilities?.hasKitchenKds ||
+                        semantics.nicheId === "gastronomy") && (
                         <TabsTrigger value="insumos" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
                           Insumos
                         </TabsTrigger>
@@ -315,6 +340,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -331,6 +358,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -347,6 +376,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -363,6 +394,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -379,6 +412,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -422,6 +457,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -569,8 +606,10 @@ export function UnifiedNewProductPage() {
       <ProductEditorStickyBar
         entityName={nicheCtx.entityName}
         isSubmitting={editor.isSubmitting}
+        onSaveDraft={editor.onSaveDraft}
         onSave={editor.form.handleSubmit(editor.onSubmit)}
-        status="draft"
+        primaryLabel={`Publicar ${nicheCtx.entityName}`}
+        status={editor.formValues.status || "draft"}
       />
     </CanonicalPage>
   );

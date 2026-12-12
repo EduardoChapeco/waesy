@@ -11,6 +11,79 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const TEST_STORE_ID = "00000000-0000-0000-0000-000000000001";
+const TEST_STAFF_ID = "00000000-0000-0000-0000-000000000010";
+const TEST_STAFF_ROLES = [
+  "owner",
+  "store_owner",
+  "proprietario",
+  "admin",
+  "manager",
+  "gerente",
+  "seller",
+  "cashier",
+  "finance",
+  "accounting",
+  "contador",
+  "contabilidade",
+  "rh",
+  "dp",
+  "operations",
+  "operacional",
+  "content",
+  "support",
+  "stock",
+  "waiter",
+  "driver",
+  "collaborator",
+] as const;
+
+const mockStaffIdentity = () => ({
+  id: TEST_STAFF_ID,
+  store_id: TEST_STORE_ID,
+  role: "owner",
+  isPlatformAdmin: false,
+  memberships: [{ store_id: TEST_STORE_ID, role: "owner" }],
+});
+
+vi.mock("@/lib/server-access", () => ({
+  STAFF_ROLES: TEST_STAFF_ROLES,
+  getServerIdentity: vi.fn(async () => mockStaffIdentity()),
+  requireStaff: vi.fn(async () => mockStaffIdentity()),
+  assertStoreAccess: vi.fn(
+    (
+      identity: any,
+      allowedRoles: readonly string[] | string[] = TEST_STAFF_ROLES,
+      targetStoreId?: string | null,
+    ) => {
+      if (!identity?.id) {
+        throw new Error("Unauthorized: User not authenticated.");
+      }
+      let resolvedRoles = allowedRoles;
+      let resolvedTargetStoreId = targetStoreId;
+      if (typeof allowedRoles === "string") {
+        resolvedTargetStoreId = allowedRoles;
+        resolvedRoles = TEST_STAFF_ROLES;
+      }
+      if (identity.role === "platform_admin" || identity.isPlatformAdmin) return;
+      const effectiveStoreId =
+        resolvedTargetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
+      if (!effectiveStoreId) {
+        throw new Error("Unauthorized: No active store context found.");
+      }
+      const targetMembership = (identity.memberships || []).find(
+        (m: any) => m.store_id === effectiveStoreId,
+      );
+      const effectiveRole = targetMembership?.role || identity.role;
+      if (!targetMembership || !resolvedRoles.includes(effectiveRole)) {
+        throw new Error(
+          `Unauthorized: Insufficient permissions for store ${effectiveStoreId}. Required one of: ${resolvedRoles.join(", ")}`,
+        );
+      }
+    },
+  ),
+}));
+
 // Mock do createServerFn do @tanstack/react-start para execução direta em testes unitários
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => ({
@@ -100,21 +173,33 @@ vi.mock("@/lib/supabase", () => {
               catch: (fn: any) => Promise.resolve(),
             };
           },
-          update: (patch: any) => ({
-            eq: (field: string, val: any) => {
+          update: (patch: any) => {
+            const eqFilters: Array<[string, any]> = [];
+            const applyUpdate = () => {
               const targetStore =
                 table === "travel_quotes"
                   ? mockQuotesStore
                   : table === "travel_operator_commissions"
                   ? mockCommissionsStore
                   : mockReaccomStore;
-              const idx = targetStore.findIndex((item) => item[field] === val);
+              const idx = targetStore.findIndex((item) =>
+                eqFilters.every(([f, v]) => item[f] === v),
+              );
               if (idx !== -1) {
                 targetStore[idx] = { ...targetStore[idx], ...patch };
               }
-              return Promise.resolve({ error: null });
-            },
-          }),
+              return { error: null };
+            };
+            const updateBuilder: any = {
+              eq: (field: string, val: any) => {
+                eqFilters.push([field, val]);
+                return updateBuilder;
+              },
+              then: (onFulfilled: any, onRejected?: any) =>
+                Promise.resolve(applyUpdate()).then(onFulfilled, onRejected),
+            };
+            return updateBuilder;
+          },
           delete: () => ({
             eq: (field: string, val: any) => {
               const idx = mockQuotesStore.findIndex((item) => item[field] === val);

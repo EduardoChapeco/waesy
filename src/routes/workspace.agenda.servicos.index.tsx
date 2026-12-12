@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { listBookingServices, upsertBookingService, deleteBookingService } from "@/services/booking.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { listServiceConsumedMaterials, saveServiceConsumedMaterials } from "@/services/services-erp.functions";
 import { listSupplies } from "@/services/gastronomy-supplies.functions";
 import { formatMoney } from "@/lib/money";
@@ -118,6 +119,8 @@ function ServicesIndexPage() {
  gender_target: form.gender_target || null,
  image_url: form.image_url || null,
  status: form.status,
+ guidelines: form.pre_care_notes.trim() || null,
+ cancellation_policy: form.post_care_notes.trim() || null,
  },
  });
  const targetServiceId = (res as any)?.data?.id || form.id;
@@ -142,6 +145,7 @@ function ServicesIndexPage() {
  setIsSheetOpen(false);
  setForm(INITIAL_FORM);
  queryClient.invalidateQueries({ queryKey: ["booking-services"] });
+ void notifyOnboardingProgressUpdated();
  },
  onError: (err: any) => {
  toast.error(err?.message || "Erro ao salvar serviço.");
@@ -353,7 +357,7 @@ function ServicesIndexPage() {
  <TooltipProvider delayDuration={200}>
  <div className="space-y-4 p-1 pb-16">
  <Tabs defaultValue="cadastro" className="w-full">
- <TabsList className="grid grid-cols-2 sm:grid-cols-5 max-w-xl h-auto sm:h-11 p-1 bg-muted/60 rounded-lg mb-4">
+ <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full max-w-xl h-auto min-h-11 p-1 bg-muted/60 rounded-lg mb-4 gap-1">
  <TabsTrigger value="cadastro" className="rounded-lg font-bold text-xs">
  Cadastro
  </TabsTrigger>

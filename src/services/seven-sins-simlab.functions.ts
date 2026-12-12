@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { SevenSinHookDTO } from "../types/squads-and-onboarding";
+import { TOKEN_HEX } from "@/lib/design-tokens";
 import type { SimLabProvenance } from "../types/simlab";
 import { getStoreBrandDna } from "./market-radar.functions";
 import { getServerClient } from "@/lib/supabase";
@@ -8,43 +9,45 @@ import { getServerIdentity } from "@/lib/server-access";
 import { assertStoreAccess } from "@/lib/server-access";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
 import { executeCreateSimLabExperiment, executeSimLabBatchSimulation } from "./simlab.functions";
+import { buildCompanyAiContext } from "./company-ai-context.server";
+import { formatCompanyAiContextForPrompt, type CatalogOfferingEntityType } from "@/lib/ai/niche-strategic-scopes";
 
 // ── DEFINIÇÃO DOS 7 PECADOS & GATILHOS PSICOLÓGICOS ─────────────────────────
 export const SEVEN_SINS_DEFINITIONS = {
   orgulho: {
     label: "Orgulho e Exclusividade",
     subconscious: "Necessidade de status, validação, ser visto como especial ou superior à média.",
-    color: "#EAB308", // Amber
+    color: TOKEN_HEX.amber500, // Amber
   },
   ganancia: {
     label: "Ganância e Retorno",
     subconscious: "Sensação de estar lucrando, economizando dinheiro real ou levando vantagem justa.",
-    color: "#16A34A", // Emerald
+    color: TOKEN_HEX.green600, // Emerald
   },
   luxuria: {
     label: "Luxúria e Desejo Sensorial",
     subconscious: "Ativação de prazer imediato, apetite visual incontrolável e indulgência sensorial.",
-    color: "#E11D48", // Rose
+    color: TOKEN_HEX.red600, // Rose
   },
   inveja: {
     label: "Inveja e Destaque Social",
     subconscious: "Desejo de possuir o que os outros cobiçam e ser o modelo seguido pelo grupo.",
-    color: "#8B5CF6", // Violet
+    color: TOKEN_HEX.blue600, // Violet
   },
   gula: {
     label: "Gula e Abundância",
     subconscious: "Fartura, saciedade máxima, porções generosas sem sensação de escassez.",
-    color: "#EA580C", // Orange
+    color: TOKEN_HEX.amber600, // Orange
   },
   ira: {
     label: "Ira e Inconformismo",
     subconscious: "Revolta contra abusos de mercado, indignação com produtos ruins ou promessas falsas.",
-    color: "#DC2626", // Red
+    color: TOKEN_HEX.red600, // Red
   },
   preguica: {
     label: "Preguiça e Zero Esforço",
     subconscious: "Conveniência máxima, fricção eliminada, entrega pronta sem burocracia ou perda de tempo.",
-    color: "#0A84FF", // Blue
+    color: TOKEN_HEX.accentDefault, // Blue
   },
 };
 
@@ -70,6 +73,7 @@ export async function generateSevenSinCopyLogic(data: {
   storeId?: string;
   sin: SinType;
   productId?: string;
+  entityType?: CatalogOfferingEntityType;
   productNameFallback?: string;
   targetChannel: "whatsapp" | "instagram_ad" | "push_notification" | "storefront_banner";
 }): Promise<SevenSinHookDTO> {
@@ -83,39 +87,82 @@ export async function generateSevenSinCopyLogic(data: {
   let productName = data.productNameFallback?.trim() || "";
   let productDescription = "";
   let priceBrl: number | null = null;
+  let itemEntityLabel: string | null = null;
+  let itemMetaSummary: string | null = null;
+
+  const companyCtx = await buildCompanyAiContext({
+    storeId,
+    includeIbge: false,
+    includeRegionalCompetitors: false,
+    includeCatalog: true,
+    includeStrategicMemory: true,
+  }).catch(() => null);
 
   if (data.productId) {
-    const supabase = getServerClient();
-    const { data: product, error } = await supabase
-      .from("products")
-      .select("title, name, price_cents, description")
-      .eq("id", data.productId)
-      .eq("store_id", storeId)
-      .maybeSingle();
-    if (error) throw new Error(`Falha ao carregar o produto selecionado: ${error.message}`);
-    if (!product) throw new Error("O produto não existe neste workspace.");
-    productName = product.title || product.name || productName;
-    productDescription = product.description || "";
-    priceBrl = Number.isFinite(product.price_cents) && product.price_cents != null ? product.price_cents / 100 : null;
+    const offeringMatch = companyCtx?.offerings.find((o) => o.id === data.productId);
+    if (offeringMatch) {
+      productName = offeringMatch.title || productName;
+      productDescription = offeringMatch.description || "";
+      priceBrl =
+        Number.isFinite(offeringMatch.priceCents) && offeringMatch.priceCents != null
+          ? offeringMatch.priceCents / 100
+          : null;
+      itemEntityLabel = offeringMatch.entityLabel;
+      itemMetaSummary = offeringMatch.metadataSummary;
+    } else {
+      const supabase = getServerClient();
+      const { data: product, error } = await supabase
+        .from("products")
+        .select("title, price_cents, description")
+        .eq("id", data.productId)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (error) throw new Error(`Falha ao carregar o item selecionado: ${error.message}`);
+      if (!product) throw new Error("O item selecionado não existe neste workspace.");
+      productName = product.title || productName;
+      productDescription = product.description || "";
+      priceBrl = Number.isFinite(product.price_cents) && product.price_cents != null ? product.price_cents / 100 : null;
+    }
   }
   if (!productName) throw new Error("Selecione um produto ou informe um nome antes de gerar a copy.");
 
-  const brandDna = await getStoreBrandDna({ data: { storeId } }).catch(() => null);
-  const brandArchetype = brandDna?.archetype || null;
+  const brandDna =
+    companyCtx?.strategicMemory.brandDna
+      ? null
+      : await getStoreBrandDna({ data: { storeId } }).catch(() => null);
+  const brandArchetype =
+    companyCtx?.strategicMemory.brandDna?.archetype || brandDna?.archetype || null;
   const knownFacts = {
+    company_name: companyCtx?.company.name || null,
+    niche: companyCtx?.nicheScope.nicheLabel || null,
+    location: companyCtx?.territory.locationLabel || null,
+    item_type: itemEntityLabel,
     product_name: productName,
     product_description: productDescription || null,
+    item_metadata: itemMetaSummary,
     price_brl: priceBrl,
     brand_archetype: brandArchetype,
+    tone_of_voice: companyCtx?.strategicMemory.brandDna?.toneOfVoice || brandDna?.tone_of_voice || null,
+    forbidden_words: companyCtx?.strategicMemory.brandDna?.forbiddenWords || brandDna?.forbidden_words || [],
     channel: data.targetChannel,
     creative_lens: definition.label,
     lens_context: definition.subconscious,
+    niche_compliance_rules: companyCtx?.nicheScope.copyComplianceRules || [],
   };
 
+  const formattedContext = companyCtx
+    ? formatCompanyAiContextForPrompt(companyCtx, {
+        module: "seven_sins",
+        includeCompetitors: false,
+        includeCatalog: false,
+        includeMemory: true,
+      })
+    : "";
+
   const aiResult = await executeUnifiedAiCall({
-    systemPrompt: `Você é um redator de marketing que produz rascunhos para revisão humana. Gere somente a copy para o canal informado e use apenas fatos explícitos no contexto.
-Nunca invente preço, desconto, escassez, prova social, avaliação, certificação, garantia, prazo/entrega, resultado, disponibilidade ou alegação de superioridade. Se preço não estiver informado, não mencione preço. Não apresente hipótese como fato. Use o gatilho criativo selecionado como lente opcional, sem alegar eficácia científica ou conversão. Retorne JSON estrito: {"headline":"...","body":"...","cta":"..."}.`,
-    userPrompt: JSON.stringify(knownFacts),
+    systemPrompt: `Você é um redator de marketing que produz rascunhos para revisão humana. Gere somente a copy para o canal informado e use apenas fatos explícitos no contexto da empresa, do nicho${companyCtx ? ` (${companyCtx.nicheScope.nicheLabel})` : ""} e do item selecionado.
+Nunca invente preço, desconto, escassez, prova social, avaliação, certificação, garantia, prazo/entrega, resultado, disponibilidade ou alegação de superioridade. Se preço não estiver informado, não mencione preço. Respeite rigorosamente as regras de conformidade do nicho e palavras proibidas. Não apresente hipótese como fato. Use o gatilho criativo selecionado como lente opcional, sem alegar eficácia científica ou conversão. Retorne JSON estrito: {"headline":"...","body":"...","cta":"..."}.`,
+    userPrompt: `${formattedContext ? `${formattedContext}\n\n` : ""}Dados do item e canal:\n${JSON.stringify(knownFacts)}`,
     responseFormat: "json_object",
     temperature: 0.4,
     feature: "seven_sins_marketing_copy",
@@ -232,32 +279,44 @@ export async function saveSevenSinHookToStoreLogic(data: {
   };
 }
 
-// ── LÓGICA DE NEGÓCIO: LISTAR PRODUTOS RÁPIDOS ─────────────────────────────
+// ── LÓGICA DE NEGÓCIO: LISTAR OFERTAS MULTI-NICHO ─────────────────────────
 export async function listStoreProductsQuickLogic(data: {
   storeId?: string;
-}): Promise<Array<{ id: string; title: string; price_cents: number | null }>> {
-  const supabase = getServerClient();
+}): Promise<
+  Array<{
+    id: string;
+    title: string;
+    price_cents: number | null;
+    entity_type?: CatalogOfferingEntityType;
+    entity_label?: string;
+    category?: string | null;
+  }>
+> {
   const identity = await getServerIdentity();
   const storeId = data?.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
   if (!storeId) throw new Error("Selecione um workspace para consultar os produtos.");
   assertStoreAccess(identity, ["owner", "admin", "manager", "content"], storeId);
 
-  const { data: products, error } = await supabase
-    .from("products")
-    .select("id, title, price_cents")
-    .eq("store_id", storeId)
-    .in("status", ["active", "published"])
-    .order("created_at", { ascending: false })
-    .limit(30);
+  const ctx = await buildCompanyAiContext({
+    storeId,
+    includeIbge: false,
+    includeRegionalCompetitors: false,
+    includeStrategicMemory: false,
+    includeCatalog: true,
+  });
 
-  if (error) throw new Error(`Falha ao consultar produtos: ${error.message}`);
-  if (!products) return [];
+  if (ctx.offerings.length > 0) {
+    return ctx.offerings.map((item) => ({
+      id: item.id,
+      title: item.title,
+      price_cents: item.priceCents,
+      entity_type: item.entityType,
+      entity_label: item.entityLabel,
+      category: item.category,
+    }));
+  }
 
-  return products.map((p) => ({
-    id: p.id,
-    title: p.title || "Produto sem título",
-    price_cents: p.price_cents,
-  }));
+  return [];
 }
 
 // ── SERVER FUNCTIONS (BFF TANSTACK START RPC) ──────────────────────────────
@@ -288,13 +347,29 @@ export const runSimLabPersonaTest = createServerFn({ method: "POST" })
   });
 
 export const saveSevenSinHookToStore = createServerFn({ method: "POST" })
-  .validator((input: {
-    storeId?: string;
-    sin: SinType;
-    hook: SevenSinHookDTO;
-  }) => input)
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional(),
+      sin: z.enum(["orgulho", "ganancia", "luxuria", "inveja", "gula", "ira", "preguica"]),
+      hook: z
+        .object({
+          sin: z.enum(["orgulho", "ganancia", "luxuria", "inveja", "gula", "ira", "preguica"]),
+          title: z.string().min(1),
+          subconscious_trigger: z.string(),
+          copy_headline: z.string().min(1),
+          copy_body: z.string(),
+          call_to_action: z.string(),
+          recommended_channel: z.enum(["whatsapp", "instagram_ad", "push_notification", "storefront_banner"]),
+        })
+        .passthrough(),
+    }),
+  )
   .handler(async ({ data }) => {
-    return saveSevenSinHookToStoreLogic(data);
+    return saveSevenSinHookToStoreLogic({
+      storeId: data.storeId,
+      sin: data.sin,
+      hook: data.hook as SevenSinHookDTO,
+    });
   });
 
 export const listStoreProductsQuick = createServerFn({ method: "GET" })

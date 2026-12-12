@@ -73,7 +73,7 @@ export function ClassifiedProposalDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md rounded-lg max-h-screen overflow-y-auto">
+      <DialogContent className="sm:max-w-md rounded-lg max-h-dvh overflow-y-auto">
         {viewerContext === "anonymous" ? (
           <div className="text-center py-6 space-y-4">
             <Handshake className="size-10 text-primary mx-auto" />

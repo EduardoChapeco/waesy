@@ -9,29 +9,31 @@ import { Badge } from "@/components/ui/badge";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { EmptyState } from "@/components/state/states";
 
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { listVehicleLayouts, createVehicleLayout, duplicateVehicleLayout, deleteVehicleLayout } from "@/services/vehicle-layouts.functions";
 
 export const Route = createFileRoute("/workspace/turismo/frota/")({
  head: () => ({ meta: [{ title: "Frota | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
- const store = await getStoreSettings().catch(() => null);
- const storeId = store?.id || "";
- const layouts = storeId
- ? await listVehicleLayouts({ data: { store_id: storeId } }).catch(() => [])
- : [];
- return {
- store,
- initialLayouts: layouts || [],
- };
-   } catch (err) {
+     const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
+     const storeId = store?.id || "";
+     const layouts = storeId
+       ? await listVehicleLayouts({ data: { store_id: storeId } })
+       : [];
+     return {
+       store,
+       initialLayouts: layouts || [],
+       loadError: null as string | null,
+     };
+   } catch (err: any) {
      console.error("[loader:workspace.turismo.frota.index] Unhandled loader error:", err);
-     return { store: null, initialLayouts: null };
+     return { store: null, initialLayouts: null, loadError: err?.message || "Erro ao carregar frota." };
    }
  },
  component: VehicleLayoutsListPage,
@@ -55,6 +57,9 @@ function VehicleLayoutsListPage() {
  const [submitting, setSubmitting] = useState(false);
  const [layoutToDelete, setLayoutToDelete] = useState<any | null>(null);
  const [isDeleting, setIsDeleting] = useState(false);
+ const [layoutToDuplicate, setLayoutToDuplicate] = useState<any | null>(null);
+ const [duplicateName, setDuplicateName] = useState("");
+ const [duplicating, setDuplicating] = useState(false);
 
  const reload = async () => {
  if (!storeId) return;
@@ -98,22 +103,33 @@ function VehicleLayoutsListPage() {
  }
  };
 
- const handleDuplicate = async (layout: any) => {
- const newName = window.prompt("Nome do novo modelo duplicado:", `${layout.name} (Cópia)`);
- if (!newName) return;
+ const handleDuplicate = (layout: any) => {
+ setLayoutToDuplicate(layout);
+ setDuplicateName(`${layout.name} (Cópia)`);
+ };
 
+ const confirmDuplicate = async (e: React.FormEvent) => {
+ e.preventDefault();
+ const trimmed = duplicateName.trim();
+ if (!layoutToDuplicate || !trimmed) return;
+
+ setDuplicating(true);
  try {
  await duplicateVehicleLayout({
  data: {
  store_id: storeId,
- layout_id: layout.id,
- new_name: newName,
+ layout_id: layoutToDuplicate.id,
+ new_name: trimmed,
  },
  });
  toast.success("Modelo duplicado com sucesso!");
+ setLayoutToDuplicate(null);
+ setDuplicateName("");
  reload();
  } catch (err: any) {
  toast.error(err?.message || "Erro ao duplicar layout");
+ } finally {
+ setDuplicating(false);
  }
  };
 
@@ -149,7 +165,9 @@ function VehicleLayoutsListPage() {
  });
 
  const totalSeatsInFleet = useMemo(() => {
- return layouts.reduce((acc, curr) => {
+ return layouts.reduce((acc, curr: any) => {
+ const fromCapacity = Number(curr.total_capacity || 0);
+ if (fromCapacity > 0) return acc + fromCapacity;
  const seats = Array.isArray(curr.seat_map)
  ? curr.seat_map.filter((c: any) => c.type === "seat").length
  : 0;
@@ -218,7 +236,6 @@ function VehicleLayoutsListPage() {
  onClick: () => setModalOpen(true),
  }}
  onMetricsClick={() => setIsMetricsOpen(true)}
- metricsBadge={`${layouts.length} frotas`}
  />
 
  {/* ── 2. Grid de Modelos ── */}
@@ -278,7 +295,7 @@ function VehicleLayoutsListPage() {
  onClick={() => handleDuplicate(layout)}
  title="Duplicar modelo"
  aria-label="Duplicar modelo"
- className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
  >
  <Copy className="size-4 sm:size-3.5" />
  </Button>
@@ -289,7 +306,7 @@ function VehicleLayoutsListPage() {
  onClick={() => handleDelete(layout)}
  title="Excluir modelo"
  aria-label="Excluir modelo"
- className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-rose-600 cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer"
  >
  <Trash2 className="size-4 sm:size-3.5" />
  </Button>
@@ -325,12 +342,9 @@ function VehicleLayoutsListPage() {
        className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl border-l border-border/70 bg-card p-6 space-y-4 overflow-y-auto"
      >
       <SheetHeader>
-        <SheetTitle className="text-base font-bold text-foreground">
+        <SheetTitle className="text-base font-semibold text-foreground">
           Novo Modelo de Veículo
         </SheetTitle>
-        <SheetDescription className="text-xs text-muted-foreground">
-          Configure a estrutura de assentos do veículo para compor o mapa 2D.
-        </SheetDescription>
       </SheetHeader>
 
       <form onSubmit={handleCreate} className="space-y-4">
@@ -447,6 +461,50 @@ function VehicleLayoutsListPage() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+
+    <Dialog open={Boolean(layoutToDuplicate)} onOpenChange={(open) => { if (!open && !duplicating) setLayoutToDuplicate(null); }}>
+      <DialogContent className="sm:max-w-md rounded-lg p-6 border-border">
+        <DialogHeader>
+          <DialogTitle className="text-base font-bold">Duplicar modelo de veículo</DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Informe o nome da nova configuração copiada de {layoutToDuplicate?.name}.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={confirmDuplicate} className="space-y-4">
+          <div className="space-y-2">
+            <label htmlFor="duplicate-layout-name" className="text-xs font-semibold text-foreground">
+              Nome do modelo *
+            </label>
+            <Input
+              id="duplicate-layout-name"
+              value={duplicateName}
+              onChange={(e) => setDuplicateName(e.target.value)}
+              placeholder="Ex: Executivo 44 Lugares (Cópia)"
+              className="h-11 rounded-lg text-sm"
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLayoutToDuplicate(null)}
+              disabled={duplicating}
+              className="h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              disabled={duplicating || !duplicateName.trim()}
+              className="h-11 px-5 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {duplicating ? "Duplicando..." : "Duplicar Modelo"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>
 </div>
 </NicheOperationalGuard>

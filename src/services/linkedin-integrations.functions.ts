@@ -12,7 +12,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, requirePlatformAdmin } from "@/lib/server-access";
-import { encryptSecret, decryptSecret, maskSecret } from "@/lib/crypto-vault.server";
+import { encryptSecret, decryptSecret, maskSecret, signOAuthState } from "@/lib/crypto-vault.server";
 import { enrichExperienceMath, type ResumeExperience } from "@/lib/schemas/resume-experience.schema";
 import type { ResumeDataDTO } from "@/types/resume";
 
@@ -479,7 +479,15 @@ export const getLinkedInAuthRedirectUrl = createServerFn({ method: "GET" })
   )
   .handler(async ({ data }) => {
     const supabase = getServerClient();
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Não autenticado. Faça login para conectar o LinkedIn.");
+    }
+    const targetMode = data?.mode || "candidate";
+    const targetStoreId = data?.storeId || identity?.store_id || null;
+    if (targetMode === "company" && targetStoreId) {
+      assertStoreAccess(identity, ["owner", "admin", "manager"], targetStoreId);
+    }
 
     // 1. Busca credenciais
     const { data: record } = await supabase
@@ -496,16 +504,13 @@ export const getLinkedInAuthRedirectUrl = createServerFn({ method: "GET" })
       );
     }
 
-    const statePayload = Buffer.from(
-      JSON.stringify({
-        nonce: Math.random().toString(36).slice(2),
-        returnTo: data?.returnTo || "/conta/curriculo",
-        mode: data?.mode || "candidate",
-        storeId: data?.storeId || identity?.store_id || null,
-        userId: identity?.id || null,
-        timestamp: Date.now(),
-      }),
-    ).toString("base64url");
+    const statePayload = signOAuthState({
+      nonce: crypto.randomUUID(),
+      returnTo: data?.returnTo || "/conta/curriculo",
+      mode: targetMode,
+      storeId: targetStoreId,
+      userId: identity.id,
+    });
 
     const scopes = (record.scopes || ["openid", "profile", "email"]).join(" ");
     const authUrl = new URL("https://www.linkedin.com/oauth/v2/authorization");
@@ -920,7 +925,7 @@ export const searchTalentHunterPool = createServerFn({ method: "POST" })
 
     let query = supabase
       .from("profiles")
-      .select("id, full_name, username, avatar_url, headline, occupation, city, state, resume_data")
+      .select("id, full_name, username, avatar_url, occupation, city, state, resume_data")
       .not("resume_data", "is", null)
       .limit(input.limit);
 

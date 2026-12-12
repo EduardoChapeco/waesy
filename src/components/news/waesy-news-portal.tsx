@@ -26,13 +26,17 @@ import {
   Send,
   Share2,
   ShieldCheck,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
 import type { NewsArticleDTO, SponsorDTO } from "@/services/news.functions";
 import type { BannerDTO } from "@/services/banner.functions";
-import { listArticleComments, submitArticleComment } from "@/services/news.functions";
+import { isUuid } from "@/lib/utils";
+import {
+  listArticleComments,
+  submitArticleComment,
+  submitCommunityNewsTip,
+} from "@/services/news.functions";
 import {
   CANONICAL_PROMETHEE_TABS,
   normalizePrometheeArticle,
@@ -54,6 +58,11 @@ export interface WaesyNewsPortalProps {
   initialBanners?: BannerDTO[];
   initialActiveCity?: string;
   initialLoadError?: string;
+  storeId?: string;
+  brandTitle?: string;
+  brandLogoUrl?: string | null;
+  embeddedInBrandedApp?: boolean;
+  onOpenMagazineTab?: () => void;
 }
 
 
@@ -70,6 +79,7 @@ export function WaesyNewsPortal({
   initialBanners = [],
   initialActiveCity = "",
   initialLoadError,
+  storeId,
 }: WaesyNewsPortalProps) {
   const [selectedCity, setSelectedCity] = useState<string>(
     initialActiveCity && initialActiveCity !== "all" && initialActiveCity !== "Global"
@@ -134,10 +144,7 @@ export function WaesyNewsPortal({
   // Carrega comentários reais quando abre reportagem
   useEffect(() => {
     if (!activeArticle?.id) return;
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      activeArticle.id,
-    );
-    if (!isUuid) {
+    if (!isUuid(activeArticle.id)) {
       setComments([]);
       return;
     }
@@ -294,6 +301,17 @@ export function WaesyNewsPortal({
       coverImageUrl: null,
     };
     setCitizenArticles((prev) => [created, ...prev]);
+    const targetStoreId = storeId || initialArticles[0]?.store_id;
+    if (targetStoreId && isUuid(targetStoreId)) {
+      submitCommunityNewsTip({
+        data: {
+          storeId: targetStoreId,
+          tipText: `${citTitle.trim()}\n\n${text}`,
+          authorName: citAuthor.trim() || "Morador da Região",
+          contactInfo: citCity || undefined,
+        },
+      }).catch(() => {});
+    }
     setCitTitle("");
     setCitBody("");
     setIsCitizenOpen(false);
@@ -315,10 +333,7 @@ export function WaesyNewsPortal({
     ]);
     setCommentText("");
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      activeArticle.id,
-    );
-    if (isUuid) {
+    if (isUuid(activeArticle.id)) {
       try {
         await submitArticleComment({
           data: { articleId: activeArticle.id, contentText: clean },
@@ -367,7 +382,7 @@ export function WaesyNewsPortal({
   return (
     <div className="light h-dvh w-full overflow-y-auto overflow-x-hidden bg-background text-foreground selection:bg-foreground selection:text-background">
       {/* ── 1. HEADER EDITORIAL MINIMALISTA (Ícones 44px no Mobile sem comprimir a marca) ── */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border bg-background">
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-2">
           <button
             type="button"
@@ -572,7 +587,7 @@ export function WaesyNewsPortal({
             {showReaderSummary && (
               <div className="rounded-3xl border border-border bg-muted/30 p-5 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-foreground">
-                  <Sparkles className="size-4" />
+                  <Layers className="size-4" />
                   <span>Síntese Editorial</span>
                 </div>
                 <ul className="space-y-2">
@@ -674,7 +689,7 @@ export function WaesyNewsPortal({
 
           {/* Barra Inferior Flutuante Discreta (z-30 < z-50 de Modais) */}
           <div className="fixed bottom-4 inset-x-0 z-30 flex justify-center px-4 pointer-events-none">
-            <div className="pointer-events-auto rounded-full border border-border bg-background/95 backdrop-blur-md px-3 py-1 flex items-center gap-2">
+            <div className="pointer-events-auto rounded-full border border-border bg-card px-3 py-1 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() =>
@@ -707,7 +722,7 @@ export function WaesyNewsPortal({
                     : "text-foreground hover:bg-muted"
                 }`}
               >
-                <Sparkles className="size-4" />
+                <Layers className="size-4" />
                 <span>Síntese</span>
               </button>
             </div>
@@ -1366,7 +1381,7 @@ export function WaesyNewsPortal({
           role="dialog"
           aria-modal="true"
           aria-label="Enviar Pauta"
-          className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs flex items-stretch sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-overlay flex items-stretch sm:items-center justify-center p-0 sm:p-4"
         >
           <div className="w-full h-dvh sm:h-auto sm:max-h-dvh sm:max-w-lg bg-background text-foreground sm:rounded-3xl border-0 sm:border sm:border-border flex flex-col overflow-hidden safe-top safe-bottom">
             <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border shrink-0">

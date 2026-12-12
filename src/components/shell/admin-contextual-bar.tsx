@@ -1,13 +1,19 @@
 import React from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Shield, Sparkles, Loader2, X } from "lucide-react";
+import { Shield, Layers, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { openOrCreatePageExperienceDocument } from "@/services/surface-cms.functions";
+import { resolveUnifiedNicheId, UNIFIED_NICHE_SPECS } from "@/lib/niches/niche-ssot";
 import { toast } from "sonner";
 
 interface AdminContextualBarProps {
   userRole?: string | null;
 }
+
+const ssotLabel = (raw: string, fallback: string) => {
+  const id = resolveUnifiedNicheId(raw);
+  return UNIFIED_NICHE_SPECS[id]?.label || fallback;
+};
 
 const ROUTE_NICHE_MAP: Record<string, { id: string; label: string }> = {
   "/": { id: "home", label: "Início (Home)" },
@@ -15,27 +21,27 @@ const ROUTE_NICHE_MAP: Record<string, { id: string; label: string }> = {
   "/noor": { id: "chat_noor", label: "Chat Noor" },
   "/chat": { id: "chat_noor", label: "Chat e Mensagens" },
   "/comunidades": { id: "comunidades", label: "Comunidades" },
-  "/mercado": { id: "mercado", label: "Supermercado e Feira" },
-  "/gastronomia": { id: "gastronomia", label: "Gastronomia e Delivery" },
-  "/farmacia": { id: "farmacia", label: "Farmácia e Saúde" },
+  "/mercado": { id: "mercado", label: ssotLabel("mercado", "Supermercado e Feira") },
+  "/gastronomia": { id: "gastronomia", label: ssotLabel("gastronomia", "Gastronomia e Delivery") },
+  "/farmacia": { id: "farmacia", label: ssotLabel("farmacia", "Farmácia e Saúde") },
   "/bebidas": { id: "bebidas", label: "Bebidas e Adega" },
   "/acougue": { id: "acougue", label: "Açougue e Carnes" },
-  "/moda": { id: "moda", label: "Moda e Vestuário" },
+  "/moda": { id: "moda", label: ssotLabel("moda", "Moda e Vestuário") },
   "/eletronicos": { id: "eletronicos", label: "Eletrônicos e Tech" },
-  "/pet": { id: "pet", label: "Pet Shop" },
-  "/servicos": { id: "servicos", label: "Serviços e Profissionais" },
-  "/imoveis": { id: "imoveis", label: "Imóveis e Locação" },
+  "/pet": { id: "pet", label: ssotLabel("pet", "Pet Shop") },
+  "/servicos": { id: "servicos", label: ssotLabel("servicos", "Serviços e Profissionais") },
+  "/imoveis": { id: "imoveis", label: ssotLabel("imoveis", "Imóveis e Locação") },
   "/construcao": { id: "construcao", label: "Construção e Reforma" },
   "/casa": { id: "casa", label: "Casa e Decoração" },
-  "/beleza": { id: "beleza", label: "Beleza e Estética" },
+  "/beleza": { id: "beleza", label: ssotLabel("beleza", "Beleza e Estética") },
   "/limpeza": { id: "limpeza", label: "Limpeza e Utilidades" },
   "/livros": { id: "livros", label: "Livros e Papelaria" },
   "/feed": { id: "feed", label: "Feed Social" },
   "/noticias": { id: "noticias", label: "Notícias" },
-  "/eventos": { id: "eventos", label: "Eventos" },
+  "/eventos": { id: "eventos", label: ssotLabel("eventos", "Eventos") },
   "/agenda": { id: "agenda", label: "Agenda" },
   "/afiliados": { id: "afiliados", label: "Afiliados" },
-  "/turismo": { id: "turismo", label: "Turismo e Hospedagem" },
+  "/turismo": { id: "turismo", label: ssotLabel("turismo", "Turismo e Hospedagem") },
   "/empregos": { id: "empregos", label: "Empregos" },
   "/classificados": { id: "classificados", label: "Classificados" },
   "/diretorio": { id: "diretorio", label: "Places" },
@@ -88,7 +94,7 @@ export function AdminContextualBar({ userRole }: AdminContextualBarProps) {
         type="button"
         onClick={() => setIsMinimized(false)}
         aria-label="Expandir Barra de Governança"
-        className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-30 size-11 min-h-11 min-w-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center border border-border/40 hover:scale-105 transition-transform duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-30 size-11 min-h-11 min-w-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center border border-border hover:scale-105 transition-transform duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title="Admin Master"
       >
         <Shield className="size-4" />
@@ -99,7 +105,7 @@ export function AdminContextualBar({ userRole }: AdminContextualBarProps) {
   return (
     <aside
       aria-label="Barra de Governança Contextual Master"
-      className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-30 max-w-md w-auto bg-card/95 backdrop-blur-2xl border border-border/60 rounded-xl p-2 px-3 flex items-center justify-between gap-3 text-xs animate-in slide-in-from-bottom-3 duration-300"
+      className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-30 max-w-md w-auto bg-card border border-border rounded-xl p-2 px-3 flex items-center justify-between gap-3 text-xs animate-in slide-in-from-bottom-3 duration-300"
     >
       <div className="flex items-center gap-2">
         <div className="size-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-2xs">
@@ -126,7 +132,7 @@ export function AdminContextualBar({ userRole }: AdminContextualBarProps) {
           {openingOmni ? (
             <Loader2 className="size-3.5 animate-spin motion-reduce:transition-none" />
           ) : (
-            <Sparkles className="size-3.5" />
+            <Layers className="size-3.5" />
           )}
           <span>Editar no OmniBuilder</span>
         </Button>

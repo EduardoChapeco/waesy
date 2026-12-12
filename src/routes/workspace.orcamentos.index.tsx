@@ -2,7 +2,6 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { FileText, Plus, ChevronRight, Clock, CheckCircle2, XCircle, Send, AlertTriangle, Loader2, Kanban, List, ArrowRight, TrendingUp, DollarSign, Receipt } from "lucide-react";
-import { CommercialBudgetPadSheet } from "@/components/documents/CommercialBudgetPadSheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -14,6 +13,12 @@ import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+import {
+  KanbanStageNavigatorBar,
+  KanbanEdgeScrollControls,
+  useKanbanHorizontalScroll,
+} from "@/components/workspace/kanban/kanban-stage-navigator";
+import { getKanbanColumnDotClass } from "@/lib/niches/kanban-niche-taxonomy";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { getStoreSettings } from "@/services/store.functions";
 
@@ -65,10 +70,11 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const KANBAN_COLUMNS = [
-  { id: "draft", title: "Rascunhos e Leads", statuses: ["draft"] },
-  { id: "sent", title: "Enviados", statuses: ["sent"] },
-  { id: "negotiating", title: "Em Negociação", statuses: ["negotiating"] },
-  { id: "won", title: "Ganhos / Fechados", statuses: ["approved", "converted"] },
+  { id: "draft", title: "Rascunhos e Leads", statuses: ["draft"], color: "bg-blue-500" },
+  { id: "sent", title: "Enviados", statuses: ["sent"], color: "bg-indigo-500" },
+  { id: "negotiating", title: "Em Negociação", statuses: ["negotiating"], color: "bg-warning" },
+  { id: "won", title: "Ganhos / Fechados", statuses: ["approved", "converted"], color: "bg-emerald-500" },
+  { id: "rejected", title: "Recusados / Expirados", statuses: ["rejected", "expired"], color: "bg-rose-500" },
 ];
 
 function QuotesListPage() {
@@ -79,8 +85,9 @@ function QuotesListPage() {
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState("");
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
-  const [isBudgetPadOpen, setIsBudgetPadOpen] = useState(false);
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
+  const [draggingQuoteId, setDraggingQuoteId] = useState<string | null>(null);
+  const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
 
   const [stages, setStages] = useState<any[]>(() => {
     if (kanbanStages && kanbanStages.length > 0) {
@@ -88,17 +95,36 @@ function QuotesListPage() {
         id: s.stage_key,
         title: s.title,
         color: s.color || "var(--primary)",
-        statuses: s.stage_key === "draft" ? ["draft"] : s.stage_key === "sent" ? ["sent"] : s.stage_key === "negotiating" ? ["negotiating"] : s.stage_key === "approved" || s.stage_key === "won" ? ["approved", "converted"] : [s.stage_key],
+        statuses:
+          s.stage_key === "draft"
+            ? ["draft"]
+            : s.stage_key === "sent"
+              ? ["sent"]
+              : s.stage_key === "negotiating"
+                ? ["negotiating"]
+                : s.stage_key === "approved" || s.stage_key === "won"
+                  ? ["approved", "converted"]
+                  : s.stage_key === "rejected" || s.stage_key === "lost" || s.stage_key === "expired"
+                    ? ["rejected", "expired"]
+                    : [s.stage_key],
         is_visible: s.is_visible !== false,
         sla_minutes: s.sla_minutes,
       }));
     }
-    return KANBAN_COLUMNS.map((c) => ({ ...c, is_visible: true, color: "var(--primary)" }));
+    return KANBAN_COLUMNS.map((c) => ({ ...c, is_visible: true }));
   });
 
   const visibleStages = useMemo(() => {
     return stages.filter((s: any) => s.is_visible !== false);
   }, [stages]);
+
+  const {
+    scrollContainerRef,
+    canScrollLeft,
+    canScrollRight,
+    scrollByStep,
+    scrollToColumn,
+  } = useKanbanHorizontalScroll(visibleStages.length);
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({
@@ -146,9 +172,17 @@ function QuotesListPage() {
   );
 
   return (
-    <div className="flex flex-col gap-4 flex-1 min-h-screen">
+    <div
+      className={cn(
+        "flex flex-col gap-4 flex-1 min-h-0",
+        viewMode === "kanban" && !isLoading && !isError && quotes.length > 0
+          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+          : "pb-20 sm:pb-8",
+      )}
+    >
       {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
       <WorkspaceCanonicalToolbar
+        className="shrink-0"
         tabs={[
           { id: "kanban", label: "Kanban", icon: Kanban, count: quotes.length },
           { id: "list", label: "Lista", icon: List, count: quotes.length },
@@ -175,12 +209,15 @@ function QuotesListPage() {
           },
         ]}
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={totalVolumeCents > 0 ? formatMoney(totalVolumeCents) : undefined}
         onColumnsClick={viewMode === "kanban" && storeId ? () => setIsCustomizerOpen(true) : undefined}
         secondaryAction={{
-          label: "Bloco de Orçamento",
+          label: "Studio Comercial",
           icon: Receipt,
-          onClick: () => setIsBudgetPadOpen(true),
+          onClick: () =>
+            router.navigate({
+              to: "/workspace/orcamentos/novo",
+              search: { mode: "commercial" },
+            }),
         }}
         primaryAction={{
           label: "Novo Orçamento",
@@ -214,7 +251,7 @@ function QuotesListPage() {
               Crie propostas e orçamentos para enviar a clientes e negociar pedidos.
             </p>
           </div>
-          <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold h-9 min-h-11 sm:min-h-0">
+          <Button asChild size="sm" variant="outline" className="rounded-lg border-border/70 text-xs font-medium h-11 min-h-11 sm:h-9 sm:min-h-9 px-3">
             <Link to="/workspace/orcamentos/novo">
               <Plus className="size-3.5 mr-1" />
               Criar Primeiro Orçamento
@@ -232,40 +269,117 @@ function QuotesListPage() {
       )}
 
       {!isLoading && !isError && quotes.length > 0 && viewMode === "kanban" && (
-        <div className="flex gap-4 items-stretch pb-2 overflow-x-auto scroll-area-carousel no-scrollbar flex-1 min-h-128 select-none">
-          {visibleStages.map((col: any) => {
-            const colQuotes = quotes.filter((q: QuoteSummaryDTO) => col.statuses.includes(q.status));
-            const colTotalCents = colQuotes.reduce((acc: number, q: QuoteSummaryDTO) => acc + q.total_cents, 0);
+        <div className="flex flex-col gap-3 flex-1 min-h-0 sm:overflow-hidden">
+          <KanbanStageNavigatorBar
+            className="shrink-0"
+            stages={visibleStages.map((col: any, idx: number) => {
+              const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
+              const count = quotes.filter((q: QuoteSummaryDTO) =>
+                col.statuses.includes(q.status) || (idx === 0 && !allVisibleStatuses.has(q.status)),
+              ).length;
+              return {
+                id: col.id,
+                label: col.title,
+                count,
+                color: getKanbanColumnDotClass(col.color),
+              };
+            })}
+            onSelectStage={(stageId) => scrollToColumn(stageId)}
+            canScrollLeft={canScrollLeft}
+            canScrollRight={canScrollRight}
+            onScrollLeft={() => scrollByStep("left")}
+            onScrollRight={() => scrollByStep("right")}
+          />
+          <div className="relative flex-1 min-h-0 flex w-full">
+            <KanbanEdgeScrollControls
+              canScrollLeft={canScrollLeft}
+              canScrollRight={canScrollRight}
+              onScrollLeft={() => scrollByStep("left")}
+              onScrollRight={() => scrollByStep("right")}
+            />
+            <div
+              ref={scrollContainerRef}
+              className="flex gap-4 items-stretch pb-2 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban scroll-smooth flex-1 min-h-0 select-none waesy-kanban-strip"
+            >
+            {visibleStages.map((col: any, colIdx: number) => {
+              const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
+              const colQuotes = quotes.filter(
+                (q: QuoteSummaryDTO) =>
+                  col.statuses.includes(q.status) || (colIdx === 0 && !allVisibleStatuses.has(q.status)),
+              );
+              const colTotalCents = colQuotes.reduce((acc: number, q: QuoteSummaryDTO) => acc + q.total_cents, 0);
+              const isDragOver = dragOverColumnId === col.id;
 
-            return (
-              <div
-                key={col.id}
-                className="bg-muted/50 dark:bg-muted/30 rounded-2xl p-3 flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-144 h-full overflow-hidden"
+              return (
+                <div
+                  key={col.id}
+                  data-kanban-col={col.id}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverColumnId !== col.id) setDragOverColumnId(col.id);
+                }}
+                onDragLeave={(e) => {
+                  if (dragOverColumnId === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setDragOverColumnId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOverColumnId(null);
+                  const droppedId = e.dataTransfer.getData("text/plain") || draggingQuoteId;
+                  setDraggingQuoteId(null);
+                  if (!droppedId) return;
+                  const targetQuote = quotes.find((q: QuoteSummaryDTO) => q.id === droppedId);
+                  if (!targetQuote || col.statuses.includes(targetQuote.status)) return;
+                  if (col.id === "sent" || col.id === "negotiating" || col.id === "rejected") {
+                    updateStatusMutation.mutate({ quote_id: droppedId, status: col.id });
+                  } else {
+                    toast.info("Aprovação ou reabertura é realizada nos detalhes do orçamento.");
+                  }
+                }}
+                className={cn(
+                  "border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-96 sm:min-h-0 sm:h-full overflow-hidden transition-colors motion-reduce:transition-none",
+                  isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
+                )}
               >
                 {/* Header da Coluna */}
-                <div className="flex items-center justify-between px-1 pb-3 shrink-0">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-foreground">{col.title}</span>
-                    <Badge variant="secondary" className="text-xs font-mono px-2 py-0 h-5 bg-card">
+                    <span className="text-xs font-semibold text-foreground">{col.title}</span>
+                    <Badge variant="secondary" className="text-2xs font-mono px-2 py-0 h-5 rounded-md border border-border/50 bg-background/80 text-muted-foreground tabular-nums">
                       {colQuotes.length}
                     </Badge>
                   </div>
-                  <span className="text-xs font-mono font-bold text-muted-foreground">
+                  <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
                     {formatMoney(colTotalCents)}
                   </span>
                 </div>
 
                 {/* Cards com scroll interno */}
-                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-3 pt-1">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
                   {colQuotes.length === 0 ? (
-                    <div className="h-28 flex items-center justify-center text-xs text-muted-foreground bg-card rounded-xl">
-                      Nenhum orçamento
+                    <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                      Sem orçamentos
                     </div>
                   ) : (
                     colQuotes.map((q: QuoteSummaryDTO) => (
                       <div
                         key={q.id}
-                        className="bg-card rounded-2xl p-4 space-y-2 transition-colors group"
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("text/plain", q.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          setDraggingQuoteId(q.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingQuoteId(null);
+                          setDragOverColumnId(null);
+                        }}
+                        className={cn(
+                          "bg-card rounded-2xl p-4 space-y-2 transition-colors group cursor-grab active:cursor-grabbing overflow-hidden min-w-0",
+                          draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40"
+                        )}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <Link
@@ -283,7 +397,7 @@ function QuotesListPage() {
                         </p>
 
                         <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
-                          <span className="font-bold text-foreground font-mono">
+                          <span className="font-bold text-foreground font-mono tabular-nums">
                             {formatMoney(q.total_cents)}
                           </span>
                           <span className="text-muted-foreground text-xs">
@@ -295,26 +409,26 @@ function QuotesListPage() {
                         <div className="flex items-center justify-end gap-2 pt-1">
                           {q.status === "draft" && (
                             <Button
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               disabled={updateStatusMutation.isPending}
                               onClick={() => updateStatusMutation.mutate({ quote_id: q.id, status: "sent" })}
-                              className="h-6 px-2 text-xs font-bold rounded-lg gap-1 text-primary hover:text-primary hover:bg-primary/10 min-h-11 sm:min-h-0"
+                              className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-medium rounded-lg border-primary/30 gap-1 text-primary hover:text-primary hover:bg-primary/10"
                             >
                               <span>Enviar</span>
-                              <ArrowRight className="size-2.5" />
+                              <ArrowRight className="size-3" />
                             </Button>
                           )}
                           {q.status === "sent" && (
                             <Button
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               disabled={updateStatusMutation.isPending}
                               onClick={() => updateStatusMutation.mutate({ quote_id: q.id, status: "negotiating" })}
-                              className="h-6 px-2 text-xs font-bold rounded-lg gap-1 text-warning-strong hover:text-warning-strong hover:bg-warning/10 min-h-11 sm:min-h-0"
+                              className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-medium rounded-lg border-warning/30 gap-1 text-warning-strong hover:text-warning-strong hover:bg-warning/10"
                             >
                               <span>Negociar</span>
-                              <ArrowRight className="size-2.5" />
+                              <ArrowRight className="size-3" />
                             </Button>
                           )}
                         </div>
@@ -325,13 +439,10 @@ function QuotesListPage() {
               </div>
             );
           })}
+            </div>
+          </div>
         </div>
       )}
-
-      <CommercialBudgetPadSheet
-        open={isBudgetPadOpen}
-        onOpenChange={setIsBudgetPadOpen}
-      />
 
       {/* ── 3. Painel de Métricas / Dashboard Sob Demanda ── */}
       {storeId && (

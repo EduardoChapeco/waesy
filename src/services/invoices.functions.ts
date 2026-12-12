@@ -53,14 +53,15 @@ export const getStoreInvoicesList = createServerFn({ method: "GET" }).handler(
 
     return (data || []).map((inv: any) => {
       const isPaid = inv.status === "paid";
+      const isCancelled = inv.status === "cancelled" || inv.status === "canceled";
       const dueDate = inv.due_date ? new Date(inv.due_date) : null;
       let daysOverdue = 0;
       let fineCents = 0;
       let interestCents = 0;
-      let totalPayableCents = inv.amount_cents || 0;
+      let totalPayableCents = isCancelled ? 0 : inv.amount_cents || 0;
       let isOverdue = false;
 
-      if (!isPaid && dueDate && now.getTime() > dueDate.getTime()) {
+      if (!isPaid && !isCancelled && dueDate && now.getTime() > dueDate.getTime()) {
         const diffMs = now.getTime() - dueDate.getTime();
         daysOverdue = Math.max(1, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
         isOverdue = true;
@@ -115,7 +116,7 @@ export const submitStoreInvoicePaymentProof = createServerFn({ method: "POST" })
     // Validação de autoridade: A fatura pertence de fato a esta loja?
     const { data: invoice, error: fetchErr } = await db
       .from("platform_invoices")
-      .select("id, status, store_id")
+      .select("id, status, store_id, notes")
       .eq("id", data.invoiceId)
       .eq("store_id", storeId)
       .single();
@@ -129,9 +130,10 @@ export const submitStoreInvoicePaymentProof = createServerFn({ method: "POST" })
     }
 
     const now = new Date().toISOString();
-    const updatedNotes = data.notes
+    const proofNote = data.notes
       ? `[${now.slice(0, 10)}] ${data.notes}`
       : `Comprovante bancário anexado em ${now.slice(0, 16)}`;
+    const updatedNotes = [invoice.notes, proofNote].filter(Boolean).join(" | ");
 
     const { error: updateErr } = await db
       .from("platform_invoices")
@@ -199,5 +201,143 @@ export const getStoreInvoicePixDetails = createServerFn({ method: "GET" })
       beneficiaryName,
       // O payload copia-e-cola só é exibido quando gerado por um provedor Pix real.
       pixCopyPaste: null,
+    };
+  });
+
+/**
+ * 4. Iniciar pagamento self-service de fatura da loja (Pix / Cartão / Boleto via Gateway com fallback Pix Plataforma)
+ */
+export const initiateStoreInvoicePayment = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      invoiceId: z.string().uuid(),
+      method: z.enum(["pix", "credit_card", "boleto"]).default("pix"),
+      cardToken: z.string().optional().nullable(),
+      installments: z.number().int().min(1).max(12).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin"]);
+    const storeId = identity.store_id;
+    const db = getServerClient();
+
+    const [{ data: inv, error: invErr }, { data: store }] = await Promise.all([
+      db
+        .from("platform_invoices")
+        .select("id, store_id, description, amount_cents, status, due_date, notes")
+        .eq("id", data.invoiceId)
+        .eq("store_id", storeId)
+        .single(),
+      db
+        .from("stores")
+        .select("id, name, email, cnpj")
+        .eq("id", storeId)
+        .single(),
+    ]);
+
+    if (invErr || !inv) {
+      throw new Error("Fatura não encontrada para esta loja.");
+    }
+    if (inv.status === "paid") {
+      return {
+        invoiceId: inv.id,
+        status: "paid" as const,
+        amountCents: inv.amount_cents,
+        pixQrCodeBase64: null,
+        pixCopyPaste: null,
+        pixKey: null,
+        beneficiaryName: null,
+        gatewayMessage: "Esta fatura já está quitada.",
+      };
+    }
+
+    const payerEmail = (store?.email || identity.email || "").trim();
+    const payerName = (store?.name || "Empresa Waesy").trim();
+
+    if (payerEmail && inv.amount_cents > 0) {
+      try {
+        const { createGatewayPayment } = await import("./payment-gateway.server");
+        const gw = await createGatewayPayment({
+          orderId: inv.id,
+          amountCents: inv.amount_cents,
+          method: data.method,
+          idempotencyKey: `store_invoice_${inv.id}_${data.method}_${new Date().toISOString().slice(0, 10)}`,
+          payer: {
+            name: payerName,
+            email: payerEmail,
+            cpf: store?.cnpj || undefined,
+          },
+          cardToken: data.cardToken || undefined,
+          installments: data.installments,
+          context: "invoice",
+        });
+
+        if (gw.status === "paid") {
+          await db
+            .from("platform_invoices")
+            .update({
+              status: "paid",
+              paid_at: new Date().toISOString(),
+              notes: inv.notes
+                ? `${inv.notes} | Pago via ${gw.provider} (${gw.providerRef})`
+                : `Pago via ${gw.provider} (${gw.providerRef})`,
+            })
+            .eq("id", inv.id);
+
+          const { activateStorePlanFromInvoice } = await import("./plan-activation.server");
+          await activateStorePlanFromInvoice(db, {
+            invoiceId: inv.id,
+            storeId,
+            notes: inv.notes,
+            actorId: identity.id,
+            actorRole: "merchant",
+          });
+        }
+
+        return {
+          invoiceId: inv.id,
+          status: gw.status,
+          amountCents: inv.amount_cents,
+          pixQrCodeBase64: gw.pix?.qrCodeBase64 || null,
+          pixCopyPaste: gw.pix?.qrCode || null,
+          pixKey: process.env.PLATFORM_PIX_KEY?.trim() || null,
+          beneficiaryName: process.env.PLATFORM_PIX_BENEFICIARY_NAME?.trim() || null,
+          gatewayMessage:
+            gw.status === "paid"
+              ? "Pagamento aprovado! Seu plano e módulos foram ativados."
+              : "Cobrança gerada. Assim que o pagamento for confirmado, seu plano será ativado automaticamente.",
+        };
+      } catch (gwErr: any) {
+        const pixKey = process.env.PLATFORM_PIX_KEY?.trim() || null;
+        const beneficiaryName = process.env.PLATFORM_PIX_BENEFICIARY_NAME?.trim() || null;
+        return {
+          invoiceId: inv.id,
+          status: "pending" as const,
+          amountCents: inv.amount_cents,
+          pixQrCodeBase64: null,
+          pixCopyPaste: null,
+          pixKey,
+          beneficiaryName,
+          gatewayMessage: pixKey
+            ? "Use a chave Pix oficial da plataforma abaixo e anexe o comprovante na Central de Faturas."
+            : gwErr?.message || "Anexe o comprovante de pagamento na Central de Faturas para liberação.",
+        };
+      }
+    }
+
+    const pixKey = process.env.PLATFORM_PIX_KEY?.trim() || null;
+    const beneficiaryName = process.env.PLATFORM_PIX_BENEFICIARY_NAME?.trim() || null;
+    return {
+      invoiceId: inv.id,
+      status: "pending" as const,
+      amountCents: inv.amount_cents,
+      pixQrCodeBase64: null,
+      pixCopyPaste: null,
+      pixKey,
+      beneficiaryName,
+      gatewayMessage: pixKey
+        ? "Use a chave Pix oficial da plataforma abaixo e anexe o comprovante na Central de Faturas."
+        : "Conclua o pagamento e anexe o comprovante na Central de Faturas.",
     };
   });

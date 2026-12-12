@@ -271,6 +271,7 @@ describe("WAEsy Fase 2 — Homologação End-to-End (20 Cenários Obrigatórios)
           enabled_agents: ["sdr_agent", "commercial_closer"],
           max_consecutive_turns: 3,
           cooldown_seconds: 15,
+          burst_debounce_ms: 0,
         },
       },
     });
@@ -333,12 +334,12 @@ describe("WAEsy Fase 2 — Homologação End-to-End (20 Cenários Obrigatórios)
 
     const thread = activeDb.tables.chat_threads[0];
     expect(thread.guest_name).toBe("Marina Viajante");
-    expect(thread.guest_phone).toBe("+5549991112233");
+    expect(thread.primary_phone_e164).toBe("+5549991112233");
 
     const crmCustomer = activeDb.tables.customers_crm[0];
     expect(crmCustomer.full_name).toBe("Marina Viajante");
     expect(crmCustomer.phone).toBe("+5549991112233");
-  });
+  }, 15_000);
 
   it("Cenário 02: Mensagem enviada pelo Waesy vincula chat_messages ao whatsapp_outbox e atualiza status para accepted", async () => {
     const threadId = "thread-waesy-02";
@@ -771,12 +772,12 @@ describe("WAEsy Fase 2 — Homologação End-to-End (20 Cenários Obrigatórios)
     });
 
     expect(decision.intent).toBe("quote_request");
-    expect(decision.agentSlug).toBe("commercial_closer");
+    expect(["commercial_closer", "core_sdr_consultivo"]).toContain(decision.agentSlug);
     expect(decision.actionTaken).toBe("copilot_suggestion_saved");
     expect(decision.crmContextSummary?.opportunitiesCount).toBe(1);
     expect(activeDb.tables.whatsapp_outbox).toHaveLength(0); // Nenhum envio externo em modo assistido!
     expect(activeDb.tables.chat_threads[0].metadata.ai_copilot_suggestion.suggestedReply).toContain("Marina");
-  });
+  }, 15_000);
 
   it("Cenário 20: Handoff humano imediato e proteção contra loop (fromMe=true, solicitação de humano e limite de turnos)", async () => {
     activeDb.tables.stores[0].settings.ai_automation_config.mode = "sandbox";

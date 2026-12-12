@@ -1,0 +1,19 @@
+# 13 — Architectural Decisions, Ambiguities & Blockers (W00)
+
+## 1. Confirmed Blockers (`BLOCKED`)
+
+| Blocker ID | Affected Area | Root Cause | Mitigation & What User Action Resolves It |
+| :--- | :--- | :--- | :--- |
+| `BLK-001` | Ephemeral From-Zero DB & Multi-Role Live SQL Tests (`SET ROLE anon/authenticated`) | Local Windows workstation lacks `docker`, `psql`, and local Supabase PostgreSQL container runtime (`npx supabase` installed v3.5.0 without Docker). | Audit SQL migrations statically + query live `PRIMARY` catalog read-only; queue additive SQL hardening migrations locally; grant Docker or staging Supabase sandbox to run live `SET ROLE` SQL tests. |
+| `BLK-002` | Cloudflare Pages Remote Git Build Log (`0da6c65b` Failure on PR #54) | Wrangler local OAuth token returned `ok: false` when querying CF deployment `/history/logs` API (`insufficient scope` or expired token). | Inspect `wrangler.toml` / Cloudflare Git build settings locally (`W12`); user can share CF Dashboard Git build log or set valid `CLOUDFLARE_API_TOKEN` with `Pages:Read` for remote CI diagnosis. |
+| `BLK-003` | Live Third-Party Webhooks & Sandboxes (Evolution/WaSender, Pagar.me, Meta Ads, InfoTravel live API) | Production credentials/secrets must not trigger live messages, charges, or provider state mutations (`Section 02`). | Validate full server contracts, fail-closed signature validation, idempotency keys, and error branches with deterministic unit/contract tests. |
+| `BLK-004` | Production SQL Migrations & Production Deployment | `Section 02` strictly forbids pushing migrations or deploying changes directly to production without explicit owner authorization. | Prepare and validate all code edits, unit tests, local builds, and additive `.sql` migration drafts in workspace; present exact rollout checklist in `16_FINAL_AUDIT_REPORT.md` for user approval. |
+
+## 2. Decisions Requiring Product Owner Input (`REQUIRES_DECISION`)
+
+| Decision ID | Question / Trade-off | Impacted Files / Tables | Recommended Option |
+| :--- | :--- | :--- | :--- |
+| `DEC-Q01` | **Storage SVG Policy (`home-categories`, `store-assets`):** Should SVG uploads be completely removed (`allows_svg=false`) or retained ONLY behind an authenticated SVG sanitizer proxy? | `storage.buckets` (`home-categories`, `store-assets`) | Disable raw public SVG (`allows_svg=false`) in `store-assets` immediately (tenant upload = XSS risk); keep icons in `home-categories` PNG/WebP/Lucide or Admin-only sanitized inline SVG. |
+| `DEC-Q02` | **Public Inquiry/Lead Direct Table Inserts:** Should `travel_quotes`, `directory_inquiries`, `job_applications`, `reputation_complaints`, `store_reputation_claims`, and `moderation_reports` revoke `{public}` direct PostgREST `INSERT` in favor of BFF Server Functions (`service_role` + Zod + rate limit)? | `supabase/migrations/*`, storefront forms | Yes — check client `.from().insert()` callers first (`W01`), migrate any remaining browser direct inserts to BFF, then lock table `INSERT` via SQL migration. |
+| `DEC-Q03` | **Dual Ad-Engine Coexistence (`SpecializedClassifiedEditor` 7.6k LOC vs `src/components/ad-engine/*` dormant):** Keep `ad-engine` protected until dedicated cutover wave or begin incremental wiring? | `_store.conta.classificados.novo.tsx`, `src/components/ad-engine/*`, `src/components/classifieds/creator/` | Protect `ad-engine` (`DO NOT DELETE`), verify any tax/installment capabilities missing in active editor (`REG-29`), defer multi-file cutover to avoid breaking live classifieds without explicit UX cutover approval. |
+| `DEC-Q04` | **Parallel Root Directories (`auditoria/`, `ia/`, `melhoria/`, `reparo/`, `app/`, `prisma/`):** Archive cleanly under `docs/archive/` or keep untouched at root? | Repo root folders (78 files total) | Verify zero runtime imports (`W12`) and recommend cleanup list to owner before deleting historical artifacts. |

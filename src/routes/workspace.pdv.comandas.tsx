@@ -4,11 +4,12 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, Receipt, Check, CreditCard, Banknote, QrCode, Printer, Download, UtensilsCrossed, Clock, Plus, ShoppingBag, AlertTriangle, Users, LayoutGrid, ListFilter, ExternalLink, Columns, UserPlus, Search, Calendar, CalendarDays } from "lucide-react";
 import { getSalonTablesOverview, closePdvComanda, openTableComanda, requestTableBill } from "@/services/order.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listCustomers } from "@/services/crm.functions";
 import { getStoreFloorPlan, listStoreReservations, createStoreReservation, updateReservationStatus } from "@/services/reservations.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { QuickWaiterOrderModal } from "@/components/pos/quick-waiter-order-modal";
+import { RestaurantTablesManagerSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
 import { FloorPlanEditorSheet } from "@/components/reservations/floor-plan-editor-sheet";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
@@ -21,15 +22,17 @@ import { Label } from "@/components/ui/label";
 import { useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { FiscalActionCluster } from "@/components/workspace/FiscalActionCluster";
-import TableReservationsPage from "@/routes/workspace.reservas";
+import TableReservationsPage from "@/components/reservations/table-reservations-manager";
 
 export const Route = createFileRoute("/workspace/pdv/comandas")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Comandas | PDV | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
  const [tables, store] = await Promise.all([
  getSalonTablesOverview().catch(() => null),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return { tables: tables || null, store };
  } catch {
@@ -92,7 +95,8 @@ function PdvComandasPage() {
   const { data: reservations = [] } = useQuery({
     queryKey: ["salon-reservations-comandas"],
     queryFn: () => listStoreReservations({ data: { filter: "upcoming" } }),
-    refetchInterval: 15000,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
   });
  const [selectedTable, setSelectedTable] = useState<any | null>(null);
  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
@@ -109,6 +113,7 @@ function PdvComandasPage() {
 
  // State para o Editor de Salão / Planta
  const [floorPlanOpen, setFloorPlanOpen] = useState(false);
+ const [tablesCrudOpen, setTablesCrudOpen] = useState(false);
 
  // State para Modal de Abertura de Mesa com CRM
  const [openTableModalOpen, setOpenTableModalOpen] = useState(false);
@@ -136,7 +141,8 @@ function PdvComandasPage() {
  queryKey: ["salon-tables-overview"],
  queryFn: () => getSalonTablesOverview(),
  initialData,
- refetchInterval: 5000,
+ refetchInterval: 15000,
+ refetchOnWindowFocus: true,
  });
 
  const { tables = [], summary, store_info, activeComandas = [] } = salonData || {};
@@ -289,6 +295,16 @@ function PdvComandasPage() {
  Planta & Mesas
  </Button>
  </div>
+
+ <Button
+ variant="outline"
+ size="sm"
+ className="h-9 gap-2 rounded-lg border-border/80 bg-card hover:bg-muted font-bold text-xs shadow-2xs cursor-pointer min-h-11 sm:min-h-0"
+ onClick={() => setTablesCrudOpen(true)}
+ >
+ <UtensilsCrossed className="size-4 text-primary" />
+ <span className="hidden sm:inline">Gerenciar Mesas</span>
+ </Button>
 
  <Button
  variant="outline"
@@ -1032,7 +1048,7 @@ function PdvComandasPage() {
  {/* Botão Flutuante Mobile: Abrir Comanda Rápida (Thumb Zone) */}
  <div className="md:hidden fixed bottom-6 right-6 z-40">
  <Button
- className="size-14 rounded-full shadow-xs bg-primary text-primary-foreground flex items-center justify-center p-0"
+ className="size-14 min-h-11 min-w-11 rounded-lg shadow-xs bg-primary text-primary-foreground flex items-center justify-center p-0"
  onClick={() => {
  const firstFree = salonData?.tables?.find((t: any) => t.status === "free");
  if (firstFree) {
@@ -1208,6 +1224,11 @@ function PdvComandasPage() {
  </DialogFooter>
  </DialogContent>
  </Dialog>
+ <RestaurantTablesManagerSheet
+ open={tablesCrudOpen}
+ onOpenChange={setTablesCrudOpen}
+ onChanged={() => void refetch()}
+ />
  </div>
  </NicheOperationalGuard>
  );

@@ -317,14 +317,14 @@ function AfiliadosPage() {
       />
 
       {/* ─── Top Bar Desktop Apple HIG (Direta, Comercial e Sem Viés de Perfil) ─── */}
-      <div className="hidden md:block border-b border-border/40 bg-card/70 backdrop-blur-md px-6 py-4 sticky top-0 z-20">
+      <div className="hidden md:block border-b border-border bg-card px-6 py-4 sticky top-0 z-20">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="text-base font-bold tracking-tight text-foreground">
               Central de Afiliados
             </h1>
             {partner && (
-              <Badge variant="outline" className="text-xs font-mono bg-primary/5 text-primary border-primary/20 shrink-0">
+              <Badge variant="outline" className="text-xs font-mono bg-muted text-primary border-border shrink-0">
                 @{referralHandle}
               </Badge>
             )}
@@ -351,10 +351,10 @@ function AfiliadosPage() {
       </div>
 
       {/* Container Principal com Respiro Anti-Claustrofobia */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
+      <div className="max-w-5xl mx-auto px-0 sm:px-6 py-4 sm:py-6">
         {isLoading && !partner ? (
           <div className="max-w-md mx-auto py-20 text-center space-y-4">
-            <div className="size-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto animate-pulse motion-reduce:animate-none">
+            <div className="size-12 rounded-lg bg-muted border border-border text-primary flex items-center justify-center mx-auto animate-pulse motion-reduce:animate-none">
               <Star className="size-6" />
             </div>
             <p className="text-sm font-semibold text-foreground">Carregando central de afiliados...</p>
@@ -365,7 +365,7 @@ function AfiliadosPage() {
             {/* Navegação Horizontal Contínua em Linha Única (B.39) */}
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 sm:space-y-6">
               <TabsList
-                className="h-11 p-1 bg-muted/40 rounded-lg border border-border/40 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar tab-list w-full"
+                className="h-11 p-1 bg-muted rounded-lg border border-border flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar tab-list w-full"
               >
                 <TabsTrigger value="dashboard" className="h-11 min-h-11 px-3 text-xs rounded-lg gap-2 font-medium shrink-0">
                   <TrendingUp className="size-4" />
@@ -396,12 +396,12 @@ function AfiliadosPage() {
               {/* ─── TAB 1: VISÃO GERAL (MÉTRICAS & SEMÂNTICA COMERCIAL DIRETA) ── */}
               <TabsContent value="dashboard" className="space-y-3 sm:space-y-5 mt-0">
                 {/* 4 Cards de Métricas Comerciais */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
                   <div className="p-4 sm:p-4 rounded-lg border border-border/60 bg-card space-y-1">
                     <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                       Cliques no Link
                     </span>
-                    <p className="text-xl sm:text-2xl font-bold text-foreground">
+                    <p className="text-xl sm:text-2xl font-semibold text-foreground">
                       {(partner.total_clicks || 0).toLocaleString("pt-BR")}
                     </p>
                     <span className="text-xs text-muted-foreground">Acessos à sua vitrine</span>
@@ -411,10 +411,10 @@ function AfiliadosPage() {
                     <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                       Vendas Realizadas
                     </span>
-                    <p className="text-xl sm:text-2xl font-bold text-foreground">
+                    <p className="text-xl sm:text-2xl font-semibold text-foreground">
                       {partner.total_orders || 0}
                     </p>
-                    <span className="text-xs text-emerald-600 font-medium">Pedidos convertidos</span>
+                    <span className="text-xs text-success font-medium">Pedidos convertidos</span>
                   </div>
 
                   <div className="p-4 sm:p-4 rounded-lg border border-border/60 bg-card space-y-1">
@@ -590,10 +590,10 @@ function AfiliadosPage() {
               {/* ─── TAB: EXTRATO MÉLIUZ (COMISSÕES RASTREADAS & ESCROW) ──────── */}
               <TabsContent value="ledger" className="space-y-4 sm:space-y-6 mt-0">
                 {/* 4 Cards de Saldos do Escrow Méliuz */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="p-4 rounded-lg bg-card border border-border/60 space-y-1">
                     <span className="text-xs text-muted-foreground block">Em Rastreamento</span>
-                    <p className="text-lg sm:text-xl font-bold text-foreground">
+                    <p className="text-lg sm:text-xl font-semibold text-foreground">
                       {formatMoney(ledgerData?.summary?.pendingTrackingCents || 0)}
                     </p>
                     <span className="text-xs text-muted-foreground block">Aguardando entrega</span>
@@ -601,7 +601,7 @@ function AfiliadosPage() {
 
                   <div className="p-4 rounded-lg bg-card border border-border/60 space-y-1">
                     <span className="text-xs text-muted-foreground block">Em Garantia</span>
-                    <p className="text-lg sm:text-xl font-bold text-foreground">
+                    <p className="text-lg sm:text-xl font-semibold text-foreground">
                       {formatMoney(ledgerData?.summary?.awaitingEscrowCents || 0)}
                     </p>
                     <span className="text-xs text-muted-foreground block">Liberação em 15 dias</span>
@@ -1127,7 +1127,7 @@ function AfiliadosPage() {
                                     Sem imagem
                                   </div>
                                 )}
-                                <Badge className="absolute top-2 right-2 text-xs bg-background/90 text-foreground backdrop-blur-md">
+                                <Badge className="absolute top-2 right-2 text-xs bg-card text-foreground border border-border">
                                   ~{formatMoney(p.estimatedCommissionCents)} comissão
                                 </Badge>
                               </div>
@@ -1238,7 +1238,7 @@ function AfiliadosPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {partnerStores.map((s: any) => {
                     const couponCode = `${referralHandle.toUpperCase().slice(0, 6)}10`;
-                    const storeUrl = `${siteUrl}/c/${s.slug}?ref=${referralHandle}&coupon=${couponCode}`;
+                    const storeUrl = `${siteUrl}/app/${s.slug}?ref=${referralHandle}&coupon=${couponCode}`;
                     const isConnected = connectedStoreIds.includes(s.id);
 
                     return (

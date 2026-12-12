@@ -26,12 +26,12 @@ export const CANONICAL_CVC_MENU_ITEMS: CvcMenuItem[] = [
     label: "Pacotes",
     subtitle: "Roteiros completos",
     iconName: "SuitcaseRolling",
-    badge: "Mais Buscado",
+    badge: "Destaque",
   },
   {
     id: "aereos",
-    label: "Passagens",
-    subtitle: "Voos e GDS",
+    label: "Aéreo",
+    subtitle: "Voos nacionais e int.",
     iconName: "AirplaneTilt",
   },
   {
@@ -43,39 +43,38 @@ export const CANONICAL_CVC_MENU_ITEMS: CvcMenuItem[] = [
   {
     id: "cruzeiros",
     label: "Cruzeiros",
-    subtitle: "Costa e MSC",
+    subtitle: "Roteiros marítimos",
     iconName: "Sailboat",
   },
   {
-    id: "aluguel",
-    label: "Aluguel",
-    subtitle: "Carros e frotas",
-    iconName: "Car",
+    id: "seguro",
+    label: "Seguros",
+    subtitle: "Proteção viagem",
+    iconName: "ShieldCheck",
   },
   {
-    id: "seguros",
-    label: "Seguros",
-    subtitle: "Proteção internacional",
-    iconName: "ShieldCheck",
+    id: "corporativo",
+    label: "Corporativo",
+    subtitle: "Empresas B2B",
+    iconName: "Briefcase",
+  },
+  {
+    id: "aluguel",
+    label: "Carros",
+    subtitle: "Locação de frotas",
+    iconName: "Car",
   },
   {
     id: "passeios",
     label: "Passeios",
-    subtitle: "Experiências e tours",
+    subtitle: "Experiências",
     iconName: "Camera",
   },
   {
     id: "onibus",
     label: "Ônibus",
-    subtitle: "Linhas rodoviárias",
+    subtitle: "Rodoviário",
     iconName: "Bus",
-  },
-  {
-    id: "corporativo",
-    label: "Corporativo",
-    subtitle: "VOLL & Wooba B2B",
-    iconName: "Briefcase",
-    badge: "Empresas",
   },
 ];
 
@@ -111,7 +110,7 @@ export function CvcNavigationDock({
       aria-label="Canais de Viagem e Turismo (CVC & Decolar)"
       className={cn("w-full py-1", className)}
     >
-      <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto scroll-area-carousel no-scrollbar py-2 px-1 snap-x snap-mandatory">
+      <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto scroll-area-carousel no-scrollbar py-3 px-2 snap-x snap-mandatory">
         {menuList.map((item) => {
           const isActive = activeId === item.id;
           const conf = ICON_MAP[item.iconName] || ICON_MAP.SuitcaseRolling;
@@ -123,7 +122,7 @@ export function CvcNavigationDock({
               type="button"
               onClick={() => onSelect(item.id)}
               className={cn(
-                "relative group flex flex-col items-center justify-between p-2 rounded-2xl border text-center transition-colors cursor-pointer select-none snap-start shrink-0 min-w-20 sm:min-w-24 h-24 sm:h-28 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "relative group flex flex-col items-center justify-between p-2 rounded-2xl border text-center transition-colors cursor-pointer select-none snap-start shrink-0 min-w-24 h-24 sm:h-28 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isActive
                   ? "bg-foreground text-background border-foreground  scale-102"
                   : "bg-card text-foreground border-border/70 hover:border-foreground/30 hover:bg-muted/40"
@@ -133,7 +132,7 @@ export function CvcNavigationDock({
               {item.badge && (
                 <span
                   className={cn(
-                    "absolute -top-1.5 px-2 py-1 rounded-full text-3xs font-extrabold uppercase tracking-wider shadow-2xs whitespace-nowrap",
+                    "absolute -top-1.5 px-2 py-1 rounded-full text-xs font-bold whitespace-nowrap",
                     isActive
                       ? "bg-primary text-primary-foreground"
                       : "bg-warning text-primary-foreground"
@@ -146,7 +145,7 @@ export function CvcNavigationDock({
               {/* Ícone Squircle com Fundo Específico */}
               <div
                 className={cn(
-                  "size-11 sm:size-12 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-108",
+                  "size-11 sm:size-12 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
                   isActive ? "bg-background/20 text-background" : cn(conf.bg, conf.text)
                 )}
               >
@@ -159,7 +158,7 @@ export function CvcNavigationDock({
                   {item.label}
                 </span>
                 {item.subtitle && (
-                  <span className="text-3xs opacity-70 block truncate leading-tight mt-1 hidden sm:block">
+                  <span className="text-xs opacity-70 block truncate leading-tight mt-1 hidden sm:block">
                     {item.subtitle}
                   </span>
                 )}

@@ -464,7 +464,8 @@ export const cancelCustomerAfterSalesRequest = createServerFn({ method: "POST" }
     const { error: updateErr } = await db
       .from("rma_requests")
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("customer_id", identity.id);
 
     if (updateErr) throw new Error(`Falha ao cancelar: ${updateErr.message}`);
     return { success: true };
@@ -538,24 +539,137 @@ export const resolveAfterSalesWithCredit = createServerFn({ method: "POST" })
     }
 
     if (totalRefundCents > 0) {
-      await db.rpc("grant_customer_credit", {
+      const { error: creditErr } = await db.rpc("grant_customer_credit", {
         p_customer_id: rma.customer_id,
         p_store_id: identity.store_id,
         p_amount_cents: totalRefundCents,
         p_reason: `Vale-compras referente à solicitação #${data.requestId.substring(0, 8)}`,
       });
+      if (creditErr) {
+        console.error("[rma.functions] grant_customer_credit error:", creditErr.message);
+        throw new Error(`Falha ao conceder vale-compras ao cliente: ${creditErr.message}`);
+      }
     }
 
-    await db
+    const { error: resolveErr } = await db
       .from("rma_requests")
       .update({
         status: "resolved",
         refund_amount_cents: totalRefundCents,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", data.requestId);
+      .eq("id", data.requestId)
+      .eq("store_id", identity.store_id);
+
+    if (resolveErr) {
+      console.error("[rma.functions] resolveAfterSalesWithCredit update error:", resolveErr.message);
+      throw new Error(`Erro ao concluir solicitação RMA: ${resolveErr.message}`);
+    }
 
     return { success: true, creditAmountCents: totalRefundCents };
+  });
+
+export const InspectRmaItemSchema = z.object({
+  rmaItemId: z.string().uuid(),
+  qty: z.number().int().positive(),
+  condition: z.enum(["perfect", "damaged", "wrong_item"]),
+  destination: z.enum(["restock", "discard", "return_to_supplier", "quarantine"]),
+  notes: z.string().max(1000).optional().nullable(),
+});
+
+/**
+ * Conecta a inspeção física na doca à RPC atômica `inspect_rma_item`,
+ * garantindo validação multi-tenant estrita (store_id) e restock opcional.
+ */
+export const inspectRmaItem = createServerFn({ method: "POST" })
+  .validator(InspectRmaItemSchema)
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    await assertStoreAccess(identity, ["owner", "admin", "manager", "logistics"]);
+
+    const db = getServerClient();
+    const { data: rmaItemRow, error: itemErr } = await db
+      .from("rma_items")
+      .select("id, qty, qty_received, rma_requests!inner(id, store_id)")
+      .eq("id", data.rmaItemId)
+      .maybeSingle();
+
+    if (itemErr) {
+      throw new Error(`Erro ao consultar item RMA: ${itemErr.message}`);
+    }
+    if (!rmaItemRow) {
+      throw new Error("Item de devolução não encontrado.");
+    }
+
+    const parentReq = Array.isArray((rmaItemRow as any).rma_requests)
+      ? (rmaItemRow as any).rma_requests[0]
+      : (rmaItemRow as any).rma_requests;
+
+    if (!parentReq || (parentReq.store_id !== identity.store_id && !identity.isPlatformAdmin)) {
+      throw new Error("Acesso negado: item RMA pertence a outro tenant.");
+    }
+
+    const alreadyReceived = Number((rmaItemRow as any).qty_received || 0);
+    const maxQty = Number((rmaItemRow as any).qty || 0);
+    if (alreadyReceived + data.qty > maxQty) {
+      throw new Error("Quantidade inspecionada excede a quantidade solicitada.");
+    }
+
+    const { error: rpcErr } = await db.rpc("inspect_rma_item", {
+      p_rma_item_id: data.rmaItemId,
+      p_inspector_id: identity.id,
+      p_qty: data.qty,
+      p_condition: data.condition,
+      p_destination: data.destination,
+      p_notes: data.notes?.trim() || null,
+    });
+
+    if (rpcErr) {
+      console.error("[rma.functions] inspect_rma_item RPC error:", rpcErr.message);
+      throw new Error(`Erro ao registrar inspeção RMA: ${rpcErr.message}`);
+    }
+
+    return { success: true };
+  });
+
+export const listStoreRmaRequests = createServerFn({ method: "GET" })
+  .validator(z.object({ storeId: z.string().uuid().optional() }).optional())
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const targetStoreId = data?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "logistics", "finance"], targetStoreId);
+
+    const db = getServerClient();
+    const { data: rows, error } = await db
+      .from("rma_requests")
+      .select(`
+        id,
+        order_id,
+        store_id,
+        status,
+        type,
+        notes,
+        refund_amount_cents,
+        created_at,
+        updated_at,
+        rma_items (
+          id,
+          order_item_id,
+          qty,
+          qty_received,
+          reason,
+          destination
+        )
+      `)
+      .eq("store_id", targetStoreId!)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) {
+      console.error("[rma.functions] listStoreRmaRequests error:", error.message);
+      throw new Error(`Erro ao listar solicitações RMA da loja: ${error.message}`);
+    }
+    return rows || [];
   });
 
 // Aliases para compatibilidade reversa com chamadas legadas

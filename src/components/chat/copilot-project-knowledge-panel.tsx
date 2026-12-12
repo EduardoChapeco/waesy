@@ -19,7 +19,8 @@ export interface CopilotProjectKnowledgePanelProps {
     filename: string;
     fileType: string;
     fileSize: number;
-    contentText: string;
+    contentText?: string;
+    fileBase64?: string;
   }) => Promise<void> | void;
   onDeleteFile: (fileId: string) => Promise<void> | void;
   onUpdateInstructions?: (
@@ -94,12 +95,35 @@ export function CopilotProjectKnowledgePanel({
 
     setIsUploading(true);
     try {
+      const lowerName = selected.name.toLowerCase();
+      const isPdf = selected.type === "application/pdf" || lowerName.endsWith(".pdf");
+      const isDocx =
+        selected.type.includes("wordprocessingml") || lowerName.endsWith(".docx");
+      const isImage = selected.type.startsWith("image/");
+
+      if (isPdf || isDocx || isImage) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(reader.error || new Error("Falha ao ler arquivo."));
+          reader.readAsDataURL(selected);
+        });
+        await onUploadFile({
+          projectId: project.id,
+          filename: selected.name,
+          fileType: selected.type || (isPdf ? "application/pdf" : isDocx ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "image/png"),
+          fileSize: selected.size,
+          fileBase64: dataUrl,
+        });
+        return;
+      }
+
       const buffer = await selected.arrayBuffer();
       const rawText = new TextDecoder("utf-8", { fatal: false }).decode(buffer);
       const extracted = extractReadableTextFromBuffer(new Uint8Array(buffer), rawText);
       if (!extracted || extracted.trim().length < 4) {
         toast.error(
-          "Arquivo binário sem camada textual direta. Cole o conteúdo como nota de contexto ou envie .txt/.md/.csv/.json.",
+          "Arquivo binário sem camada textual direta. Envie PDF, DOCX, imagem ou .txt/.md/.csv/.json.",
         );
         return;
       }
@@ -164,7 +188,7 @@ export function CopilotProjectKnowledgePanel({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".txt,.md,.csv,.json,.log,.tsv,.pdf"
+          accept=".txt,.md,.csv,.json,.log,.tsv,.pdf,.docx,image/*"
           onChange={handleSelectedFile}
           className="hidden"
           aria-label="Enviar arquivo para a base de conhecimento do projeto"

@@ -82,6 +82,22 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  onChange?.(cents);
  };
 
+ const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+ const pasted = e.clipboardData?.getData("text") || "";
+ if (!pasted) return;
+ if (/[.,]/.test(pasted)) {
+ e.preventDefault();
+ const parsedCents = parseBRLToCents(pasted);
+ if (parsedCents === 0 && !allowZero) {
+ setDisplayValue("");
+ onChange?.(undefined);
+ return;
+ }
+ setDisplayValue(formatCentsToBRL(parsedCents));
+ onChange?.(parsedCents);
+ }
+ };
+
  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
  if (e.key === "Enter" && onEnter) {
  e.preventDefault();
@@ -104,6 +120,7 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  )}
  value={displayValue}
  onChange={handleChange}
+ onPaste={handlePaste}
  onKeyDown={handleKeyDown}
  onBlur={onBlur}
  onFocus={onFocus}
@@ -134,6 +151,7 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  )}
  value={displayValue}
  onChange={handleChange}
+ onPaste={handlePaste}
  onKeyDown={handleKeyDown}
  onBlur={onBlur}
  onFocus={onFocus}

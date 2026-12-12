@@ -164,7 +164,7 @@ export function ShippingLabelModal({
             onValueChange={(v) => setActiveTab(v as any)}
             className="w-full mt-3"
           >
-            <TabsList className="grid grid-cols-1 sm:grid-cols-3 h-8 p-1 bg-background border border-border/50 rounded-lg">
+            <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start h-auto min-h-11 p-1 bg-background border border-border/50 rounded-lg gap-1">
               <TabsTrigger value="thermal" className="text-xs font-medium rounded-lg">
                 Etiqueta Térmica (100x150mm)
               </TabsTrigger>
@@ -195,8 +195,7 @@ export function ShippingLabelModal({
                 <div
                   ref={printableRef}
                   id="print-shipping-label"
-                  className="w-[100mm] min-h-[150mm] max-w-full bg-card text-foreground p-4 border-2 border-black rounded-sm shadow-overlay font-sans text-xs flex flex-col justify-between"
-                  style={{ boxSizing: "border-box" }}
+                  className="thermal-label-sheet max-w-full box-border bg-card text-foreground p-4 border-2 border-black rounded-sm shadow-overlay font-sans text-xs flex flex-col justify-between"
                 >
                   {/* Topo / Chancelas */}
                   <div className="border-b-2 border-black pb-2 flex items-center justify-between">

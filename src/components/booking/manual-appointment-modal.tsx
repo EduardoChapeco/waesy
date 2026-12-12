@@ -64,6 +64,8 @@ export function ManualAppointmentModal({
     enabled: isOpen,
   });
   const resources = resourcesRes?.data || [];
+  const professionals = resources.filter((r: any) => !r.resource_type || r.resource_type === "person");
+  const physicalSpaces = resources.filter((r: any) => r.resource_type === "room" || r.resource_type === "equipment");
 
   // 3. Consultar horários disponíveis
   const { data: slotsResult, isLoading: isLoadingSlots } = useQuery({
@@ -181,7 +183,9 @@ export function ManualAppointmentModal({
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-bold text-foreground">Profissional / Recurso</Label>
+              <Label className="text-xs font-bold text-foreground">
+                {physicalSpaces.length > 0 ? "Profissional / Espaço" : "Profissional"}
+              </Label>
               <select
                 value={selectedResourceId}
                 onChange={(e) => {
@@ -191,11 +195,30 @@ export function ManualAppointmentModal({
                 className="w-full h-10 px-3 rounded-lg border border-border bg-background text-xs text-foreground"
               >
                 <option value="">Qualquer Profissional Disponível</option>
-                {resources.map((r: any) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
+                {professionals.length > 0 && physicalSpaces.length > 0 ? (
+                  <>
+                    <optgroup label="Profissionais">
+                      {professionals.map((r: any) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Salas & Equipamentos">
+                      {physicalSpaces.map((r: any) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  resources.map((r: any) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>

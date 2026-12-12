@@ -2,7 +2,11 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { getServerClient } from '@/lib/supabase';
 import { getServerIdentity, assertStoreAccess } from '@/lib/server-access';
+import { TOKEN_HEX } from '@/lib/design-tokens';
+import { escapeHtml } from '@/lib/sanitize';
 import { executeUnifiedAiCall } from '@/services/api-orchestrator.functions';
+import { buildCompanyAiContext } from '@/services/company-ai-context.server';
+import { formatCompanyAiContextForPrompt } from '@/lib/ai/niche-strategic-scopes';
 
 export type PostFormat = 'single' | 'carousel' | 'story_reels';
 export type VisualTemplate = 'minimal-dark' | 'bold-color' | 'editorial' | 'data-card' | 'testimonial' | 'clean-white';
@@ -57,11 +61,6 @@ export interface SquadGeneratedPost {
 }
 
 // ─── RENDERIZADOR DE TEMPLATE HTML5 1080x1080 ────────────────────────────────
-function escapeHtml(value: string): string {
-  const replacements: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  return value.replace(/[&<>"']/g, (char) => replacements[char] || char);
-}
-
 export function renderSlideHTML5(params: {
   headline: string;
   body: string;
@@ -73,20 +72,20 @@ export function renderSlideHTML5(params: {
   cta?: string | null;
 }): string {
   const { headline, body, slideIndex, totalSlides, companyName, template, cta } = params;
-  const primaryColor = /^#[0-9a-fA-F]{6}$/.test(params.primaryColor || "") ? params.primaryColor! : '#4f46e5';
+  const primaryColor = /^#[0-9a-fA-F]{6}$/.test(params.primaryColor || "") ? params.primaryColor! : TOKEN_HEX.blue600;
 
-  let bgStyle = 'background: #090d16; color: #f8fafc;';
+  let bgStyle = `background: ${TOKEN_HEX.neutral950}; color: ${TOKEN_HEX.neutral50};`;
   let fontImport = '@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800;900&display=swap");';
   let fontFamily = "'Plus Jakarta Sans', sans-serif";
 
   if (template === 'clean-white') {
-    bgStyle = 'background: #ffffff; color: #0f172a;';
+    bgStyle = `background: ${TOKEN_HEX.white}; color: ${TOKEN_HEX.neutral900};`;
   } else if (template === 'bold-color') {
-    bgStyle = `background: radial-gradient(circle at top right, ${primaryColor}33, #090d16 70%); color: #ffffff;`;
+    bgStyle = `background: radial-gradient(circle at top right, ${primaryColor}33, ${TOKEN_HEX.neutral950} 70%); color: ${TOKEN_HEX.white};`;
   } else if (template === 'editorial') {
-    fontImport = '@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,900;1,400&family=Inter:wght@400;600&display=swap");';
-    fontFamily = "'Playfair Display', serif";
-    bgStyle = 'background: #0f172a; color: #f1f5f9;';
+    fontImport = '@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap");';
+    fontFamily = "'Inter', sans-serif";
+    bgStyle = `background: ${TOKEN_HEX.neutral900}; color: ${TOKEN_HEX.neutral100};`;
   }
 
   return `<!DOCTYPE html>
@@ -155,7 +154,7 @@ export function renderSlideHTML5(params: {
       padding: 16px 36px;
       border-radius: 20px;
       background: ${primaryColor};
-      color: #ffffff;
+      color: ${TOKEN_HEX.white};
       font-size: 22px;
       font-weight: 800;
     }
@@ -163,7 +162,7 @@ export function renderSlideHTML5(params: {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      border-top: 1px solid ${TOKEN_HEX.neutral800};
       padding-top: 32px;
       font-size: 20px;
       font-weight: 600;
@@ -219,16 +218,38 @@ export async function executeOrchestrateMarketingPost(data: {
   }).strict();
   const schema = z.object({ strategy, copy }).strict();
 
+  const companyCtx = await buildCompanyAiContext({
+    storeId: data.storeId,
+    includeIbge: false,
+    includeRegionalCompetitors: false,
+    includeCatalog: true,
+    includeStrategicMemory: true,
+  }).catch(() => null);
+
+  const formattedContext = companyCtx
+    ? formatCompanyAiContextForPrompt(companyCtx, {
+        module: 'social_post',
+        includeCompetitors: false,
+        includeCatalog: true,
+        includeMemory: true,
+        maxOfferings: 8,
+      })
+    : '';
+
   const inputFacts = {
-    business_name: data.companyName,
-    segment: data.segment || null,
+    business_name: data.companyName || companyCtx?.company.name || '',
+    segment: data.segment || companyCtx?.nicheScope.nicheLabel || null,
+    location: companyCtx?.territory.locationLabel || null,
     campaign_theme: data.theme,
     creative_lens: data.targetSin || null,
+    niche_compliance_rules: companyCtx?.nicheScope.copyComplianceRules || [],
+    tone_of_voice: companyCtx?.strategicMemory.brandDna?.toneOfVoice || null,
+    forbidden_words: companyCtx?.strategicMemory.brandDna?.forbiddenWords || [],
   };
   const aiResult = await executeUnifiedAiCall({
-    systemPrompt: `Crie um rascunho de campanha de marketing em português brasileiro. Retorne somente JSON com strategy e copy, incluindo 1 a 8 slides e um slide por item. Use exclusivamente os fatos recebidos.
-Não invente estatísticas, resultados, garantias, depoimentos, certificações, escassez, descontos, preço, entrega, disponibilidade, participação de mercado ou eficácia. Não chame o rascunho de validado, vencedor ou de alta conversão. Quando faltar informação, escreva conteúdo educativo/hipotético sem apresentar a lacuna como fato. A lente criativa, se houver, é apenas uma opção de estilo, não evidência de eficácia. A saída será revisada por uma pessoa antes de ser publicada.`,
-    userPrompt: JSON.stringify(inputFacts),
+    systemPrompt: `Crie um rascunho de campanha de marketing em português brasileiro para o nicho ${companyCtx?.nicheScope.nicheLabel || 'informado'}. Retorne somente JSON com strategy e copy, incluindo 1 a 8 slides e um slide por item. Use exclusivamente os fatos recebidos.
+Não invente estatísticas, resultados, garantias, depoimentos, certificações, escassez, descontos, preço, entrega, disponibilidade, participação de mercado ou eficácia. Não chame o rascunho de validado, vencedor ou de alta conversão. Respeite regras de conformidade do nicho e palavras proibidas. Quando faltar informação, escreva conteúdo educativo/hipotético sem apresentar a lacuna como fato. A lente criativa, se houver, é apenas uma opção de estilo, não evidência de eficácia. A saída será revisada por uma pessoa antes de ser publicada.`,
+    userPrompt: `${formattedContext ? `${formattedContext}\n\n` : ''}${JSON.stringify(inputFacts)}`,
     responseFormat: 'json_object',
     temperature: 0.4,
     feature: 'squad_marketing_post_draft',

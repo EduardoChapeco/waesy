@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { MediaUploader } from "@/components/ui/media-uploader";
+import { ErrorState } from "@/components/state/states";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -31,30 +32,29 @@ export const Route = createFileRoute("/workspace/marketing/encartes")({
   loader: async () => {
     try {
       const [flyersRes, productsRes] = await Promise.all([
-        listStoreFlyersAdmin().catch((err) => {
-          console.error("[loader:encartes] listStoreFlyersAdmin error:", err);
-          return [];
-        }),
-        listPublishedProducts({ data: { limit: 100 } }).catch((err) => {
-          console.error("[loader:encartes] listPublishedProducts error:", err);
-          return { products: [] };
-        }),
+        listStoreFlyersAdmin(),
+        listPublishedProducts({ data: { limit: 100 } }).catch(() => ({ products: [] })),
       ]);
 
       return {
         flyers: flyersRes || [],
         products: (productsRes as any)?.products || [],
+        loadError: null as string | null,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error("[loader:workspace.marketing.encartes] Unhandled error:", err);
-      return { flyers: [], products: [] };
+      return {
+        flyers: [] as StoreFlyerDTO[],
+        products: [] as any[],
+        loadError: err?.message || "Não foi possível carregar os encartes.",
+      };
     }
   },
   component: WorkspaceMarketingEncartesPage,
 });
 
 export default function WorkspaceMarketingEncartesPage() {
-  const { flyers, products } = Route.useLoaderData();
+  const { flyers, products, loadError } = Route.useLoaderData() as any;
   const router = useRouter();
 
   // Filtro de abas
@@ -278,32 +278,35 @@ export default function WorkspaceMarketingEncartesPage() {
     productSearch ? p.title.toLowerCase().includes(productSearch.toLowerCase()) : true
   );
 
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar encartes"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 w-full pb-16">
       {/* ─── Header Canônico do Módulo ─────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
-              <Flame className="size-6 text-red-600 fill-red-600 shrink-0" />
-              <span>Encartes e Tabloides Promocionais</span>
-            </h1>
-            <Badge variant="outline" className="text-xs font-semibold uppercase tracking-wider">
-              Varejo e Mercados
-            </Badge>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-1 font-medium">
-            Publique encartes da semana, tabloides de ofertas e folhetos verticais com produtos vinculados em 1 clique.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+          Encartes
+        </h1>
 
         <div className="flex items-center gap-3">
           <Button
+            type="button"
+            variant="default"
             onClick={handleOpenCreate}
-            className="h-10 px-4 rounded-lg font-bold text-xs gap-2 cursor-pointer  bg-red-600 hover:bg-red-700 text-foreground min-h-11 sm:min-h-0"
+            className="h-11 px-4 rounded-lg font-semibold text-xs gap-2"
           >
             <Plus className="size-4" />
-            <span>Novo Encarte da Semana</span>
+            <span>Novo Encarte</span>
           </Button>
         </div>
       </div>
@@ -351,18 +354,18 @@ export default function WorkspaceMarketingEncartesPage() {
 
       {/* ─── Navegação por Abas (Ativos, Agendados, Expirados, Todos) ──── */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-4">
-        <TabsList className="bg-muted/60 p-1 rounded-lg h-10 border border-border/40">
-          <TabsTrigger value="ativos" className="rounded-lg text-xs font-bold gap-2 cursor-pointer">
-            <span className="size-2 rounded-full bg-emerald-500" />
+        <TabsList className="waesy-tab-strip items-center justify-start gap-1 bg-muted/60 p-1 rounded-lg h-11 min-h-11 sm:h-10 sm:min-h-10 border border-border/40 w-full sm:w-auto max-w-full min-w-0">
+          <TabsTrigger value="ativos" className="rounded-lg text-xs font-bold gap-2 cursor-pointer shrink-0 whitespace-nowrap">
+            <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
             <span>Ativos ({activeCount})</span>
           </TabsTrigger>
-          <TabsTrigger value="agendados" className="rounded-lg text-xs font-bold gap-2 cursor-pointer">
+          <TabsTrigger value="agendados" className="rounded-lg text-xs font-bold gap-2 cursor-pointer shrink-0 whitespace-nowrap">
             <span>Agendados ({scheduledCount})</span>
           </TabsTrigger>
-          <TabsTrigger value="expirados" className="rounded-lg text-xs font-bold gap-2 cursor-pointer">
+          <TabsTrigger value="expirados" className="rounded-lg text-xs font-bold gap-2 cursor-pointer shrink-0 whitespace-nowrap">
             <span>Expirados ({expiredCount})</span>
           </TabsTrigger>
-          <TabsTrigger value="todos" className="rounded-lg text-xs font-bold gap-2 cursor-pointer">
+          <TabsTrigger value="todos" className="rounded-lg text-xs font-bold gap-2 cursor-pointer shrink-0 whitespace-nowrap">
             <span>Todos ({flyers.length})</span>
           </TabsTrigger>
         </TabsList>
@@ -412,12 +415,12 @@ export default function WorkspaceMarketingEncartesPage() {
                           </span>
                         )}
                         {flyer.status_badge === "scheduled" && (
-                          <span className="px-2 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs font-bold">
+                          <span className="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-bold">
                             Agendado
                           </span>
                         )}
                         {flyer.status_badge === "expired" && (
-                          <span className="px-2 py-1 rounded-full bg-zinc-500/10 text-zinc-500 text-xs font-bold">
+                          <span className="px-2 py-1 rounded-full bg-muted border border-border text-muted-foreground text-xs font-bold">
                             Expirado
                           </span>
                         )}

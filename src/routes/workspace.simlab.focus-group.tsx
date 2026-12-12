@@ -1,6 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState, useRef, useEffect } from 'react';
-import { Users, Send, Layers, Brain, ShieldCheck, CheckCircle2, Activity, TrendingUp, DollarSign, Filter, Sliders, ArrowRight, Clock, Command, MessageSquare, ChevronRight, Info, Key, Briefcase, Home, Wallet, CreditCard, UserCheck, Scale, FileText, Cpu, Sparkles, Package } from 'lucide-react';
+import { Users, Send, Layers, Brain, ShieldCheck, CheckCircle2, Activity, TrendingUp, DollarSign, Filter, Sliders, ArrowRight, Clock, Command, MessageSquare, ChevronRight, Info, Key, Briefcase, Home, Wallet, CreditCard, UserCheck, Scale, FileText, Cpu, Package } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,24 +13,69 @@ import type { SyntheticArchetype, FocusGroupMessage, FocusGroupSession } from '@
 import { listSyntheticArchetypes, getOrCreateActiveFocusSession, listFocusGroupMessages, sendFocusGroupMessage } from '@/services/simlab.functions';
 import { getSimLabKeyStatus, saveSimLabApiKey } from '@/services/api-orchestrator.functions';
 import { getStoreSettings } from '@/services/store.functions';
+import { getUserSession } from '@/services/auth.functions';
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from '@/lib/architecture/vertical-entitlement';
 import { listAdminProducts, updateProduct } from '@/services/admin-catalog.functions';
 
 export const Route = createFileRoute('/workspace/simlab/focus-group')({
   head: () => ({ meta: [{ title: 'Focus Group Sintético — Exploração Qualitativa | Waesy' }] }),
   loader: async () => {
     try {
-    const store = await getStoreSettings().catch(() => null);
-    return { store };
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: '/workspace/simlab/focus-group',
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { store: null, verticalAccessDenied: verticalAccess };
+      }
+      const store = await getStoreSettings().catch(() => null);
+      return { store, verticalAccessDenied: null };
     } catch (err) {
       console.error("[loader:workspace.simlab.focus-group] Unhandled loader error:", err);
-      return { store: null };
+      return { store: null, verticalAccessDenied: null };
     }
   },
   component: FocusGroupPage,
 });
 
 function FocusGroupPage() {
-  const { store } = ((Route.useLoaderData?.() as any) || {});
+  const { store, verticalAccessDenied } = ((Route.useLoaderData?.() as {
+    store?: any;
+    verticalAccessDenied?: VerticalAccessCheckResult | null;
+  }) || {});
+
+  if (verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <FocusGroupAuthorizedView store={store} />;
+}
+
+function FocusGroupAuthorizedView({ store }: { store?: any }) {
   const storeId = store?.id || '';
   const [session, setSession] = useState<FocusGroupSession | null>(null);
   const [availablePersonas, setAvailablePersonas] = useState<SyntheticArchetype[]>([]);
@@ -296,7 +341,7 @@ function FocusGroupPage() {
             onClick={() => handleOpenApplyModal()}
             className="h-8 rounded-lg text-xs font-semibold gap-2 min-h-11 sm:min-h-0"
           >
-            <Sparkles className="size-3.5" />
+            <CheckCircle2 className="size-3.5" />
             <span>Aplicar ao Catálogo</span>
           </Button>
 
@@ -412,7 +457,7 @@ function FocusGroupPage() {
                       className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <FileText className="size-3" />
-                      <span>Dossiê 360°</span>
+                      <span>Perfil da Persona</span>
                     </button>
                   </div>
                 </div>
@@ -488,7 +533,7 @@ function FocusGroupPage() {
                             onClick={() => handleOpenApplyModal(s.content)}
                             className="text-xs text-primary font-medium hover:underline flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                           >
-                            <Sparkles className="size-3" />
+                            <CheckCircle2 className="size-3" />
                             <span>Aplicar esta sugestão ao catálogo</span>
                           </button>
                         </div>
@@ -680,7 +725,7 @@ function FocusGroupPage() {
         <DialogContent className="sm:max-w-xl p-6 space-y-4">
           <DialogHeader>
             <div className="flex items-center gap-2">
-              <Sparkles className="size-5 text-primary" />
+              <Package className="size-5 text-primary" />
               <DialogTitle className="text-base font-bold">Aplicar Insights do SimLab ao Catálogo</DialogTitle>
             </div>
             <DialogDescription className="text-xs text-muted-foreground">

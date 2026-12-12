@@ -57,6 +57,10 @@ export const listTourBoardingPoints = createServerFn({ method: "GET" })
  .handler(async ({ data }): Promise<TourBoardingPoint[]> => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
+ const effectiveStoreId = (identity as any)?.store_id || (identity as any)?.storeId;
+ if (data.store_id !== effectiveStoreId && !(identity as any)?.isPlatformAdmin && identity?.role !== "platform_admin") {
+   throw new Error("Acesso não autorizado para esta organização.");
+ }
 
  const db = getServerClient();
  const { data: points, error } = await db
@@ -71,14 +75,20 @@ export const listTourBoardingPoints = createServerFn({ method: "GET" })
  return points || [];
  });
 
+function assertTenantBoardingAccess(identity: any, storeId: string) {
+  const effectiveStoreId = identity?.store_id || identity?.storeId;
+  const isPlatformAdmin = Boolean(identity?.isPlatformAdmin || identity?.role === "platform_admin");
+  if (storeId !== effectiveStoreId && !isPlatformAdmin) {
+    throw new Error("Acesso não autorizado para esta organização.");
+  }
+}
+
 export const createTourBoardingPoint = createServerFn({ method: "POST" })
   .validator(CreateBoardingPointSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
-      throw new Error("Acesso não autorizado para esta organização.");
-    }
+    assertTenantBoardingAccess(identity, data.store_id);
 
     const db = getServerClient();
     const { data: created, error } = await db
@@ -103,9 +113,7 @@ export const deleteTourBoardingPoint = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
-      throw new Error("Acesso não autorizado para esta organização.");
-    }
+    assertTenantBoardingAccess(identity, data.store_id);
 
     const db = getServerClient();
     const { error } = await db
@@ -123,9 +131,7 @@ export const listPassengerCheckins = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<PassengerCheckinItem[]> => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
-      throw new Error("Acesso não autorizado para esta organização.");
-    }
+    assertTenantBoardingAccess(identity, data.store_id);
 
     const db = getServerClient();
     const { data: logs, error } = await db
@@ -142,9 +148,7 @@ export const togglePassengerCheckin = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
-      throw new Error("Acesso não autorizado para esta organização.");
-    }
+    assertTenantBoardingAccess(identity, data.store_id);
 
  const db = getServerClient();
 
@@ -207,6 +211,10 @@ export const getTourBoardingOverview = createServerFn({ method: "GET" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
+ const effectiveStoreId = (identity as any)?.store_id || (identity as any)?.storeId;
+ if (data.store_id !== effectiveStoreId && !(identity as any)?.isPlatformAdmin && identity?.role !== "platform_admin") {
+   throw new Error("Acesso não autorizado para esta organização.");
+ }
 
  const db = getServerClient();
 
@@ -224,15 +232,16 @@ export const getTourBoardingOverview = createServerFn({ method: "GET" })
  .select("*")
  .eq("tour_id", data.tour_id);
 
- // 3. Carregar Lista de Passageiros da Excursão
+ // 3. Carregar Lista de Passageiros da Excursão (coluna canônica `seats` + fallback `description`)
  const { data: tourRow } = await db
  .from("tourism_experiences")
- .select("id, title, location, description")
+ .select("id, store_id, title, location, description, seats, boarding_points")
  .eq("id", data.tour_id)
- .single();
+ .eq("store_id", data.store_id)
+ .maybeSingle();
 
- let seats: any[] = [];
- if (tourRow?.description) {
+ let seats: any[] = Array.isArray((tourRow as any)?.seats) ? (tourRow as any).seats : [];
+ if (seats.length === 0 && tourRow?.description) {
  try {
  const meta = JSON.parse(tourRow.description);
  seats = Array.isArray(meta.seats) ? meta.seats : [];
@@ -241,10 +250,23 @@ export const getTourBoardingOverview = createServerFn({ method: "GET" })
  }
  }
 
- const reservedSeats = seats.filter((s: any) => s.status === "reserved");
- const checkinMap = new Map(
- (checkinLogs || []).map((l: any) => [l.seat_number, l.status])
- );
+ // Mesclar pontos de embarque de `group_tour_boardings` com `tourism_experiences.boarding_points`
+ const mergedPoints: any[] = Array.isArray(points) && points.length > 0
+   ? points
+   : Array.isArray((tourRow as any)?.boarding_points)
+     ? (tourRow as any).boarding_points.map((bp: any, idx: number) => ({
+         id: bp.id || `exp-bp-${idx}`,
+         store_id: data.store_id,
+         tour_id: data.tour_id,
+         point_name: bp.location || bp.point_name || bp.city || `Ponto ${idx + 1}`,
+         address: bp.address || bp.city || null,
+         scheduled_time: bp.time || bp.scheduled_time || "00:00",
+         sort_order: idx,
+         notes: bp.notes || null,
+       }))
+     : [];
+
+ const reservedSeats = seats.filter((s: any) => s.status === "reserved" || s.status === "paid" || s.status === "occupied");
 
  const totalReserved = reservedSeats.length;
  const checkedInCount = (checkinLogs || []).filter((l: any) => l.status === "checked_in").length;
@@ -252,7 +274,7 @@ export const getTourBoardingOverview = createServerFn({ method: "GET" })
  const pendingCount = Math.max(0, totalReserved - checkedInCount - noShowCount);
 
  return {
- points: points || [],
+ points: mergedPoints,
  checkinLogs: checkinLogs || [],
  reservedSeats,
  totalReserved,

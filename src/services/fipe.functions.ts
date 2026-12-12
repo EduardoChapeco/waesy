@@ -7,6 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
+import { getServerIdentity } from "@/lib/server-access";
 
 export interface FipeVehicleQuoteDTO {
   id?: string;
@@ -73,6 +74,10 @@ export const cacheFipeVehicle = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }): Promise<FipeVehicleQuoteDTO> => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para atualizar o cache FIPE.");
+    }
     const supabase = getServerClient();
     const currentMonth =
       data.referenceMonth ||

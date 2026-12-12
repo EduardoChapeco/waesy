@@ -232,8 +232,8 @@ export const getEventRsvpStatus = createServerFn({ method: "GET" })
 
     let query = supabase.from("event_rsvps").select("status").eq("event_id", data.event_id);
 
-    if (identity.userId) {
-      query = query.eq("user_id", identity.userId);
+    if (identity.id) {
+      query = query.eq("user_id", identity.id);
     } else if (data.session_fingerprint) {
       query = query.eq("session_fingerprint", data.session_fingerprint);
     } else {

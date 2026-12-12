@@ -29,7 +29,14 @@ import { CartItemEditDrawer } from "./cart-item-edit-drawer";
 // Limiar padrão de frete grátis por loja (Mercado Livre parity: R$ 120,00)
 const FREE_SHIPPING_THRESHOLD_CENTS = 12000;
 
-export function CartSheet() {
+export interface CartSheetProps {
+  storeId?: string;
+  appSlug?: string;
+  onNavigateToCatalog?: () => void;
+  onCheckout?: () => void;
+}
+
+export function CartSheet({ storeId, appSlug, onNavigateToCatalog, onCheckout }: CartSheetProps = {}) {
   const {
     globalCarts,
     isCartOpen,
@@ -38,69 +45,72 @@ export function CartSheet() {
     removeItem,
     isCartUpdating,
     refreshCart,
+    unselectedItemIds: rawUnselectedItemIds,
+    toggleItemSelection,
+    setItemsSelection,
   } = useCartContext();
+  const unselectedItemIds =
+    rawUnselectedItemIds instanceof Set ? rawUnselectedItemIds : new Set<string>();
   const router = useRouter();
 
   const [editingItem, setEditingItem] = useState<any | null>(null);
   const [modalityFilter, setModalityFilter] = useState<"all" | "delivery" | "services" | "digital">("all");
   const [selectedStoreId, setSelectedStoreId] = useState<string>("all");
 
-  // Itens selecionados para checkout (por padrão todos selecionados)
-  const [unselectedItemIds, setUnselectedItemIds] = useState<Set<string>>(new Set());
-
   const handleToggleItemSelection = (itemId: string) => {
-    setUnselectedItemIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(itemId)) {
-        next.delete(itemId);
-      } else {
-        next.add(itemId);
-      }
-      return next;
-    });
+    toggleItemSelection(itemId);
   };
 
   const handleToggleStoreSelection = (storeCart: any) => {
     const storeItemIds = storeCart.items.map((it: any) => it.id);
     const allStoreSelected = storeItemIds.every((id: string) => !unselectedItemIds.has(id));
-
-    setUnselectedItemIds((prev) => {
-      const next = new Set(prev);
-      if (allStoreSelected) {
-        // Desmarcar todos os itens desta loja
-        storeItemIds.forEach((id: string) => next.add(id));
-      } else {
-        // Marcar todos os itens desta loja
-        storeItemIds.forEach((id: string) => next.delete(id));
-      }
-      return next;
-    });
+    setItemsSelection(storeItemIds, !allStoreSelected);
   };
+
+  const isScopedAppMode = Boolean(storeId || appSlug);
 
   const handleNavigateToCheckoutHub = (e: React.MouseEvent) => {
     e.preventDefault();
     setIsCartOpen(false);
-    router.navigate({ to: "/checkout" });
+    if (onCheckout) {
+      onCheckout();
+      return;
+    }
+    if (!appSlug && !storeId) {
+      router.navigate({ to: "/checkout" });
+    }
   };
 
   const handleNavigateToCatalog = (e: React.MouseEvent) => {
     e.preventDefault();
     setIsCartOpen(false);
-    router.navigate({ to: "/mercado" });
+    if (onNavigateToCatalog) {
+      onNavigateToCatalog();
+    } else if (!appSlug && !storeId) {
+      router.navigate({ to: "/mercado" });
+    }
   };
 
-  const totalItemCount = globalCarts.reduce((acc, c) => acc + c.itemCount, 0);
-
-  // Filtro de lojas ativas
+  // Filtro de lojas ativas (se storeId for fornecido, isola 100% o carrinho da loja)
   const visibleCarts = useMemo(() => {
+    if (storeId) {
+      return globalCarts.filter((c) => c.storeId === storeId);
+    }
     if (selectedStoreId === "all") return globalCarts;
     return globalCarts.filter((c) => c.storeId === selectedStoreId);
-  }, [globalCarts, selectedStoreId]);
+  }, [globalCarts, selectedStoreId, storeId]);
 
-  // Cálculo de Subtotal baseado nos itens selecionados
-  const selectedTotalCents = useMemo(() => {
+  const visibleTotalItemCount = useMemo(
+    () => visibleCarts.reduce((acc, c) => acc + c.itemCount, 0),
+    [visibleCarts],
+  );
+
+  const isCartEmpty = visibleCarts.length === 0 || visibleCarts.every((c) => c.items.length === 0);
+
+  // Cálculo de Subtotal baseado nos itens selecionados do escopo visível
+  const visibleSelectedTotalCents = useMemo(() => {
     let sum = 0;
-    globalCarts.forEach((cart) => {
+    visibleCarts.forEach((cart) => {
       cart.items.forEach((item: any) => {
         if (!unselectedItemIds.has(item.id)) {
           sum += (item.priceCents || 0) * (item.qty || 1);
@@ -108,11 +118,11 @@ export function CartSheet() {
       });
     });
     return sum;
-  }, [globalCarts, unselectedItemIds]);
+  }, [visibleCarts, unselectedItemIds]);
 
-  const selectedItemCount = useMemo(() => {
+  const visibleSelectedItemCount = useMemo(() => {
     let count = 0;
-    globalCarts.forEach((cart) => {
+    visibleCarts.forEach((cart) => {
       cart.items.forEach((item: any) => {
         if (!unselectedItemIds.has(item.id)) {
           count += item.qty || 1;
@@ -120,7 +130,7 @@ export function CartSheet() {
       });
     });
     return count;
-  }, [globalCarts, unselectedItemIds]);
+  }, [visibleCarts, unselectedItemIds]);
 
   return (
     <>
@@ -129,22 +139,22 @@ export function CartSheet() {
           side="right"
           size="wide"
           className={cn(
-            "w-full sm:max-w-lg md:max-w-xl flex flex-col p-0 bg-background/95 backdrop-blur-md border-l border-border/60 overscroll-contain",
+            "w-full sm:max-w-lg md:max-w-xl flex flex-col p-0 bg-background border-l border-border overscroll-contain",
             "max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:rounded-none max-sm:border-none"
           )}
         >
           {/* Cabeçalho do Carrinho */}
-          <SheetHeader className="px-5 py-4 bg-card/60 backdrop-blur-md shrink-0 border-b border-border/40">
+          <SheetHeader className="px-5 py-4 bg-card shrink-0 border-b border-border">
             <SheetTitle className="flex items-center justify-between font-bold text-foreground text-lg">
               <div className="flex items-center gap-2">
                 <div className="size-9 rounded-xl bg-foreground text-background flex items-center justify-center">
                   <ShoppingBag className="size-5" />
                 </div>
                 <div>
-                  <span>Carrinho Multiloja</span>
-                  {totalItemCount > 0 && (
+                  <span>{isScopedAppMode ? "Minha Sacola" : "Carrinho Multiloja"}</span>
+                  {visibleTotalItemCount > 0 && (
                     <span className="text-xs text-muted-foreground font-normal ml-2">
-                      ({selectedItemCount} de {totalItemCount} selecionados)
+                      ({visibleSelectedItemCount} de {visibleTotalItemCount} selecionados)
                     </span>
                   )}
                 </div>
@@ -153,7 +163,7 @@ export function CartSheet() {
           </SheetHeader>
 
           {/* ── 1. Seletor de Modalidade (Alinhamento Estratégico R1) ── */}
-          {totalItemCount > 0 && (
+          {visibleTotalItemCount > 0 && (
             <div className="px-4 py-2 bg-muted/20 border-b border-border/40 flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar shrink-0">
               <button
                 type="button"
@@ -165,7 +175,7 @@ export function CartSheet() {
                     : "bg-muted/50 text-muted-foreground hover:text-foreground"
                 )}
               >
-                Tudo ({totalItemCount})
+                Tudo ({visibleTotalItemCount})
               </button>
               <button
                 type="button"
@@ -206,8 +216,8 @@ export function CartSheet() {
             </div>
           )}
 
-          {/* ── 2. Régua de Lojas (Mercado Livre Parity) se houver mais de 1 loja ── */}
-          {globalCarts.length > 1 && (
+          {/* ── 2. Régua de Lojas (Mercado Livre Parity) se houver mais de 1 loja (ocultada no modo app exclusivo) ── */}
+          {!storeId && globalCarts.length > 1 && (
             <div className="px-4 py-2 bg-muted/40 border-b border-border/40 flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar shrink-0">
               <span className="text-2xs uppercase tracking-wider text-muted-foreground font-semibold shrink-0">
                 Lojas:
@@ -236,7 +246,7 @@ export function CartSheet() {
                       : "bg-card border border-border/60 text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Store className="size-3.5" />
+                  <Store className="size-4" />
                   <span className="truncate max-w-30">{c.storeName}</span>
                 </button>
               ))}
@@ -245,20 +255,22 @@ export function CartSheet() {
 
           {/* Corpo com scroll */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 bg-background scrollbar-none">
-            {globalCarts.length === 0 ? (
+            {isCartEmpty ? (
               <div className="flex flex-col items-center justify-center h-full text-center py-12 space-y-4">
                 <div className="size-20 rounded-2xl bg-muted/30 flex items-center justify-center text-muted-foreground/60 mb-2">
                   <ShoppingBag className="size-9" />
                 </div>
                 <h3 className="font-bold text-lg text-foreground">Sua sacola está vazia</h3>
                 <p className="font-sans text-xs text-muted-foreground max-w-xs">
-                  Explore o comércio local, aproveite ofertas e finalize seus pedidos com entrega rápida.
+                  {isScopedAppMode
+                    ? "Adicione produtos ou serviços deste catálogo para finalizar seu pedido."
+                    : "Explore o comércio local, aproveite ofertas e finalize seus pedidos com entrega rápida."}
                 </p>
                 <Button
                   onClick={handleNavigateToCatalog}
                   className="bg-foreground text-background rounded-xl font-bold text-xs px-6 h-11 min-h-11 cursor-pointer hover:bg-foreground/90 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                 >
-                  Explorar Mercado
+                  {isScopedAppMode ? "Ver Catálogo" : "Explorar Mercado"}
                 </Button>
               </div>
             ) : (
@@ -349,13 +361,13 @@ export function CartSheet() {
                           <div className="flex items-center justify-between text-2xs">
                             <div className="flex items-center gap-2 text-foreground font-medium">
                               {hasFreeShipping ? (
-                                <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <CheckCircle2 className="size-3.5 text-success" />
                               ) : (
                                 <Truck className="size-3.5 text-primary" />
                               )}
                               <span>
                                 {hasFreeShipping ? (
-                                  <strong className="text-emerald-600 dark:text-emerald-400">
+                                  <strong className="text-success">
                                     Você ganhou frete grátis nesta loja!
                                   </strong>
                                 ) : (
@@ -372,7 +384,7 @@ export function CartSheet() {
                             <div
                               className={cn(
                                 "h-full rounded-full transition-colors duration-300",
-                                hasFreeShipping ? "bg-emerald-500" : "bg-primary"
+                                hasFreeShipping ? "bg-success" : "bg-primary"
                               )}
                               style={{ width: `${freeShippingPercent}%` }}
                             />
@@ -528,15 +540,15 @@ export function CartSheet() {
           </div>
 
           {/* Rodapé fixo do Carrinho */}
-          {globalCarts.length > 0 && (
-            <div className="bg-card/95 backdrop-blur-md p-4 pb-safe z-10 shrink-0 space-y-3 border-t border-border/60">
+          {visibleCarts.length > 0 && visibleTotalItemCount > 0 && (
+            <div className="bg-card p-4 pb-safe z-10 shrink-0 space-y-3 border-t border-border">
               <div className="space-y-1">
                 <div className="flex items-center justify-between font-bold text-foreground">
                   <span className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Subtotal Selecionado ({selectedItemCount} itens)
+                    Subtotal Selecionado ({visibleSelectedItemCount} itens)
                   </span>
                   <span className="text-xl font-black font-mono text-foreground">
-                    {formatMoney(selectedTotalCents)}
+                    {formatMoney(visibleSelectedTotalCents)}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -548,9 +560,9 @@ export function CartSheet() {
                 size="lg"
                 className="w-full h-11 min-h-11 bg-foreground text-background hover:bg-foreground/90 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                 onClick={handleNavigateToCheckoutHub}
-                disabled={isCartUpdating || selectedItemCount === 0}
+                disabled={isCartUpdating || visibleSelectedItemCount === 0}
               >
-                <span>Finalizar Pedido ({selectedItemCount})</span>
+                <span>Finalizar Pedido ({visibleSelectedItemCount})</span>
                 <ArrowRight className="size-4" />
               </Button>
             </div>

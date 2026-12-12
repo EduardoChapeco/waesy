@@ -9,9 +9,85 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
-import { sanitizeForAI } from "@/lib/ai/openrouter";
+import { sanitizeForAI } from "@/lib/ai/prompt-sanitizer";
 import { getNextActiveKey, executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { getAiPersonaContextInternal } from "@/services/ai-persona.functions";
+import { buildOperationalStoreAiBrief } from "@/services/store-knowledge.server";
+import { buildVisualBlocksForSdrContext } from "@/lib/ai/visual-blocks";
+import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+
+export function buildAdaptiveSpinQuestionsForNiche(nicheRaw?: string | null): {
+  spinExamples: string;
+  closingCallout: string;
+  complementaryLabel: string;
+} {
+  const nicheId = resolveUnifiedNicheId(nicheRaw || "generic");
+  switch (nicheId) {
+    case "tourism":
+      return {
+        spinExamples: '"Quantas pessoas vão viajar?", "Já possui datas previstas?"',
+        closingCallout: "Reservar / Solicitar Cotação",
+        complementaryLabel: "roteiros ou experiências complementares",
+      };
+    case "gastronomy":
+    case "market_perishables":
+      return {
+        spinExamples: '"Prefere entrega ou retirada no local?", "Deseja adicionar bebida ou observação no preparo?"',
+        closingCallout: "Adicionar ao Pedido / Finalizar",
+        complementaryLabel: "acompanhamentos ou bebidas do cardápio",
+      };
+    case "healthcare":
+    case "dental":
+    case "aesthetics_clinic":
+    case "psychology":
+    case "beauty_salon":
+    case "barbershop":
+    case "vet_petshop":
+      return {
+        spinExamples: '"Qual período do dia fica melhor na sua rotina?", "É sua primeira avaliação conosco?"',
+        closingCallout: "Agendar Horário",
+        complementaryLabel: "procedimentos ou cuidados complementares",
+      };
+    case "real_estate":
+      return {
+        spinExamples: '"Busca para moradia ou investimento?", "Prefere agendar visita presencial ou simular financiamento?"',
+        closingCallout: "Agendar Visita / Enviar Proposta",
+        complementaryLabel: "imóveis semelhantes no portfólio",
+      };
+    case "automotive":
+      return {
+        spinExamples: '"Avalia colocar veículo na troca?", "Prefere simular financiamento ou agendar test-drive?"',
+        closingCallout: "Simular / Agendar Visita",
+        complementaryLabel: "veículos ou serviços automotivos da loja",
+      };
+    case "services":
+    case "law_firm":
+    case "accounting":
+      return {
+        spinExamples: '"Qual é o prazo ideal para atendermos sua demanda?", "Podemos alinhar o escopo para orçamento?"',
+        closingCallout: "Solicitar Orçamento / Agendar",
+        complementaryLabel: "serviços especializados relacionados",
+      };
+    case "education":
+    case "events":
+    case "organizations":
+      return {
+        spinExamples: '"Prefere turma presencial ou online?", "Quantas vagas ou ingressos você precisa?"',
+        closingCallout: "Garantir Vaga / Inscrição",
+        complementaryLabel: "cursos ou eventos relacionados",
+      };
+    case "retail":
+    case "pharmacy":
+    case "generic":
+    default:
+      return {
+        spinExamples: '"Qual variação ou quantidade você procura?", "Prefere entrega rápida ou retirada na loja?"',
+        closingCallout: "Comprar / Adicionar à Sacola",
+        complementaryLabel: "produtos complementares da loja",
+      };
+  }
+}
 
 // ─── Schema do Anúncio Pré-preenchido (Omni-Extractor V121) ─────────────────
 const AIClassifiedSchema = z.object({
@@ -219,8 +295,10 @@ export const createListingWithAI = createServerFn({ method: "POST" })
     // Sanitiza o input antes de enviar à IA
     const sanitizedPrompt = sanitizeForAI(rawPrompt, 250);
 
-    // Identidade opcional — não barrar visitantes
-    await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity().catch(() => null);
+    if (!identity?.id) {
+      throw new Error("Unauthorized: Faça login para usar o assistente de criação de anúncios com IA.");
+    }
 
     const systemPrompt = `Você é o Omni-Extractor de IA da plataforma Waesy.
 O usuário enviará uma frase dizendo o que deseja anunciar (ex: "Vendo PS5 semi novo por 3000 reais, moro no centro e entrego em mãos").
@@ -333,7 +411,7 @@ export const chatWithSDR = createServerFn({ method: "POST" })
     let userId: string | null = null;
     try {
       const identity = await getServerIdentity();
-      userId = identity.user_id || null;
+      userId = identity.id || null;
     } catch { /* visitante anônimo */ }
 
     let itemTitle = "";
@@ -347,6 +425,12 @@ export const chatWithSDR = createServerFn({ method: "POST" })
     let customAiInstructions = "";
     let isDonationListing = false;
     let isTravel = false;
+    let itemImages: unknown[] = [];
+    let itemAddress: string | null = null;
+    let itemCity: string | null = null;
+    let itemState: string | null = null;
+    let itemLat: number | null = null;
+    let itemLng: number | null = null;
 
     // 1. Resolução polimórfica da entidade (Produto Workspace Pro, Classificado ou Loja)
     if (productId) {
@@ -354,8 +438,8 @@ export const chatWithSDR = createServerFn({ method: "POST" })
         .from("products")
         .select(`
           id, title, description, short_description, price_cents, compare_at_cents,
-          attributes, is_physical, store_id,
-          store:stores (id, name, slug, phone, ai_knowledge_base, ai_sales_agent_enabled, settings)
+          images, attributes, is_physical, store_id,
+          store:stores (id, name, slug, phone, whatsapp, address, city, state, latitude, longitude, logo_url, cover_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides)
         `)
         .eq("id", productId)
         .maybeSingle();
@@ -366,11 +450,11 @@ export const chatWithSDR = createServerFn({ method: "POST" })
       itemTitle = prod.title;
       basePriceCents = prod.price_cents || 0;
       itemDescription = prod.description || prod.short_description || "";
+      itemImages = Array.isArray((prod as any).images) ? (prod as any).images : [];
       const storeSettings = storeData?.settings || {};
-      itemNiche = storeSettings.niche || storeSettings.segment || "lojas";
+      itemNiche = (storeData as any)?.primary_niche_id || storeSettings.niche || storeSettings.segment || "generic";
       isTravel = Boolean(
-        itemNiche === "tourism" ||
-        itemNiche === "viagem" ||
+        resolveUnifiedNicheId(itemNiche) === "tourism" ||
         itemTitle.toLowerCase().includes("resort") ||
         itemTitle.toLowerCase().includes("viagem") ||
         prod.attributes?.travel
@@ -382,9 +466,10 @@ export const chatWithSDR = createServerFn({ method: "POST" })
         .from("classifieds")
         .select(`
           id, title, content, price_cents, category, sub_category, deal_type, attributes,
+          images, location_lat, location_lng, location_name, location_text, city, state, neighborhood,
           ai_agent_enabled, ai_instructions, max_discount_pct,
           delivery_type, contact_whatsapp, store_id,
-          store:stores (id, name, ai_knowledge_base, ai_sales_agent_enabled)
+          store:stores (id, name, slug, phone, whatsapp, address, city, state, latitude, longitude, logo_url, cover_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides)
         `)
         .eq("id", classifiedId)
         .maybeSingle();
@@ -395,8 +480,27 @@ export const chatWithSDR = createServerFn({ method: "POST" })
       itemTitle = classified.title;
       basePriceCents = classified.price_cents || 0;
       itemDescription = classified.content || "";
-      itemNiche = (classified.attributes as any)?.niche || classified.sub_category || classified.category || "desapego";
+      itemImages = Array.isArray((classified as any).images) ? (classified as any).images : [];
+      itemCity = typeof (classified as any).city === "string" ? (classified as any).city : null;
+      itemState = typeof (classified as any).state === "string" ? (classified as any).state : null;
+      itemAddress =
+        typeof (classified as any).location_text === "string"
+          ? (classified as any).location_text
+          : typeof (classified as any).location_name === "string"
+            ? (classified as any).location_name
+            : typeof (classified as any).neighborhood === "string"
+              ? (classified as any).neighborhood
+              : null;
+      itemLat = typeof (classified as any).location_lat === "number" ? (classified as any).location_lat : null;
+      itemLng = typeof (classified as any).location_lng === "number" ? (classified as any).location_lng : null;
+      itemNiche =
+        (classified.attributes as any)?.niche ||
+        (storeData as any)?.primary_niche_id ||
+        classified.sub_category ||
+        classified.category ||
+        "generic";
       isTravel = Boolean(
+        resolveUnifiedNicheId(itemNiche) === "tourism" ||
         itemNiche === "viagem" ||
         itemNiche === "turismo" ||
         itemTitle.toLowerCase().includes("pacote") ||
@@ -409,7 +513,7 @@ export const chatWithSDR = createServerFn({ method: "POST" })
     } else if (storeId) {
       const { data: store, error } = await db
         .from("stores")
-        .select("id, name, slug, phone, ai_knowledge_base, ai_sales_agent_enabled, settings, description")
+        .select("id, name, slug, phone, whatsapp, address, city, state, latitude, longitude, logo_url, cover_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, description, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides")
         .eq("id", storeId)
         .maybeSingle();
 
@@ -420,17 +524,44 @@ export const chatWithSDR = createServerFn({ method: "POST" })
       basePriceCents = 0;
       itemDescription = store.description || "";
       const storeSettings = store.settings || {};
-      itemNiche = storeSettings.niche || storeSettings.segment || "lojas";
-      isTravel = itemNiche === "tourism" || itemNiche === "viagem";
+      itemNiche = (store as any).primary_niche_id || storeSettings.niche || storeSettings.segment || "generic";
+      isTravel = resolveUnifiedNicheId(itemNiche) === "tourism";
+    }
+
+    if (targetStoreId && storeData) {
+      const monthStart = new Date();
+      monthStart.setUTCDate(1);
+      monthStart.setUTCHours(0, 0, 0, 0);
+      const { count: aiCallsThisMonth } = await db
+        .from("sdr_chat_sessions")
+        .select("id", { count: "exact", head: true })
+        .eq("store_id", targetStoreId)
+        .gte("updated_at", monthStart.toISOString());
+
+      assertStoreEntitlement(storeData, {
+        resourceQuota: {
+          resource: "ai_calls",
+          currentCount: aiCallsThisMonth || 0,
+          increment: 1,
+        },
+      });
     }
 
     // Buscar produtos complementares da loja para cross-selling no SDR
-    let complementaryProducts: Array<{ title: string; price_cents: number; slug?: string }> = [];
+    let complementaryProducts: Array<{
+      id?: string;
+      title: string;
+      price_cents: number;
+      slug?: string;
+      category?: string;
+      description?: string;
+      images?: unknown[];
+    }> = [];
     if (targetStoreId) {
       try {
         const { data: prods } = await db
           .from("products")
-          .select("title, price_cents, slug")
+          .select("id, title, price_cents, slug, category, description, images")
           .eq("store_id", targetStoreId)
           .in("status", ["published", "active"])
           .limit(6);
@@ -481,6 +612,21 @@ Orientação Estratégica: Adapte sutilmente sua abordagem ao perfil (${personaC
 - Se o cliente solicitar cotações de grupos, alterações de rota ou datas especiais, oriente-o que pode prosseguir na reserva ou usar o botão "Falar com Atendente Humano" para falar diretamente com os consultores da agência.
 ` : "";
 
+    const spinGuide = buildAdaptiveSpinQuestionsForNiche(isTravel ? "tourism" : itemNiche);
+
+    const lastUserMessageText =
+      [...sanitizedMessages].reverse().find((m) => m.role === "user")?.content || itemTitle;
+
+    const operationalBrief = targetStoreId
+      ? await buildOperationalStoreAiBrief({
+          db,
+          storeId: targetStoreId,
+          queryText: lastUserMessageText,
+          includeRag: true,
+          maxRagChunks: 4,
+        }).catch(() => null)
+      : null;
+
     const systemPrompt = `Você é o Especialista de Vendas e Negociação (SDR) da Waesy Platform.
 Sua missão é atender potenciais compradores com empatia, rigor comercial, simpatia e técnica consultiva de fechamento.
 
@@ -504,26 +650,28 @@ ${maxDiscountPct > 0
   ? `- Desconto máximo autorizado: ${maxDiscountPct}%. Preço piso: R$ ${(minAcceptablePriceCents / 100).toFixed(2)}. Defenda o valor com base na qualidade e exclusividade.`
   : "- O anunciante não autorizou descontos extras além das opções automáticas de Pix ou parcelamento."}`}
 3. FIDELIDADE AOS FATOS:
-   - NUNCA invente itens, inclusões de pacote ou garantias que não constem na descrição oficial.
+   - NUNCA invente itens, especificações ou garantias que não constem na descrição oficial.
    - NUNCA quebre o personagem de especialista consultivo da loja.
 
 === TÉCNICA CONSULTIVA (SPIN / BANT) ===
-- Identifique a real necessidade do cliente com perguntas curtas (ex: "Quantas pessoas vão viajar?", "Tem data prevista?").
-- Condução para Fechamento: Quando o cliente estiver pronto, oriente-o a clicar em "Reservar / Comprar" na página.
+- Identifique a real necessidade do cliente com perguntas curtas adaptadas ao nicho (ex: ${spinGuide.spinExamples}).
+- Condução para Fechamento: Quando o cliente estiver pronto, oriente-o a clicar em "${spinGuide.closingCallout}" na página.
 - Mantenha respostas curtas (2 a 4 frases por turno), elegantes, humanas e sem jargões robóticos.
 ${buyerPersonaBlock}
 ${customAiInstructions
   ? `=== INSTRUÇÕES PARTICULARES DO ANUNCIANTE ===\n${sanitizeForAI(customAiInstructions, 1000)}`
   : ""}
 
-${storeData?.ai_knowledge_base
-  ? `=== BASE INSTITUCIONAL DA LOJA ${storeData.name} ===\n${sanitizeForAI(storeData.ai_knowledge_base, 800)}`
-  : ""}
+${operationalBrief?.formattedPromptBlock
+  ? operationalBrief.formattedPromptBlock
+  : storeData?.ai_knowledge_base
+    ? `=== BASE INSTITUCIONAL DA LOJA ${storeData.name} ===\n${sanitizeForAI(storeData.ai_knowledge_base, 2400)}`
+    : ""}
 
 ${complementaryProducts.length > 0
   ? `=== CATÁLOGO COMPLEMENTAR DA LOJA ===\n` +
     complementaryProducts.map((p) => `- ${p.title}: R$ ${(p.price_cents / 100).toFixed(2)}${p.slug ? ` (/produto/${p.slug})` : ""}`).join("\n") +
-    `\nQuando oportuno, mencione estes produtos ou roteiros complementares de forma natural.`
+    `\nQuando oportuno, mencione estes ${spinGuide.complementaryLabel} de forma natural.`
   : ""}`;
 
     // 4. Chamar LLM via motor unificado
@@ -540,13 +688,51 @@ ${complementaryProducts.length > 0
 
     const replyContent = aiResponse.content;
 
+    const structuredPayload = buildVisualBlocksForSdrContext({
+      userQuestion: lastUserMessageText,
+      item: {
+        id: productId || classifiedId,
+        title: itemTitle,
+        description: itemDescription,
+        priceCents: basePriceCents,
+        images: itemImages,
+        address: itemAddress,
+        city: itemCity,
+        state: itemState,
+        lat: itemLat,
+        lng: itemLng,
+      },
+      store: storeData
+        ? {
+            id: targetStoreId || storeData.id,
+            name: storeData.name,
+            slug: storeData.slug,
+            address: storeData.address,
+            city: storeData.city,
+            state: storeData.state,
+            lat: typeof storeData.latitude === "number" ? storeData.latitude : null,
+            lng: typeof storeData.longitude === "number" ? storeData.longitude : null,
+            phone: storeData.phone,
+            whatsapp: storeData.whatsapp,
+            logoUrl: storeData.logo_url,
+            coverUrl: storeData.cover_url,
+            paymentInstructions: storeData.payment_instructions,
+          }
+        : null,
+      complementaryProducts,
+      policies: operationalBrief?.policiesText
+        ? operationalBrief.policiesText.split("\n").filter(Boolean)
+        : undefined,
+      workingHoursSummary: operationalBrief?.workingHoursText || undefined,
+    });
+
     // 5. Log assíncrono da sessão (fire-and-forget)
     if (messages.length >= 1) {
       logSDRSession(classifiedId || null, targetStoreId, userId, sessionId, sanitizedMessages, replyContent, productId || null)
         .catch((e) => console.error("[sdr] log error:", e));
     }
 
-    return { success: true, reply: replyContent, storeId: targetStoreId };
+    return { success: true, reply: replyContent, storeId: targetStoreId, structuredPayload };
   });
 
 // ─── [ESCALADA] Transição para Atendente Humano no Chat Unificado ─────────────────
@@ -566,62 +752,77 @@ export const escalateSdrToHuman = createServerFn({ method: "POST" })
 
     try {
       const identity = await getServerIdentity();
-      userId = identity.user_id || null;
+      userId = identity.id || null;
+      userEmail = identity.email || null;
       if (userId) {
-        const { data: profile } = await db.from("profiles").select("full_name, email").eq("id", userId).maybeSingle();
+        const { data: profile } = await db.from("profiles").select("full_name").eq("id", userId).maybeSingle();
         if (profile) {
           userName = profile.full_name || "Cliente";
-          userEmail = profile.email || null;
         }
       }
     } catch { /* visitante anônimo */ }
 
-    // Localizar thread existente ou criar nova thread na tabela chat_threads
-    let threadQuery = db
-      .from("chat_threads")
-      .select("id")
-      .eq("store_id", data.storeId)
-      .eq("status", "open");
-
+    // Localizar thread existente ou criar nova thread canonica na tabela chat_threads
+    let threadId: string | undefined;
     if (userId) {
-      threadQuery = threadQuery.eq("customer_id", userId);
+      const { data: existing } = await db
+        .from("chat_threads")
+        .select("id")
+        .eq("store_id", data.storeId)
+        .eq("status", "open")
+        .eq("customer_id", userId)
+        .maybeSingle();
+      threadId = existing?.id;
     }
 
-    const { data: existing } = await threadQuery.maybeSingle();
-
-    let threadId = existing?.id;
-
     if (!threadId) {
-      const { data: newThread, error } = await db
-        .from("chat_threads")
-        .insert({
-          store_id: data.storeId,
-          customer_id: userId,
-          guest_name: userName,
-          guest_email: userEmail,
-          subject: data.itemTitle ? `Interesse: ${data.itemTitle}` : data.subject,
-          department: "vendas",
-          thread_type: "store",
-          status: "open",
-        })
-        .select()
-        .single();
-
-      if (error || !newThread) {
-        throw new Error(error?.message || "Falha ao iniciar canal com atendente da loja.");
-      }
-      threadId = newThread.id;
+      const { upsertCanonicalChatThreadSafe } = await import(
+        "@/services/whatsapp-thread-canonical.server"
+      );
+      const sdrInsertFields = {
+        customer_id: userId,
+        guest_name: userName,
+        guest_email: userEmail,
+        subject: data.itemTitle ? `Interesse: ${data.itemTitle}` : data.subject,
+        department: "vendas",
+        thread_type: "store",
+        context_type: "web",
+        status: "open",
+      };
+      const canonicalSdr = await upsertCanonicalChatThreadSafe(db, {
+        storeId: data.storeId,
+        channel: "web",
+        externalChatId: userId || `sdr:${data.storeId}:${userEmail || Date.now()}`,
+        contactName: userName,
+        isGroup: false,
+        metadata: {
+          channel: "web",
+          sdr_escalation: true,
+        },
+        selectFields: "id, customer_id",
+        createInsertExtra: sdrInsertFields,
+        postRpcUpdate: ({ created, thread }) =>
+          created
+            ? sdrInsertFields
+            : !thread?.customer_id && userId
+              ? { customer_id: userId }
+              : null,
+      });
+      threadId = canonicalSdr.thread_id;
     }
 
     // Inserir mensagem de contexto inicial da escalada
     const escalationMessage = `[Transferência do Assistente SDR]\n${data.summary}${data.lastQuestion ? `\nÚltima dúvida do cliente: "${data.lastQuestion}"` : ""}`;
+    const nowSdrIso = new Date().toISOString();
 
     await db.from("chat_messages").insert({
+      store_id: data.storeId,
       thread_id: threadId,
       sender_id: userId,
       message: escalationMessage,
       message_type: "text",
       is_staff_reply: false,
+      occurred_at: nowSdrIso,
     });
 
     await db.from("chat_threads").update({
@@ -762,7 +963,6 @@ export async function internalListSdrChatSessions(params?: {
       classifieds:classified_id (
         id,
         title,
-        slug,
         price_cents,
         category,
         city

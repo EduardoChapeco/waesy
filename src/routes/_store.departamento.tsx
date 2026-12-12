@@ -173,7 +173,7 @@ export function DepartamentoVerticalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24 md:pb-16 select-none">
+    <div className="min-h-dvh bg-background text-foreground pb-24 md:pb-16 select-none">
       {/* ── Header do Departamento ── */}
       <header className="sticky top-0 z-20 bg-background border-b border-border/40 px-4 py-3 space-y-3">
         <div className="flex items-center justify-between gap-3 max-w-5xl mx-auto">
@@ -254,7 +254,7 @@ export function DepartamentoVerticalPage() {
       </header>
 
       {/* ── Grade de Produtos ── */}
-      <main className="max-w-5xl mx-auto px-4 py-4 space-y-4">
+      <main className="max-w-5xl mx-auto px-0 sm:px-4 py-4 space-y-4">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-muted-foreground">
             {filteredProducts.length} itens disponíveis

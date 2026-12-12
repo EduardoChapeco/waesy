@@ -1,8 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
-import { decryptSecret } from "@/lib/crypto-vault.server";
+import { decryptSecret, encryptSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
+import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 
 import type {} from "@tanstack/react-start";
+
+const DEFAULT_LINKEDIN_RETURN_TO = "/conta/curriculo";
+
+function resolveSafeLinkedInReturnTo(rawPath?: string | null): string {
+  if (typeof rawPath !== "string") return DEFAULT_LINKEDIN_RETURN_TO;
+  const trimmed = rawPath.trim();
+  if (
+    !trimmed ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("://") ||
+    /[\r\n\0]/.test(trimmed)
+  ) {
+    return DEFAULT_LINKEDIN_RETURN_TO;
+  }
+  return trimmed;
+}
+
 export const Route = createFileRoute("/api/auth/linkedin/callback")({
   server: {
     handlers: {
@@ -14,22 +34,45 @@ export const Route = createFileRoute("/api/auth/linkedin/callback")({
           const error = url.searchParams.get("error");
           const errorDesc = url.searchParams.get("error_description");
 
-          let returnTo = "/conta/curriculo";
-          let storeId: string | null = null;
-          let userId: string | null = null;
-          let mode: "candidate" | "company" = "candidate";
+          const verifiedState = stateRaw
+            ? verifyOAuthState<{
+                returnTo?: string;
+                storeId?: string | null;
+                userId?: string | null;
+                mode?: "candidate" | "company";
+              }>(stateRaw)
+            : null;
 
-          // Decodifica state seguro
-          if (stateRaw) {
+          const returnTo = resolveSafeLinkedInReturnTo(verifiedState?.returnTo);
+          const storeId = verifiedState?.storeId || null;
+          const userId = verifiedState?.userId || null;
+          const mode: "candidate" | "company" = verifiedState?.mode === "company" ? "company" : "candidate";
+
+          if (!verifiedState) {
+            const redirectUrl = new URL(DEFAULT_LINKEDIN_RETURN_TO, url.origin);
+            redirectUrl.searchParams.set("linkedin_error", "Estado OAuth inválido ou expirado.");
+            return Response.redirect(redirectUrl.toString(), 302);
+          }
+
+          const callerIdentity = await getServerIdentity().catch(() => null);
+          if (!callerIdentity?.id) {
+            const redirectUrl = new URL(returnTo, url.origin);
+            redirectUrl.searchParams.set("linkedin_error", "Sessão expirada. Faça login para concluir a vinculação.");
+            return Response.redirect(redirectUrl.toString(), 302);
+          }
+
+          if (mode === "company" && storeId) {
             try {
-              const decoded = JSON.parse(Buffer.from(stateRaw, "base64url").toString("utf8"));
-              if (decoded.returnTo) returnTo = decoded.returnTo;
-              if (decoded.storeId) storeId = decoded.storeId;
-              if (decoded.userId) userId = decoded.userId;
-              if (decoded.mode) mode = decoded.mode;
+              assertStoreAccess(callerIdentity, ["owner", "admin", "manager"], storeId);
             } catch {
-              // fallback
+              const redirectUrl = new URL(returnTo, url.origin);
+              redirectUrl.searchParams.set("linkedin_error", "Sem permissão para vincular LinkedIn nesta loja.");
+              return Response.redirect(redirectUrl.toString(), 302);
             }
+          } else if (userId && callerIdentity.id !== userId) {
+            const redirectUrl = new URL(returnTo, url.origin);
+            redirectUrl.searchParams.set("linkedin_error", "Sessão divergente do estado OAuth.");
+            return Response.redirect(redirectUrl.toString(), 302);
           }
 
           if (error) {
@@ -110,7 +153,7 @@ export const Route = createFileRoute("/api/auth/linkedin/callback")({
                 provider: "linkedin_company",
                 account_id: creds.default_company_id || userInfo.sub || "company",
                 account_name: userInfo.name || "LinkedIn Company Page",
-                access_token: accessToken,
+                access_token: encryptSecret(accessToken),
                 token_type: "Bearer",
                 expires_at: expiresAt,
                 scopes: creds.scopes || ["openid", "profile", "email", "w_organization_social"],
@@ -133,7 +176,7 @@ export const Route = createFileRoute("/api/auth/linkedin/callback")({
             try {
               const { data: currentProfile } = await supabase
                 .from("profiles")
-                .select("id, headline, bio, avatar_url, resume_data")
+                .select("id, bio, avatar_url, resume_data")
                 .eq("id", userId)
                 .maybeSingle();
 
@@ -151,7 +194,6 @@ export const Route = createFileRoute("/api/auth/linkedin/callback")({
                 await supabase
                   .from("profiles")
                   .update({
-                    headline: currentProfile.headline || (userInfo.name ? `Profissional verificado via LinkedIn` : undefined),
                     avatar_url: currentProfile.avatar_url || userInfo.picture || undefined,
                     resume_data: updatedResume,
                   })

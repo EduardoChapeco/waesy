@@ -130,7 +130,7 @@ describe("isolamento público e assinatura de contratos", () => {
 
     expect(result).toMatchObject({ id: CONTRACT_ID, public_token: TOKEN, client_name: "Ana Cliente" });
     expect(server.rpc).toHaveBeenCalledWith("get_public_travel_contract_by_token", { p_token: TOKEN });
-    expect(server.from).not.toHaveBeenCalled();
+    expect(server.calls.flatMap((c) => c.writes)).toEqual([]);
     expect(anon.from).not.toHaveBeenCalled();
   });
 
@@ -168,7 +168,7 @@ describe("isolamento público e assinatura de contratos", () => {
       p_ip_address: "192.0.2.10",
       p_user_agent: "contract-test-browser",
     }));
-    expect(server.from).not.toHaveBeenCalled();
+    expect(server.calls.flatMap((c) => c.writes)).toEqual([]);
     expect(anon.from).not.toHaveBeenCalled();
   });
 
@@ -195,7 +195,7 @@ describe("isolamento público e assinatura de contratos", () => {
     } })).rejects.toThrow(/consentimento|termos|aceite/i);
 
     expect(server.rpc).not.toHaveBeenCalled();
-    expect(server.from).not.toHaveBeenCalled();
+    expect(server.calls.flatMap((c) => c.writes)).toEqual([]);
     expect(anon.from).not.toHaveBeenCalled();
   });
 
@@ -211,7 +211,7 @@ describe("isolamento público e assinatura de contratos", () => {
     } })).rejects.toThrow(/e-mail/i);
 
     expect(server.rpc).not.toHaveBeenCalled();
-    expect(server.from).not.toHaveBeenCalled();
+    expect(server.calls.flatMap((c) => c.writes)).toEqual([]);
   });
 
   it("cria contrato manual somente para staff e por RPC transacional", async () => {
@@ -237,7 +237,7 @@ describe("isolamento público e assinatura de contratos", () => {
       p_store_id: STORE_ID,
       p_actor_profile_id: STAFF_ID,
     }));
-    expect(server.from).not.toHaveBeenCalled();
+    expect(server.calls.flatMap((c) => c.writes)).toEqual([]);
     expect(result).toMatchObject({ success: true, id: CONTRACT_ID, publicToken: TOKEN });
   });
 
@@ -267,7 +267,7 @@ describe("isolamento público e assinatura de contratos", () => {
       p_store_id: STORE_ID,
       p_actor_profile_id: STAFF_ID,
     }));
-    expect(server.from).not.toHaveBeenCalled();
+    expect(server.calls.flatMap((c) => c.writes)).toEqual([]);
     expect(result).toMatchObject({ success: true, id: CONTRACT_ID, publicToken: TOKEN });
   });
 

@@ -1,8 +1,27 @@
 import React from "react";
-import { Inbox, Calendar, Users, ShoppingBag, Building2, UtensilsCrossed, Stethoscope, Camera, Plus } from "lucide-react";
+import {
+  Inbox,
+  Calendar,
+  Users,
+  ShoppingBag,
+  Building2,
+  UtensilsCrossed,
+  Stethoscope,
+  Camera,
+  Plus,
+  Compass,
+  Car,
+  Ticket,
+  Scale,
+  GraduationCap,
+  Pill,
+  PawPrint,
+  Scissors,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useNicheTaxonomy } from "@/hooks/use-niche-taxonomy";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 export type NicheEntityKind = "catalog" | "orders" | "clients" | "stock" | "agenda";
 
@@ -30,14 +49,24 @@ export function NicheEmptyState({
   minimal = true,
 }: NicheEmptyStateProps) {
   const { nicheId, terms, emptyStates } = useNicheTaxonomy(storeData);
+  const unifiedNiche = resolveUnifiedNicheId(storeData || nicheId);
 
   // Ícone contextual por nicho e entidade
   let Icon = Inbox;
-  if (entity === "agenda" || nicheId === "clinica" || nicheId === "services") {
-    Icon = nicheId === "clinica" ? Stethoscope : Calendar;
+  if (entity === "agenda" || ["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology"].includes(unifiedNiche)) {
+    if (["healthcare", "dental", "psychology"].includes(unifiedNiche)) Icon = Stethoscope;
+    else if (["beauty_salon", "barbershop", "aesthetics_clinic"].includes(unifiedNiche)) Icon = Scissors;
+    else Icon = Calendar;
   } else if (entity === "catalog") {
-    if (nicheId === "gastronomy") Icon = UtensilsCrossed;
-    else if (nicheId === "real_estate") Icon = Building2;
+    if (unifiedNiche === "gastronomy") Icon = UtensilsCrossed;
+    else if (unifiedNiche === "real_estate") Icon = Building2;
+    else if (unifiedNiche === "tourism") Icon = Compass;
+    else if (unifiedNiche === "automotive") Icon = Car;
+    else if (unifiedNiche === "events") Icon = Ticket;
+    else if (["law_firm", "accounting"].includes(unifiedNiche)) Icon = Scale;
+    else if (unifiedNiche === "education") Icon = GraduationCap;
+    else if (unifiedNiche === "pharmacy") Icon = Pill;
+    else if (unifiedNiche === "vet_petshop") Icon = PawPrint;
     else if (nicheId === "creators") Icon = Camera;
     else Icon = ShoppingBag;
   } else if (entity === "clients") {

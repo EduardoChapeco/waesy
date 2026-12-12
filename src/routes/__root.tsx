@@ -6,14 +6,15 @@ import { CookieBanner } from "@/components/commerce/cookie-banner";
 import appCss from "../styles.css?url";
 import { getThemeSettings, getPublicStoreSettings } from "@/services/cms.functions";
 import { themeInitScript } from "@/lib/theme";
+import { buildBrandThemeCss, resolveThemeStyleAttr } from "@/lib/brand-theme";
 
 function NotFoundComponent() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-lg text-center space-y-4">
-        <h1 className="text-5xl font-bold text-foreground">404 — Página não encontrada</h1>
+        <h1 className="text-5xl font-bold text-foreground">Página não encontrada</h1>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          O endereço solicitado não existe ou foi movido no Waesy Local Marketplace. Consulte nosso mapa do site, documentação técnica para desenvolvedores ou guia para agentes de IA.
+          O endereço solicitado não existe ou foi movido.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
@@ -91,6 +92,8 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+ staleTime: 300_000,
+ shouldReload: false,
  loader: async () => {
  try {
  const { getPublicPixels } = await import("@/services/integrations.functions");
@@ -116,20 +119,73 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
  };
  }
  },
- head: ({ loaderData }) => {
+ head: ({ loaderData, matches }) => {
  const storeRaw = (loaderData as any)?.store;
  const store = storeRaw?.data || storeRaw;
  const brand = (loaderData as any)?.brand;
  const theme = (loaderData as any)?.theme;
- const storeName = brand?.platform_name || store?.name || "Waesy";
+ const isWorkspaceOrPainelRoute =
+   Array.isArray(matches) &&
+   matches.some((m: any) => {
+     const rid = String(m?.routeId || "");
+     return rid.startsWith("/workspace") || rid.startsWith("/painel");
+   });
+ const workspaceMatch =
+   Array.isArray(matches)
+     ? matches.find((m: any) => String(m?.routeId || "") === "/workspace")
+     : null;
+ const workspaceSession = (workspaceMatch as any)?.loaderData?.session;
+ const activeWorkspaceMembership = Array.isArray(workspaceSession?.memberships)
+   ? workspaceSession.memberships.find((m: any) => m?.store_id === workspaceSession?.store_id) ||
+     workspaceSession.memberships[0]
+   : null;
+ const workspaceStoreObj =
+   activeWorkspaceMembership?.stores || activeWorkspaceMembership?.store || null;
+ const workspaceStoreId =
+   workspaceSession?.store_id ||
+   activeWorkspaceMembership?.store_id ||
+   null;
+ const workspaceStoreName =
+   workspaceStoreObj?.name ||
+   activeWorkspaceMembership?.name ||
+   activeWorkspaceMembership?.store_name ||
+   null;
+ const workspaceStoreLogo =
+   workspaceStoreObj?.logo_url ||
+   activeWorkspaceMembership?.logo_url ||
+   activeWorkspaceMembership?.store_logo ||
+   null;
 
- const seoTitle = brand?.seo_title || store?.seo_title || storeName;
- const seoDesc =
- brand?.seo_description ||
- store?.seo_description ||
- store?.description ||
- "Explore mercado, farmácia, gastronomia, empregos, eventos culturais, mobilidade e classificados na sua região.";
- const seoKeywords = store?.seo_keywords || "";
+ const isExplicitPublicTenantHost = Boolean(store?.resolved_by_host || store?.is_platform_root);
+ const publicStoreName = isExplicitPublicTenantHost ? store?.name : null;
+ const publicStoreLogo = isExplicitPublicTenantHost ? store?.logoUrl : null;
+ const publicStoreFavicon = isExplicitPublicTenantHost
+   ? store?.faviconUrl || store?.settings?.faviconUrl || store?.settings?.favicon_url
+   : null;
+
+ const storeName = isWorkspaceOrPainelRoute
+   ? workspaceStoreName || "Workspace"
+   : brand?.platform_name || publicStoreName || "Waesy";
+ const hasRouteSpecificManifest = Array.isArray(matches) && matches.some((m: any) =>
+   String(m?.routeId || "").includes("/app/$slug") ||
+   String(m?.routeId || "").includes("/loja/$slug") ||
+   String(m?.routeId || "").includes("/perfil-da-loja")
+ );
+
+ const seoTitle = isWorkspaceOrPainelRoute
+   ? workspaceStoreName
+     ? `${workspaceStoreName} — Workspace`
+     : "Workspace Pro — Sistema Operacional Empresarial"
+   : brand?.seo_title || store?.seo_title || storeName;
+ const seoDesc = isWorkspaceOrPainelRoute
+   ? workspaceStoreName
+     ? `Sistema operacional empresarial isolado de ${workspaceStoreName}.`
+     : "Ambiente operacional empresarial isolado para gestão de vendas, equipe e atendimento."
+   : brand?.seo_description ||
+     store?.seo_description ||
+     store?.description ||
+     "Explore mercado, farmácia, gastronomia, empregos, eventos culturais, mobilidade e classificados na sua região.";
+ const seoKeywords = isWorkspaceOrPainelRoute ? "" : store?.seo_keywords || "";
 
  const metaTags = [
  { charSet: "utf-8" },
@@ -158,7 +214,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
  content: seoDesc,
  },
  { property: "og:type", content: "website" },
- { property: "og:image", content: brand?.logo_url || store?.logoUrl || "https://waesy.com.br/pwa-512x512.png" },
+ {
+   property: "og:image",
+   content: isWorkspaceOrPainelRoute
+     ? workspaceStoreLogo || "/icons/icon-512x512.png"
+     : brand?.logo_url || publicStoreLogo || "https://waesy.com.br/pwa-512x512.png",
+ },
  { name: "twitter:card", content: "summary_large_image" },
  ];
 
@@ -166,31 +227,54 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
  metaTags.push({ name: "keywords", content: seoKeywords });
  }
 
- const faviconUrl =
- brand?.favicon_url ||
- brand?.faviconUrl ||
- store?.faviconUrl ||
- store?.settings?.faviconUrl ||
- store?.settings?.favicon_url ||
- theme?.favicon_url ||
- theme?.faviconUrl ||
- "/favicon.svg";
+ const loaderPixels = Array.isArray((loaderData as any)?.pixels) ? (loaderData as any).pixels : [];
+ const googleSiteVerification =
+   loaderPixels.find((p: any) => p.provider === "google_site_verification")?.verificationCode ||
+   store?.settings?.google_site_verification ||
+   null;
+ const metaDomainVerification =
+   loaderPixels.find((p: any) => p.provider === "meta_domain_verification")?.verificationCode ||
+   store?.settings?.meta_domain_verification ||
+   null;
 
- const appleTouchIcon =
- brand?.favicon_url ||
- brand?.logo_url ||
- "/icons/apple-touch-icon.png";
+ if (!isWorkspaceOrPainelRoute && googleSiteVerification) {
+   metaTags.push({ name: "google-site-verification", content: String(googleSiteVerification) });
+ }
+ if (!isWorkspaceOrPainelRoute && metaDomainVerification) {
+   metaTags.push({ name: "facebook-domain-verification", content: String(metaDomainVerification) });
+ }
 
- const manifestHref = store?.id
- ? `/api/pwa/manifest.json?storeId=${store.id}`
- : "/api/pwa/manifest.json";
+ const faviconUrl = isWorkspaceOrPainelRoute
+   ? workspaceStoreLogo || "/favicon.svg"
+   : brand?.favicon_url ||
+     brand?.faviconUrl ||
+     publicStoreFavicon ||
+     theme?.favicon_url ||
+     theme?.faviconUrl ||
+     "/favicon.svg";
+
+ const appleTouchIcon = isWorkspaceOrPainelRoute
+   ? workspaceStoreLogo || "/icons/icon-192x192.png"
+   : brand?.favicon_url ||
+     brand?.logo_url ||
+     "/icons/apple-touch-icon.png";
+
+ const manifestHref = isWorkspaceOrPainelRoute
+   ? `/api/pwa/manifest.json?mode=workspace${workspaceStoreId ? `&storeId=${encodeURIComponent(workspaceStoreId)}` : ""}`
+   : isExplicitPublicTenantHost && store?.id
+     ? `/api/pwa/manifest.json?storeId=${store.id}`
+     : "/api/pwa/manifest.json";
 
  return {
  meta: metaTags,
  links: [
- { rel: "manifest", href: manifestHref },
- { rel: "apple-touch-icon", href: appleTouchIcon },
- { rel: "apple-touch-icon", sizes: "180x180", href: appleTouchIcon },
+ ...(!hasRouteSpecificManifest
+   ? [
+       { rel: "manifest", href: manifestHref },
+       { rel: "apple-touch-icon", href: appleTouchIcon },
+       { rel: "apple-touch-icon", sizes: "180x180", href: appleTouchIcon },
+     ]
+   : []),
  { rel: "stylesheet", href: appCss },
  { rel: "icon", type: "image/svg+xml", href: faviconUrl },
  { rel: "alternate icon", href: "/favicon.ico" },
@@ -202,7 +286,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
  },
  {
  rel: "stylesheet",
- href: `https://fonts.googleapis.com/css2?family=${(theme?.font_body || "Inter").replace(/ /g, "+")}:wght@400;500;600;700&family=${(theme?.font_heading || "Oswald").replace(/ /g, "+")}:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700;800&display=swap`,
+ href: (() => {
+  const bodyFont = (theme?.font_body || "Inter").trim().replace(/ /g, "+");
+  const headingFont = (theme?.font_heading || "Inter").trim().replace(/ /g, "+");
+  const families = [
+   `${bodyFont}:wght@400;500;600`,
+   ...(headingFont !== bodyFont ? [`${headingFont}:wght@400;500;600`] : []),
+   "JetBrains+Mono:wght@400;500;600",
+  ];
+  return `https://fonts.googleapis.com/css2?family=${families.join("&family=")}&display=swap`;
+ })(),
  },
  ],
  };
@@ -215,77 +308,60 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   const { theme, brand, pixels } = ((Route.useLoaderData?.() as any) || {});
-  const dynamicAccent = brand?.accent_color;
+  const brandThemeCss = buildBrandThemeCss(brand);
+  const themeStyleAttr = resolveThemeStyleAttr(brand?.theme_style);
 
   const metaPixel = pixels?.find((p: any) => p.provider === "meta_pixel")?.pixelId;
   const gaPixel = pixels?.find((p: any) => p.provider === "google_analytics")?.measurementId;
-  const googleAdsId = pixels?.find((p: any) => p.provider === "google_ads")?.conversionId;
+  const googleAdsEntry = pixels?.find((p: any) => p.provider === "google_ads");
+  const googleAdsId = googleAdsEntry?.conversionId;
+  const googleAdsLabel = googleAdsEntry?.conversionLabel;
+  const primaryGtagId = gaPixel || googleAdsId;
+  const gtmId = pixels?.find((p: any) => p.provider === "gtm")?.pixelId;
   const tiktokPixel = pixels?.find((p: any) => p.provider === "tiktok_pixel")?.pixelId;
 
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" className="light" data-theme="light" data-theme-style={themeStyleAttr}>
       <head>
         <HeadContent />
         {/* Script anti-FOUC: aplica classe .dark/.light antes do primeiro paint */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
 
         {/* Dynamic Master Brand Theme Colors (Zero Hardcoding) */}
-        {dynamicAccent && (
+        {brandThemeCss && (
           <style
             id="waesy-brand-theme-vars"
-            dangerouslySetInnerHTML={{
-              __html: `
-                :root {
-                  --magic-accent-primary: ${dynamicAccent};
-                  --primary: ${dynamicAccent};
-                  --ring: ${dynamicAccent};
-                  --color-accent: ${dynamicAccent};
-                  --border-focus: ${dynamicAccent};
-                  --accent-soft: color-mix(in srgb, ${dynamicAccent} 10%, transparent);
-                }
-                .dark, [data-theme="dark"] {
-                  --magic-accent-primary: ${dynamicAccent};
-                  --primary: ${dynamicAccent};
-                  --ring: ${dynamicAccent};
-                  --color-accent: ${dynamicAccent};
-                  --border-focus: ${dynamicAccent};
-                  --accent-soft: color-mix(in srgb, ${dynamicAccent} 18%, transparent);
-                }
-              `.trim(),
-            }}
+            dangerouslySetInnerHTML={{ __html: brandThemeCss }}
           />
         )}
 
         {/* Speculation Rules: prerender irrestrito desativado (SPEC-20261104) para evitar sobrecarga de SSR em background */}
 
-        {/* Inject Google Analytics if configured */}
-        {gaPixel && (
-          <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaPixel}`}></script>
-            <script
-              dangerouslySetInnerHTML={{
-                __html: `
-                window.dataLayer = window.dataLayer || [];
-                function gtag(){dataLayer.push(arguments);}
-                gtag('js', new Date());
-                gtag('config', '${gaPixel}');
-                `,
-              }}
-            />
-          </>
+        {/* Inject Google Tag Manager if configured */}
+        {gtmId && (
+          <script
+            id={`gtm-script-${gtmId}`}
+            dangerouslySetInnerHTML={{
+              __html: `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${gtmId}');`,
+            }}
+          />
         )}
 
-        {/* Inject Google Ads if configured */}
-        {googleAdsId && (
+        {/* Inject unified Google Analytics 4 + Google Ads Tag */}
+        {primaryGtagId && (
           <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${googleAdsId}`}></script>
+            <script id="waesy-gtag-js" async src={`https://www.googletagmanager.com/gtag/js?id=${primaryGtagId}`}></script>
             <script
+              id="waesy-gtag-config"
               dangerouslySetInnerHTML={{
                 __html: `
                 window.dataLayer = window.dataLayer || [];
-                function gtag(){dataLayer.push(arguments);}
+                function gtag(){window.dataLayer.push(arguments);}
+                window.gtag = window.gtag || gtag;
                 gtag('js', new Date());
-                gtag('config', '${googleAdsId}');
+                ${gaPixel ? `gtag('config', '${gaPixel}');` : ""}
+                ${googleAdsId ? `gtag('config', '${googleAdsId}');` : ""}
+                ${googleAdsId && googleAdsLabel ? `window.__WAESY_GOOGLE_ADS_SEND_TO__ = '${googleAdsId}/${googleAdsLabel}';` : ""}
                 `,
               }}
             />
@@ -295,6 +371,7 @@ function RootShell({ children }: { children: ReactNode }) {
         {/* Inject Meta Pixel if configured */}
         {metaPixel && (
           <script
+            id={`meta-pixel-${metaPixel}`}
             dangerouslySetInnerHTML={{
               __html: `
               !function(f,b,e,v,n,t,s)
@@ -315,6 +392,7 @@ function RootShell({ children }: { children: ReactNode }) {
         {/* Inject TikTok Pixel if configured */}
         {tiktokPixel && (
           <script
+            id={`tiktok-pixel-${tiktokPixel}`}
             dangerouslySetInnerHTML={{
               __html: `
               !function (w, d, t) {
@@ -351,7 +429,7 @@ function RootShell({ children }: { children: ReactNode }) {
           }}
         />
       </head>
- <body className="w-full max-w-full viewport-lock antialiased select-none font-sans">
+ <body className="w-full max-w-full min-h-dvh overflow-x-clip antialiased select-none font-sans">
         <a href="#main-content" className="skip-link">
           Pular para o conteúdo principal
         </a>
@@ -368,24 +446,29 @@ import { CartProvider } from "@/lib/cart-context";
 import { WindowSizeProvider } from "@/hooks/use-mobile";
 import { initSecuritySentinel } from "@/lib/security-sentinel";
 import { PwaUpdatePrompt } from "@/components/pwa/pwa-update-prompt";
+import { PlatformBrandProvider } from "@/components/brand/platform-brand-mark";
 
 function RootComponent() {
  const { queryClient } = Route.useRouteContext();
+ const { brand } = ((Route.useLoaderData?.() as any) || {});
 
  useEffect(() => {
-  if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-   window.addEventListener("load", () => {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+
+  let swUpdateInterval: ReturnType<typeof setInterval> | null = null;
+  const registerServiceWorker = () => {
+    const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-     .register("/sw.js")
+     .register("/sw.js", { updateViaCache: "none" })
      .then((registration) => {
-      // Verifica atualizações periodicamente (a cada 5min) apenas se a aba estiver visível
-      setInterval(() => {
+      registration.update().catch(() => {});
+
+      swUpdateInterval = setInterval(() => {
        if (typeof document !== "undefined" && document.visibilityState === "visible") {
         registration.update().catch(() => {});
        }
-      }, 300_000);
+      }, 600_000);
 
-      // Revalida imediatamente quando o usuário retorna à aba
       if (typeof document !== "undefined") {
        document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
@@ -394,17 +477,16 @@ function RootComponent() {
        });
       }
 
-      // NÃO fazemos SKIP_WAITING automático aqui —
-      // o PwaUpdatePrompt aguarda a ação explícita do utilizador (V120 design).
+      window.addEventListener("online", () => {
+       registration.update().catch(() => {});
+      });
+
       registration.addEventListener("updatefound", () => {
-       // O PwaUpdatePrompt escuta o statechange do installing worker
-       // e exibe o toast quando ele entra em "installed" (= waiting).
-       // Nenhuma ação aqui — apenas log para diagnóstico.
        const newWorker = registration.installing;
        if (newWorker) {
         newWorker.addEventListener("statechange", () => {
-         if (process.env.NODE_ENV === "development") {
-          console.info("[SW] New worker state:", newWorker.state);
+         if (newWorker.state === "activated") {
+          queryClient.invalidateQueries().catch(() => {});
          }
         });
        }
@@ -414,18 +496,28 @@ function RootComponent() {
       console.error("ServiceWorker registration failed:", err);
      });
 
-    // Reload quando o novo SW assume controlo (disparado pelo PwaUpdatePrompt
-    // via postMessage SKIP_WAITING → o browser dispara controllerchange).
     let refreshing = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-     if (!refreshing) {
+     if (!hadController) return;
+     const now = Date.now();
+     const lastReload = Number(sessionStorage.getItem("waesy_sw_reloaded_at") || "0");
+     if (!refreshing && now - lastReload > 10_000) {
       refreshing = true;
+      sessionStorage.setItem("waesy_sw_reloaded_at", String(now));
       window.location.reload();
      }
     });
-   });
+  };
+
+  if (document.readyState === "complete") {
+    registerServiceWorker();
+  } else {
+    window.addEventListener("load", registerServiceWorker, { once: true });
   }
- }, []);
+  return () => {
+    if (swUpdateInterval) clearInterval(swUpdateInterval);
+  };
+ }, [queryClient]);
 
  // ── Sentinel de Segurança (passivo, não bloqueia UX) & Higienização de Cookies Auth ──
  useEffect(() => {
@@ -486,15 +578,17 @@ function RootComponent() {
 
  return (
   <QueryClientProvider client={queryClient}>
-   <WindowSizeProvider>
-    <CartProvider>
-    {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-    <Outlet />
-    <Toaster />
-    {/* Seamless Release Protocol (V120): toast de atualização silencioso */}
-    <PwaUpdatePrompt />
-   </CartProvider>
-  </WindowSizeProvider>
+   <PlatformBrandProvider value={brand}>
+    <WindowSizeProvider>
+     <CartProvider>
+     {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+     <Outlet />
+     <Toaster />
+     {/* Seamless Release Protocol (V120): toast de atualização silencioso */}
+     <PwaUpdatePrompt />
+    </CartProvider>
+   </WindowSizeProvider>
+   </PlatformBrandProvider>
   </QueryClientProvider>
  );
 }

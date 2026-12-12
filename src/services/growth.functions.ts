@@ -2,18 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, getSSRClient } from "@/lib/server-access";
-
-async function getAdminIdentity() {
- const { getServerIdentity } = await import("@/lib/server-access");
- const identity = await getServerIdentity();
-
- if (!identity.store_id || !["owner", "admin", "manager"].includes(identity.role)) {
- throw new Error("Acesso negado");
- }
-
- return identity;
-}
+import {
+  getServerIdentity,
+  assertStoreAccess,
+  getSSRClient,
+  requireStoreManagerIdentity as getAdminIdentity,
+} from "@/lib/server-access";
 
 // ---------------------------------------------------------------------------
 // Coupons
@@ -70,7 +64,7 @@ export const upsertCoupon = createServerFn({ method: "POST" })
 
  let result;
  if (input.id) {
- result = await db.from("coupons").update(payload).eq("id", input.id).select().single();
+ result = await db.from("coupons").update(payload).eq("id", input.id).eq("store_id", identity.store_id!).select().single();
  } else {
  result = await db.from("coupons").insert(payload).select().single();
  }
@@ -200,7 +194,7 @@ export const listCampaigns = createServerFn({ method: "GET" }).handler(async () 
  .from("ad_campaigns")
  .select(
  `
- id, title, status, budget_cents, start_date, end_date, target_url, placements,
+ id, title, status, budget_cents, starts_at, ends_at, target_url, placements,
  campaign_metrics(impressions, clicks, spend_cents)
  `,
  )

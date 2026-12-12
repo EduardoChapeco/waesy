@@ -11,8 +11,10 @@ import { listEmployeeTimeEntries, adjustTimeEntry, listStoreEmployees, type Stor
 import { formatDateTime, formatTimeOnly } from "@/lib/datetime";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
+import { PageHeader } from "@/components/commerce/page-header";
 import { MonthlyTimecardSheetModal } from "@/components/hr/monthly-timecard-sheet-modal";
 import { MedicalCertificateModal } from "@/components/hr/medical-certificate-modal";
+import { HrSubmoduleNavigation } from "@/components/hr/HrSubmoduleNavigation";
 
 export const Route = createFileRoute("/workspace/rh/ponto")({
   head: () => ({ meta: [{ title: "Espelho de Ponto Eletrônico | Gestão RH Waesy" }] }),
@@ -84,55 +86,110 @@ function WorkspaceRHPontoPage() {
   };
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-6 max-w-7xl mx-auto">
-      {/* ── Barra Superior de Ações de Ponto & Banco de Horas ── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-4 rounded-lg border border-border">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0 border border-primary/20">
-            <Clock className="size-5" />
+    <div className="w-full space-y-6 pb-16">
+      {/* ── Navegação de Submódulos de RH ── */}
+      <HrSubmoduleNavigation
+        activeModule="ponto"
+        totalEmployees={employees.length}
+      />
+
+      {/* ── Cabeçalho Unificado ── */}
+      <PageHeader
+        title="Ponto Eletrônico"
+        description="Registros de jornada, geolocalização e espelho mensal conforme Portaria MTE 671/2021."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Link to="/workspace/rh/folha">
+                <Wallet className="size-3.5 text-primary" />
+                <span>Folha de Pagamento</span>
+              </Link>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsMedicalModalOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Stethoscope className="size-3.5 text-primary" />
+              <span>+ Atestado Médico</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setIsTimecardSheetOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Printer className="size-3.5" />
+              <span>Emitir Espelho Mensal (PDF)</span>
+            </Button>
           </div>
-          <div>
-            <h1 className="text-base font-bold text-foreground">Ponto Eletrônico & Banco de Horas</h1>
-            <p className="text-xs text-muted-foreground">Conforme Portaria MTE 671/2021 com auditoria geolocalizada e assinatura mensal.</p>
+        }
+      />
+
+      {/* ── KPIs de Assiduidade ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Total de Batidas</span>
+            <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Clock className="size-4" />
+            </span>
           </div>
+          <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+            {stats.total}
+          </div>
+          <p className="text-xs text-muted-foreground">Registros auditados no espelho</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <Link to="/workspace/rh/folha">
-              <Wallet className="size-3.5 text-primary" />
-              <span>Folha de Pagamento</span>
-            </Link>
-          </Button>
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Colaboradores</span>
+            <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Users className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+            {stats.uniqueEmployees}
+          </div>
+          <p className="text-xs text-muted-foreground">Com registros no período</p>
+        </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setIsMedicalModalOpen(true)}
-            className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <Stethoscope className="size-3.5 text-primary" />
-            <span>+ Atestado Médico</span>
-          </Button>
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Verificadas</span>
+            <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-emerald-600 tracking-tight tabular-nums">
+            {stats.verified}
+          </div>
+          <p className="text-xs text-muted-foreground">Auditadas e conformes</p>
+        </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setIsTimecardSheetOpen(true)}
-            className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer border-primary/30 text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <Printer className="size-3.5" />
-            <span>Emitir Espelho Mensal (PDF)</span>
-          </Button>
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Ajustes Manuais</span>
+            <span className="size-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
+              <AlertCircle className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+            {stats.adjusted}
+          </div>
+          <p className="text-xs text-muted-foreground">Solicitações de alteração</p>
         </div>
       </div>
+
       {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
       <WorkspaceCanonicalToolbar
         tabs={[
@@ -147,7 +204,6 @@ function WorkspaceRHPontoPage() {
         onSearchChange={setSearchEmployee}
         searchPlaceholder="Buscar por colaborador ou matrícula..."
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={`${stats.total} registros`}
         primaryAction={{ label: "Auditoria de Compliance", onClick: () => navigate({ to: "/workspace/rh/compliance" }) }}
       />
 
@@ -186,7 +242,7 @@ function WorkspaceRHPontoPage() {
       />
 
       {/* Layer 2: Registros com Bifurcação Mobile (WhatsApp List) vs Desktop (Tabela) */}
-      <div className="bg-card rounded-lg border border-border overflow-hidden shadow-xs">
+      <div className="bg-card rounded-2xl border border-border/70 overflow-hidden">
         {/* Mobile View: WhatsApp List Edge-to-Edge */}
         <div className="sm:hidden divide-y divide-border/40">
           {isLoading ? (

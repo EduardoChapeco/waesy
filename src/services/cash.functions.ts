@@ -15,8 +15,10 @@ interface CashRegisterRow {
  closed_at: string | null;
  status: CashRegisterStatus;
  initial_balance_cents: number;
- expected_balance_cents: number | null;
- final_balance_cents: number | null;
+ expected_closing_balance_cents?: number | null;
+ actual_closing_balance_cents?: number | null;
+ expected_balance_cents?: number | null;
+ final_balance_cents?: number | null;
  notes: string | null;
  created_at: string;
  updated_at: string;
@@ -98,6 +100,10 @@ async function buildActiveRegisterDetails(registerRow: CashRegisterRow): Promise
 
   return {
     ...registerRow,
+    expected_balance_cents:
+      registerRow.expected_closing_balance_cents ?? registerRow.expected_balance_cents ?? null,
+    final_balance_cents:
+      registerRow.actual_closing_balance_cents ?? registerRow.final_balance_cents ?? null,
     ...summary,
     opened_by_profile: profileFor(profiles, registerRow.opened_by),
     recentEntries: entries,
@@ -329,11 +335,17 @@ export async function _addRegisterEntry(
    marketplaceFeeCents?: number;
    netPayoutCents?: number;
    externalReferenceId?: string;
+   financialAccountId?: string;
  }
 ): Promise<{ status: "success" }> {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"]);
+
+ if (options?.financialAccountId) {
+   const { assertActiveStoreFinancialAccount } = await import("./financial-accounts.functions");
+   await assertActiveStoreFinancialAccount(supabase, identity.store_id, options.financialAccountId);
+ }
 
  const { data: register } = await supabase
  .from("cash_registers")
@@ -393,6 +405,7 @@ export async function _addRegisterEntry(
   marketplace_fee_cents: options?.marketplaceFeeCents || 0,
   net_payout_cents: options?.netPayoutCents || (amountCents - (options?.marketplaceFeeCents || 0)),
   external_reference_id: options?.externalReferenceId || null,
+  financial_account_id: options?.financialAccountId || null,
  });
 
  if (error) throw new Error("Erro ao registrar movimentação: " + error.message);
@@ -449,11 +462,17 @@ export async function _listRegisterHistory(): Promise<CashRegisterHistoryItem[]>
  return registerRows.map((register) => {
  const entries = entriesByRegister.get(register.id) || [];
  const summary = summarizeCashEntries(register.initial_balance_cents, entries);
+ const expectedBalanceCents =
+   register.expected_closing_balance_cents ?? register.expected_balance_cents ?? null;
+ const finalBalanceCents =
+   register.actual_closing_balance_cents ?? register.final_balance_cents ?? null;
 
  return {
  ...register,
+ expected_balance_cents: expectedBalanceCents,
+ final_balance_cents: finalBalanceCents,
  ...summary,
- currentBalanceCents: register.final_balance_cents ?? summary.currentBalanceCents,
+ currentBalanceCents: finalBalanceCents ?? summary.currentBalanceCents,
  recentEntries: entries,
  opened_by_profile: profileFor(profiles, register.opened_by),
  closed_by_profile: profileFor(profiles, register.closed_by),
@@ -515,14 +534,16 @@ export const addRegisterEntry = createServerFn({ method: "POST" })
  marketplaceFeeCents: z.number().optional(),
  netPayoutCents: z.number().optional(),
  externalReferenceId: z.string().optional(),
+ financialAccountId: z.string().uuid().optional(),
  }),
  )
- .handler(async ({ data: { registerId, amountCents, method, description, channelSource, marketplaceFeeCents, netPayoutCents, externalReferenceId } }) => {
+ .handler(async ({ data: { registerId, amountCents, method, description, channelSource, marketplaceFeeCents, netPayoutCents, externalReferenceId, financialAccountId } }) => {
  return await _addRegisterEntry(registerId, amountCents, method, description, {
    channelSource,
    marketplaceFeeCents,
    netPayoutCents,
    externalReferenceId,
+   financialAccountId,
  });
  });
 

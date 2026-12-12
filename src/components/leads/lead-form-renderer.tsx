@@ -13,6 +13,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Check, Loader2, ArrowRight, MessageSquare, AlertCircle, ShieldCheck, Bot } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { collectClientAttribution } from "@/lib/attribution-collector";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface LeadFormRendererProps {
   form: LeadFormDTO;
@@ -26,6 +29,12 @@ interface LeadFormRendererProps {
   initialName?: string | null;
   initialPhone?: string | null;
   initialEmail?: string | null;
+  prefillContext?: {
+    title?: string | null;
+    destination?: string | null;
+    departureDate?: string | null;
+    returnDate?: string | null;
+  } | null;
 }
 
 export function LeadFormRenderer({
@@ -40,7 +49,9 @@ export function LeadFormRenderer({
   initialName,
   initialPhone,
   initialEmail,
+  prefillContext,
 }: LeadFormRendererProps) {
+  const brandScope = useBrandedAppScope();
   // Estados de identificação básica com preenchimento opcional de perfil
   const [name, setName] = useState(initialName || initialProfile?.full_name || "");
   const [phone, setPhone] = useState(initialPhone || (initialProfile?.phone ? formatPhone(initialProfile.phone) : ""));
@@ -67,18 +78,27 @@ export function LeadFormRenderer({
     isNewRegisteredUser: boolean;
   } | null>(null);
 
-  // Inicializa respostas padrão
+  // Inicializa respostas padrão e pré-preenche contexto da viagem/anúncio quando aplicável
   useEffect(() => {
     const initial: Record<string, any> = {};
     fields.forEach((f) => {
+      const hint = `${f.field_key || ""} ${f.label || ""}`.toLowerCase();
       if (f.field_type === "checkbox") {
         initial[f.field_key] = false;
-      } else if (f.field_type === "select" && f.options && f.options.length > 0) {
-        // não força seleção inicial
+      } else if (prefillContext) {
+        if (prefillContext.destination && /(destino|destination|cidade_destino)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.destination;
+        } else if (prefillContext.title && /(pacote|roteiro|viagem|produto|anuncio|interesse)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.title;
+        } else if (prefillContext.departureDate && /(ida|embarque|departure|check_in|data_inicio)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.departureDate;
+        } else if (prefillContext.returnDate && /(volta|retorno|return|check_out|data_fim)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.returnDate;
+        }
       }
     });
     setAnswers((prev) => ({ ...initial, ...prev }));
-  }, [fields]);
+  }, [fields, prefillContext]);
 
   const handleFieldChange = (key: string, value: any) => {
     setAnswers((prev) => ({ ...prev, [key]: value }));
@@ -153,19 +173,8 @@ export function LeadFormRenderer({
 
     setIsSubmitting(true);
     try {
-      // Coleta UTMs da URL
-      let utmSource: string | null = null;
-      let utmMedium: string | null = null;
-      let utmCampaign: string | null = null;
-      let utmContent: string | null = null;
-
-      if (typeof window !== "undefined") {
-        const urlParams = new URLSearchParams(window.location.search);
-        utmSource = urlParams.get("utm_source");
-        utmMedium = urlParams.get("utm_medium");
-        utmCampaign = urlParams.get("utm_campaign");
-        utmContent = urlParams.get("utm_content");
-      }
+      const attr = collectClientAttribution();
+      const sourceUrl = typeof window !== "undefined" ? window.location.href : null;
 
       let deviceFingerprint: string | null = null;
       if (typeof window !== "undefined") {
@@ -174,6 +183,29 @@ export function LeadFormRenderer({
           deviceFingerprint = "fp_client_" + btoa(rawFp).replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
         } catch {}
       }
+
+      const sharedAttribution = {
+        utmSource: attr.utmSource || null,
+        utmMedium: attr.utmMedium || null,
+        utmCampaign: attr.utmCampaign || null,
+        utmContent: attr.utmContent || null,
+        utmTerm: attr.utmTerm || null,
+        fbclid: attr.fbclid || null,
+        fbp: attr.fbp || null,
+        fbc: attr.fbc || null,
+        gclid: attr.gclid || null,
+        ttclid: attr.ttclid || null,
+        ctwaClid: attr.ctwaClid || null,
+        adId: attr.adId || null,
+        adsetId: attr.adsetId || null,
+        campaignId: attr.campaignId || null,
+        creativeId: attr.creativeId || null,
+        landingUrl: attr.landingUrl || null,
+        sourceUrl,
+        referrer: attr.referrer || null,
+        deviceId: attr.deviceId || null,
+        visitorId: attr.deviceId || null,
+      };
 
       let res;
       if (form.id === "civil-form" && classifiedId) {
@@ -184,6 +216,7 @@ export function LeadFormRenderer({
             contactPhone: phone.trim(),
             contactEmail: email.trim() || null,
             answers,
+            ...sharedAttribution,
             deviceType: typeof window !== "undefined" && window.innerWidth < 768 ? "mobile" : "desktop",
             deviceFingerprint,
           },
@@ -201,13 +234,43 @@ export function LeadFormRenderer({
             contactPhone: phone.trim(),
             contactEmail: email.trim() || null,
             answers,
-            utmSource,
-            utmMedium,
-            utmCampaign,
-            utmContent,
+            ...sharedAttribution,
             deviceType: typeof window !== "undefined" && window.innerWidth < 768 ? "mobile" : "desktop",
             deviceFingerprint,
           },
+        });
+      }
+
+      if (typeof window !== "undefined" && typeof (window as any).fbq === "function") {
+        (window as any).fbq(
+          "track",
+          "Lead",
+          {
+            content_name: form.title || form.slug,
+            content_category: classifiedId ? "classified_form" : "lead_form",
+          },
+          (res as any)?.eventId ? { eventID: (res as any).eventId } : undefined,
+        );
+      }
+
+      if (typeof window !== "undefined" && typeof (window as any).gtag === "function") {
+        (window as any).gtag("event", "generate_lead", {
+          event_category: classifiedId ? "classified_form" : "lead_form",
+          event_label: form.title || form.slug,
+          transaction_id: (res as any)?.eventId || undefined,
+        });
+        const adsSendTo = (window as any).__WAESY_GOOGLE_ADS_SEND_TO__;
+        if (adsSendTo) {
+          (window as any).gtag("event", "conversion", {
+            send_to: adsSendTo,
+            transaction_id: (res as any)?.eventId || undefined,
+          });
+        }
+      }
+
+      if (typeof window !== "undefined" && typeof (window as any).ttq?.track === "function") {
+        (window as any).ttq.track("SubmitForm", {
+          content_name: form.title || form.slug,
         });
       }
 
@@ -221,9 +284,15 @@ export function LeadFormRenderer({
           window.open(res.whatsappUrl!, "_blank", "noopener,noreferrer");
         }, 800);
       } else if (res.afterSubmitAction === "external_redirect" && (res as any).redirectUrl) {
-        setTimeout(() => {
-          window.location.href = (res as any).redirectUrl!;
-        }, 1200);
+        const rawRedirectUrl = String((res as any).redirectUrl);
+        const safeRedirectUrl = brandScope.isBrandedApp
+          ? sanitizeBrandedAppHref(rawRedirectUrl, { storeSlug: brandScope.storeSlug })
+          : rawRedirectUrl;
+        if (safeRedirectUrl) {
+          setTimeout(() => {
+            window.location.href = safeRedirectUrl;
+          }, 1200);
+        }
       }
     } catch (err: any) {
       console.error("[LeadFormRenderer] Erro ao submeter formulário:", err);
@@ -418,6 +487,37 @@ export function LeadFormRenderer({
                       </option>
                     ))}
                   </select>
+                ) : field.field_type === "radio" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {(field.options || []).map((opt, idx) => {
+                      const val = typeof opt === "string" ? opt : opt.value;
+                      const lbl = typeof opt === "string" ? opt : opt.label;
+                      const selected = answers[field.field_key] === val;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => handleFieldChange(field.field_key, val)}
+                          className={`min-h-11 px-3 py-2 rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            selected ? "border-primary bg-primary/10 text-foreground" : "border-input bg-background text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : field.field_type === "checkbox" ? (
+                  <label className="flex items-center gap-2 min-h-11 px-3 rounded-lg border border-input bg-background cursor-pointer">
+                    <input
+                      id={`field-${field.field_key}`}
+                      type="checkbox"
+                      checked={answers[field.field_key] === "true" || answers[field.field_key] === "Sim"}
+                      onChange={(e) => handleFieldChange(field.field_key, e.target.checked ? "Sim" : "Não")}
+                      className="size-4 rounded border-input"
+                    />
+                    <span className="text-xs text-foreground">{field.placeholder || field.label}</span>
+                  </label>
                 ) : field.field_type === "currency" ? (
                   <Input
                     id={`field-${field.field_key}`}

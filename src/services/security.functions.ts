@@ -11,6 +11,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getRequest } from "@tanstack/start-server-core";
 import { extractClientIp } from "@/lib/rate-limiter";
+import { requirePlatformAdmin } from "@/lib/server-access";
 
 
 // ─── Helper: extrair cabeçalhos Cloudflare ────────────────────────────────────
@@ -50,6 +51,14 @@ const GenerateCertSchema = ClientTelemetrySchema.extend({
 export const generateTransactionCertificate = createServerFn({ method: "POST" })
  .validator(GenerateCertSchema)
  .handler(async ({ data }) => {
+ const { getServerIdentity, getGuestSession } = await import("@/lib/server-access");
+ const [identity, guestSession] = await Promise.all([
+   getServerIdentity().catch(() => ({ id: null })),
+   getGuestSession().catch(() => null),
+ ]);
+ if (!identity?.id && !guestSession) {
+   throw new Error("Sessão autenticada ou de visitante obrigatória para certificação.");
+ }
  const req = getRequest();
  const db = getServerClient();
 
@@ -106,6 +115,11 @@ export const updateCertificateEntityId = createServerFn({ method: "POST" })
  entityId: z.string().uuid(),
  }))
  .handler(async ({ data }) => {
+ const { getServerIdentity } = await import("@/lib/server-access");
+ const identity = await getServerIdentity();
+ if (!identity.id) {
+ throw new Error("Não autenticado para vincular certificado transacional.");
+ }
  const db = getServerClient();
 
  const { error } = await db.rpc("update_certificate_entity_id", {
@@ -169,6 +183,10 @@ export const generateDeliveryPin = createServerFn({ method: "POST" })
  storeId: z.string().uuid(),
  }))
  .handler(async ({ data }) => {
+ const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+ const identity = await getServerIdentity();
+ const checkAccess: typeof assertStoreAccess = assertStoreAccess;
+ checkAccess(identity, undefined, data.storeId);
  const db = getServerClient();
 
  const { data: result, error } = await db.rpc("generate_delivery_pin", {
@@ -238,6 +256,7 @@ export const listTransactionCertificates = createServerFn({ method: "GET" })
  limit: z.number().int().min(1).max(100).optional().default(50),
  }))
  .handler(async ({ data }) => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  const { data: rows, error } = await db.rpc("list_transaction_certificates", {
@@ -260,6 +279,7 @@ export const listTransactionCertificates = createServerFn({ method: "GET" })
 export const getCertificateDetail = createServerFn({ method: "GET" })
  .validator(z.object({ id: z.string().uuid() }))
  .handler(async ({ data }) => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  const { data: result, error } = await db.rpc("get_certificate_detail", {
@@ -277,6 +297,7 @@ export const getCertificateDetail = createServerFn({ method: "GET" })
 export const getSecurityTelemetryOverview = createServerFn({ method: "GET" })
  .validator(z.object({}).optional())
  .handler(async () => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  const { data: result, error } = await db.rpc("get_security_telemetry_overview");
@@ -295,6 +316,7 @@ export const listSecurityEvents = createServerFn({ method: "GET" })
  offset: z.number().int().min(0).optional().default(0),
  }))
  .handler(async ({ data }) => {
+ await requirePlatformAdmin();
  const db = getServerClient();
 
  let query = db
@@ -384,6 +406,7 @@ export const listSecurityAttackIncidents = createServerFn({ method: "GET" })
     }).optional(),
   )
   .handler(async ({ data }) => {
+    await requirePlatformAdmin();
     const db = getServerClient();
 
     const limit = data?.limit || 50;

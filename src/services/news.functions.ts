@@ -2,10 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { decryptSecret } from "@/lib/crypto-vault.server";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
 import { resolveCityNewsCover } from "@/lib/news/city-editorial-images";
 import { microCache } from "@/lib/cache/micro-cache";
+import type { NewsSubscriptionPlanDTO } from "@/types/news-magazine";
 
 export interface NewsSectionDTO {
   type: "paragraph" | "heading" | "quote" | "gallery" | "video";
@@ -41,6 +43,7 @@ export interface NewsArticleDTO {
   created_at: string;
   editorial_stage?: "em_apuracao" | "apurado" | "publicado" | "oculto";
   is_members_only?: boolean;
+  paywall_locked?: boolean;
   source_credibility?: string | null;
   ad_policy?: ArticleAdPolicy;
   exclusive_sponsor_ids?: string[];
@@ -337,6 +340,8 @@ export const getArticleDetail = createServerFn({ method: "GET" })
       sponsors: SponsorDTO[];
       related: NewsArticleDTO[];
       linkedEvent?: any;
+      paywall_locked?: boolean;
+      subscription_plans?: NewsSubscriptionPlanDTO[];
     }> => {
       const supabase = getAnonServerClient();
 
@@ -349,6 +354,7 @@ export const getArticleDetail = createServerFn({ method: "GET" })
  title, slug, kicker, subtitle, content_sections,
  cover_media_url, cover_media_type, category, tags, reading_time_minutes,
  views_count, unique_views_count, status, published_at, created_at,
+ editorial_stage, is_members_only, source_credibility, ad_policy, exclusive_sponsor_ids, placement_overrides,
  stores ( name, logo_url, avatar_url, slug ),
  profiles ( full_name, avatar_url )
  `,
@@ -359,7 +365,12 @@ export const getArticleDetail = createServerFn({ method: "GET" })
           .maybeSingle();
 
         if (!error && articleData) {
-          const [sponsorsRes, relatedRes, eventRelRes] = await Promise.all([
+          const isMembersOnly = Boolean((articleData as any).is_members_only);
+          const access = isMembersOnly
+            ? await (await import("./magazine.functions")).checkReaderAccessToStoreContent(articleData.store_id)
+            : { hasAccess: true };
+
+          const [sponsorsRes, relatedRes, eventRelRes, plansRes] = await Promise.all([
             supabase
               .from("sponsors")
               .select("*")
@@ -383,9 +394,21 @@ export const getArticleDetail = createServerFn({ method: "GET" })
               )
               .eq("news_article_id", articleData.id)
               .limit(1),
+            isMembersOnly && !access.hasAccess
+              ? supabase
+                  .from("news_subscription_plans")
+                  .select("*")
+                  .eq("store_id", articleData.store_id)
+                  .eq("is_active", true)
+                  .order("price_cents", { ascending: true })
+              : Promise.resolve({ data: [] as any[] }),
           ]);
 
           const linkedEvent = (eventRelRes?.data?.[0] as any)?.events || null;
+          const paywallLocked = isMembersOnly && !access.hasAccess;
+          const rawSections = Array.isArray((articleData as any).content_sections)
+            ? (articleData as any).content_sections
+            : [];
 
           const isWaesyArticle = Boolean(
             ((articleData as any).stores?.name &&
@@ -401,6 +424,8 @@ export const getArticleDetail = createServerFn({ method: "GET" })
           return {
             article: {
               ...articleData,
+              content_sections: paywallLocked ? rawSections.slice(0, 1) : rawSections,
+              paywall_locked: paywallLocked,
               store_name:
                 (articleData as any).stores?.name ||
                 (isWaesyArticle ? "Waesy" : "Portal de Notícias"),
@@ -423,13 +448,22 @@ export const getArticleDetail = createServerFn({ method: "GET" })
               }),
             })) as NewsArticleDTO[],
             linkedEvent,
+            paywall_locked: paywallLocked,
+            subscription_plans: (plansRes.data || []) as NewsSubscriptionPlanDTO[],
           };
         }
       } catch (err) {
         console.warn("[news] Erro ao buscar detalhe do artigo no banco:", err);
       }
 
-      return { article: null, sponsors: [], related: [], linkedEvent: null };
+      return {
+        article: null,
+        sponsors: [],
+        related: [],
+        linkedEvent: null,
+        paywall_locked: false,
+        subscription_plans: [],
+      };
     },
   );
 
@@ -494,7 +528,7 @@ export const createArticle = createServerFn({ method: "POST" })
       storeInfo?.is_platform_root ||
       storeInfo?.is_press_consortium ||
       storeInfo?.press_accreditation_status === "approved" ||
-      identity.role === "admin";
+      isPlatformAdminIdentity(identity);
 
     if (!isAuthorized) {
       throw new Error(
@@ -528,6 +562,24 @@ export const createArticle = createServerFn({ method: "POST" })
 
     if (error) throw new Error(error.message);
     return created as NewsArticleDTO;
+  });
+
+export const getWorkspaceArticleById = createServerFn({ method: "GET" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }): Promise<NewsArticleDTO | null> => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    if (!identity.store_id) return null;
+
+    const { data, error } = await supabase
+      .from("news_articles")
+      .select("*")
+      .eq("id", id)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return data as NewsArticleDTO;
   });
 
 export const updateArticle = createServerFn({ method: "POST" })
@@ -1259,10 +1311,15 @@ export const listStorePublicSponsors = createServerFn({ method: "GET" })
         .eq("store_id", targetUuid)
         .order("created_at", { ascending: false });
 
-      if (error) return [];
+      if (error) {
+        console.error("[news] listStoreSponsors error:", error.message);
+        throw new Error(`Erro ao listar patrocinadores da loja: ${error.message}`);
+      }
       return (data || []) as SponsorDTO[];
-    } catch {
-      return [];
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error("[news] listStoreSponsors exception:", message);
+      throw new Error(message || "Erro ao listar patrocinadores da loja.");
     }
   });
 
@@ -1464,8 +1521,8 @@ export const reviewPressAccreditation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { storeId, status } }) => {
     const supabase = getServerClient();
-    const identity = await getServerIdentity();
-    if (identity.role !== "admin") throw new Error("Acesso restrito à administração.");
+    const { requirePlatformAdmin } = await import("@/lib/server-access");
+    await requirePlatformAdmin();
 
     const isApproved = status === "approved";
     const { data, error } = await supabase
@@ -1590,7 +1647,7 @@ export const syncRegionalMinedNewsFn = createServerFn({ method: "POST" })
   .validator(SyncRegionalMinedNewsSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    if (!identity.user_id) {
+    if (!identity.id) {
       throw new Error("Autenticação necessária para sincronizar pautas.");
     }
 
@@ -2187,7 +2244,7 @@ export const scheduleEditorialSocialPostFn = createServerFn({ method: "POST" })
     } = data;
 
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) {
       throw new Error("Loja editorial não identificada para agendamento.");
     }
@@ -2236,7 +2293,7 @@ export const listEditorialSocialSchedulesFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { storeId: explicitStoreId, limit = 50 } = data;
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) return [];
 
     assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
@@ -2278,7 +2335,7 @@ export const getEditorialSocialSettingsFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { storeId: explicitStoreId } = data;
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) {
       return {
         store_id: "",
@@ -2350,7 +2407,7 @@ export const updateEditorialSocialSettingsFn = createServerFn({ method: "POST" }
     } = data;
 
     const identity = await getServerIdentity();
-    const storeId = explicitStoreId || identity.storeId;
+    const storeId = explicitStoreId || identity.store_id;
     if (!storeId) {
       throw new Error("Loja editorial não identificada.");
     }

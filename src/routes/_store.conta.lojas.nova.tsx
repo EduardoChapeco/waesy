@@ -10,7 +10,6 @@ import {
   Phone,
   Mail,
   FileText,
-  ShieldCheck,
   ChevronRight,
   CheckCircle2,
 } from "lucide-react";
@@ -30,6 +29,7 @@ import { NativeMobileHeader } from "@/components/navigation/native-mobile-header
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { generateSlug } from "@/lib/slug-utils";
 import { createStore } from "@/services/identity.functions";
+import { listSellableNicheSystems } from "@/lib/niches/niche-ssot";
 import { setClientContextCookies } from "@/lib/context-auth";
 import { getUserSession } from "@/services/auth.functions";
 
@@ -76,15 +76,10 @@ export const Route = createFileRoute("/_store/conta/lojas/nova")({
   component: NovaLojaPage,
 });
 
-const BUSINESS_SEGMENTS = [
-  { id: "gastronomy", label: "Gastronomia & Alimentação" },
-  { id: "retail", label: "Varejo & Comércio Local" },
-  { id: "services", label: "Prestação de Serviços" },
-  { id: "tourism", label: "Turismo & Viagens" },
-  { id: "events", label: "Eventos & Entretenimento" },
-  { id: "health_beauty", label: "Saúde & Estética" },
-  { id: "other", label: "Outros Segmentos" },
-] as const;
+const BUSINESS_SEGMENTS = listSellableNicheSystems().map((spec) => ({
+  id: spec.id,
+  label: spec.label,
+}));
 
 export default function NovaLojaPage() {
   const navigate = useNavigate();
@@ -154,7 +149,7 @@ export default function NovaLojaPage() {
   };
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-6 pb-safe pb-24 px-4 sm:px-6">
+    <div className="w-full max-w-3xl mx-auto space-y-6 pb-safe pb-24 px-0 sm:px-6">
       {/* ── Native Mobile Header ── */}
       <NativeMobileHeader title="Nova Loja" fallbackHref="/conta/lojas" mobileOnly />
 
@@ -333,14 +328,6 @@ export default function NovaLojaPage() {
                 />
               </div>
             </div>
-          </div>
-
-          {/* Garantia de Segurança Zero-Trust */}
-          <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/40 border border-border/60 text-xs text-muted-foreground">
-            <ShieldCheck className="size-4 text-emerald-500 shrink-0" />
-            <span className="leading-tight">
-              Seu perfil será registrado atomicamente como proprietário único desta loja com controle de acesso multi-tenant.
-            </span>
           </div>
 
           {/* Botão de Ação Primária */}

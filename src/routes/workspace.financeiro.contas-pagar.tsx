@@ -15,6 +15,7 @@ import { SheetPage } from "@/components/ui/sheet-page";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listFinancialObligations, createFinancialObligation, markObligationAsPaid, deleteFinancialObligation, exportObligationsCsv, type FinancialObligation, type ObligationCategory, type ObligationStatus } from "@/services/financial-obligations.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { formatMoney } from "@/lib/money";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 
@@ -22,31 +23,43 @@ export const Route = createFileRoute("/workspace/financeiro/contas-pagar")({
   head: () => ({ meta: [{ title: "Contas a Pagar | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const obligations = await listFinancialObligations();
-      return { obligations: Array.isArray(obligations) ? obligations : [] };
+      const [obligations, accounts] = await Promise.all([
+        listFinancialObligations().catch(() => []),
+        listStoreFinancialAccountsFn().catch(() => []),
+      ]);
+      return {
+        obligations: Array.isArray(obligations) ? obligations : [],
+        accounts: Array.isArray(accounts) ? accounts : [],
+      };
     } catch (err) {
       console.error("[loader:workspace.financeiro.contas-pagar] Unhandled error:", err);
-      return { obligations: [] };
+      return { obligations: [], accounts: [] };
     }
   },
   component: ContasPagarPage,
 });
 
 const CATEGORY_LABELS: Record<ObligationCategory, { label: string; icon: any; color: string }> = {
-  supplier: { label: "Fornecedor", icon: Briefcase, color: "text-blue-600 bg-blue-500/10 border-blue-500/20" },
-  rent: { label: "Aluguel e Imóvel", icon: Building2, color: "text-purple-600 bg-purple-500/10 border-purple-500/20" },
-  utilities: { label: "Água / Luz / Net", icon: Zap, color: "text-warning-strong bg-warning/10 border-warning/20" },
-  payroll: { label: "Folha / Equipe", icon: Layers, color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20" },
-  tax: { label: "Tributos e DAS", icon: Landmark, color: "text-rose-600 bg-rose-500/10 border-rose-500/20" },
-  marketing: { label: "Marketing / Ads", icon: Tag, color: "text-pink-600 bg-pink-500/10 border-pink-500/20" },
-  software: { label: "Software / SaaS", icon: Receipt, color: "text-cyan-600 bg-cyan-500/10 border-cyan-500/20" },
-  other: { label: "Outras Despesas", icon: DollarSign, color: "text-zinc-600 bg-zinc-500/10 border-zinc-500/20" },
+  supplier: { label: "Fornecedor", icon: Briefcase, color: "text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 border-blue-200 dark:border-blue-800" },
+  rent: { label: "Aluguel e Imóvel", icon: Building2, color: "text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950 border-purple-200 dark:border-purple-800" },
+  utilities: { label: "Água / Luz / Net", icon: Zap, color: "text-warning-strong bg-muted border-border" },
+  payroll: { label: "Folha / Equipe", icon: Layers, color: "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 border-emerald-200 dark:border-emerald-800" },
+  off_payroll_award: { label: "Premiação Comercial", icon: Layers, color: "text-primary bg-primary/10 border-primary/25" },
+  operator_net_payable: { label: "Net a Operadora", icon: Briefcase, color: "text-warning-strong bg-warning/10 border-warning/30" },
+  tax: { label: "Tributos e DAS", icon: Landmark, color: "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950 border-rose-200 dark:border-rose-800" },
+  marketing: { label: "Marketing / Ads", icon: Tag, color: "text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-950 border-pink-200 dark:border-pink-800" },
+  software: { label: "Software / SaaS", icon: Receipt, color: "text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950 border-cyan-200 dark:border-cyan-800" },
+  other: { label: "Outras Despesas", icon: DollarSign, color: "text-muted-foreground bg-muted border-border" },
 };
 
 function ContasPagarPage() {
   const { isCompact: isMobile } = useWindowSizeClass();
   const router = useRouter();
-  const loaderData = Route.useLoaderData() as { obligations: FinancialObligation[] };
+  const loaderData = Route.useLoaderData() as { obligations: FinancialObligation[]; accounts?: StoreFinancialAccountDTO[] };
+  const agencyAccounts = useMemo(
+    () => (loaderData.accounts || []).filter((a) => a.is_active && a.custody_holder === "agency"),
+    [loaderData.accounts],
+  );
   const [obligations, setObligations] = useState<FinancialObligation[]>(loaderData.obligations || []);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -71,7 +84,8 @@ function ContasPagarPage() {
     isOpen: false,
     obligation: null,
   });
-  const [payMethod, setPayMethod] = useState("pix");
+  const [payAccountId, setPayAccountId] = useState(() => agencyAccounts[0]?.id || "");
+  const [payMethod, setPayMethod] = useState(() => agencyAccounts[0]?.settlement_channel || "pix");
   const [payNotes, setPayNotes] = useState("");
   const [isPaying, setIsPaying] = useState(false);
 
@@ -240,16 +254,22 @@ function ContasPagarPage() {
   // ── BAIXA / LIQUIDAÇÃO ───────────────────────────────────────────────────
   const handleConfirmPay = async () => {
     if (!payModal.obligation) return;
+    if (agencyAccounts.length > 0 && !payAccountId) {
+      toast.error("Selecione a conta ou caixa pré-configurado de saída.");
+      return;
+    }
     setIsPaying(true);
     try {
-      const updated = await markObligationAsPaid({
+      const res = await markObligationAsPaid({
         data: {
           obligationId: payModal.obligation.id,
           paymentMethod: payMethod,
+          financialAccountId: payAccountId || undefined,
           paidAt: new Date().toISOString(),
           notes: payNotes || undefined,
         },
       });
+      const updated = "obligation" in res ? res.obligation : res;
 
       setObligations((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
@@ -257,7 +277,11 @@ function ContasPagarPage() {
       setPayModal({ isOpen: false, obligation: null });
       setPayNotes("");
       playCashRegisterSound();
-      toast.success(`Conta "${updated.title}" liquidada com sucesso!`);
+      toast.success(
+        "alreadyPaid" in res && res.alreadyPaid
+          ? `Conta "${updated.title}" já estava liquidada.`
+          : `Conta "${updated.title}" liquidada com sucesso!`,
+      );
       router.invalidate();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Erro ao liquidar conta.");
@@ -291,7 +315,7 @@ function ContasPagarPage() {
               onClick={handleExportCsv}
               variant="outline"
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
             >
               <FileSpreadsheet className="size-3.5 text-emerald-600" />
               <span>Exportar CSV</span>
@@ -299,7 +323,7 @@ function ContasPagarPage() {
             <Button
               onClick={() => setIsCreateOpen(true)}
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer shadow-2xs"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
             >
               <Plus className="size-3.5" />
               <span>Nova Conta</span>
@@ -473,7 +497,7 @@ function ContasPagarPage() {
             <Button
               onClick={() => setIsCreateOpen(true)}
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 bg-primary text-primary-foreground"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 bg-primary text-primary-foreground"
             >
               <Plus className="size-3.5 mr-1" />
               Cadastrar Primeira Conta
@@ -788,14 +812,14 @@ function ContasPagarPage() {
               variant="outline"
               onClick={() => setIsCreateOpen(false)}
               disabled={isSubmitting}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleCreateObligation}
               disabled={isSubmitting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
             >
               {isSubmitting ? "Salvando..." : "Salvar Obrigação"}
             </Button>
@@ -919,14 +943,14 @@ function ContasPagarPage() {
               variant="outline"
               onClick={() => setPayModal({ isOpen: false, obligation: null })}
               disabled={isPaying}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleConfirmPay}
               disabled={isPaying}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer"
             >
               {isPaying ? "Liquidando..." : "Confirmar Pagamento"}
             </Button>
@@ -956,18 +980,26 @@ function ContasPagarPage() {
           </div>
 
           <div className="space-y-2">
-            <Label className="text-xs font-bold text-foreground">Forma de Pagamento Utilizada</Label>
-            <Select value={payMethod} onValueChange={setPayMethod}>
+            <Label className="text-xs font-bold text-foreground">Conta / Caixa Pré-Configurado de Saída</Label>
+            <Select
+              value={payAccountId}
+              onValueChange={(accId) => {
+                setPayAccountId(accId);
+                const selected = agencyAccounts.find((a) => a.id === accId);
+                if (selected) {
+                  setPayMethod(selected.settlement_channel);
+                }
+              }}
+            >
               <SelectTrigger className="rounded-lg h-11 text-xs">
-                <SelectValue />
+                <SelectValue placeholder="Selecione a conta/caixa de origem" />
               </SelectTrigger>
               <SelectContent className="rounded-lg text-xs">
-                <SelectItem value="pix">Pix da Conta da Empresa</SelectItem>
-                <SelectItem value="boleto">Boleto Bancário Compensado</SelectItem>
-                <SelectItem value="ted">Transferência Bancária / TED</SelectItem>
-                <SelectItem value="cash">Dinheiro do Caixa Físico</SelectItem>
-                <SelectItem value="credit_card">Cartão de Crédito Corporativo</SelectItem>
-                <SelectItem value="debit_card">Cartão de Débito</SelectItem>
+                {agencyAccounts.map((acc) => (
+                  <SelectItem key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

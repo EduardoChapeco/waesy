@@ -261,8 +261,8 @@ export function TravelBookingDossierModal({
         .join("\n");
 
       if (classified?.id) {
-        await Promise.allSettled([
-          registerClassifiedLead({
+        try {
+          const dealLeadRes = await registerClassifiedLead({
             data: {
               classifiedId: classified.id,
               buyerName: titularName,
@@ -270,9 +270,14 @@ export function TravelBookingDossierModal({
               proposedPriceCents: priceCents,
               message: summaryMessage,
             },
-          }),
-          createAgencyTravelQuote({
+          }).catch(() => null);
+          const resolvedLeadId =
+            (dealLeadRes as any)?.leadId && String((dealLeadRes as any).leadId).length === 36
+              ? String((dealLeadRes as any).leadId)
+              : undefined;
+          await createAgencyTravelQuote({
             data: {
+              lead_id: resolvedLeadId,
               contact_name: titularName,
               contact_whatsapp: customerPhone.trim(),
               origin_city: classified.city || "Chapecó",
@@ -301,8 +306,8 @@ export function TravelBookingDossierModal({
               special_notes: summaryMessage,
               status: "new",
             },
-          }),
-        ]).catch(() => {});
+          }).catch(() => null);
+        } catch {}
       }
 
       let finalWhatsAppMessage = summaryMessage;
@@ -458,6 +463,13 @@ export function TravelBookingDossierModal({
               </div>
             )}
           </div>
+
+          {(adultsCount !== 2 || childrenCount > 0) && (
+            <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-foreground" role="note">
+              <span className="font-semibold">Base Tarifária Dupla (2 adultos):</span>{" "}
+              alterações na quantidade de adultos ou inclusão de crianças passam por cotação e atualização de valor pela agência para seu aceite.
+            </div>
+          )}
 
           {/* Slots Nominais Estritos por Passageiro (Ex: 2 Adultos + 1 Criança) */}
           <div className="space-y-3">

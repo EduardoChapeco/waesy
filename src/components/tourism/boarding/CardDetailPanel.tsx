@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { FileAttachmentUpload } from '@/components/ui/file-attachment-upload';
 import { toast } from 'sonner';
 import { getDepartureWithChecklist, updateDepartureDetails, toggleChecklistItem, addChecklistItem, deleteChecklistItem, uploadBoardingDocument, deleteBoardingDocument, deleteDepartureCard, AIRLINE_CHECKIN_LINKS, type DepartureWithChecklist, type ChecklistItem, type BoardingDocument, type ChecklistCategory, type DocumentType } from '@/services/travel-departures.functions';
@@ -80,6 +81,11 @@ export function CardDetailPanel({
   const [flightNumber, setFlightNumber] = useState('');
   const [hotelName, setHotelName] = useState('');
   const [notes, setNotes] = useState('');
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'departure'; label: string }
+    | { kind: 'document'; docId: string }
+    | null
+  >(null);
 
   const { data: departure, isLoading } = useQuery<DepartureWithChecklist | null>({
     queryKey: ['departure-detail', departureId],
@@ -260,6 +266,7 @@ export function CardDetailPanel({
   };
 
   return (
+    <>
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         side="right"
@@ -312,7 +319,7 @@ export function CardDetailPanel({
                       </Badge>
                     )}
                   </div>
-                  <h3 className="text-lg font-black text-foreground truncate">{departure.client_name}</h3>
+                  <h3 className="text-lg font-black text-foreground line-clamp-2 text-anti-truncate">{departure.client_name}</h3>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
                     {departure.destination_city && (
                       <span className="flex items-center gap-1 font-semibold text-foreground">
@@ -348,13 +355,11 @@ export function CardDetailPanel({
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => {
-                      if (window.confirm(`Tem certeza que deseja excluir o cartão de embarque de ${departure.client_name}?`)) {
-                        deleteDepartureMutation.mutate();
-                      }
-                    }}
+                    onClick={() =>
+                      setConfirmAction({ kind: 'departure', label: departure.client_name || 'este passageiro' })
+                    }
                     disabled={deleteDepartureMutation.isPending}
-                    className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                    className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                     title="Excluir embarque"
                   >
                     <Trash2 className="size-4" />
@@ -433,7 +438,7 @@ export function CardDetailPanel({
                               variant="ghost"
                               size="icon"
                               onClick={() => deleteItemMutation.mutate(item.id)}
-                              className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                              className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
                             >
                               <Trash2 className="size-3.5" />
                             </Button>
@@ -507,7 +512,7 @@ export function CardDetailPanel({
                               OCR 
                             </Badge>
                           )}
-                          <Button asChild size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground">
+                          <Button asChild size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground">
                             <a href={doc.file_url} target="_blank" rel="noreferrer" title="Visualizar arquivo">
                               <ExternalLink className="size-3.5" />
                             </a>
@@ -515,13 +520,9 @@ export function CardDetailPanel({
                           <Button
                             size="icon"
                             variant="ghost"
-                            onClick={() => {
-                              if (window.confirm('Deseja excluir este documento?')) {
-                                deleteDocMutation.mutate(doc.id);
-                              }
-                            }}
+                            onClick={() => setConfirmAction({ kind: 'document', docId: doc.id })}
                             disabled={deleteDocMutation.isPending}
-                            className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
+                            className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
                             title="Excluir documento"
                           >
                             <Trash2 className="size-3.5" />
@@ -567,7 +568,7 @@ export function CardDetailPanel({
                     <Button
                       onClick={() => uploadDocMutation.mutate()}
                       disabled={!docUrl || uploadDocMutation.isPending}
-                      className="w-full rounded-xl font-bold text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                      className="w-full rounded-lg font-bold text-xs h-11 min-h-11 gap-2 cursor-pointer"
                     >
                       {uploadDocMutation.isPending ? (
                         <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -593,7 +594,7 @@ export function CardDetailPanel({
                         variant="ghost"
                         size="sm"
                         onClick={() => setIsEditing(!isEditing)}
-                        className="h-11 min-h-11 px-3 text-2xs font-bold rounded-xl cursor-pointer"
+                        className="h-11 min-h-11 px-3 text-2xs font-bold rounded-lg cursor-pointer"
                       >
                         {isEditing ? <Check className="size-3 mr-1 text-emerald-500" /> : <Pencil className="size-3 mr-1" />}
                         {isEditing ? 'Pronto' : 'Editar'}
@@ -724,5 +725,45 @@ export function CardDetailPanel({
         )}
       </SheetContent>
     </Sheet>
+
+    <AlertDialog open={Boolean(confirmAction)} onOpenChange={(isOpen) => { if (!isOpen) setConfirmAction(null); }}>
+      <AlertDialogContent className="max-w-md rounded-lg p-6 border-border">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="text-base font-bold">
+            {confirmAction?.kind === 'departure' ? 'Excluir cartão de embarque?' : 'Excluir documento?'}
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+            {confirmAction?.kind === 'departure'
+              ? `Tem certeza que deseja excluir o cartão de embarque de ${confirmAction.label}?`
+              : 'Este arquivo será removido permanentemente do dossiê de embarque.'}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-4 gap-2">
+          <AlertDialogCancel
+            disabled={deleteDepartureMutation.isPending || deleteDocMutation.isPending}
+            className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold"
+          >
+            Cancelar
+          </AlertDialogCancel>
+          <AlertDialogAction /* design-lint-ignore DL-15 reason:"Primitivo Radix com anel de foco teclado nativo" expiry:"2027-12-31" */
+            onClick={(e) => {
+              e.preventDefault();
+              if (!confirmAction) return;
+              if (confirmAction.kind === 'departure') {
+                deleteDepartureMutation.mutate();
+              } else {
+                deleteDocMutation.mutate(confirmAction.docId);
+              }
+              setConfirmAction(null);
+            }}
+            disabled={deleteDepartureMutation.isPending || deleteDocMutation.isPending}
+            className="h-11 sm:h-10 px-4 rounded-lg text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          >
+            {(deleteDepartureMutation.isPending || deleteDocMutation.isPending) ? 'Excluindo...' : 'Confirmar Exclusão'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }

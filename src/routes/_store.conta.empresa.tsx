@@ -41,7 +41,18 @@ export const Route = createFileRoute("/_store/conta/empresa")({
         search: { returnUrl: location.pathname + location.searchStr },
       });
     }
-    return { session };
+
+    const firstStoreId = session.memberships?.[0]?.store_id || session.store_id;
+    if (firstStoreId) {
+      throw redirect({
+        to: "/workspace",
+        search: { storeId: firstStoreId },
+      });
+    }
+
+    throw redirect({
+      to: "/criar-negocio",
+    });
   },
   loader: async ({ location }) => {
     try {
@@ -67,7 +78,7 @@ export const Route = createFileRoute("/_store/conta/empresa")({
       ]);
 
       const resolvedStore = (leadsRes as any)?.currentStore || (leadsRes as any)?.store;
-      let reviewsRes: any = { reviews: [], stats: { average_rating: 5.0, total_reviews: 0 } };
+      let reviewsRes: any = { reviews: [], stats: { average_rating: 0, total_reviews: 0 } };
       if (resolvedStore?.id) {
         reviewsRes = await listStoreDealReviews({ data: { storeId: resolvedStore.id } }).catch(() => reviewsRes);
       }
@@ -86,7 +97,7 @@ export const Route = createFileRoute("/_store/conta/empresa")({
         session: null,
         initialLeads: { store: null, leads: [] },
         initialCatalog: { classifieds: [] },
-        initialReviews: { reviews: [], stats: { average_rating: 5.0, total_reviews: 0 } },
+        initialReviews: { reviews: [], stats: { average_rating: 0, total_reviews: 0 } },
         initialApplications: { applications: [], total: 0 },
         initialFormSettings: { fields: [] },
       };

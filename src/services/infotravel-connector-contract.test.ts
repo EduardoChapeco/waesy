@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  buildProviderRequest,
+  buildOfficialProviderRequest,
   decryptSecretPayload,
   normalizeProviderPayload,
   normalizeBookingPayload,
@@ -21,16 +21,29 @@ describe("InfoTravel connector contract", () => {
     expectError(() => parseConnectorRequest({ action: "search_hotels", agencyId: "not-a-uuid" }), "INVALID_AGENCY");
   });
 
-  it("builds a real provider request without exposing credentials in the URL", () => {
-    const { url, init } = buildProviderRequest(
-      { base_url: "https://provider.example/api", api_key: "secret", action_paths: { search_hotels: "/hotel/search" } },
-      "search_hotels",
-      { destination: "Recife" },
+  it("builds a real provider request without exposing credentials in the URL", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ accessToken: "tok-123", expire_seconds: 3600 }), { status: 200 }),
     );
-    expect(url).toBe("https://provider.example/hotel/search");
-    expect((init.headers as Headers).get("x-api-key")).toBe("secret");
-    expect(url).not.toContain("secret");
-    expect(init.body).toContain("Recife");
+    try {
+      const { url, init } = await buildOfficialProviderRequest(
+        {
+          base_url: "https://provider.example/api",
+          username: "agent",
+          password: "secret",
+          client: "waesy",
+          agency: "1",
+        },
+        "search_hotels",
+        { destination: "Recife" },
+      );
+      expect(url).toContain("https://provider.example/api/v1/avail/hotel");
+      expect((init.headers as Headers).get("authorization")).toBe("Bearer tok-123");
+      expect(url).not.toContain("secret");
+      expect(url).toContain("Recife");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("fails closed when the provider contract is incomplete", () => {

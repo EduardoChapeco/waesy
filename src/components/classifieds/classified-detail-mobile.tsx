@@ -11,25 +11,16 @@ import { MapLibreCanvas } from "@/components/mobility/maplibre-canvas";
 import { resolveClassifiedNiche, getClassifiedPrimaryCtaLabel, isClassifiedConversational, getClassifiedPaymentMethods, isNichePaymentApplicable, getNicheTabLabels } from "@/lib/classifieds/semantics";
 import { resolveClassifiedDetailedSpecs } from "@/lib/classifieds/canonical-specs-resolver";
 import { NicheSpecificationsDisplay } from "@/components/common/niche-specifications-display";
+import { VerticalFinancialCalculators } from "@/components/classifieds/vertical-financial-calculators";
 import { LeadFormModal } from "@/components/leads/lead-form-modal";
 import { ClassifiedFloatingActionBar } from "@/components/classifieds/classified-floating-action-bar";
 import { startCustomerChatThread } from "@/services/chat.functions";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
+import { cn, isUuid } from "@/lib/utils";
+import { isVideoUrl } from "@/lib/media-utils";
 import type { UniversalClassifiedShowcaseProps } from "@/types/unified-ad-engine";
-
-function isVideoUrl(url?: string | null): boolean {
-  if (!url) return false;
-  const clean = url.split("?")[0].toLowerCase();
-  return (
-    clean.endsWith(".mp4") ||
-    clean.endsWith(".webm") ||
-    clean.endsWith(".mov") ||
-    clean.includes("video")
-  );
-}
 
 export function ClassifiedDetailMobile({
   classified,
@@ -64,9 +55,6 @@ export function ClassifiedDetailMobile({
   const paymentMethodsList = useMemo(() => getClassifiedPaymentMethods(classified), [classified]);
 
   const templateStyle = (classified.attributes?.template_style as string) || "standard";
-
-  const isUuid = (str?: any): str is string =>
-    typeof str === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
 
   const handleStartNativeChat = async (customInitialMessage?: string | React.MouseEvent) => {
     const initialMsg = typeof customInitialMessage === "string" ? customInitialMessage : undefined;
@@ -433,7 +421,7 @@ export function ClassifiedDetailMobile({
       className="w-full min-h-screen bg-background text-foreground pb-32 pb-safe select-none"
     >
       {/* ── 1. HEADER PADRONIZADO FIXO NO TOPO COM FLEX ROW E BACK BUTTON ALINHADO ── */}
-      <header className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b border-border/40 px-3 h-12 flex items-center justify-between">
+      <header className="sticky top-0 z-30 bg-background border-b border-border px-3 h-12 flex items-center justify-between">
         <NativeBackButton
           variant="default"
           fallbackHref="/classificados"
@@ -518,7 +506,7 @@ export function ClassifiedDetailMobile({
 
             {/* Contador no Canto */}
             {images.length > 1 && (
-              <div className="absolute bottom-3 right-3 px-2 py-1 rounded-md bg-neutral-950/70 backdrop-blur-md text-foreground text-xs font-mono font-medium pointer-events-none z-10">
+              <div className="absolute bottom-3 right-3 px-2 py-1 rounded-md bg-neutral-950 border border-neutral-800 text-neutral-50 text-xs font-mono font-medium pointer-events-none z-10">
                 {activeImage + 1}/{images.length}
               </div>
             )}
@@ -1034,6 +1022,18 @@ export function ClassifiedDetailMobile({
                       </div>
                     </div>
                   )}
+
+                  <VerticalFinancialCalculators
+                    nicheId={String(
+                      (typeof niche === "string" ? niche : (niche as any)?.id) ||
+                        classified.category_slug ||
+                        classified.category_name ||
+                        attrs.niche ||
+                        ""
+                    )}
+                    priceCents={priceCents}
+                    attributes={attrs}
+                  />
                 </div>
               </div>
             )}
@@ -1305,12 +1305,12 @@ export function ClassifiedDetailMobile({
           role="dialog"
           aria-modal="true"
           aria-label="Imagem em tela cheia"
-          className="fixed inset-0 z-50 bg-neutral-950/95 flex items-center justify-center p-2 select-none animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 pt-safe pb-safe bg-neutral-950/95 flex items-center justify-center p-2 select-none animate-in fade-in duration-150"
         >
           <button
             type="button"
             onClick={() => setFullscreenImage(null)}
-            className="absolute top-4 right-4 z-10 size-11 min-h-11 min-w-11 rounded-lg bg-muted/80 text-foreground flex items-center justify-center active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+            className="absolute top-safe top-4 right-4 z-10 size-11 min-h-11 min-w-11 rounded-lg bg-muted/80 text-foreground flex items-center justify-center active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
             aria-label="Fechar tela cheia"
           >
             <X className="size-6" />
@@ -1346,6 +1346,12 @@ export function ClassifiedDetailMobile({
           currentProfile={currentProfile || null}
           classifiedId={classified.id}
           classifiedTitle={classified.title}
+          prefillContext={{
+            title: classified.title,
+            destination: attrs?.destination_city || attrs?.destination || classified.city || classified.title,
+            departureDate: attrs?.departure_date || attrs?.flight_details?.departure_date || null,
+            returnDate: attrs?.return_date || attrs?.flight_details?.return_date || null,
+          }}
           isOpen={isLeadFormModalOpen}
           onOpenChange={setIsLeadFormModalOpen}
           onStartSdrChat={(payload) => {

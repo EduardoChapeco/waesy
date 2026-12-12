@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { getActiveSecretForProvider } from "./secret-vault.functions";
 import {
   PLAN_AI_LIMITS,
@@ -25,7 +26,7 @@ export const getStoreAiQuotaStatus = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<AiQuotaStatusDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const targetStoreId = data?.storeId || identity.storeId;
+    const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) {
       throw new Error("ID da loja não fornecido e nenhuma loja ativa na sessão.");
     }
@@ -55,16 +56,27 @@ export const getStoreAiQuotaStatus = createServerFn({ method: "GET" })
     const monthlyUsed = count || 0;
     const remainingQuota = Math.max(0, monthlyLimit - monthlyUsed);
 
-    // 3. Verificar se o lojista possui BYOK configurado no secret_vault
-    const { data: byokSecrets } = await supabase
-      .from("secret_vault")
-      .select("id, provider, is_active")
-      .eq("is_active", true)
-      .in("provider", ["openai", "gemini", "anthropic", "openrouter", "groq"])
-      .limit(1);
+    // 3. Verificar se o lojista possui BYOK configurado no secret_vault ou tenant_ai_providers (estrito por tenant)
+    const [vaultRes, tenantProvRes] = await Promise.all([
+      supabase
+        .from("secret_vault")
+        .select("id, provider, is_active, store_id")
+        .eq("store_id", targetStoreId)
+        .eq("is_active", true)
+        .in("provider", ["openai", "gemini", "anthropic", "openrouter", "groq", "deepseek"])
+        .limit(1),
+      supabase
+        .from("tenant_ai_providers")
+        .select("id, provider, is_active, store_id")
+        .eq("store_id", targetStoreId)
+        .eq("is_active", true)
+        .limit(1),
+    ]);
 
-    const hasByok = Boolean(byokSecrets && byokSecrets.length > 0);
-    const byokProvider = byokSecrets?.[0]?.provider || null;
+    const byokSecrets = Array.isArray(vaultRes?.data) ? vaultRes.data : [];
+    const byokTenantProviders = Array.isArray(tenantProvRes?.data) ? tenantProvRes.data : [];
+    const hasByok = byokSecrets.length > 0 || byokTenantProviders.length > 0;
+    const byokProvider = byokSecrets[0]?.provider || byokTenantProviders[0]?.provider || null;
 
     let activeEngineMode: "NATIVE_QUOTA" | "BYOK_FALLBACK" | "QUOTA_EXHAUSTED" = "NATIVE_QUOTA";
     if (remainingQuota === 0) {
@@ -167,7 +179,9 @@ export const upgradeStoreToWaesyMax = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ success: boolean; planTier: PlanTier }> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "master"], data.storeId);
+    if (!isPlatformAdminIdentity(identity)) {
+      throw new Error("Apenas o Admin Master Global pode alternar manualmente o plano da empresa.");
+    }
 
     const { error } = await supabase
       .from("stores")

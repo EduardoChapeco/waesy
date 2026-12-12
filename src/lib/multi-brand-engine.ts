@@ -10,14 +10,15 @@
  */
 
 import type { NicheId, NicheModuleKey, NicheEntityNomenclature } from "./niches/niche-manifest";
+import { isStorePlanExempt } from "./architecture/module-plan-governance";
 
-export type BrandVerticalId =
+export type CanonicalBrandVerticalId =
   | "waesy"
   | "wowbook"
-  | "tableway"
+  | "wider"
   | "turis"
-  | "passhub"
-  | "lexcloud"
+  | "eventio"
+  | "juris"
   | "talentlink"
   | "omnipage"
   | "signflow"
@@ -25,7 +26,20 @@ export type BrandVerticalId =
   | "waesy_copilot"
   | "waesy_studio";
 
-export type SubscriptionTierId = "starter" | "pro" | "enterprise";
+export type BrandVerticalId =
+  | CanonicalBrandVerticalId
+  | "tableway"
+  | "passhub"
+  | "lexcloud";
+
+export type SubscriptionTierId =
+  | "free"
+  | "basic"
+  | "ultra_basic"
+  | "starter"
+  | "pro"
+  | "enterprise"
+  | "master_full";
 
 export interface BrandEntityNomenclature {
   itemSingular: string;
@@ -83,11 +97,51 @@ export interface StoreEntitlementInput {
 }
 
 export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, SubscriptionTierConfig> = {
+  free: {
+    id: "free",
+    name: "Gratuito",
+    tagline: "Presença Inicial: Vitrine, App Oficial, Bio Link e operação básica para 1 usuário.",
+    badgeLabel: "Grátis",
+    includedModules: [
+      "catalog",
+      "orders",
+      "reservations",
+      "support",
+      "marketing",
+    ],
+  },
+  basic: {
+    id: "basic",
+    name: "Básico Inicial",
+    tagline: "Entrada Comercial: Vitrine, pedidos e atendimento essencial por R$ 9,90/mês no anual.",
+    badgeLabel: "50% OFF Anual",
+    includedModules: [
+      "catalog",
+      "orders",
+      "reservations",
+      "support",
+      "marketing",
+    ],
+  },
+  ultra_basic: {
+    id: "ultra_basic",
+    name: "Ultra Básico",
+    tagline: "Operação Ágil: Catálogo, pedidos, entregas locais e suporte integrado.",
+    badgeLabel: "Custo-Benefício",
+    includedModules: [
+      "catalog",
+      "orders",
+      "reservations",
+      "crm",
+      "support",
+      "marketing",
+    ],
+  },
   starter: {
     id: "starter",
-    name: "Starter",
-    tagline: "Operação Rápida: Catálogo digital, recebimento PIX e atendimento imediato.",
-    badgeLabel: "Starter",
+    name: "Licença Padrão",
+    tagline: "Operação Completa: Catálogo digital, WhatsApp Omnichannel e CRM.",
+    badgeLabel: "Mais Popular",
     includedModules: [
       "catalog",
       "orders",
@@ -118,6 +172,8 @@ export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, Subscriptio
       "inventory",
       "marketing",
       "affiliates",
+      "copilot",
+      "simlab",
     ],
   },
   enterprise: {
@@ -153,9 +209,43 @@ export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, Subscriptio
     ],
     allowsAllModules: true,
   },
+  master_full: {
+    id: "master_full",
+    name: "Modo Full (Admin Master)",
+    tagline: "Licença Total Cortesia: Todos os módulos liberados pelo Admin Master (R$ 0,00).",
+    badgeLabel: "Cortesia Master",
+    includedModules: [
+      "catalog",
+      "orders",
+      "kds",
+      "tables",
+      "reservations",
+      "crm",
+      "proposals",
+      "quotes",
+      "boarding",
+      "fleet",
+      "contracts",
+      "financial",
+      "tasks",
+      "support",
+      "inventory",
+      "marketing",
+      "affiliates",
+      "couriers",
+      "simlab",
+      "hr",
+      "payroll",
+      "ged",
+      "copilot",
+      "fiscal",
+    ],
+    allowsAllModules: true,
+  },
 };
 
-export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConfig> = {
+export const BRAND_VERTICALS_REGISTRY: Record<CanonicalBrandVerticalId, BrandVerticalConfig> &
+  Partial<Record<BrandVerticalId, BrandVerticalConfig>> = {
   waesy: {
     id: "waesy",
     brandName: "Waesy",
@@ -218,13 +308,22 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
     defaultPublishToMarketplace: false,
   },
 
-  tableway: {
-    id: "tableway",
-    brandName: "TableWay",
-    shortName: "TableWay",
+  wider: {
+    id: "wider",
+    brandName: "Wider",
+    shortName: "Wider",
     tagline: "Gestão Gastronômica, Cardápio QR, KDS de Cozinha, Mesas & Delivery",
-    primaryDomain: "tableway.com.br",
-    hostPatterns: ["tableway.com.br", "tableway.", "app.tableway"],
+    primaryDomain: "wider.waesy.com.br",
+    hostPatterns: [
+      "wider.waesy.com.br",
+      "wider.com.br",
+      "wider.",
+      "app.wider",
+      "tableway.waesy.com.br",
+      "tableway.com.br",
+      "tableway.",
+      "app.tableway",
+    ],
     primaryNiche: "gastronomy",
     targetSegments: ["Restaurantes", "Pizzarias", "Hamburguerias", "Bares", "Cafeterias", "Dark Kitchens"],
     defaultModules: ["catalog", "orders", "kds", "tables", "inventory", "couriers", "financial", "crm", "marketing"],
@@ -254,8 +353,8 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
     brandName: "Turis",
     shortName: "Turis",
     tagline: "Sistema Operacional para Agências de Viagens, Operadoras & Receptivo",
-    primaryDomain: "turis.com.br",
-    hostPatterns: ["turis.com.br", "turis.", "app.turis"],
+    primaryDomain: "turis.waesy.com.br",
+    hostPatterns: ["turis.waesy.com.br", "turis.com.br", "turis.", "app.turis"],
     primaryNiche: "tourism",
     targetSegments: ["Agências de Viagens", "Operadoras de Turismo", "Turismo Receptivo", "Fretamento", "Excursões"],
     defaultModules: ["quotes", "proposals", "boarding", "fleet", "catalog", "orders", "contracts", "crm", "financial", "affiliates"],
@@ -280,13 +379,22 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
     defaultPublishToMarketplace: false,
   },
 
-  passhub: {
-    id: "passhub",
-    brandName: "PassHub",
-    shortName: "PassHub",
+  eventio: {
+    id: "eventio",
+    brandName: "Eventio",
+    shortName: "Eventio",
     tagline: "Plataforma de Eventos, Lotes de Ingressos, Check-in QR & Promoters",
-    primaryDomain: "passhub.com.br",
-    hostPatterns: ["passhub.com.br", "passhub.", "app.passhub"],
+    primaryDomain: "eventio.waesy.com.br",
+    hostPatterns: [
+      "eventio.waesy.com.br",
+      "eventio.com.br",
+      "eventio.",
+      "app.eventio",
+      "passhub.waesy.com.br",
+      "passhub.com.br",
+      "passhub.",
+      "app.passhub",
+    ],
     primaryNiche: "events",
     targetSegments: ["Produtoras de Shows", "Teatros", "Conferências", "Feiras", "Casas Noturnas"],
     defaultModules: ["catalog", "orders", "affiliates", "financial", "crm", "marketing", "contracts"],
@@ -311,13 +419,22 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
     defaultPublishToMarketplace: false,
   },
 
-  lexcloud: {
-    id: "lexcloud",
-    brandName: "LexCloud",
-    shortName: "LexCloud",
+  juris: {
+    id: "juris",
+    brandName: "Juris",
+    shortName: "Juris",
     tagline: "Gestão Jurídica, Dossiê GED, Prazos Processuais & Assinatura Biométrica",
-    primaryDomain: "lexcloud.com.br",
-    hostPatterns: ["lexcloud.com.br", "lexcloud.", "app.lexcloud"],
+    primaryDomain: "juris.waesy.com.br",
+    hostPatterns: [
+      "juris.waesy.com.br",
+      "juris.com.br",
+      "juris.",
+      "app.juris",
+      "lexcloud.waesy.com.br",
+      "lexcloud.com.br",
+      "lexcloud.",
+      "app.lexcloud",
+    ],
     primaryNiche: "services",
     targetSegments: ["Escritórios de Advocacia", "Departamentos Jurídicos", "Compliance", "Auditorias"],
     defaultModules: ["contracts", "crm", "tasks", "financial", "proposals", "reservations", "support"],
@@ -440,8 +557,8 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
     brandName: "Waesy News 360",
     shortName: "News 360",
     tagline: "CMS Editorial para Portais de Notícias, Colunistas & Ad Server Regional",
-    primaryDomain: "news.waesy.com.br",
-    hostPatterns: ["news.waesy.com.br", "waesynews.com.br", "portal."],
+    primaryDomain: "noticias.waesy.com.br",
+    hostPatterns: ["noticias.waesy.com.br", "news.waesy.com.br", "waesynews.com.br", "portal."],
     primaryNiche: "creator",
     targetSegments: ["Jornais Locais", "Portais de Notícias", "Rádios", "Mídia Independente"],
     defaultModules: ["marketing", "crm", "financial", "affiliates", "tasks"],
@@ -503,7 +620,7 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
     shortName: "Studio Business",
     tagline: "ERP Multi-Nicho All-in-One para Operações Híbridas, Redes & Franquias",
     primaryDomain: "studio.waesy.com.br",
-    hostPatterns: ["studio.waesy.com.br", "painel.waesy.com.br", "erp.waesy.com.br"],
+    hostPatterns: ["studio.waesy.com.br", "pro.waesy.com.br", "painel.waesy.com.br", "erp.waesy.com.br"],
     primaryNiche: "generic",
     targetSegments: ["Operações Híbridas", "Redes de Lojas", "Franquias", "Distribuidoras", "Indústrias Locais"],
     defaultModules: [
@@ -549,22 +666,37 @@ export const BRAND_VERTICALS_REGISTRY: Record<BrandVerticalId, BrandVerticalConf
   },
 };
 
-export const BRAND_VERTICAL_LIST: BrandVerticalConfig[] = Object.values(BRAND_VERTICALS_REGISTRY);
+Object.defineProperties(BRAND_VERTICALS_REGISTRY, {
+  tableway: { get: () => BRAND_VERTICALS_REGISTRY.wider, enumerable: false },
+  passhub: { get: () => BRAND_VERTICALS_REGISTRY.eventio, enumerable: false },
+  lexcloud: { get: () => BRAND_VERTICALS_REGISTRY.juris, enumerable: false },
+});
+
+export const LEGACY_BRAND_VERTICAL_ALIASES: Record<string, CanonicalBrandVerticalId> = {
+  tableway: "wider",
+  passhub: "eventio",
+  lexcloud: "juris",
+};
+
+export const BRAND_VERTICAL_LIST: BrandVerticalConfig[] = Object.values(
+  BRAND_VERTICALS_REGISTRY,
+) as BrandVerticalConfig[];
 export const SUBSCRIPTION_TIER_LIST: SubscriptionTierConfig[] = Object.values(SUBSCRIPTION_TIERS_REGISTRY);
 
 /**
- * Resolve a configuração de marca vertical pelo ID canônico.
+ * Resolve a configuração de marca vertical pelo ID canônico ou alias legado.
  * Cai sempre de forma segura para `waesy` se não informado ou inválido.
  */
 export function getBrandVerticalById(brandId?: string | null): BrandVerticalConfig {
   if (!brandId) return BRAND_VERTICALS_REGISTRY.waesy;
-  const normalized = brandId.trim().toLowerCase() as BrandVerticalId;
+  const raw = brandId.trim().toLowerCase();
+  const normalized = (LEGACY_BRAND_VERTICAL_ALIASES[raw] || raw) as CanonicalBrandVerticalId;
   return BRAND_VERTICALS_REGISTRY[normalized] ?? BRAND_VERTICALS_REGISTRY.waesy;
 }
 
 /**
  * Resolve a configuração de marca vertical inspecionando o header `Host` da requisição HTTP.
- * Suporta domínios dedicados (ex: `tableway.com.br`, `wowbook.com.br`) e subdomínios (`studio.waesy.com.br`).
+ * Suporta domínios dedicados (`wider.waesy.com.br`, `eventio.waesy.com.br`, `juris.waesy.com.br`) e aliases legados.
  */
 export function resolveBrandContextFromHost(host?: string | null): BrandVerticalConfig {
   if (!host || typeof host !== "string") {
@@ -577,12 +709,12 @@ export function resolveBrandContextFromHost(host?: string | null): BrandVertical
   }
 
   // Verifica primeiro as verticais especializadas antes do fallback genérico waesy
-  const priorityOrder: BrandVerticalId[] = [
+  const priorityOrder: CanonicalBrandVerticalId[] = [
     "wowbook",
-    "tableway",
+    "wider",
     "turis",
-    "passhub",
-    "lexcloud",
+    "eventio",
+    "juris",
     "talentlink",
     "omnipage",
     "signflow",
@@ -604,11 +736,96 @@ export function resolveBrandContextFromHost(host?: string | null): BrandVertical
   return BRAND_VERTICALS_REGISTRY.waesy;
 }
 
+export function normalizeTierId(rawTier?: string | null): SubscriptionTierId {
+  const clean = String(rawTier || "free").trim().toLowerCase();
+  if (clean === "free" || clean === "free_mvp") return "free";
+  if (clean === "professional" || clean === "pro") return "pro";
+  if (clean === "enterprise" || clean === "waesy_max") return "enterprise";
+  return "starter";
+}
+
+const SKU_CAPABILITY_MODULES: Record<string, string[]> = {
+  waesy_salon_beauty: ["reservations", "catalog", "orders", "crm", "financial", "contracts"],
+  waesy_barbershop: ["reservations", "catalog", "orders", "crm", "financial"],
+  waesy_health_clinic: ["reservations", "catalog", "orders", "crm", "financial", "copilot"],
+  waesy_gastro_delivery: ["catalog", "orders", "kds", "tables", "inventory", "couriers", "crm", "financial"],
+  waesy_automotive_workshop: ["catalog", "orders", "service_orders", "vehicles", "inventory", "crm", "financial"],
+  waesy_tourism_pro: ["catalog", "orders", "quotes", "proposals", "boarding", "fleet", "contracts", "crm", "financial", "copilot"],
+  waesy_real_estate: ["catalog", "orders", "real_estate", "contracts", "crm", "financial"],
+  waesy_retail_commerce: ["catalog", "orders", "inventory", "crm", "financial"],
+  waesy_legal_office: ["catalog", "legal", "contracts", "proposals", "tasks", "crm", "financial"],
+  waesy_bundle_pro: ["catalog", "orders", "kds", "tables", "reservations", "crm", "proposals", "quotes", "boarding", "fleet", "contracts", "financial", "tasks", "inventory", "hr", "copilot"],
+};
+
+const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
+  "overview": "__core__",
+  "settings": "__core__",
+  "master-tasks": "__core__",
+  "support-desk": "__core__",
+  "crm-clients": "crm",
+  "master-inbox": "crm",
+  "whatsapp-automations": "crm",
+  "commercial-sales": "orders",
+  "b2b-procurement": "quotes",
+  "contracts-global": "contracts",
+  "marketing": "marketing",
+  "intelligence-squads": "copilot",
+  "tourism-intelligence": "copilot",
+  "finance": "financial",
+  "fiscal-accounting": "financial",
+  "team-rh": "hr",
+  "tourism-crm": "proposals",
+  "tourism-commercial": "quotes",
+  "tourism-contracts": "contracts",
+  "tourism-operations": "proposals",
+  "tourism-trips": "proposals",
+  "tourism-boarding": "boarding",
+  "tourism-catalog": "quotes",
+  "tourism-marketing": "marketing",
+  "tourism-finance": "financial",
+  "gastro-catalog": "catalog",
+  "gastro-orders": "orders",
+  "retail-catalog": "catalog",
+  "retail-sales": "orders",
+  "services-agenda": "reservations",
+  "services-catalog": "catalog",
+  "services-supplies": "reservations",
+  "automotive-workshop": "service_orders",
+  "vehicles": "vehicles",
+  "tech-repair": "service_orders",
+  "tech-catalog": "catalog",
+  "accounting": "financial",
+  "legal": "legal",
+  "legal-catalog": "legal",
+  "legal-deadlines": "legal",
+  "real-estate": "real_estate",
+  "property-inspections": "real_estate",
+  "events-tickets": "catalog",
+  "events-catalog": "catalog",
+  "logistics-events": "orders",
+  "jobs": "crm",
+  "jobs-catalog": "catalog",
+  "supermarket": "catalog",
+  "pharmacy": "catalog",
+  "wholesale": "orders",
+  "rental-events": "reservations",
+  "pet": "catalog",
+  "news": "marketing",
+  "education": "catalog",
+  "logistics-local-delivery": "orders",
+  "logistics-expedition": "orders",
+  "logistics-supermarket": "orders",
+  "logistics-operations": "orders",
+  "fleet-operations": "fleet",
+  "governance-audit": "contracts",
+  "donations-captacao": "financial",
+};
+
 /**
  * Retorna a lista unificada de módulos permitidos para um plano (Tier) e marca vertical.
  */
 export function getTierModules(tier?: string | null, brandId?: string | null): string[] {
-  const normalizedTier = (tier?.trim().toLowerCase() || "enterprise") as SubscriptionTierId;
+  const normalizedTier = normalizeTierId(tier);
   const tierConfig = SUBSCRIPTION_TIERS_REGISTRY[normalizedTier] ?? SUBSCRIPTION_TIERS_REGISTRY.enterprise;
   const brandConfig = getBrandVerticalById(brandId);
 
@@ -621,26 +838,47 @@ export function getTierModules(tier?: string | null, brandId?: string | null): s
 
 /**
  * Verifica deterministicamente se uma loja possui permissão para acessar determinado módulo.
- * Respeita o plano contratado (`subscription_tier`), módulos extras (`enabled_modules`) e retrocompatibilidade.
+ * Respeita o plano contratado (`subscription_tier`), SKU vertical, módulos extras (`enabled_modules`) e retrocompatibilidade.
  */
 export function canAccessModule(
   store: StoreEntitlementInput | null | undefined,
   moduleKey: string,
 ): boolean {
   if (!moduleKey) return true;
-  if (!store) return true;
+  if (!store) return false;
+
+  const rawAny = store as Record<string, any>;
+  if (rawAny.is_platform_root === true || isStorePlanExempt(rawAny)) {
+    return true;
+  }
+  if (
+    rawAny.is_active === false ||
+    (rawAny.approval_status && rawAny.approval_status !== "approved") ||
+    rawAny.subscription_status === "cancelled" ||
+    rawAny.subscription_status === "past_due"
+  ) {
+    return false;
+  }
 
   const settings = store.settings ?? {};
-  const effectiveTier = (
-    store.subscription_tier ||
-    settings.subscription_tier ||
-    settings.subscriptionTier ||
-    "enterprise"
-  )
-    .toString()
-    .toLowerCase() as SubscriptionTierId;
+  const tierCandidates = [
+    store.subscription_tier,
+    rawAny.plan_tier,
+    settings.subscription_tier,
+    settings.plan_tier,
+    settings.subscriptionTier,
+  ]
+    .map((v) => String(v || "").trim().toLowerCase())
+    .filter(Boolean);
+  const prioritizedRawTier =
+    tierCandidates.find((t) => t === "enterprise" || t === "enterprise_pro" || t === "waesy_max" || t === "master" || t === "unlimited") ||
+    tierCandidates.find((t) => t === "professional" || t === "pro" || t === "vertical_standalone") ||
+    tierCandidates.find((t) => t === "starter") ||
+    tierCandidates[0] ||
+    "free";
+  const effectiveTier = normalizeTierId(prioritizedRawTier);
 
-  const tierConfig = SUBSCRIPTION_TIERS_REGISTRY[effectiveTier] ?? SUBSCRIPTION_TIERS_REGISTRY.enterprise;
+  const tierConfig = SUBSCRIPTION_TIERS_REGISTRY[effectiveTier] ?? SUBSCRIPTION_TIERS_REGISTRY.free;
   if (tierConfig.allowsAllModules) {
     return true;
   }
@@ -656,7 +894,44 @@ export function canAccessModule(
     return true;
   }
 
+  // Zero-Trust: plano gratuito nunca desbloqueia módulos pagos via SKU vertical
+  if (effectiveTier !== "free") {
+    const skuKey = String(rawAny.vertical_sku || settings.vertical_sku || "").toLowerCase();
+    const skuModules = SKU_CAPABILITY_MODULES[skuKey] || [];
+    if (skuModules.includes(normalizedKey)) {
+      return true;
+    }
+  }
+
   return tierConfig.includedModules.includes(normalizedKey);
+}
+
+/**
+ * Avalia se um grupo de navegação do Workspace deve permanecer visível para a loja.
+ * Evita ocultamento acidental de grupos estruturais (overview/ajustes) ou módulos cobertos pelo SKU vertical.
+ */
+export function canAccessWorkspaceGroup(
+  store: StoreEntitlementInput | null | undefined,
+  groupId: string,
+): boolean {
+  if (!store) return false;
+  const rawAny = store as Record<string, any>;
+  if (rawAny.is_platform_root === true || isStorePlanExempt(rawAny)) return true;
+  if (
+    rawAny.is_active === false ||
+    (rawAny.approval_status && rawAny.approval_status !== "approved") ||
+    rawAny.subscription_status === "cancelled" ||
+    rawAny.subscription_status === "past_due"
+  ) {
+    return false;
+  }
+
+  const normalizedGroup = String(groupId || "").trim().toLowerCase();
+  const mappedModule = GROUP_ID_TO_CANONICAL_MODULE[normalizedGroup] || normalizedGroup;
+  if (mappedModule === "__core__") {
+    return true;
+  }
+  return canAccessModule(store, mappedModule) || canAccessModule(store, normalizedGroup);
 }
 
 /**
@@ -699,7 +974,7 @@ export function shouldPublishItemToMarketplace(
   if (item.is_published_to_marketplace === false) {
     return false;
   }
-  const metadata = (item.metadata ?? item.settings ?? {}) as Record<string, any>;
+  const metadata = (item.metadata ?? item.attributes ?? item.settings ?? {}) as Record<string, any>;
   if (metadata.is_published_to_marketplace === false) {
     return false;
   }

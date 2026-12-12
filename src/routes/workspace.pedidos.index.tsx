@@ -2,44 +2,52 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { ShoppingBag, Search, MoreVertical, Eye, CheckCircle2, Truck, PackageCheck, XCircle, ReceiptText, Clock, Filter, Volume2, VolumeX, Printer, LayoutGrid, List, ChefHat, ArrowRight, Plane, Compass, FileText, Layers, Users, Calendar, MessageCircle, Store, Ticket, BadgeAlert, ArrowUpRight } from 'lucide-react';
+import { ShoppingBag, Search, MoreVertical, Eye, CheckCircle2, Truck, PackageCheck, XCircle, ReceiptText, Clock, Filter, Volume2, VolumeX, Printer, LayoutGrid, List, ChefHat, ArrowRight, Plane, Compass, FileText, Layers, Users, Calendar, MessageCircle, Store, Ticket, BadgeAlert, ArrowUpRight, SlidersHorizontal, X } from 'lucide-react';
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { formatHumanOrderId } from "@/lib/order-id";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { ChannelBadge } from "@/components/commerce/channel-badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { FilterBottomSheet, FilterTriggerButton } from "@/components/workspace/filter-bottom-sheet";
 import { StatTile, SegmentedControl } from "@/design-system/components";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { listOrders, updateOrderStatus } from "@/services/order.functions";
 import { approvePayment } from "@/services/payment.functions";
-import { getStoreSettings } from "@/services/store.functions";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { ShippingLabelModal } from "@/components/commerce/shipping-label-modal";
 import { generateContractFromOrder } from "@/services/contracts.functions";
-import { KDSPage } from "@/routes/workspace.pedidos.gestor";
+import { KDSPage } from "@/components/workspace/orders/kds-order-manager";
 import { Kanban } from "lucide-react";
 
 export const Route = createFileRoute("/workspace/pedidos/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Pedidos | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
+ let loadError: string | null = null;
  const [orders, store] = await Promise.all([
- listOrders().catch(() => []),
- getStoreSettings().catch(() => null),
+ listOrders().catch((err: any) => {
+   loadError = err?.message || "Falha ao carregar lista de pedidos.";
+   return [];
+ }),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
- return { orders: orders || [], store };
-   } catch (err) {
+ return { orders: orders || [], store, loadError };
+   } catch (err: any) {
      console.error("[loader:workspace.pedidos.index] Unhandled loader error:", err);
-     return { orders: [], store: null };
+     return { orders: [], store: null, loadError: err?.message || "Erro ao carregar pedidos." };
    }
  },
  component: AdminOrdersPage,
@@ -88,7 +96,7 @@ function getStatusLabel(status: string, semantics?: any) {
 
 function AdminOrdersPage() {
   const { isCompact: isMobile } = useWindowSizeClass();
-  const { orders: initialOrders = [], store = null } = ((Route.useLoaderData() as any) || {});
+  const { orders: initialOrders = [], store = null, loadError = null } = ((Route.useLoaderData() as any) || {});
   const semantics = useMemo(() => getNicheSemantics(store), [store]);
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
@@ -112,12 +120,13 @@ function AdminOrdersPage() {
     }
     if (isGastro) {
       return [
-        { id: "kanban" as ViewMode, label: "Gestor Multicanal (Kanban)", icon: Kanban },
-        { id: "table" as ViewMode, label: "Tabela Analítica & Fiscal", icon: List },
+        { id: "kanban" as ViewMode, label: "Painel de Pedidos", icon: Kanban },
+        { id: "table" as ViewMode, label: "Lista e Notas Fiscais", icon: List },
       ];
     }
     if (isRetail) {
       return [
+        { id: "picking" as ViewMode, label: "Separação", icon: PackageCheck },
         { id: "table" as ViewMode, label: "Tabela de Vendas", icon: List },
       ];
     }
@@ -289,6 +298,13 @@ function AdminOrdersPage() {
 
  return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-12 overflow-x-hidden">
+ {loadError && (
+  <ErrorState
+   title="Erro ao carregar pedidos"
+   description={loadError}
+   onRetry={() => router.invalidate()}
+  />
+ )}
  {/* ── Toolbar Canônica do Workspace (AGENTS.md B.26 & NC-001) ── */}
  <WorkspaceCanonicalToolbar
   title={pageTitle}
@@ -368,10 +384,10 @@ function AdminOrdersPage() {
       size="sm"
       className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 border-border bg-card hover:bg-muted"
      >
-      <Link to="/workspace/pedidos/expedicao">
-       <PackageCheck className="size-4 text-primary" />
-       <span>Central WMS</span>
-      </Link>
+       <Link to="/workspace/pedidos/expedicao">
+        <PackageCheck className="size-4 text-primary" />
+        <span>Separação e Envio</span>
+       </Link>
      </Button>
      <Button
       asChild
@@ -432,8 +448,10 @@ function AdminOrdersPage() {
       {/* ── MODO 0: GESTOR MULTICANAL COMPLETO (KANBAN / KDS / MOTOBOYS / ETIQUETAS / CONTRATOS) ── */}
       {viewMode === "kanban" ? (
         <KDSPage
+          embedded
           initialOrdersProp={orders}
           storeProp={store}
+          storeIdProp={store?.id ?? null}
           onOpenShippingLabel={(id) => setSelectedShippingLabelOrderId(id)}
           onGenerateContract={(id) => handleGenerateContract(id)}
         />
@@ -442,24 +460,23 @@ function AdminOrdersPage() {
       {/* ── MODO 1: KANBAN DE EMISSÕES & VIAGENS (TURISMO) ── */}
  {viewMode === "emissions" && isTourism ? (
  <div className="space-y-4">
- <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+ <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
  {/* Coluna 1: Novas Reservas & Pendentes de Pagamento */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
- <h3 className="text-sm font-bold text-foreground">Novas Reservas</h3>
+ <span className="size-2 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
+ <h3 className="text-xs font-semibold text-foreground">Novas Reservas</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {newOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {newOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhuma nova reserva pendente de pagamento
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem novas reservas
  </div>
  ) : (
  newOrders.map((order) => {
@@ -470,19 +487,19 @@ function AdminOrdersPage() {
  return (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 transition-colors"
+ className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-2">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2">
  <span className="font-mono font-black text-sm text-foreground">
  {order.order_number || ("#" + (order.public_token || order.id.slice(0, 6)))}
  </span>
- <Badge variant="outline" className="text-xs font-bold">
+ <Badge variant="outline" className="text-xs font-bold shrink-0">
  {order.payment_method?.toUpperCase() || "PIX / RESERVA"}
  </Badge>
  </div>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro Titular"}
  </p>
  <p className="text-xs text-muted-foreground line-clamp-1 mt-1">
@@ -490,8 +507,8 @@ function AdminOrdersPage() {
  </p>
  </div>
 
- <div className="text-right">
- <span className="text-xs font-black text-foreground">
+ <div className="text-right shrink-0">
+ <span className="text-xs font-black text-foreground whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground mt-1">
@@ -501,12 +518,12 @@ function AdminOrdersPage() {
  </div>
  </div>
 
- <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+ <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
  onClick={() => handleQuickApprove(order.id)}
  disabled={isProcessing}
- className="flex-1 rounded-lg font-bold bg-foreground text-background text-xs h-11 min-h-11"
+ className="flex-1 min-w-0 rounded-lg font-bold bg-foreground text-background text-xs h-11 min-h-11 sm:h-9 sm:min-h-9"
  >
  Confirmar Reserva
  </Button>
@@ -534,7 +551,7 @@ function AdminOrdersPage() {
  className="size-11 sm:size-9 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Ver Ficha do Passageiro"
  >
- <Link to={`/workspace/pedidos/${order.id}` as never}>
+ <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
  <Eye className="size-4" />
  </Link>
  </Button>
@@ -545,25 +562,23 @@ function AdminOrdersPage() {
  )}
  </div>
  </div>
- </div>
 
  {/* Coluna 2: Em Emissão (Aéreo & Hospedagem) */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-primary" />
- <h3 className="text-sm font-bold text-foreground">Em Emissão</h3>
+ <span className="size-2 rounded-full bg-primary" />
+ <h3 className="text-xs font-semibold text-foreground">Em Emissão</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {processingOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {processingOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhuma viagem em processo de emissão
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem viagens em emissão
  </div>
  ) : (
  processingOrders.map((order) => {
@@ -573,19 +588,19 @@ function AdminOrdersPage() {
  return (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 transition-colors"
+ className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-2">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2">
  <span className="font-mono font-black text-sm text-foreground">
  #{order.public_token || order.id.slice(0, 6)}
  </span>
- <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-foreground uppercase">
+ <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-foreground uppercase shrink-0">
  Emitindo Bilhetes
  </span>
  </div>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  <p className="text-xs text-muted-foreground line-clamp-1 mt-1">
@@ -593,17 +608,17 @@ function AdminOrdersPage() {
  </p>
  </div>
 
- <span className="text-xs font-black text-foreground">
+ <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
 
- <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+ <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
  onClick={() => handleStatusChange(order.id, "ready_for_pickup")}
  disabled={isProcessing}
- className="flex-1 rounded-lg font-bold bg-primary text-primary-foreground text-xs h-11 min-h-11 gap-1"
+ className="flex-1 min-w-0 rounded-lg font-bold bg-primary text-primary-foreground text-xs h-11 min-h-11 sm:h-9 sm:min-h-9 gap-1"
  >
  <span>Liberar Voucher</span>
  <ArrowRight className="size-4" />
@@ -615,7 +630,7 @@ function AdminOrdersPage() {
  className="size-11 sm:size-9 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Imprimir Contrato"
  >
- <Link to={`/workspace/pedidos/${order.id}/recibo` as never} target="_blank">
+ <Link to="/workspace/pedidos/$id/recibo" params={{ id: order.id }} target="_blank">
  <Printer className="size-4" />
  </Link>
  </Button>
@@ -626,59 +641,57 @@ function AdminOrdersPage() {
  )}
  </div>
  </div>
- </div>
 
  {/* Coluna 3: Vouchers Emitidos & Prontos p/ Embarque */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-success" />
- <h3 className="text-sm font-bold text-foreground">Vouchers Emitidos</h3>
+ <span className="size-2 rounded-full bg-success" />
+ <h3 className="text-xs font-semibold text-foreground">Vouchers Emitidos</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {readyOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {readyOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhum voucher aguardando embarque
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem vouchers pendentes
  </div>
  ) : (
  readyOrders.map((order) => (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3"
+ className="p-4 rounded-2xl bg-card space-y-3 overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-2">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2">
  <span className="font-mono font-black text-sm text-foreground">
  #{order.public_token || order.id.slice(0, 6)}
  </span>
- <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-success-strong uppercase">
+ <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-success-strong uppercase shrink-0">
  Pronto p/ Embarque
  </span>
  </div>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  </div>
 
- <span className="text-xs font-black text-foreground">
+ <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
 
- <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+ <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
  variant="outline"
  onClick={() => handleStatusChange(order.id, "delivered")}
  disabled={isProcessing}
- className="flex-1 rounded-lg font-bold text-xs h-11 min-h-11 border-success/40 text-success hover:bg-success/10"
+ className="flex-1 min-w-0 rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 sm:min-h-9 border-success/40 text-success hover:bg-success/10"
  >
  <CheckCircle2 className="size-4 mr-1" />
  Concluir Viagem
@@ -690,7 +703,7 @@ function AdminOrdersPage() {
  className="size-11 sm:size-9 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Ver Voucher Digital"
  >
- <Link to={`/workspace/pedidos/${order.id}` as never}>
+ <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
  <Eye className="size-4" />
  </Link>
  </Button>
@@ -700,49 +713,48 @@ function AdminOrdersPage() {
  )}
  </div>
  </div>
- </div>
 
  {/* Coluna 4: Viagens Concluídas & Pós-Venda */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-primary" />
- <h3 className="text-sm font-bold text-foreground">Viagens Concluídas</h3>
+ <span className="size-2 rounded-full bg-primary" />
+ <h3 className="text-xs font-semibold text-foreground">Viagens Concluídas</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {completedOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {completedOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhuma viagem concluída recentemente
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem viagens concluídas
  </div>
  ) : (
  completedOrders.slice(0, 5).map((order) => (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-2 opacity-90 hover:opacity-100 transition-opacity"
+ className="p-4 rounded-2xl bg-card space-y-2 opacity-90 hover:opacity-100 transition-opacity overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
  <span className="font-mono font-bold text-xs text-muted-foreground">
  {order.order_number || ("#" + (order.public_token || order.id.slice(0, 6)))}
  </span>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  </div>
- <span className="text-xs font-black text-foreground">
+ <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
  <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
  <span>Realizada com sucesso</span>
  <Link
- to={`/workspace/pedidos/${order.id}` as never}
+ to="/workspace/pedidos/$id"
+ params={{ id: order.id }}
  className="text-primary font-bold hover:underline"
  >
  Ver Detalhes →
@@ -751,7 +763,6 @@ function AdminOrdersPage() {
  </div>
  ))
  )}
- </div>
  </div>
  </div>
  </div>
@@ -769,10 +780,10 @@ function AdminOrdersPage() {
     </div>
     <div>
      <h3 className="text-sm font-bold text-foreground">
-      Central Avançada de Expedição WMS Disponível
+      Central de Separação e Envio
      </h3>
      <p className="text-xs text-muted-foreground">
-      Separação por ondas, conferência por código de barras ótico, romaneios e impressão térmica ZPL/ESC-POS.
+      Lotes de separação, conferência por código de barras, romaneios e impressão térmica de etiquetas.
      </p>
     </div>
    </div>
@@ -782,7 +793,7 @@ function AdminOrdersPage() {
     className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 bg-primary text-primary-foreground shrink-0 cursor-pointer"
    >
     <Link to="/workspace/pedidos/expedicao">
-     <span>Abrir Módulo WMS Completo</span>
+     <span>Abrir Separação e Envio</span>
      <ArrowRight className="size-4" />
     </Link>
    </Button>
@@ -857,7 +868,7 @@ function AdminOrdersPage() {
  </div>
  </div>
 
- <div className="space-y-2 max-h-60 overflow-y-auto no-scrollbar pr-1">
+ <div className="space-y-2 max-h-60 overflow-y-auto overscroll-contain scrollbar-waesy pr-1">
  {items.length > 0 ? (
  items.map((item: any, idx: number) => {
  const itemKey = `${order.id}-${idx}`;
@@ -969,7 +980,7 @@ function AdminOrdersPage() {
  className="size-10 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Ver Comanda Completa"
  >
- <Link to={`/workspace/pedidos/${order.id}` as never}>
+ <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
  <Eye className="size-4" />
  </Link>
  </Button>
@@ -986,50 +997,33 @@ function AdminOrdersPage() {
  {viewMode === "table" ? (
  <div className="space-y-4">
  {/* Barra de Filtros e Busca */}
- <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card border border-border rounded-lg px-4 py-3">
+ <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-card border border-border rounded-lg px-4 py-3 min-w-0">
  <Tabs
  defaultValue="all"
  value={statusTab}
  onValueChange={setStatusTab}
+ className="min-w-0 max-w-full"
  >
- <TabsList className="flex overflow-x-auto no-scrollbar h-11 min-h-11 p-1 bg-muted/60 rounded-xl">
- <TabsTrigger value="all" className="text-xs h-9 min-h-9 px-3 shrink-0 rounded-lg">
+ <TabsList className="waesy-tab-strip items-center justify-start gap-1 h-11 min-h-11 p-1 bg-muted/60 rounded-lg w-full max-w-full">
+ <TabsTrigger value="all" className="text-xs h-9 min-h-9 px-3 shrink-0 whitespace-nowrap rounded-lg">
  Todos ({orders.length})
  </TabsTrigger>
- <TabsTrigger value="awaiting" className="text-xs shrink-0">
+ <TabsTrigger value="awaiting" className="text-xs shrink-0 whitespace-nowrap">
  {isTourism ? "Reservas Pendentes" : "Aguardando Pagto"} ({newOrders.length})
  </TabsTrigger>
- <TabsTrigger value="processing" className="text-xs shrink-0">
+ <TabsTrigger value="processing" className="text-xs shrink-0 whitespace-nowrap">
  {isTourism ? "Em Emissão" : "Em Preparo / Pago"} ({processingOrders.length})
  </TabsTrigger>
- <TabsTrigger value="shipped" className="text-xs shrink-0">
+ <TabsTrigger value="shipped" className="text-xs shrink-0 whitespace-nowrap">
  {isTourism ? "Vouchers Prontos" : "Prontos / Em Rota"} ({readyOrders.length})
  </TabsTrigger>
- <TabsTrigger value="delivered" className="text-xs shrink-0">
+ <TabsTrigger value="delivered" className="text-xs shrink-0 whitespace-nowrap">
  {isTourism ? "Viagens Concluídas" : "Entregues"} ({completedOrders.length})
  </TabsTrigger>
  </TabsList>
  </Tabs>
 
- <div className="flex items-center gap-2 w-full sm:w-auto">
-              {/* Select visível apenas no Desktop */}
-              <select
-                value={channelFilter}
-                onChange={(e) => setChannelFilter(e.target.value)}
-                className="hidden sm:inline-flex h-11 min-h-11 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary w-44 shrink-0"
-              >
-                <option value="all">Todos os Canais</option>
-                <option value="waesy_app">App Waesy</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="mercadolivre">Mercado Livre</option>
-                <option value="ifood">iFood</option>
-                <option value="shopee">Shopee</option>
-                <option value="amazon">Amazon</option>
-                <option value="magalu">Magalu</option>
-                <option value="online_store">Loja Online</option>
-                <option value="pos">Balcão / PDV</option>
-              </select>
-
+ <div className="flex items-center gap-2 w-full lg:w-auto min-w-0">
               {/* Input de busca flexível */}
               <div className="relative flex-1 min-w-0 sm:w-64 sm:flex-initial">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
@@ -1037,8 +1031,82 @@ function AdminOrdersPage() {
                   placeholder={isTourism ? "Buscar passageiro ou token..." : "Buscar por código ou cliente..."}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-9 h-11 min-h-11 text-xs rounded-lg w-full"
+                  className="pl-9 h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs rounded-lg w-full"
                 />
+              </div>
+
+              {/* Botão de Filtros no Desktop (Popover canônico — sem select solto) */}
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant={channelFilter !== "all" ? "secondary" : "outline"}
+                      size="sm"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                      <span>Filtros</span>
+                      {channelFilter !== "all" && (
+                        <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                          1
+                        </span>
+                      )}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <span className="text-xs font-semibold text-foreground">Filtros</span>
+                      {channelFilter !== "all" && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setChannelFilter("all")}
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          Limpar
+                        </Button>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Canal de Venda</span>
+                      <Select value={channelFilter} onValueChange={setChannelFilter}>
+                        <SelectTrigger
+                          aria-label="Filtrar por canal de venda"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Todos os Canais" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg">
+                          <SelectItem value="all" className="text-xs">Todos os Canais</SelectItem>
+                          <SelectItem value="waesy_app" className="text-xs">App Waesy</SelectItem>
+                          <SelectItem value="whatsapp" className="text-xs">WhatsApp</SelectItem>
+                          <SelectItem value="mercadolivre" className="text-xs">Mercado Livre</SelectItem>
+                          <SelectItem value="ifood" className="text-xs">iFood</SelectItem>
+                          <SelectItem value="shopee" className="text-xs">Shopee</SelectItem>
+                          <SelectItem value="amazon" className="text-xs">Amazon</SelectItem>
+                          <SelectItem value="magalu" className="text-xs">Magalu</SelectItem>
+                          <SelectItem value="online_store" className="text-xs">Loja Online</SelectItem>
+                          <SelectItem value="pos" className="text-xs">Balcão / PDV</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+                {channelFilter !== "all" && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setChannelFilter("all")}
+                    aria-label="Limpar filtro de canal"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                    <span>Limpar</span>
+                  </Button>
+                )}
               </div>
 
               {/* Botão de Filtros no Mobile (Abre Bottom Sheet) */}
@@ -1134,14 +1202,15 @@ function AdminOrdersPage() {
                           Ações de Gestão
                         </DropdownMenuLabel>
                         <DropdownMenuItem asChild>
-                          <Link to={`/workspace/pedidos/${order.id}` as never}>
+                          <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
                             <Eye className="size-4 mr-2" />
-                            {isTourism ? "Ver Ficha do Passageiro" : "Ver Ficha 360 do Pedido"}
+                            {isTourism ? "Ver Ficha do Passageiro" : "Ver Detalhes do Pedido"}
                           </Link>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild>
                           <Link
-                            to={`/workspace/pedidos/${order.id}/recibo` as never}
+                            to="/workspace/pedidos/$id/recibo"
+ params={{ id: order.id }}
                             target="_blank"
                           >
                             <ReceiptText className="size-4 mr-2" />
@@ -1295,14 +1364,15 @@ function AdminOrdersPage() {
                                 Ações de Gestão
                               </DropdownMenuLabel>
                               <DropdownMenuItem asChild>
-                                <Link to={`/workspace/pedidos/${order.id}` as never}>
+                                <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
                                   <Eye className="size-4 mr-2" />
-                                  {isTourism ? "Ver Ficha do Passageiro" : "Ver Ficha 360 do Pedido"}
+                                  {isTourism ? "Ver Ficha do Passageiro" : "Ver Detalhes do Pedido"}
                                 </Link>
                               </DropdownMenuItem>
                               <DropdownMenuItem asChild>
                                 <Link
-                                  to={`/workspace/pedidos/${order.id}/recibo` as never}
+                                  to="/workspace/pedidos/$id/recibo"
+ params={{ id: order.id }}
                                   target="_blank"
                                 >
                                   <ReceiptText className="size-4 mr-2" />
@@ -1442,7 +1512,7 @@ function AdminOrdersPage() {
                   asChild
                   className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Link to={`/workspace/pedidos/${selectedOrderDetail.id}` as never}>
+                  <Link to="/workspace/pedidos/$id" params={{ id: selectedOrderDetail.id }}>
                     <Eye className="size-4" />
                     <span>Ver Ficha Completa 360</span>
                   </Link>
@@ -1452,7 +1522,7 @@ function AdminOrdersPage() {
                   variant="outline"
                   className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 border-border focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Link to={`/workspace/pedidos/${selectedOrderDetail.id}/recibo` as never} target="_blank">
+                  <Link to="/workspace/pedidos/$id/recibo" params={{ id: selectedOrderDetail.id }} target="_blank">
                     <ReceiptText className="size-4" />
                     <span>Imprimir Recibo / Comprovante</span>
                   </Link>

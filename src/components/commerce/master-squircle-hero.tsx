@@ -187,8 +187,8 @@ export function MasterSquircleHero({ className, cards }: MasterSquircleHeroProps
           return (
             <Link
               key={pill.id}
-              to={pill.to as never}
-              search={pill.params as never}
+              to={pill.to as any}
+              search={pill.params as any}
               className="h-11 px-4 squircle-soft border border-border/70 bg-card hover:bg-muted/50 text-muted-foreground hover:text-foreground text-xs font-bold shrink-0 flex items-center gap-2 transition-colors select-none motion-reduce:transition-none active:scale-95 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <Icon className="size-4 shrink-0 text-foreground" />

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getNicheTranslation, NICHE_DICTIONARY_REGISTRY } from "@/lib/niche-dictionary";
+import { getNicheTranslation, NICHE_DICTIONARY_REGISTRY } from "@/lib/niches/niche-dictionary";
 import { formatNicheNotification } from "@/services/notifications.functions";
 
 describe("MASTER PROMPT V138: Niche Taxonomy, Micro-Copy Metamorphosis & Design Tokenization", () => {
@@ -157,7 +157,7 @@ describe("MASTER PROMPT V138: Niche Taxonomy, Micro-Copy Metamorphosis & Design 
       expect(notif.message).toContain("Mariana");
       expect(notif.message).toContain("Masterclass de Storytelling");
       expect(notif.actionLabel).toBe("Acessar Área de Membros");
-      expect(notif.actionUrl).toBe("/conta/cursos");
+      expect(notif.actionUrl).toBe("/conta/criadores");
     });
   });
 });

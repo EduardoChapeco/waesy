@@ -21,8 +21,8 @@ export const PwaSplashPreview: React.FC<PwaSplashPreviewProps> = ({
 }) => {
   return (
     <div
-      style={{ backgroundColor }}
-      className="size-full flex flex-col items-center justify-between p-6 select-none transition-colors duration-300"
+      style={{ "--dyn-bg": backgroundColor } as React.CSSProperties}
+      className="size-full flex flex-col items-center justify-between p-6 select-none transition-colors duration-300 waesy-dyn-bg"
     >
       <div className="h-6" /> {/* Top spacing */}
 
@@ -35,13 +35,13 @@ export const PwaSplashPreview: React.FC<PwaSplashPreviewProps> = ({
             className="max-h-48 max-w-48 object-contain rounded-lg  transition-transform duration-200"
           />
         ) : iconUrl ? (
-          <div className="size-24 rounded-lg overflow-hidden  border border-white/10 shrink-0">
+          <div className="size-24 rounded-lg overflow-hidden border border-border shrink-0">
             <img src={iconUrl} alt={shortName} className="size-full object-cover" />
           </div>
         ) : (
           <div
-            style={{ backgroundColor: themeColor }}
-            className="size-24 rounded-lg flex items-center justify-center font-black text-3xl text-foreground  border border-white/15"
+            style={{ "--dyn-bg": themeColor } as React.CSSProperties}
+            className="size-24 rounded-lg flex items-center justify-center font-black text-3xl text-neutral-50 border border-border waesy-dyn-bg"
           >
             {shortName.slice(0, 2).toUpperCase()}
           </div>
@@ -49,14 +49,14 @@ export const PwaSplashPreview: React.FC<PwaSplashPreviewProps> = ({
 
         <div className="space-y-1 text-center">
           <h3 className="font-bold text-lg text-foreground tracking-tight">{shortName}</h3>
-          <p className="text-xs text-neutral-400 max-w-44 truncate">{appName}</p>
+          <p className="text-xs text-muted-foreground max-w-44 line-clamp-1">{appName}</p>
         </div>
 
         {/* Indicador de carregamento animado */}
         <div className="flex items-center justify-center gap-2 pt-3">
           <div
-            style={{ backgroundColor: themeColor }}
-            className={`size-2 rounded-full ${
+            style={{ "--dyn-bg": themeColor } as React.CSSProperties}
+            className={`size-2 rounded-full waesy-dyn-bg ${
               animationType === "bounce"
                 ? "animate-bounce motion-reduce:animate-none"
                 : animationType === "pulse"
@@ -65,34 +65,30 @@ export const PwaSplashPreview: React.FC<PwaSplashPreviewProps> = ({
             }`}
           />
           <div
-            style={{ backgroundColor: themeColor }}
-            className={`size-2 rounded-full ${
+            style={{ "--dyn-bg": themeColor } as React.CSSProperties}
+            className={`size-2 rounded-full waesy-dyn-bg ${
               animationType === "bounce"
-                ? "animate-bounce motion-reduce:animate-none [animation-delay:0.2s]"
+                ? "animate-bounce motion-reduce:animate-none waesy-splash-dot-delay-1"
                 : animationType === "pulse"
-                ? "animate-pulse motion-reduce:animate-none [animation-delay:0.2s]"
+                ? "animate-pulse motion-reduce:animate-none waesy-splash-dot-delay-1"
                 : "opacity-80"
             }`}
           />
           <div
-            style={{ backgroundColor: themeColor }}
-            className={`size-2 rounded-full ${
+            style={{ "--dyn-bg": themeColor } as React.CSSProperties}
+            className={`size-2 rounded-full waesy-dyn-bg ${
               animationType === "bounce"
-                ? "animate-bounce motion-reduce:animate-none [animation-delay:0.4s]"
+                ? "animate-bounce motion-reduce:animate-none waesy-splash-dot-delay-2"
                 : animationType === "pulse"
-                ? "animate-pulse motion-reduce:animate-none [animation-delay:0.4s]"
+                ? "animate-pulse motion-reduce:animate-none waesy-splash-dot-delay-2"
                 : "opacity-80"
             }`}
           />
         </div>
       </div>
 
-      {/* Rodapé do Splash */}
-      <div className="text-center pb-2">
-        <span className="text-xs font-medium text-neutral-500 tracking-wider uppercase">
-          Powered by Waesy
-        </span>
-      </div>
+      {/* Rodapé limpo white-label (sem marca de plataforma externa) */}
+      <div className="h-4" />
     </div>
   );
 };

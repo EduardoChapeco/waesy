@@ -11,12 +11,12 @@ const voucherMigration = fs.readFileSync(path.join(root, "supabase/migrations/20
 
 describe("Turismo — integridade de OCR, proposta e checkout W12", () => {
   it("mantém fallback de OCR sem preço, inclusões ou confiança inventados", () => {
-    expect(extractor).toContain("price_cents: null");
-    expect(extractor).toContain("installment_cents: null");
-    expect(extractor).toContain("inclusions: []");
-    expect(extractor).toContain("confidence_score: 0");
-    expect(extractor).toContain("Nenhum resultado estruturado foi retornado pelo provider");
+    expect(extractor).toContain("O provedor de IA não conseguiu extrair dados estruturados");
+    expect(extractor).not.toContain('destination_city: data.destinationHint || "Destino a Definir"');
     expect(extractor).toContain("price_cents: extracted.price_cents ?? null");
+    expect(extractor).toContain("installment_cents: finalInstallmentCents ?? null");
+    expect(extractor).toContain("inclusions: Array.isArray(extracted.inclusions) ? extracted.inclusions : []");
+    expect(extractor).toContain("confidence_score: extracted.confidence_score ?? 0");
   });
 
   it("não cria cobrança ou Pix com defaults comerciais artificiais", () => {

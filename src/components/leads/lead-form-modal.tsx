@@ -20,6 +20,12 @@ interface LeadFormModalProps {
   currentProfile?: { full_name?: string | null; phone?: string | null; email?: string | null } | null;
   classifiedId?: string | null;
   classifiedTitle?: string | null;
+  prefillContext?: {
+    title?: string | null;
+    destination?: string | null;
+    departureDate?: string | null;
+    returnDate?: string | null;
+  } | null;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   triggerScrollPct?: number | null; // e.g. 50%
@@ -34,6 +40,7 @@ export function LeadFormModal({
   currentProfile,
   classifiedId,
   classifiedTitle,
+  prefillContext,
   isOpen,
   onOpenChange,
   triggerScrollPct,
@@ -164,6 +171,7 @@ export function LeadFormModal({
               form={form}
               classifiedId={classifiedId}
               initialProfile={currentProfile}
+              prefillContext={prefillContext || (classifiedTitle ? { title: classifiedTitle } : null)}
               onStartSdrChat={(payload) => {
                 onOpenChange(false);
                 onStartSdrChat?.(payload);

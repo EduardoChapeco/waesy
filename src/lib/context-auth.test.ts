@@ -4,6 +4,7 @@ import {
   getClientActiveContext,
   getClientActiveTenant,
   getClientActiveCreator,
+  purgeClientSessionResidue,
 } from "./context-auth";
 
 describe("context-auth — Sincronização Atômica de Contexto e Cookies", () => {
@@ -90,5 +91,43 @@ describe("context-auth — Sincronização Atômica de Contexto e Cookies", () =
 
     expect(getClientActiveContext()).toBe("courier");
     expect(getClientActiveTenant()).toBeNull();
+  });
+
+  it("deve purgar resíduos de sessão em sessionStorage/localStorage na troca de contexto e no logout", () => {
+    const createMemStorage = () => {
+      const data = new Map<string, string>();
+      return {
+        get length() { return data.size; },
+        key: (i: number) => Array.from(data.keys())[i] ?? null,
+        getItem: (k: string) => data.get(k) ?? null,
+        setItem: (k: string, v: string) => { data.set(k, v); },
+        removeItem: (k: string) => { data.delete(k); },
+      };
+    };
+
+    const sess = createMemStorage();
+    const loc = createMemStorage();
+    sess.setItem("waesy_preview_payload", "{secret}");
+    loc.setItem("waesy_active_store_id", "store-a");
+    loc.setItem("waesy.chat.copilotOpen", "true");
+    loc.setItem("waesy_app_portal_token:store-a", "tok-a");
+    loc.setItem("store_unlocked_vip", "1");
+
+    (globalThis as any).sessionStorage = sess;
+    (globalThis as any).localStorage = loc;
+
+    purgeClientSessionResidue();
+    expect(sess.getItem("waesy_preview_payload")).toBeNull();
+    expect(loc.getItem("waesy_active_store_id")).toBeNull();
+    expect(loc.getItem("waesy.chat.copilotOpen")).toBeNull();
+    // Portal tokens permanecem até fullSignOut=true
+    expect(loc.getItem("waesy_app_portal_token:store-a")).toBe("tok-a");
+
+    purgeClientSessionResidue({ fullSignOut: true });
+    expect(loc.getItem("waesy_app_portal_token:store-a")).toBeNull();
+    expect(loc.getItem("store_unlocked_vip")).toBeNull();
+
+    delete (globalThis as any).sessionStorage;
+    delete (globalThis as any).localStorage;
   });
 });

@@ -1,10 +1,19 @@
 import React, { useMemo } from 'react';
-import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck } from 'lucide-react';
+import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Tag, EyeOff, PawPrint } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatMoney } from '@/lib/money';
+import { formatDateOnlyBr, formatCompactDateTime } from '@/lib/datetime';
+import { computeLeadVitality } from '@/lib/conversation-vitality';
 import { cn } from '@/lib/utils';
+import {
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+  sanitizeKanbanPeriodLabel,
+} from '@/lib/travel/lead-display-sanitizer';
+import { formatTravelPetsSummary, normalizeTravelPetsList } from '@/lib/tourism/pets';
 
 export interface LeadCardProps {
   lead: any;
@@ -17,6 +26,7 @@ export interface LeadCardProps {
   onOpenFlightGrid?: (lead: any) => void;
   onStageChange?: (leadId: string, newStage: string) => void;
   onPromote?: (leadId: string) => void;
+  onIgnoreLead?: (lead: any, scope?: "ignored" | "internal_team" | "supplier") => void;
   onDelete?: (leadId: string) => void;
   prevStageId?: string | null;
   nextStageId?: string | null;
@@ -44,19 +54,30 @@ export function LeadCard({
   onOpenFlightGrid,
   onStageChange,
   onPromote,
+  onIgnoreLead,
   onDelete,
   prevStageId,
   nextStageId,
 }: LeadCardProps) {
+  const displayFullName = useMemo(
+    () => sanitizeKanbanLeadTitle(lead?.full_name, lead?.phone),
+    [lead?.full_name, lead?.phone],
+  );
+
+  const displayDestination = useMemo(
+    () => sanitizeKanbanLeadDestination(lead?.destination, lead?.destination_tags || lead?.custom_fields?.destination_tags),
+    [lead?.destination, lead?.destination_tags, lead?.custom_fields?.destination_tags],
+  );
+
   const initials = useMemo(() => {
-    if (!lead?.full_name) return 'L';
-    return lead.full_name
+    if (!displayFullName) return 'L';
+    return displayFullName
       .split(' ')
       .map((n: string) => n[0])
       .slice(0, 2)
       .join('')
       .toUpperCase();
-  }, [lead?.full_name]);
+  }, [displayFullName]);
 
   // Tempo de permanência na etapa calculado com base em updated_at ou created_at
   const stageTimer = useMemo(() => {
@@ -70,42 +91,81 @@ export function LeadCard({
     return `${diffDays}d`;
   }, [lead.updated_at, lead.created_at]);
 
-  // Staleness calculation (inactivity since last contact)
+  // Vitalidade real do lead (separa "Cliente aguardando nossa equipe" vs "Lead esfriando / sem retorno" e ignora etapas fechadas)
   const staleness = useMemo(() => {
-    const lastDate = lead.last_contacted_at || lead.created_at;
-    if (!lastDate) return { isStale: false, isCold: false, days: 0 };
-    const diffMs = Math.abs(new Date().getTime() - new Date(lastDate).getTime());
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const v = computeLeadVitality({
+      status: lead.status,
+      pipeline_stage: lead.pipeline_stage,
+      staleness_status: lead.staleness_status,
+      last_contacted_at: lead.last_contacted_at,
+      follow_up_at: lead.follow_up_at,
+      created_at: lead.created_at,
+      updated_at: lead.updated_at,
+      custom_fields: lead.custom_fields,
+    });
     return {
-      days,
-      isStale: days >= 5 && days < 10,
-      isCold: days >= 10,
+      days: v.daysInactive,
+      isStale: v.isStale,
+      isCold: v.isCold,
+      label: v.label,
+      tone: v.tone,
     };
-  }, [lead.last_contacted_at, lead.created_at]);
+  }, [lead.status, lead.pipeline_stage, lead.staleness_status, lead.last_contacted_at, lead.follow_up_at, lead.created_at, lead.updated_at, lead.custom_fields]);
 
-  // Pax formatting
+  // Pax & room formatting (preserving exact per-room distribution & child ages)
   const paxBreakdown = useMemo(() => {
-    const adults = lead.pax_adults || 1;
-    const children = lead.pax_children || 0;
-    const infants = lead.pax_infants || 0;
-    const total = adults + children + infants;
+    const rooms =
+      Array.isArray(lead.room_occupancies) && lead.room_occupancies.length > 0
+        ? lead.room_occupancies
+        : Array.isArray(lead.custom_fields?.rooms_distribution) &&
+            lead.custom_fields.rooms_distribution.length > 0
+          ? lead.custom_fields.rooms_distribution
+          : Array.isArray(lead.custom_fields?.room_occupancies) &&
+              lead.custom_fields.room_occupancies.length > 0
+            ? lead.custom_fields.room_occupancies
+            : [];
+    const adults =
+      rooms.length > 0
+        ? rooms.reduce((s: number, r: any) => s + Math.max(1, Number(r?.adults ?? r?.adultsCount ?? 1)), 0)
+        : Number(lead.pax_adults || 1);
+    const roomChildAges: number[] = rooms.flatMap((r: any) =>
+      Array.isArray(r?.childrenAges) ? r.childrenAges.map(Number) : [],
+    );
+    const childAges: number[] =
+      roomChildAges.length > 0
+        ? roomChildAges
+        : Array.isArray(lead.children_ages) && lead.children_ages.length > 0
+          ? lead.children_ages.map(Number)
+          : Array.isArray(lead.pax_ages) && lead.pax_ages.length > 0
+            ? lead.pax_ages.map(Number)
+            : [];
+    const children = Math.max(Number(lead.pax_children || 0), childAges.length);
+    const infants = Number(lead.pax_infants || 0);
+    const total = adults + children + (childAges.length === 0 ? infants : 0);
+    const isGroup = total >= 10 || Boolean(lead.custom_fields?.is_group_excursion);
     const parts: string[] = [];
-    if (adults > 0) parts.push(`${adults} ADT`);
-    if (children > 0) parts.push(`${children} CHD`);
-    if (infants > 0) parts.push(`${infants} INF`);
+    if (rooms.length > 0) parts.push(`${rooms.length} ${rooms.length === 1 ? "qto" : "qtos"}`);
+    if (adults > 0) parts.push(`${adults} adt`);
+    if (children > 0) {
+      parts.push(childAges.length > 0 ? `${children} cri (${childAges.join(", ")}a)` : `${children} cri`);
+    }
+    if (infants > 0 && childAges.length === 0) parts.push(`${infants} inf`);
+    if (isGroup) parts.push("Grupo");
     return {
-      total: `${total} Pax`,
-      detail: parts.join(', '),
+      total: parts.length > 0 ? parts.join(" · ") : `${total} Pax`,
+      detail: parts.join(", "),
+      isGroup,
     };
-  }, [lead.pax_adults, lead.pax_children, lead.pax_infants]);
+  }, [lead.pax_adults, lead.pax_children, lead.pax_infants, lead.children_ages, lead.pax_ages, lead.room_occupancies, lead.custom_fields]);
 
-  // Travel dates formatting
+  // Travel dates formatting (civil date-only, sem shift -1 dia em UTC-3)
   const travelPeriod = useMemo(() => {
-    if (lead.interest_period) return lead.interest_period;
+    const cleanPeriod = sanitizeKanbanPeriodLabel(lead.interest_period);
+    if (cleanPeriod) return cleanPeriod;
     if (!lead.travel_start) return null;
-    const start = new Date(lead.travel_start).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+    const start = formatDateOnlyBr(lead.travel_start, { shortMonth: true });
     if (!lead.travel_end) return start;
-    const end = new Date(lead.travel_end).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+    const end = formatDateOnlyBr(lead.travel_end, { shortMonth: true });
     return `${start} a ${end}`;
   }, [lead.interest_period, lead.travel_start, lead.travel_end]);
 
@@ -154,8 +214,8 @@ export function LeadCard({
   const cleanPhone = (lead.phone || '').replace(/\D/g, '');
   const whatsappUrl = cleanPhone
     ? `https://wa.me/55${cleanPhone}?text=${encodeURIComponent(
-        `Olá ${lead.full_name}, tudo bem? Sou da equipe comercial da agência de viagens. Gostaria de dar andamento à sua viagem ${
-          lead.destination ? `para ${lead.destination}` : ''
+        `Olá ${displayFullName}, tudo bem? Sou da equipe comercial da agência de viagens. Gostaria de dar andamento à sua viagem ${
+          displayDestination && displayDestination !== 'Destino a definir' ? `para ${displayDestination}` : ''
         }.`
       )}`
     : null;
@@ -192,10 +252,80 @@ export function LeadCard({
     };
   }, [lead.temperature, lead.custom_fields, lead.estimated_value_cents, staleness.isCold]);
 
+  const leadTags = useMemo(() => {
+    const raw = Array.isArray(lead.tags)
+      ? lead.tags
+      : Array.isArray(lead.custom_fields?.tags)
+        ? lead.custom_fields.tags
+        : [];
+    return raw.filter((t: any) => typeof t === "string" && t.trim().length > 0);
+  }, [lead.tags, lead.custom_fields?.tags]);
+
+  const reminderMeta = useMemo(() => {
+    const dueStr = lead.follow_up_at || lead.custom_fields?.next_followup_at;
+    if (!dueStr) return null;
+    const dueTime = new Date(dueStr).getTime();
+    if (isNaN(dueTime)) return null;
+    const isOverdue = dueTime < Date.now();
+    const isToday = new Date(dueStr).toDateString() === new Date().toDateString();
+    return {
+      dueStr,
+      isOverdue,
+      isToday,
+      label: formatCompactDateTime(dueStr),
+    };
+  }, [lead.follow_up_at, lead.custom_fields?.next_followup_at]);
+
+  const isBonitoOrNoronha = useMemo(() => {
+    const d = String(lead.destination || "").toLowerCase();
+    if (d.includes("bonito")) return "Bonito (Voucher Único)";
+    if (d.includes("noronha")) return "Noronha (Taxa TPA)";
+    return null;
+  }, [lead.destination]);
+
+  const leadSearchProfile = useMemo(() => {
+    const cf = lead.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : {};
+    const originCity = String(
+      lead.origin_city || cf.origin_city || cf.departure_city || cf.cidade_origem || "",
+    ).trim();
+    const budgetCents = Number(lead.budget_max_cents || cf.budget_max_cents || 0);
+    const budgetText = String(lead.budget_text || cf.budget || cf.orcamento || "").trim();
+    const hotelPref = String(
+      lead.hotel_category || cf.hotel_category || cf.hotel_preference || cf.categoria_hotel || "",
+    ).trim();
+    const boardBasis = String(
+      lead.board_basis || cf.board_basis || cf.regime_alimentacao || "",
+    ).trim();
+    const occasion = String(
+      lead.travel_reason || cf.occasion || cf.travel_reason || cf.motivo_viagem || "",
+    ).trim();
+    const rawNeed = String(
+      cf.need_summary || cf.search_summary || lead.message || lead.notes || "",
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    const sourceLabel = String(lead.source || cf.channel || "").trim();
+    return {
+      originCity: originCity || null,
+      budgetDisplay: budgetCents > 0 ? `Até ${formatMoney(budgetCents)}` : budgetText || null,
+      hotelPref: hotelPref || null,
+      boardBasis: boardBasis || null,
+      occasion: occasion || null,
+      needSummary: rawNeed || null,
+      sourceLabel: sourceLabel || null,
+    };
+  }, [lead]);
+
   return (
     <div
       role="button"
       tabIndex={0}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/waesy-kanban-id', String(lead.id));
+        e.dataTransfer.setData('text/plain', String(lead.id));
+        e.dataTransfer.effectAllowed = 'move';
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -203,13 +333,13 @@ export function LeadCard({
         }
       }}
       onClick={() => onOpenDetails?.(lead)}
-      className="p-4 rounded-2xl bg-card transition-colors duration-150 space-y-3 text-xs group cursor-pointer relative select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="p-4 rounded-2xl bg-card transition-colors duration-150 space-y-3 text-xs group cursor-grab active:cursor-grabbing relative select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* Topo do Card: Nome em Destaque + WhatsApp 1-Clique + Menu Contextual */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h4 className="font-bold text-sm text-foreground tracking-tight leading-snug break-words group-hover:text-primary transition-colors">
-            {lead.full_name}
+          <h4 className="font-bold text-sm text-foreground tracking-tight leading-snug break-words line-clamp-2 group-hover:text-primary transition-colors">
+            {displayFullName}
           </h4>
           {lead.phone && (
             <p className="text-2xs text-muted-foreground font-mono tabular-nums mt-1">
@@ -226,7 +356,7 @@ export function LeadCard({
               target="_blank"
               rel="noreferrer"
               /* design-lint-ignore DL-14 reason:"Gatilho compacto em card denso de Kanban; card inteiro ja possui area tatil ampla" expiry:"2027-12-31" */
-              className="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-emerald-600 hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-transparent hover:border-border/70 flex items-center justify-center text-muted-foreground hover:text-emerald-600 hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Iniciar conversa no WhatsApp"
             >
               <MessageSquare className="size-3.5" />
@@ -237,9 +367,9 @@ export function LeadCard({
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
-                size="icon"
+                size="iconSm"
                 /* design-lint-ignore DL-14 reason:"Menu contextual secundario dentro de card denso de Kanban" expiry:"2027-12-31" */
-                className="size-7 rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-transparent hover:border-border/70 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <MoreVertical className="size-3.5" />
               </Button>
@@ -247,7 +377,7 @@ export function LeadCard({
             <DropdownMenuContent align="end" className="text-xs w-52 p-2 rounded-xl">
               <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */ onClick={() => onOpenDetails?.(lead)} className="cursor-pointer font-medium">
                 <Edit3 className="size-3.5 mr-2" />
-                Abrir Ficha 360°
+                Abrir Perfil do Cliente
               </DropdownMenuItem>
               {onGenerateProposal && (
                 <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */ onClick={() => onGenerateProposal(lead)} className="cursor-pointer font-medium text-primary">
@@ -295,6 +425,26 @@ export function LeadCard({
                 </>
               )}
 
+              {onIgnoreLead && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
+                    onClick={() => onIgnoreLead(lead, "ignored")}
+                    className="text-muted-foreground hover:text-foreground font-medium cursor-pointer"
+                  >
+                    <EyeOff className="size-4 mr-2" />
+                    Ignorar no Funil (Não é Lead)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
+                    onClick={() => onIgnoreLead(lead, "internal_team")}
+                    className="text-muted-foreground hover:text-foreground font-medium cursor-pointer"
+                  >
+                    <Users className="size-4 mr-2" />
+                    Marcar como Equipe / Interno
+                  </DropdownMenuItem>
+                </>
+              )}
+
               {onDelete && (
                 <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
                   onClick={() => onDelete(lead.id)}
@@ -309,12 +459,14 @@ export function LeadCard({
         </div>
       </div>
 
-      {/* Corpo Estruturado: Roteiro, Datas e Valores Financeiros */}
+      {/* Corpo Estruturado: Roteiro, Datas, Preferências de Busca e Valores Financeiros */}
       <div className="space-y-2">
         <div className="space-y-1 text-xs">
-          <div className="flex items-center gap-2 text-foreground font-semibold">
-            <MapPin className="size-3.5 text-primary shrink-0" />
-            <span className="truncate">{lead.destination || 'Destino a definir'}</span>
+          <div className="flex items-start gap-2 text-foreground font-semibold">
+            <MapPin className="size-3.5 text-primary shrink-0 mt-1" />
+            <span className="line-clamp-2 text-anti-truncate">
+              {leadSearchProfile.originCity ? `${leadSearchProfile.originCity} → ${displayDestination}` : displayDestination}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-2xs text-muted-foreground">
@@ -323,13 +475,59 @@ export function LeadCard({
               <span>{paxBreakdown.total}</span>
             </span>
             {travelPeriod && (
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 min-w-0">
                 <Calendar className="size-3 text-muted-foreground shrink-0" />
-                <span>{travelPeriod}</span>
+                <span className="line-clamp-1">{travelPeriod}</span>
               </span>
             )}
+            {(() => {
+              const cardPets = normalizeTravelPetsList(lead.custom_fields?.pets);
+              if (cardPets.length === 0) return null;
+              return (
+                <span className="inline-flex items-center gap-1 text-primary font-medium shrink-0">
+                  <PawPrint className="size-3 shrink-0" />
+                  <span>{formatTravelPetsSummary(cardPets)}</span>
+                </span>
+              );
+            })()}
           </div>
         </div>
+
+        {(leadSearchProfile.budgetDisplay ||
+          leadSearchProfile.hotelPref ||
+          leadSearchProfile.boardBasis ||
+          leadSearchProfile.occasion ||
+          leadSearchProfile.needSummary) && (
+          <div className="px-3 py-2 rounded-lg bg-muted/40 space-y-2 text-2xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {leadSearchProfile.budgetDisplay && (
+                <span className="font-semibold text-foreground bg-background px-2 py-1 rounded">
+                  {leadSearchProfile.budgetDisplay}
+                </span>
+              )}
+              {leadSearchProfile.hotelPref && (
+                <span className="text-muted-foreground bg-background px-2 py-1 rounded">
+                  {leadSearchProfile.hotelPref}
+                </span>
+              )}
+              {leadSearchProfile.boardBasis && (
+                <span className="text-muted-foreground bg-background px-2 py-1 rounded">
+                  {leadSearchProfile.boardBasis}
+                </span>
+              )}
+              {leadSearchProfile.occasion && (
+                <span className="text-primary font-medium bg-primary/10 px-2 py-1 rounded">
+                  {leadSearchProfile.occasion}
+                </span>
+              )}
+            </div>
+            {leadSearchProfile.needSummary && (
+              <p className="text-muted-foreground leading-snug line-clamp-2 break-words">
+                {leadSearchProfile.needSummary}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Faixa Financeira: Valor Estimado da Venda em Tabular-Nums */}
         {lead.estimated_value_cents > 0 && (
@@ -339,34 +537,92 @@ export function LeadCard({
             </span>
           </div>
         )}
+
+        {/* Tags Avançadas no Card do Kanban */}
+        {leadTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 pt-1">
+            {leadTags.slice(0, 3).map((tag: string) => (
+              <span
+                key={tag}
+                className="text-3xs font-semibold px-2 py-1 rounded-md bg-muted/60 border border-border/70 text-muted-foreground truncate max-w-28"
+              >
+                {tag}
+              </span>
+            ))}
+            {leadTags.length > 3 && (
+              <span className="text-3xs font-bold px-2 py-1 rounded-md bg-muted text-muted-foreground">
+                +{leadTags.length - 3}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Avisos de Lembrete / Alarme de Follow-up */}
+        {reminderMeta && (
+          <div
+            className={cn(
+              "text-3xs font-mono font-bold px-2 py-1 rounded-md inline-flex items-center gap-2",
+              reminderMeta.isOverdue
+                ? "bg-rose-500/10 text-rose-600 border border-rose-500/30"
+                : reminderMeta.isToday
+                  ? "bg-warning/10 text-warning border border-warning/30"
+                  : "bg-muted text-muted-foreground border border-border/60",
+            )}
+          >
+            <Bell className="size-3 shrink-0" />
+            <span className="truncate">
+              {reminderMeta.isOverdue ? "Atrasado: " : reminderMeta.isToday ? "Hoje: " : "Alarme: "}
+              {reminderMeta.label}
+            </span>
+          </div>
+        )}
+
+        {/* Alerta de Destino Inteligente (Bonito, Noronha) */}
+        {isBonitoOrNoronha && (
+          <div className="pt-1">
+            <span className="text-3xs font-bold px-2 py-1 rounded-md bg-warning/10 text-warning-strong border border-warning/30 inline-flex items-center gap-1">
+              <MapPin className="size-3 shrink-0" />
+              <span>{isBonitoOrNoronha}</span>
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Alerta de Inatividade / Staleness */}
-      {staleness.isStale && (
+      {/* Alerta de Vitalidade / Inatividade (nunca exibe em estágios finalizados) */}
+      {staleness.label && (
         <div
           className={cn(
             'text-2xs font-medium inline-flex items-center gap-2',
-            staleness.isCold
+            staleness.tone === 'danger'
               ? 'text-rose-600 dark:text-rose-400'
               : 'text-warning-strong'
           )}
         >
           <AlertTriangle className="size-3 shrink-0" />
-          <span>
-            {staleness.isCold ? 'Inativo há' : 'Sem resposta há'} {staleness.days}d
-          </span>
+          <span>{staleness.label}</span>
+        </div>
+      )}
+      {Boolean(lead.custom_fields?.proposal_status || lead.status === 'proposal' || lead.status === 'qualifying') && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {lead.custom_fields?.proposal_status === 'sent' || lead.custom_fields?.accepted_proposal_id ? (
+            <Badge variant="default" className="text-3xs px-2 py-1">Proposta Enviada</Badge>
+          ) : lead.custom_fields?.proposal_status === 'draft' ? (
+            <Badge variant="secondary" className="text-3xs px-2 py-1">Proposta em Rascunho</Badge>
+          ) : (
+            <Badge variant="outline" className="text-3xs px-2 py-1 border-warning/40 text-warning-strong">Sem Proposta</Badge>
+          )}
         </div>
       )}
 
       {/* Rodapé Operacional: Status + Categoria + SLA + Avanço de Etapa */}
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40 text-2xs">
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border text-2xs">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <span className="inline-flex items-center gap-2 text-2xs text-muted-foreground font-medium">
             <span className={cn('size-2 rounded-full shrink-0', temperatureMeta.dotColor)} />
             <span>{temperatureMeta.label}</span>
           </span>
           <span className="text-2xs text-muted-foreground">·</span>
-          <span className="text-2xs text-muted-foreground truncate max-w-28 font-medium">
+          <span className="text-2xs text-muted-foreground line-clamp-2 text-anti-truncate font-medium">
             {categoryLabel}
           </span>
           <span className="text-2xs text-muted-foreground">·</span>
@@ -376,34 +632,34 @@ export function LeadCard({
           </span>
         </div>
 
-        {/* Avatar do Responsável + Botões de Avanço Rápido 44px */}
-        <div /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */ className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <Avatar className="size-6 rounded-full border border-border/60" title={assignedMember?.full_name || assignedMember?.name || lead.full_name}>
-            <AvatarFallback className="text-3xs font-bold bg-muted text-foreground">
+        {/* Avatar do Responsável + Botões de Avanço Rápido Squircle Simétricos */}
+        <div /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */ className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <Avatar className="size-7 rounded-lg border border-border/60" title={assignedMember?.full_name || assignedMember?.name || lead.full_name}>
+            <AvatarFallback className="text-3xs font-bold rounded-lg bg-muted text-foreground">
               {assignedInitials}
             </AvatarFallback>
           </Avatar>
 
           {prevStageId && (
             <Button
-              variant="ghost"
-              size="icon"
+              variant="outline"
+              size="iconSm"
               onClick={() => onStageChange?.(lead.id, prevStageId)}
-              className="h-11 min-h-11 w-9 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border-border/60 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               title="Voltar etapa"
             >
-              <ChevronLeft className="size-4" />
+              <ChevronLeft className="size-3.5" />
             </Button>
           )}
           {nextStageId && (
             <Button
-              variant="ghost"
-              size="icon"
+              variant="outline"
+              size="iconSm"
               onClick={() => onStageChange?.(lead.id, nextStageId)}
-              className="h-11 min-h-11 w-9 rounded-lg text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border-primary/25 text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               title="Avançar etapa"
             >
-              <ChevronRight className="size-4" />
+              <ChevronRight className="size-3.5" />
             </Button>
           )}
         </div>

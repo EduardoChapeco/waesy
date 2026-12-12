@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/start-server-core";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, requireStoreVerticalAccess } from "@/lib/server-access";
 import { applyServerFnEdgeCache } from "@/lib/cache/edge-cache";
 import { microCache } from "@/lib/cache/micro-cache";
 import { eventSchema, ticketLotSchema } from "@/types/community";
@@ -188,6 +188,7 @@ async function _upsertEvent(data: any) {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+ await requireStoreVerticalAccess("events", identity.store_id);
 
  const { search_vector: _sv, ...safeData } = data || {};
 
@@ -803,7 +804,7 @@ async function _issueFastLeadRsvpTicket(input: z.infer<typeof fastLeadRsvpSchema
       .select("id, event_id, name, price_cents, capacity, sold_count, status")
       .eq("id", input.lotId)
       .eq("event_id", event.id)
-      .single();
+      .maybeSingle();
     lot = foundLot;
   }
 
@@ -1049,7 +1050,7 @@ async function _listEventTickets(eventId: string) {
        checkin_at,
        created_at,
        ticket_lots(id, name, price_cents),
-       profiles(id, full_name, tax_id, phone, email)
+       profiles(id, full_name, tax_id, phone)
      `)
      .eq("event_id", eventId)
      .order("created_at", { ascending: false });
@@ -1368,7 +1369,7 @@ async function _getEventWithLots(eventId: string) {
  .select("*")
  .eq("id", eventId)
  .eq("status", "published")
- .single();
+ .maybeSingle();
 
     if (!eventError && event) {
       const [{ data: lots }, { data: relations }, { data: partners }, { data: subpanels }, { data: products }, { data: surveys }] = await Promise.all([
@@ -1527,6 +1528,7 @@ export const getEventWithLots = createServerFn({ method: "GET" })
 // ---------------------------------------------------------------------------
 
 async function _getPublicEvents(opts: {
+  storeId?: string;
   limit?: number;
   cursor?: string;
   category?: string;
@@ -1554,6 +1556,10 @@ async function _getPublicEvents(opts: {
       .gte("event_date", new Date().toISOString()) // só eventos futuros
       .order("event_date", { ascending: true })
       .limit(limit);
+
+    if (opts.storeId) {
+      query = query.eq("store_id", opts.storeId);
+    }
 
     if (opts.cursor) {
       query = query.gt("event_date", opts.cursor);
@@ -1595,6 +1601,10 @@ async function _getPublicEvents(opts: {
       .eq("visibility", "public")
       .order("created_at", { ascending: false })
       .limit(limit);
+
+    if (opts.storeId) {
+      classifiedsQuery = classifiedsQuery.eq("store_id", opts.storeId);
+    }
 
     if (opts.searchQuery) {
       const q = opts.searchQuery;
@@ -1714,7 +1724,7 @@ async function _getPublicEvents(opts: {
   };
 
   if (!isSearch && !isCursor) {
-    const cacheKey = `events:public:${opts.city || "all"}:${opts.category || "all"}:${opts.dateFrom || "all"}:${opts.dateTo || "all"}:${opts.state || "all"}:${limit}`;
+    const cacheKey = `events:public:${opts.storeId || "all"}:${opts.city || "all"}:${opts.category || "all"}:${opts.dateFrom || "all"}:${opts.dateTo || "all"}:${opts.state || "all"}:${limit}`;
     return microCache.getOrSet(cacheKey, 60_000, fetchEvents);
   }
   return fetchEvents();
@@ -1724,6 +1734,7 @@ export const getPublicEvents = createServerFn({ method: "GET" })
   .validator(
     z
       .object({
+        storeId: z.string().uuid().optional(),
         limit: z.number().int().min(1).max(100).optional(),
         cursor: z.string().optional(),
         category: z.string().optional(),
@@ -2365,7 +2376,7 @@ export const upsertEventSector = createServerFn({ method: "POST" })
       eventId: z.string().uuid(),
       nome: z.string().min(1),
       capacidade: z.number().int().optional().nullable(),
-      corHex: z.string().default("#6366f1"),
+      corHex: z.string().default("var(--color-indigo-500)"),
       coordenadas: z.record(z.any()).default({}),
       descricao: z.string().optional().nullable(),
     }),
@@ -3594,7 +3605,19 @@ export const saveEventTicketBatch = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: evt, error: evtErr } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evtErr || !evt?.store_id) {
+      throw new Error("Evento não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager"], evt.store_id);
+
     const payload = {
       event_id: data.eventId,
       batch_name: data.batchName,
@@ -3611,6 +3634,7 @@ export const saveEventTicketBatch = createServerFn({ method: "POST" })
         .from("event_ticket_batches")
         .update(payload)
         .eq("id", data.id)
+        .eq("event_id", data.eventId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar lote de ingressos: " + error.message);
@@ -3656,7 +3680,19 @@ export const saveEventTicketAffiliate = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: evt, error: evtErr } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evtErr || !evt?.store_id) {
+      throw new Error("Evento não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager"], evt.store_id);
+
     const payload = {
       event_id: data.eventId,
       promoter_profile_id: data.promoterProfileId,
@@ -3672,6 +3708,7 @@ export const saveEventTicketAffiliate = createServerFn({ method: "POST" })
         .from("event_ticket_affiliates")
         .update(payload)
         .eq("id", data.id)
+        .eq("event_id", data.eventId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar afiliado: " + error.message);

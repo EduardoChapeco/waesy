@@ -1,7 +1,10 @@
 import React from "react";
 import { InfiniteMarqueeBlockData, OmniBlockStyling } from "../types";
+import { getSectionStyle } from "../utils";
 import { ArrowUpRight } from "lucide-react";
 import { isSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface InfiniteMarqueeRibbonProps {
   id: string;
@@ -17,6 +20,7 @@ export const InfiniteMarqueeRibbon: React.FC<InfiniteMarqueeRibbonProps> = ({
   styling,
   className = "",
 }) => {
+  const brandScope = useBrandedAppScope();
   const items = data.items || [];
   const direction = data.direction || "left";
   const speedSeconds = Math.max(5, Math.min(120, data.speedSeconds || 25));
@@ -30,10 +34,7 @@ export const InfiniteMarqueeRibbon: React.FC<InfiniteMarqueeRibbonProps> = ({
     xl: "py-12",
   }[styling?.paddingY || "sm"];
 
-  const customStyle: React.CSSProperties = {
-    backgroundColor: styling?.backgroundColor || undefined,
-    color: styling?.textColor || undefined,
-  };
+  const customStyle = getSectionStyle(styling).style;
 
   if (items.length === 0) {
     return (
@@ -58,7 +59,7 @@ export const InfiniteMarqueeRibbon: React.FC<InfiniteMarqueeRibbonProps> = ({
       id={id}
       style={customStyle}
       aria-label={data.title || "Destaques em letreiro contínuo"}
-      className={`relative w-full overflow-hidden ${paddingYClasses} border-y border-border/40 bg-card/60 backdrop-blur-xs ${className}`}
+      className={`relative w-full overflow-hidden ${paddingYClasses} border-y border-border bg-card ${className}`}
     >
       {data.title && (
         <div className="max-w-7xl mx-auto px-4 mb-3 text-center sm:text-left">
@@ -93,7 +94,13 @@ export const InfiniteMarqueeRibbon: React.FC<InfiniteMarqueeRibbonProps> = ({
         >
           {/* Double array sequence to guarantee seamless wrap */}
           {[...items, ...items].map((item, idx) => {
-            const hasLink = item.linkHref && isSafeBuilderHref(item.linkHref);
+            const safeBrandedHref = brandScope.isBrandedApp
+              ? sanitizeBrandedAppHref(item.linkHref, { storeSlug: brandScope.storeSlug })
+              : null;
+            const hasLink = brandScope.isBrandedApp
+              ? Boolean(safeBrandedHref)
+              : Boolean(item.linkHref && isSafeBuilderHref(item.linkHref));
+            const resolvedHref = brandScope.isBrandedApp ? safeBrandedHref : item.linkHref;
             const content = (
               <div
                 key={`${item.id}-${idx}`}
@@ -111,13 +118,13 @@ export const InfiniteMarqueeRibbon: React.FC<InfiniteMarqueeRibbonProps> = ({
               </div>
             );
 
-            if (hasLink) {
+            if (hasLink && resolvedHref) {
               return (
                 <a
                   key={`${item.id}-${idx}`}
-                  href={item.linkHref}
-                  target={item.linkHref?.startsWith("http") ? "_blank" : undefined}
-                  rel={item.linkHref?.startsWith("http") ? "noopener noreferrer" : undefined}
+                  href={resolvedHref}
+                  target={resolvedHref.startsWith("http") ? "_blank" : undefined}
+                  rel={resolvedHref.startsWith("http") ? "noopener noreferrer" : undefined}
                   className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full min-h-11 items-center"
                 >
                   {content}

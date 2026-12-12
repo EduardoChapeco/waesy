@@ -1,8 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerIdentity, clearIdentityCache, getSSRClient } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { getServerClient } from "@/lib/supabase";
 import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
+import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 
 export const getIdentity = createServerFn({ method: "GET" }).handler(async () => {
   return await getServerIdentity();
@@ -26,6 +28,16 @@ export const setTenantContext = createServerFn({ method: "POST" })
     const adminDb = getServerClient();
     const isProd = process.env.NODE_ENV === "production";
 
+    const { resolveCanonicalCookieDomain } = await import("@/lib/auth-cookie-sanitizer");
+    let cookieDomain: string | undefined;
+    try {
+      const core: any = await import("@tanstack/start-server-core");
+      const reqHost = core?.getRequestHeader?.("host") || "";
+      cookieDomain = resolveCanonicalCookieDomain(reqHost);
+    } catch {
+      cookieDomain = undefined;
+    }
+
     const writeContextCookie = (name: string, value: string, maxAge: number) => {
       try {
         setCookie(name, value, {
@@ -34,12 +46,13 @@ export const setTenantContext = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...(cookieDomain ? { domain: cookieDomain } : {}),
         });
       } catch {
         try {
           resHeaders?.append(
             "Set-Cookie",
-            `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${isProd ? "; Secure" : ""}`,
+            `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${cookieDomain ? `; Domain=${cookieDomain}` : ""}${isProd ? "; Secure" : ""}`,
           );
         } catch {
           // Ignorado se header já foi enviado
@@ -77,11 +90,7 @@ export const setTenantContext = createServerFn({ method: "POST" })
     // 3. Validação estrita de autorização de tenant:
     // O usuário DEVE possuir registro legítimo em workspace_members para este store_id,
     // a menos que seja um platform_admin / master global.
-    const isPlatformAdmin =
-      identity.role === "platform_admin" ||
-      identity.role === "master" ||
-      identity.role === "superadmin" ||
-      identity.isPlatformAdmin === true;
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
 
     if (!isPlatformAdmin) {
       const { data: membership, error: memErr } = await adminDb
@@ -106,7 +115,13 @@ export const setTenantContext = createServerFn({ method: "POST" })
       await clearIdentityCache();
     } catch (err) { console.warn("[identity] caught notice:", err); }
 
-    return { success: true, store_id, storeName: targetStore.name };
+    return {
+      success: true,
+      store_id,
+      storeName: targetStore.name,
+      isPlatformAdmin,
+      isMaster: isPlatformAdmin,
+    };
   });
 
 export const createStoreSchema = z.object({
@@ -184,14 +199,12 @@ export const createStore = createServerFn({ method: "POST" })
     // 1. Resolver slug único e limpo sem números aleatórios espúrios (DEC-297 / Microfase 2)
     const storeSlug = await resolveUniqueStoreSlug(adminDb, data.name, data.slug);
 
-    // 2. Criar Organização com slug correspondente
+    // 2. Criar Organização com slug correspondente (colunas reais: id, name, slug, created_at, updated_at)
     const { data: org, error: orgError } = await adminDb
       .from("organizations")
       .insert({
-        name: data.name,
+        name: data.name.trim().slice(0, 120),
         slug: storeSlug,
-        cnpj: data.document || null,
-        status: "active",
       })
       .select("id")
       .single();
@@ -201,20 +214,36 @@ export const createStore = createServerFn({ method: "POST" })
       throw new Error("Não foi possível criar a organização do negócio: " + orgError.message);
     }
 
-    // 3. Montar settings estruturado
+    // 3. Montar settings estruturado com SSOT de nichos
     const resolvedSegment = data.segment || data.type || data.category || "retail";
+    const nicheSpec = getUnifiedNicheSpec(resolvedSegment);
     const settings = {
-      type: resolvedSegment,
-      segment: resolvedSegment,
-      category: data.category || resolvedSegment,
-      niche: resolvedSegment,
+      type: nicheSpec.id,
+      segment: nicheSpec.id,
+      category: data.category || nicheSpec.id,
+      niche: nicheSpec.id,
+      primary_niche_id: nicheSpec.id,
+      macro_vertical: nicheSpec.macroVertical,
       logoUrl: data.logoUrl || null,
       bannerUrl: data.bannerUrl || null,
       created_by: userId,
       created_via: "create_store_direct",
     };
 
-    // 4. Criar Loja vinculando context_profile_id e is_active = true
+    // 3.5 Checar flag global do Admin Master de aprovacao previa de empresas
+    let requiresApproval = false;
+    try {
+      const { data: brandGovernance } = await adminDb
+        .from("platform_brand_settings")
+        .select("require_company_approval")
+        .limit(1)
+        .maybeSingle();
+      requiresApproval = Boolean(brandGovernance?.require_company_approval && !identity?.isPlatformAdmin);
+    } catch {
+      requiresApproval = false;
+    }
+
+    // 4. Criar Loja vinculando context_profile_id e governanca de aprovacao Master
     const storePayload = {
       organization_id: org.id,
       name: data.name,
@@ -227,9 +256,12 @@ export const createStore = createServerFn({ method: "POST" })
       email: data.email || null,
       logo_url: data.logoUrl || null,
       banner_url: data.bannerUrl || null,
+      primary_niche_id: nicheSpec.id,
+      enabled_niches: [nicheSpec.id],
       settings,
       context_profile_id: userId,
-      is_active: true,
+      is_active: !requiresApproval,
+      approval_status: requiresApproval ? "pending" : "approved",
     };
 
     const { data: store, error: storeError } = await adminDb

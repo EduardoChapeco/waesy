@@ -1,62 +1,84 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
-import { ArrowLeft, Download, Share2, Copy, Star, Smartphone, Square, Maximize2, Image as ImageIcon, Check, RefreshCw, ExternalLink } from "lucide-react";
+import { Download, Share2, Copy, Star, Smartphone, Square, Maximize2, Image as ImageIcon, Check, RefreshCw, ExternalLink } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { ErrorState } from "@/components/state/states";
 import { generateSocialStoryCard, type SocialCardResultDTO } from "@/services/studio.functions";
 import { listAdminProducts } from "@/services/admin-catalog.functions";
 import { getStoreSettings } from "@/services/store.functions";
 import { SimLabQuickTestSheet } from "@/components/simlab/SimLabQuickTestSheet";
 import { MediaUploader } from "@/components/ui/media-uploader";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/marketing/stories")({
   head: () => ({
-    meta: [{ title: "Gerador de Stories | Workspace Waesy" }],
+    meta: [{ title: "Stories de Marketing | Workspace Waesy" }],
   }),
   loader: async () => {
     try {
       const [products, store] = await Promise.all([
-        listAdminProducts().catch(() => []),
-        getStoreSettings().catch(() => null),
+        listAdminProducts(),
+        getStoreSettings(),
       ]);
       return {
         products: (products || []) as any[],
-        storeName: store?.name || "Minha Loja",
+        storeName: store?.name || "",
         storeSlug: store?.slug || "",
+        loadError: null as string | null,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error("[loader:workspace.marketing.stories] error:", err);
-      return { products: [], storeName: "Minha Loja", storeSlug: "" };
+      return {
+        products: [] as any[],
+        storeName: "",
+        storeSlug: "",
+        loadError: err?.message || "Não foi possível carregar o gerador de stories.",
+      };
     }
   },
   component: WorkspaceMarketingStoriesPage,
 });
 
 export default function WorkspaceMarketingStoriesPage() {
-  const { products, storeName: initialStoreName, storeSlug } = Route.useLoaderData();
+  const router = useRouter();
+  const { products, storeName: initialStoreName, storeSlug, loadError } = Route.useLoaderData() as any;
 
   const [format, setFormat] = useState<"story_9_16" | "feed_1_1" | "banner_16_9">("story_9_16");
   const [theme, setTheme] = useState<"dark" | "light" | "swiss" | "cyber" | "gourmet">("dark");
-  const [title, setTitle] = useState("Oferta Especial Exclusiva");
-  const [subtitle, setSubtitle] = useState("Escaneie o QR Code ou acesse o link para comprar");
-  const [priceCents, setPriceCents] = useState<number>(14990);
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [priceCents, setPriceCents] = useState<number>(0);
   const [imageUrl, setImageUrl] = useState("");
-  const [storeName, setStoreName] = useState(initialStoreName);
+  const [storeName, setStoreName] = useState(initialStoreName || "");
   const [targetUrl, setTargetUrl] = useState(() => {
-    return typeof window !== "undefined"
-      ? `${window.location.origin}/mercado`
-      : "https://usewaesy.com";
+    if (typeof window !== "undefined" && storeSlug) {
+      return `${window.location.origin}/app/${storeSlug}`;
+    }
+    return typeof window !== "undefined" ? window.location.origin : "";
   });
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedCard, setGeneratedCard] = useState<SocialCardResultDTO | null>(null);
 
-  // Auto-fill from catalog product
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar gerador de stories"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
+  // Auto-fill from catalog item
   const handleSelectProduct = (productId: string) => {
     const prod = products.find((p: any) => p.id === productId);
     if (!prod) return;
@@ -66,22 +88,28 @@ export default function WorkspaceMarketingStoriesPage() {
     const media = prod.product_media?.[0]?.url;
     if (media) setImageUrl(media);
 
-    const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://usewaesy.com";
-    setTargetUrl(`${baseUrl}/produto/${prod.slug}`);
+    const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+    if (baseUrl) setTargetUrl(`${baseUrl}/produto/${prod.slug}`);
     toast.success(`Dados preenchidos a partir de "${prod.title}"`);
   };
 
   const handleGenerate = async () => {
+    if (!title.trim()) {
+      toast.error("Informe o título principal da arte.");
+      return;
+    }
     setIsGenerating(true);
     try {
       const res = await generateSocialStoryCard({
         data: {
-          storeName: storeName.trim() || "Waesy Loja",
+          storeName: storeName.trim() || initialStoreName || "Marca",
           title: title.trim(),
           subtitle: subtitle.trim(),
           priceCents: priceCents > 0 ? priceCents : undefined,
           imageUrl: imageUrl.trim() || undefined,
-          targetUrl: targetUrl.trim() || "https://usewaesy.com",
+          targetUrl:
+            targetUrl.trim() ||
+            (typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br"),
           format,
           theme,
         },
@@ -141,71 +169,49 @@ export default function WorkspaceMarketingStoriesPage() {
     <div className="w-full px-4 py-8 md:px-8 space-y-8">
       {/* ── Barra Superior & Navegação ── */}
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between border-b border-border/50 pb-6">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Link
-              to="/workspace/marketing/pixels"
-              className="inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ArrowLeft className="size-4" />
-            </Link>
-            <h1 className="text-2xl font-black tracking-tight text-foreground">
-              Estúdio de Stories e Redes Sociais
-            </h1>
-          </div>
-          <p className="text-xs text-muted-foreground ml-10">
-            Crie artes vetoriais ultra-nítidas no padrão 9:16 (Stories/Status), 1:1 (Feed / Quadrado) e 16:9 (Banners).
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+          Stories e Cards Sociais
+        </h1>
 
         {/* Formatos Rápidos */}
-        <div className="flex items-center gap-2 bg-muted/40 p-2 rounded-lg border border-border/40">
-          <button
+        <div className="flex flex-wrap items-center gap-2 bg-muted/40 p-2 rounded-lg border border-border/40">
+          <Button
             type="button"
+            variant={format === "story_9_16" ? "secondary" : "ghost"}
+            size="sm"
             onClick={() => setFormat("story_9_16")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-colors duration-200",
-              format === "story_9_16"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
           >
             <Smartphone className="size-3.5" />
             <span>Story (9:16)</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant={format === "feed_1_1" ? "secondary" : "ghost"}
+            size="sm"
             onClick={() => setFormat("feed_1_1")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-colors duration-200",
-              format === "feed_1_1"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
           >
             <Square className="size-3.5" />
             <span>Feed (1:1)</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant={format === "banner_16_9" ? "secondary" : "ghost"}
+            size="sm"
             onClick={() => setFormat("banner_16_9")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-colors duration-200",
-              format === "banner_16_9"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
           >
             <Maximize2 className="size-3.5" />
             <span>Banner (16:9)</span>
-          </button>
+          </Button>
           <SimLabQuickTestSheet
             initialTitle={title}
             initialDescription={subtitle}
             initialPriceBrl={Math.round((priceCents / 100) * 100) / 100}
             sourceEntityType="social_story"
             creativeMediaUrl={imageUrl || null}
-            triggerLabel="Simular no SimLabs 4.0"
+            triggerLabel="Simular no SimLab"
             onApplyOptimalPrice={(optimalPrice) => setPriceCents(Math.round(optimalPrice * 100))}
           />
         </div>
@@ -220,21 +226,19 @@ export default function WorkspaceMarketingStoriesPage() {
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Importar Produto do Catálogo
               </Label>
-              <select
-                aria-label="Selecionar produto do catálogo"
-                className="w-full h-11 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                onChange={(e) => handleSelectProduct(e.target.value)}
-                defaultValue=""
-              >
-                <option value="" disabled>
-                  Selecione um produto para preenchimento automático...
-                </option>
-                {products.map((p: any) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} — {(p.price_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                value=""
+                onChange={(val) => {
+                  if (val) handleSelectProduct(val);
+                }}
+                placeholder="Selecione um produto para preenchimento automático..."
+                searchPlaceholder="Buscar produto por nome..."
+                clearable={false}
+                options={products.map((p: any) => ({
+                  value: p.id,
+                  label: `${p.title} — ${(p.price_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`,
+                }))}
+              />
             </div>
           )}
 
@@ -392,7 +396,7 @@ export default function WorkspaceMarketingStoriesPage() {
                   value={targetUrl}
                   onChange={(e) => setTargetUrl(e.target.value)}
                   className="mt-2 h-11 rounded-lg text-xs"
-                  placeholder="https://usewaesy.com/produto/tenis-runner"
+                  placeholder="https://..."
                 />
               </div>
             </div>

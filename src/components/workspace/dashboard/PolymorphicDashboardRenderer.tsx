@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { DashboardMetrics } from "@/services/dashboard.functions";
-import type { NicheSemantics } from "@/lib/niche-semantics";
+import type { NicheSemantics } from "@/lib/niches/niche-semantics";
 
 export interface PolymorphicDashboardProps {
   nicheId: string;
@@ -136,7 +136,7 @@ function AppointmentServicesDashboard({
             Atividades Recentes
           </h3>
           <Link to="/workspace/agenda/recursos" className="text-xs font-semibold text-primary hover:underline">
-            Ver Equipe & Escalas
+            Profissionais & Escalas
           </Link>
         </div>
 
@@ -515,6 +515,87 @@ function CommerceGastroDashboard({
 // ─────────────────────────────────────────────────────────────────────────────
 // 6. RENDERIZADOR POLIMÓRFICO PRINCIPAL (SWITCH COMPONENT)
 // ─────────────────────────────────────────────────────────────────────────────
+function TechnicalAndProfessionalDashboard({
+  nicheId,
+  metrics,
+}: PolymorphicDashboardProps) {
+  const isLegal = nicheId === "law_firm" || nicheId === "legal";
+  const isAccounting = nicheId === "accounting";
+  const primaryPath = isLegal
+    ? "/workspace/advocacia"
+    : isAccounting
+      ? "/workspace/contador"
+      : "/workspace/ordens-servico";
+  const primaryLabel = isLegal
+    ? "Abrir Processos"
+    : isAccounting
+      ? "Abrir Painel Contábil"
+      : "Abrir Ordens de Serviço";
+  const headline = isLegal
+    ? "Pauta Jurídica & Prazos"
+    : isAccounting
+      ? "Competência Contábil & Fiscal"
+      : "Oficina & Ordens de Serviço";
+  const subline = isLegal
+    ? "Processos, audiências e honorários"
+    : isAccounting
+      ? "Solicitações recorrentes, notas e honorários"
+      : "Entrada, orçamento, peças e entrega";
+
+  return (
+    <div className="space-y-4 sm:space-y-6">
+      <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-sm sm:text-base font-bold text-foreground">{headline}</h2>
+          <p className="text-xs text-muted-foreground">{subline}</p>
+        </div>
+        <Button asChild size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2">
+          <Link to={primaryPath}>
+            <span>{primaryLabel}</span>
+            <ArrowUpRight className="size-3.5" />
+          </Link>
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="p-4 rounded-lg bg-card border border-border/60 space-y-1">
+          <span className="text-xs font-semibold text-muted-foreground">
+            {isLegal || isAccounting ? "Atendimentos Hoje" : "Ordens Hoje"}
+          </span>
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-foreground">
+            {metrics?.ordersTodayCount || 0}
+          </div>
+          <div className="text-xs text-muted-foreground">Movimento do dia</div>
+        </div>
+
+        <div className="p-4 rounded-lg bg-card border border-border/60 space-y-1">
+          <span className="text-xs font-semibold text-muted-foreground">Faturamento Mês</span>
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-foreground">
+            {formatMoney(metrics?.salesMonthCents || 0)}
+          </div>
+          <div className="text-xs text-muted-foreground">Receita consolidada</div>
+        </div>
+
+        <div className="p-4 rounded-lg bg-card border border-border/60 space-y-1">
+          <span className="text-xs font-semibold text-muted-foreground">Novos Clientes (30d)</span>
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-foreground">
+            {metrics?.newCustomers30d || 0}
+          </div>
+          <div className="text-xs text-muted-foreground">Base ativa</div>
+        </div>
+
+        <div className="p-4 rounded-lg bg-card border border-border/60 space-y-1">
+          <span className="text-xs font-semibold text-muted-foreground">Leads / Propostas</span>
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-foreground">
+            {metrics?.newLeads30d || 0}
+          </div>
+          <div className="text-xs text-muted-foreground">Últimos 30 dias</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function PolymorphicDashboardRenderer(props: PolymorphicDashboardProps) {
   const { nicheId } = props;
 
@@ -528,29 +609,39 @@ export function PolymorphicDashboardRenderer(props: PolymorphicDashboardProps) {
     return <EventsMasterDashboard {...props} />;
   }
 
-  // 3. Agendamento & Clínicas
+  // 3. Agendamento, Beleza, Bem-Estar, Clínicas & Pet
   if (
-    nicheId === "services" || 
-    nicheId === "clinica" || 
-    nicheId === "barbearia" || 
-    nicheId === "salao" || 
-    nicheId === "estetica" ||
-    nicheId === "health"
+    [
+      "services",
+      "beauty_salon",
+      "barbershop",
+      "aesthetics_clinic",
+      "healthcare",
+      "dental",
+      "psychology",
+      "vet_petshop",
+      "pet",
+      "education",
+      "clinica",
+      "barbearia",
+      "salao",
+      "estetica",
+      "health",
+    ].includes(nicheId)
   ) {
     return <AppointmentServicesDashboard {...props} />;
   }
 
-  // 4. Alto Valor & Imobiliárias
-  if (
-    nicheId === "real_estate" || 
-    nicheId === "vehicles" || 
-    nicheId === "automotive" ||
-    nicheId === "imoveis" || 
-    nicheId === "concessionaria"
-  ) {
+  // 4. Alto Valor: Imobiliárias & Concessionárias de Veículos
+  if (["real_estate", "vehicles", "imoveis", "concessionaria"].includes(nicheId)) {
     return <HighValueLeadsDashboard {...props} />;
   }
 
-  // 5. Comércio & Gastronomia (Padrão de Produto)
+  // 5. Serviços Técnicos, Oficina Automotiva, Jurídico & Contábil
+  if (["automotive", "tech_repair", "law_firm", "legal", "accounting"].includes(nicheId)) {
+    return <TechnicalAndProfessionalDashboard {...props} />;
+  }
+
+  // 6. Comércio, Varejo, Farmácia, Mercado & Gastronomia
   return <CommerceGastroDashboard {...props} />;
 }

@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { createGroupTour } from "@/services/group-tours.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
-import { X, Check, ChevronRight, ChevronLeft, Map, Plane, Plus, Trash2, Upload, Hotel, Star, Video, BedDouble, DollarSign, Info, Layers } from "lucide-react";
+import { X, Check, ChevronRight, ChevronLeft, Map, Plane, Plus, Trash2, Upload, Hotel, Star, Video, BedDouble, DollarSign, Info, Layers, MapPin } from "lucide-react";
+import { TravelAiImporterBanner } from "@/components/tourism/promotional-flyer/travel-ai-importer-banner";
+import type { ExtractedTravelAdDTO } from "@/services/travel-ai-extractor.functions";
 import { Field } from "@/components/ui/field";
 import { FormInput as Input } from "@/components/ui/input";
 import { NativeSelect as Select } from "@/components/ui/select";
@@ -11,20 +13,12 @@ import { FormTextarea as Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
 import { formatDate, formatCurrency } from "@/lib/formatters";
+import { slugify } from "@/lib/slug-utils";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-
-function slugify(s: string) {
-  return s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 const STEPS = [
   "Essencial",
@@ -55,6 +49,9 @@ const tourWizardSchema = z
     includes: z.array(z.string()).default([]),
     excludes: z.array(z.string()).default([]),
     hasFlights: z.boolean().default(false),
+    departureCity: z.string().optional(),
+    departureTime: z.string().optional(),
+    returnTime: z.string().optional(),
     coverUrl: z.string().optional().nullable(),
     itinerary: z
       .array(
@@ -94,6 +91,20 @@ const tourWizardSchema = z
         }),
       )
       .default([]),
+    // Condições Comerciais & Pagamento
+    acceptsPix: z.boolean().default(true),
+    pixDiscountPercent: z.number().min(0).max(50).default(5),
+    acceptsCard: z.boolean().default(true),
+    maxInstallments: z.number().min(1).max(36).default(12),
+    feeFreeInstallments: z.number().min(1).max(36).default(12),
+    acceptsBoleto: z.boolean().default(false),
+    boletoInstallments: z.number().min(1).max(36).default(10),
+    applyDepositRule: z.boolean().default(false),
+    depositPercent: z.number().min(0).max(100).default(0),
+    fullPaymentBeforeDeparture: z.boolean().default(true),
+    allowOnlineGatewayPayment: z.boolean().default(false),
+    paymentGatewayUrl: z.string().optional(),
+    paymentTermsText: z.string().optional(),
   })
   .refine(
     (data) => {
@@ -148,6 +159,9 @@ export function NewGroupTourWizard({
   const [newExtraPrice, setNewExtraPrice] = useState<number | "">("");
   const [newExtraDesc, setNewExtraDesc] = useState("");
 
+  const [boardingPoints, setBoardingPoints] = useState<Array<{ city: string; time: string; location: string }>>([]);
+  const [extraHotels, setExtraHotels] = useState<Array<{ id: string; hotel_name: string; destination?: string; board_basis?: string; stars?: number }>>([]);
+
   const {
     register,
     handleSubmit,
@@ -176,9 +190,9 @@ export function NewGroupTourWizard({
       isPublic: false,
       status: "draft",
       hotelName: "",
-      hotelStars: 3,
-      hotelCheckIn: "14:00",
-      hotelCheckOut: "12:00",
+      hotelStars: 0,
+      hotelCheckIn: "",
+      hotelCheckOut: "",
       hotelAmenities: [],
       hotelDescription: "",
       hotelGallery: [],
@@ -214,6 +228,17 @@ export function NewGroupTourWizard({
   const watchYoutubeUrl = watch("youtubeUrl");
   const watchPricingTiers = watch("pricingTiers");
   const watchExtraOptions = watch("extraOptions");
+  const watchMaxInstallments = watch("maxInstallments") || 12;
+  const watchFeeFreeInstallments = watch("feeFreeInstallments") || 12;
+  const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 5;
+  const watchAcceptsBoleto = watch("acceptsBoleto") ?? false;
+  const watchBoletoInstallments = watch("boletoInstallments") || 10;
+  const watchApplyDepositRule = watch("applyDepositRule") ?? false;
+  const watchDepositPercent = watch("depositPercent") ?? 0;
+  const watchFullPaymentBeforeDeparture = watch("fullPaymentBeforeDeparture") ?? true;
+  const watchAllowOnlineGatewayPayment = watch("allowOnlineGatewayPayment") ?? false;
+  const watchPaymentGatewayUrl = watch("paymentGatewayUrl") || "";
+  const watchPaymentTermsText = watch("paymentTermsText");
 
   const busesQ = useQuery({
     queryKey: ["bus-layouts", agencyId],
@@ -307,18 +332,48 @@ export function NewGroupTourWizard({
   async function onSubmit(data: TourWizardFormData) {
     setSubmitting(true);
     try {
+      const payParts: string[] = [];
+      if (data.allowOnlineGatewayPayment) {
+        payParts.push("Pagamento online via gateway seguro");
+      }
+      if (data.maxInstallments) {
+        payParts.push(
+          `Até ${data.maxInstallments}x no cartão${data.feeFreeInstallments && data.feeFreeInstallments >= data.maxInstallments ? " sem juros" : ""}`,
+        );
+      }
+      if (data.pixDiscountPercent && data.pixDiscountPercent > 0) {
+        payParts.push(`${data.pixDiscountPercent}% de desconto à vista via PIX`);
+      }
+      if (data.acceptsBoleto && data.boletoInstallments) {
+        payParts.push(`Boleto bancário em até ${data.boletoInstallments}x`);
+      }
+      if (data.applyDepositRule && data.depositPercent && data.depositPercent > 0) {
+        payParts.push(`Entrada mínima de ${data.depositPercent}%`);
+        if (data.fullPaymentBeforeDeparture) {
+          payParts.push("Quitação total até a data do embarque");
+        }
+      }
+      if (data.paymentTermsText && data.paymentTermsText.trim()) {
+        payParts.push(data.paymentTermsText.trim());
+      }
+      const paymentConditions = payParts.join(" · ") || undefined;
+
       await createGroupTour({
         data: {
           title: data.title,
           slug: data.slug || slugify(data.title) + "-" + crypto.randomUUID(),
           destination: data.destination || "Destino",
-          departureCity: "São Miguel do Oeste",
+          departureCity: (data.departureCity || "").trim() || "A Definir",
           departureDate: data.departure || new Date().toISOString(),
-          departureTime: "06:00",
+          departureTime: (data.departureTime || "").trim() || "06:00",
           returnDate: data.ret || new Date().toISOString(),
-          returnTime: "20:00",
+          returnTime: (data.returnTime || "").trim() || "20:00",
           totalSeats: data.seats || 46,
           priceCents: Math.round((data.price || 0) * 100),
+          paymentConditions,
+          applyDepositRule: Boolean(data.applyDepositRule),
+          depositPercent: data.applyDepositRule ? Number(data.depositPercent || 10) : 0,
+          fullPaymentBeforeDeparture: Boolean(data.applyDepositRule && data.fullPaymentBeforeDeparture),
           includedItems: data.includes || [],
           excludedItems: data.excludes || [],
           notes: data.hotelDescription || undefined,
@@ -337,6 +392,40 @@ export function NewGroupTourWizard({
           promoMedia: {
             youtube_url: data.youtubeUrl || "",
           },
+          boardingPoints: boardingPoints.filter((bp) => bp.city.trim() || bp.location.trim()),
+          hotels: [
+            ...(data.hotelName
+              ? [
+                  {
+                    id: "wizard-hotel-1",
+                    hotel_name: data.hotelName,
+                    stars: Number(data.hotelStars || 3),
+                    checkin_date: data.hotelCheckIn || undefined,
+                    checkout_date: data.hotelCheckOut || undefined,
+                    amenities: data.hotelAmenities || [],
+                    images: data.hotelGallery || [],
+                  },
+                ]
+              : []),
+            ...extraHotels
+              .filter((h) => h.hotel_name.trim())
+              .map((h) => ({
+                id: h.id,
+                hotel_name: h.hotel_name,
+                destination: h.destination || data.destination || "",
+                board_basis: h.board_basis || "Café da Manhã",
+                stars: Number(h.stars || 4),
+                images: [],
+              })),
+          ],
+          media: [
+            ...(data.coverUrl
+              ? [{ id: "wizard-cover", url: data.coverUrl, type: "image" as const, order: 0 }]
+              : []),
+            ...(data.youtubeUrl
+              ? [{ id: "wizard-video", url: data.youtubeUrl, type: "video" as const, order: 1 }]
+              : []),
+          ],
           pricingTiers: data.pricingTiers || [],
           extraOptions: data.extraOptions || [],
           itinerary: data.itinerary.map((item) => ({
@@ -421,33 +510,36 @@ export function NewGroupTourWizard({
         </span>
       </div>
 
-      {/* Desktop progress indicator */}
-      <div className="hidden md:flex items-center justify-between border-b border-border bg-surface px-8 py-3 shrink-0">
+      {/* Desktop progress indicator (scrollable, never clipped) */}
+      <div className="hidden md:flex items-center gap-2 border-b border-border bg-surface px-6 py-2 shrink-0 waesy-tab-strip">
         {STEPS.map((s, i) => (
-          <div
-            key={i}
-            className={`flex items-center gap-2 ${i === step ? "opacity-100" : "opacity-40"}`}
-          >
-            <div
-              className={`flex h-6 w-6 items-center justify-center rounded-full ds-meta font-bold ${
-                i < step
-                  ? "bg-success text-success-foreground"
-                  : i === step
-                    ? "bg-brand text-brand-foreground"
-                    : "bg-surface-alt text-muted-foreground"
-              }`}
+          <div key={i} className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setStep(i)}
+              className={`flex items-center gap-2 min-h-11 px-2 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${i === step ? "opacity-100" : "opacity-60 hover:opacity-100"}`}
             >
-              {i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}
-            </div>
-            <span
-              className={`text-xs font-semibold uppercase tracking-widest hidden lg:block ${
-                i < step ? "text-success" : i === step ? "text-brand" : "text-muted-foreground"
-              }`}
-            >
-              {s}
-            </span>
+              <div
+                className={`flex size-6 shrink-0 items-center justify-center rounded-full ds-meta font-bold ${
+                  i < step
+                    ? "bg-success text-success-foreground"
+                    : i === step
+                      ? "bg-brand text-brand-foreground"
+                      : "bg-surface-alt text-muted-foreground"
+                }`}
+              >
+                {i < step ? <Check className="size-3.5" /> : i + 1}
+              </div>
+              <span
+                className={`text-xs font-semibold uppercase tracking-wider whitespace-nowrap ${
+                  i < step ? "text-success" : i === step ? "text-brand" : "text-muted-foreground"
+                }`}
+              >
+                {s}
+              </span>
+            </button>
             {i < STEPS.length - 1 && (
-              <ChevronRight className="h-4 w-4 text-muted-foreground/30 mx-2" />
+              <ChevronRight className="size-4 text-muted-foreground/40 mx-1 shrink-0" />
             )}
           </div>
         ))}
@@ -463,6 +555,72 @@ export function NewGroupTourWizard({
             {/* STEP 0: ESSENTIALS */}
             {step === 0 && (
               <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
+                <TravelAiImporterBanner
+                  onExtracted={(extracted: ExtractedTravelAdDTO) => {
+                    if (extracted.title) {
+                      setValue("title", extracted.title, { shouldValidate: true });
+                      setValue("slug", slugify(extracted.title), { shouldValidate: true });
+                    }
+                    if (extracted.destination_city) {
+                      const dest = [extracted.destination_city, extracted.destination_state]
+                        .filter(Boolean)
+                        .join(", ");
+                      setValue("destination", dest, { shouldValidate: true });
+                    }
+                    if (extracted.departure_city) {
+                      setValue("departureCity", extracted.departure_city);
+                    }
+                    if (extracted.departure_date) {
+                      setValue("departure", extracted.departure_date);
+                    }
+                    if (extracted.return_date) {
+                      setValue("ret", extracted.return_date);
+                    }
+                    if (extracted.price_cents && extracted.price_cents > 0) {
+                      setValue("price", Math.round(extracted.price_cents) / 100);
+                    }
+                    if (extracted.max_installments) {
+                      setValue("maxInstallments", extracted.max_installments);
+                    }
+                    const transportMap: Record<string, string> = {
+                      airplane: "air",
+                      bus: "bus",
+                      cruise: "cruise",
+                      combo: "mixed",
+                    };
+                    if (extracted.transport_type && transportMap[extracted.transport_type]) {
+                      setValue("transportType", transportMap[extracted.transport_type]);
+                    }
+                    const primaryHotel = extracted.hotel_name || extracted.hotels?.[0]?.hotel_name;
+                    if (primaryHotel) {
+                      setValue("hotelName", primaryHotel);
+                    }
+                    if (Array.isArray(extracted.hotels) && extracted.hotels.length > 1) {
+                      setExtraHotels(
+                        extracted.hotels.slice(1).map((h, idx) => ({
+                          id: `ocr-ex-hotel-${Date.now()}-${idx}`,
+                          hotel_name: h.hotel_name,
+                          destination: h.city || extracted.destination_city || "",
+                          board_basis: h.board_basis || extracted.meal_plan || "Café da Manhã",
+                          stars: 4,
+                        })),
+                      );
+                    }
+                    if (Array.isArray(extracted.inclusions) && extracted.inclusions.length > 0) {
+                      setValue("includes", extracted.inclusions);
+                    }
+                    if (Array.isArray(extracted.itinerary_days) && extracted.itinerary_days.length > 0) {
+                      setValue(
+                        "itinerary",
+                        extracted.itinerary_days.map((d) => ({
+                          day_number: d.day_number,
+                          title: d.city ? `${d.city} — ${d.title}` : d.title,
+                          description: d.description || "",
+                        })),
+                      );
+                    }
+                  }}
+                />
                 <Field label="Título do Pacote *" error={errors.title?.message}>
                   <Input
                     {...register("title")}
@@ -487,15 +645,16 @@ export function NewGroupTourWizard({
                 </div>
                 <Field label="Slug (URL Amigável)" error={errors.slug?.message}>
                   <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground bg-surface-alt px-3 py-2 rounded-full border border-border text-sm">
+                    <span className="text-muted-foreground bg-surface-alt px-3 h-11 sm:h-9 inline-flex items-center rounded-lg border border-border/70 text-xs font-mono">
                       /tour/
                     </span>
                     <Input {...register("slug")} placeholder="reveillon-gramado-2027" />
                     <Button
-                      variant="ghost"
+                      variant="outline"
+                      size="sm"
                       type="button"
                       onClick={generateSlug}
-                      className="shrink-0 h-9 min-h-11 sm:min-h-0"
+                      className="shrink-0 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border-border/70"
                     >
                       Gerar
                     </Button>
@@ -541,6 +700,69 @@ export function NewGroupTourWizard({
                     </p>
                   </Field>
                 )}
+
+                <div className="border-t border-border pt-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                      <MapPin className="size-4 text-brand" />
+                      <span>Pontos de Embarque & Horários ({boardingPoints.length})</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setBoardingPoints((prev) => [...prev, { city: "", time: "06:00", location: "" }])
+                      }
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-4" />
+                      <span>Ponto de Embarque</span>
+                    </Button>
+                  </div>
+                  {boardingPoints.map((bp, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-card">
+                      <Input
+                        placeholder="Cidade (Ex: São Miguel do Oeste)"
+                        value={bp.city}
+                        onChange={(e) =>
+                          setBoardingPoints((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, city: e.target.value } : item)),
+                          )
+                        }
+                        className="h-11 text-xs rounded-lg"
+                      />
+                      <Input
+                        type="time"
+                        value={bp.time}
+                        onChange={(e) =>
+                          setBoardingPoints((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, time: e.target.value } : item)),
+                          )
+                        }
+                        className="h-11 text-xs rounded-lg font-mono"
+                      />
+                      <Input
+                        placeholder="Local (Ex: Rodoviária / Posto)"
+                        value={bp.location}
+                        onChange={(e) =>
+                          setBoardingPoints((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, location: e.target.value } : item)),
+                          )
+                        }
+                        className="h-11 text-xs rounded-lg"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setBoardingPoints((prev) => prev.filter((_, i) => i !== idx))}
+                        className="h-11 min-h-11 rounded-lg text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Trash2 className="size-4 mr-1" />
+                        <span>Remover</span>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -602,6 +824,7 @@ export function NewGroupTourWizard({
                         <Button
                           key={amenity}
                           type="button"
+                          variant="outline"
                           onClick={() => {
                             const current = watchHotelAmenities || [];
                             const next = selected
@@ -609,10 +832,10 @@ export function NewGroupTourWizard({
                               : [...current, amenity];
                             setValue("hotelAmenities", next, { shouldValidate: true });
                           }}
-                          className={`px-3 py-2 rounded-full text-xs font-medium border transition-colors duration-200 duration-200 cursor-pointer ${
+                          className={`px-3 py-2 h-11 min-h-11 sm:h-8 sm:min-h-8 rounded-lg text-xs font-medium border transition-colors duration-200 cursor-pointer ${
                             selected
-                              ? "bg-brand/10 border-brand text-brand  shadow-brand/10"
-                              : "bg-surface-alt/55 border-border text-muted-foreground hover:border-muted-foreground/30"
+                              ? "bg-brand/10 border-brand text-brand shadow-brand/10"
+                              : "bg-surface-alt/55 border-border/70 text-muted-foreground hover:border-muted-foreground/30"
                           }`}
                         >
                           {amenity}
@@ -620,6 +843,58 @@ export function NewGroupTourWizard({
                       );
                     })}
                   </div>
+                </div>
+
+                <div className="space-y-3 pt-3 border-t border-border">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                      <Hotel className="size-4 text-brand" />
+                      <span>Hotéis Adicionais / Circuito Split Stay ({extraHotels.length})</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setExtraHotels((prev) => [
+                          ...prev,
+                          { id: `ex-hotel-${Date.now()}`, hotel_name: "", destination: watchDestination || "", board_basis: "Café da Manhã", stars: 4 },
+                        ])
+                      }
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-4" />
+                      <span>Hotel Adicional</span>
+                    </Button>
+                  </div>
+                  {extraHotels.map((eh, hIdx) => (
+                    <div key={eh.id} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-card">
+                      <Input
+                        placeholder="Nome do Hotel"
+                        value={eh.hotel_name}
+                        onChange={(e) =>
+                          setExtraHotels((prev) => prev.map((item, i) => (i === hIdx ? { ...item, hotel_name: e.target.value } : item)))
+                        }
+                        className="h-11 text-xs rounded-lg sm:col-span-2"
+                      />
+                      <Input
+                        placeholder="Cidade / Etapa"
+                        value={eh.destination || ""}
+                        onChange={(e) =>
+                          setExtraHotels((prev) => prev.map((item, i) => (i === hIdx ? { ...item, destination: e.target.value } : item)))
+                        }
+                        className="h-11 text-xs rounded-lg"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setExtraHotels((prev) => prev.filter((_, i) => i !== hIdx))}
+                        className="h-11 min-h-11 rounded-lg text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Trash2 className="size-4 mr-1" />
+                        <span>Remover</span>
+                      </Button>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="flex items-center gap-2 pt-3 pb-2 border-b border-border">
@@ -898,6 +1173,193 @@ export function NewGroupTourWizard({
                   Incluir Voos no Pacote Base
                 </label>
 
+                {/* Condições Comerciais & Pagamento Unificadas */}
+                <div className="p-5 rounded-2xl bg-card border border-border space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-border">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                      <DollarSign className="size-4 text-primary" />
+                      <span>Condições Comerciais & Pagamento</span>
+                    </div>
+                    {(watchPrice || 0) > 0 && (
+                      <span className="text-xs font-mono font-bold text-primary">
+                        Até {watchMaxInstallments}x de R${" "}
+                        {((watchPrice || 0) / watchMaxInstallments).toLocaleString("pt-BR", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      <Field label={`Parcelamento no Cartão (${watchMaxInstallments}x)`}>
+                        <input
+                          type="range"
+                          min={1}
+                          max={24}
+                          step={1}
+                          value={watchMaxInstallments}
+                          onChange={(e) =>
+                            setValue("maxInstallments", Number(e.target.value), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className="w-full h-2 rounded-full accent-primary cursor-pointer mt-3"
+                          aria-label="Máximo de parcelas no cartão"
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Field label="Parcelas Sem Juros">
+                        <Input
+                          type="number"
+                          min={1}
+                          max={watchMaxInstallments}
+                          value={watchFeeFreeInstallments}
+                          onChange={(e) =>
+                            setValue("feeFreeInstallments", Number(e.target.value), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className="h-11 text-xs font-mono"
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Field label="Desconto à Vista no PIX (%)">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={50}
+                          value={watchPixDiscountPercent}
+                          onChange={(e) =>
+                            setValue("pixDiscountPercent", Number(e.target.value), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className="h-11 text-xs font-mono"
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="space-y-2 sm:col-span-3 p-3 rounded-lg bg-muted/20 border border-border/50">
+                      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none min-h-11">
+                        <input
+                          type="checkbox"
+                          checked={watchApplyDepositRule}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setValue("applyDepositRule", checked, { shouldValidate: true });
+                            if (checked && watchDepositPercent <= 0) {
+                              setValue("depositPercent", 10, { shouldValidate: true });
+                            } else if (!checked) {
+                              setValue("depositPercent", 0, { shouldValidate: true });
+                            }
+                          }}
+                          className="rounded size-4 text-primary focus:ring-primary"
+                        />
+                        <span>Aplicar Regra de Sinal Antecipado + Saldo neste grupo</span>
+                      </label>
+
+                      {watchApplyDepositRule && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/30">
+                          <Field label="Sinal Mínimo de Entrada (%)">
+                            <Input
+                              type="number"
+                              min={5}
+                              max={90}
+                              value={watchDepositPercent || 10}
+                              onChange={(e) =>
+                                setValue("depositPercent", Math.min(90, Math.max(5, Number(e.target.value) || 10)), {
+                                  shouldValidate: true,
+                                })
+                              }
+                              className="h-11 text-xs font-mono"
+                            />
+                          </Field>
+                          <div className="flex items-end">
+                            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none min-h-11 px-3 rounded-lg border border-border/60 bg-background w-full">
+                              <input
+                                type="checkbox"
+                                checked={watchFullPaymentBeforeDeparture}
+                                onChange={(e) =>
+                                  setValue("fullPaymentBeforeDeparture", e.target.checked, { shouldValidate: true })
+                                }
+                                className="rounded size-4 text-primary focus:ring-primary"
+                              />
+                              <span>Quitação total até a data do embarque</span>
+                            </label>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={watchAcceptsBoleto}
+                        onChange={(e) =>
+                          setValue("acceptsBoleto", e.target.checked, { shouldValidate: true })
+                        }
+                        className="rounded size-4 text-primary focus:ring-primary"
+                      />
+                      <span>Aceita Boleto Bancário Parcelado</span>
+                    </label>
+                    {watchAcceptsBoleto && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <Field label="Máximo de Parcelas no Boleto">
+                          <Input
+                            type="number"
+                            min={1}
+                            max={24}
+                            value={watchBoletoInstallments}
+                            onChange={(e) =>
+                              setValue("boletoInstallments", Number(e.target.value), {
+                                shouldValidate: true,
+                              })
+                            }
+                            className="h-11 text-xs font-mono"
+                          />
+                        </Field>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={watchAllowOnlineGatewayPayment}
+                        onChange={(e) =>
+                          setValue("allowOnlineGatewayPayment", e.target.checked, { shouldValidate: true })
+                        }
+                        className="rounded size-4 text-primary focus:ring-primary"
+                      />
+                      <span>Habilitar Pagamento Online via Gateway (Cartão / PIX)</span>
+                    </label>
+                    {watchAllowOnlineGatewayPayment && (
+                      <div className="pt-1">
+                        <Field label="Link / URL de Pagamento Direto (Opcional)">
+                          <Input
+                            type="url"
+                            value={watchPaymentGatewayUrl}
+                            onChange={(e) =>
+                              setValue("paymentGatewayUrl", e.target.value, { shouldValidate: true })
+                            }
+                            placeholder="https://seguro.agencia.com.br/checkout/..."
+                            className="h-11 text-xs font-mono"
+                          />
+                        </Field>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Includes */}
                   <div className="space-y-3">
@@ -1172,6 +1634,35 @@ export function NewGroupTourWizard({
                       </div>
                     )}
                   </div>
+
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={watchAllowOnlineGatewayPayment}
+                        onChange={(e) =>
+                          setValue("allowOnlineGatewayPayment", e.target.checked, { shouldValidate: true })
+                        }
+                        className="rounded size-4 text-primary focus:ring-primary"
+                      />
+                      <span>Habilitar Pagamento Online via Gateway (Cartão / PIX)</span>
+                    </label>
+                    {watchAllowOnlineGatewayPayment && (
+                      <div className="pt-1">
+                        <Field label="Link / URL de Pagamento Direto (Opcional)">
+                          <Input
+                            type="url"
+                            value={watchPaymentGatewayUrl}
+                            onChange={(e) =>
+                              setValue("paymentGatewayUrl", e.target.value, { shouldValidate: true })
+                            }
+                            placeholder="https://seguro.agencia.com.br/checkout/..."
+                            className="h-11 text-xs font-mono"
+                          />
+                        </Field>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -1217,6 +1708,13 @@ export function NewGroupTourWizard({
                         <span className="text-muted-foreground">Preço Base:</span>
                         <strong className="text-brand font-mono text-sm">
                           R$ {watchPrice.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </strong>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-muted-foreground">Condição Comercial:</span>
+                        <strong className="text-xs">
+                          Até {watchMaxInstallments}x{" "}
+                          {watchPixDiscountPercent > 0 ? `· ${watchPixDiscountPercent}% OFF no PIX` : ""}
                         </strong>
                       </div>
                       <div className="flex flex-col">

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PermissionAction, PermissionResource } from "./permission-registry";
-import { getNicheManifest, NicheId } from "@/lib/niche-manifest";
+import { getNicheManifest, NicheId } from "@/lib/niches/niche-manifest";
 import { canTransition, getAllowedTransitions, getStatusMeta, StateMachineEntity } from "@/lib/state-machines";
 import { publishDomainEvent, DomainEventName } from "@/services/domain-events.functions";
 import { calculateBasePriceQuote, CouponRule } from "@/lib/ad-engine/pricing-engine";
@@ -16,57 +16,24 @@ import {
   executeDiagnoseAdAccountsHealthMcp,
   executeIngestAdConversionEventMcp,
 } from "@/services/ads.functions";
-
-export type McpToolAccessTier = "public" | "store_staff" | "admin_only";
-
-export type McpModuleType =
-  | "catalog"
-  | "directory"
-  | "logistics"
-  | "orders"
-  | "scheduling"
-  | "tourism"
-  | "proposals"
-  | "contracts"
-  | "financial"
-  | "hr"
-  | "marketing"
-  | "fiscal"
-  | "integrations"
-  | "support"
-  | "simulation"
-  | "governance"
-  | "crm";
-
-export interface McpExecutionContext {
-  supabase: any;
-  storeId?: string;
-  identity?: {
-    id?: string | null;
-    role?: string;
-    store_id?: string | null;
-    [key: string]: any;
-  } | null;
-  authToken?: string;
-}
-
-export interface McpToolRegistryEntry<TInput = any, TOutput = any> {
-  name: string;
-  module: McpModuleType;
-  description: string;
-  tier: McpToolAccessTier;
-  requiredScope: string;
-  permission?: {
-    action: PermissionAction;
-    resource: PermissionResource;
-  };
-  idempotent: boolean;
-  rateLimitBucket: string;
-  inputZodSchema: z.ZodType<TInput>;
-  inputSchema: Record<string, any>;
-  outputSchema?: Record<string, any>;
-  handler: (ctx: McpExecutionContext, args: TInput) => Promise<TOutput>;
-}
+import type { WorkspaceVfsFileEntry } from "@/types/chat";
+import {
+  vfsListFiles,
+  vfsPatchFile,
+  vfsReadFile,
+  vfsWriteFile,
+  type WorkspaceVfsMap,
+} from "@/lib/ai/workspace-vfs";
+import { executeSafeComputeSandbox } from "@/lib/ai/safe-compute-sandbox";
+import { UNIVERSAL_WORKSPACE_MCP_TOOLS } from "./mcp-workspace-analytics-tools";
+import { MCP_REGISTRY_DB_HANDLERS } from "@/services/mcp-tools-db.server";
+export type {
+  McpToolAccessTier,
+  McpModuleType,
+  McpExecutionContext,
+  McpToolRegistryEntry,
+} from "./mcp-tool-types";
+import type { McpModuleType, McpToolRegistryEntry } from "./mcp-tool-types";
 
 /**
  * Single Source of Truth (SSOT) Registry of all MCP Tools in the Waesy Platform.
@@ -102,41 +69,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["query"],
     },
-    handler: async (ctx, args) => {
-      const queryStr = String(args.query || "").trim();
-      const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 50);
-      let query = ctx.supabase
-        .from("products")
-        .select("id, title, slug, price_cents, store_id, media:product_media(url, sort_order)")
-        .eq("status", "published")
-        .order("created_at", { ascending: false })
-        .limit(limit);
-
-      if (args.storeId) {
-        query = query.eq("store_id", args.storeId);
-      }
-      if (args.maxPrice) {
-        query = query.lte("price_cents", Math.round(args.maxPrice * 100));
-      }
-      if (queryStr) {
-        query = query.ilike("title", `%${queryStr}%`);
-      }
-
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-
-      return {
-        total: data?.length || 0,
-        results: (data || []).map((p: any) => ({
-          id: p.id,
-          title: p.title,
-          slug: p.slug,
-          priceBrl: (p.price_cents || 0) / 100,
-          storeId: p.store_id,
-          thumbnailUrl: p.media?.[0]?.url || null,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.search_catalog_products,
   },
 
   query_master_catalog: {
@@ -160,32 +93,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["query"],
     },
-    handler: async (ctx, args) => {
-      const q = String(args.query || "").trim();
-      const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 50);
-
-      const { data, error } = await ctx.supabase
-        .from("master_products")
-        .select("id, ean, name, brand, category, suggested_price_cents, ncm")
-        .or(`name.ilike.%${q}%,ean.eq.${q}`)
-        .limit(limit);
-
-      if (error) throw new Error(error.message);
-
-      return {
-        total: data?.length || 0,
-        count: data?.length || 0,
-        items: (data || []).map((item: any) => ({
-          id: item.id,
-          ean: item.ean,
-          name: item.name,
-          brand: item.brand,
-          category: item.category,
-          suggestedPriceBrl: item.suggested_price_cents ? item.suggested_price_cents / 100 : null,
-          ncm: item.ncm,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.query_master_catalog,
   },
 
   catalog_get_product_details: {
@@ -209,39 +117,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["productId"],
     },
-    handler: async (ctx, args) => {
-      const isUuid = /^[0-9a-fA-F-]{36}$/.test(args.productId);
-      let query = ctx.supabase
-        .from("products")
-        .select("id, title, slug, description, price_cents, compare_at_price_cents, stock_quantity, status, store_id, media:product_media(url, sort_order)")
-        .limit(1);
-
-      if (isUuid) {
-        query = query.eq("id", args.productId);
-      } else {
-        query = query.eq("slug", args.productId);
-      }
-      if (args.storeId) {
-        query = query.eq("store_id", args.storeId);
-      }
-
-      const { data, error } = await query.maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Produto "${args.productId}" não encontrado.`);
-
-      return {
-        id: data.id,
-        title: data.title,
-        slug: data.slug,
-        description: data.description,
-        priceBrl: (data.price_cents || 0) / 100,
-        compareAtPriceBrl: data.compare_at_price_cents ? data.compare_at_price_cents / 100 : null,
-        stockQuantity: data.stock_quantity ?? 0,
-        status: data.status,
-        storeId: data.store_id,
-        images: (data.media || []).map((m: any) => m.url),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.catalog_get_product_details,
   },
 
   catalog_list_categories: {
@@ -263,30 +139,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: [],
     },
-    handler: async (ctx, args) => {
-      let query = ctx.supabase
-        .from("categories")
-        .select("id, name, slug, icon, sort_order, parent_id")
-        .order("sort_order", { ascending: true });
-
-      if (args.storeId) {
-        query = query.eq("store_id", args.storeId);
-      }
-
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-
-      return {
-        count: data?.length || 0,
-        categories: (data || []).map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          slug: c.slug,
-          icon: c.icon,
-          parentId: c.parent_id,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.catalog_list_categories,
   },
 
   update_product_stock: {
@@ -312,31 +165,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "productId", "stockQuantity"],
     },
-    handler: async (ctx, args) => {
-      const { data: updatedProduct, error } = await ctx.supabase
-        .from("products")
-        .update({
-          stock_quantity: args.stockQuantity,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", args.productId)
-        .eq("store_id", args.storeId)
-        .select("id, title, stock_quantity, updated_at")
-        .maybeSingle();
-
-      if (error) throw new Error(error.message);
-      if (!updatedProduct) {
-        throw new Error(`Produto não encontrado ou não pertence à loja ${args.storeId}.`);
-      }
-
-      return {
-        success: true,
-        productId: updatedProduct.id,
-        title: updatedProduct.title,
-        newStockQuantity: updatedProduct.stock_quantity,
-        updatedAt: updatedProduct.updated_at,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.update_product_stock,
   },
 
   // ─── 2. DIRETÓRIO COMERCIAL ───────────────────────────────────────────────
@@ -359,37 +188,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["slugOrId"],
     },
-    handler: async (ctx, args) => {
-      const isUuid = /^[0-9a-fA-F-]{36}$/.test(args.slugOrId);
-      const query = ctx.supabase
-        .from("stores")
-        .select("id, name, slug, description, logo_url, phone, whatsapp, address, city, state, rating, is_verified")
-        .limit(1);
-
-      if (isUuid) {
-        query.eq("id", args.slugOrId);
-      } else {
-        query.eq("slug", args.slugOrId);
-      }
-
-      const { data, error } = await query.maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Empresa com slug/ID "${args.slugOrId}" não encontrada no diretório.`);
-
-      return {
-        id: data.id,
-        name: data.name,
-        slug: data.slug,
-        description: data.description,
-        logoUrl: data.logo_url,
-        phone: data.phone,
-        whatsapp: data.whatsapp,
-        city: data.city,
-        state: data.state,
-        rating: data.rating || 5.0,
-        isVerified: Boolean(data.is_verified),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.get_store_directory_info,
   },
 
   directory_list_featured_stores: {
@@ -417,36 +216,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: [],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 30);
-      let query = ctx.supabase
-        .from("stores")
-        .select("id, name, slug, description, logo_url, city, state, rating, is_verified")
-        .eq("status", "active")
-        .order("rating", { ascending: false })
-        .limit(limit);
-
-      if (args.city) query = query.ilike("city", `%${args.city}%`);
-      if (args.state) query = query.eq("state", args.state.toUpperCase());
-
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-
-      return {
-        count: data?.length || 0,
-        stores: (data || []).map((s: any) => ({
-          id: s.id,
-          name: s.name,
-          slug: s.slug,
-          description: s.description,
-          logoUrl: s.logo_url,
-          city: s.city,
-          state: s.state,
-          rating: s.rating || 5.0,
-          isVerified: Boolean(s.is_verified),
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.directory_list_featured_stores,
   },
 
   // ─── 3. LOGÍSTICA & FRETE & WMS ───────────────────────────────────────────
@@ -526,32 +296,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
-      const { data, error } = await ctx.supabase
-        .from("orders")
-        .select("id, status, payment_status, total_cents, created_at, customer_name, delivery_address")
-        .eq("store_id", args.storeId)
-        .in("status", ["paid", "preparing", "confirmed"])
-        .order("created_at", { ascending: true })
-        .limit(limit);
-
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        pendingCount: data?.length || 0,
-        orders: (data || []).map((o: any) => ({
-          orderId: o.id,
-          status: o.status,
-          paymentStatus: o.payment_status,
-          totalBrl: (o.total_cents || 0) / 100,
-          customerName: o.customer_name || "Cliente",
-          deliveryAddress: o.delivery_address,
-          createdAt: o.created_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.wms_list_pending_orders,
   },
 
   logistics_track_shipment: {
@@ -575,46 +320,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["trackingCodeOrOrderId"],
     },
-    handler: async (ctx, args) => {
-      const val = args.trackingCodeOrOrderId.trim();
-      const isUuid = /^[0-9a-fA-F-]{36}$/.test(val);
-
-      let query = ctx.supabase
-        .from("deliveries")
-        .select("id, order_id, tracking_code, status, carrier_name, estimated_delivery_at, updated_at, events:delivery_events(id, description, status, created_at)")
-        .limit(1);
-
-      if (isUuid) {
-        query = query.or(`id.eq.${val},order_id.eq.${val}`);
-      } else {
-        query = query.eq("tracking_code", val);
-      }
-
-      const { data, error } = await query.maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!data) {
-        return {
-          found: false,
-          message: `Nenhum envio localizado para o identificador "${val}".`,
-        };
-      }
-
-      return {
-        found: true,
-        deliveryId: data.id,
-        orderId: data.order_id,
-        trackingCode: data.tracking_code,
-        carrierName: data.carrier_name || "MotoLink",
-        status: data.status,
-        estimatedDeliveryAt: data.estimated_delivery_at,
-        lastUpdate: data.updated_at,
-        events: (data.events || []).map((e: any) => ({
-          status: e.status,
-          description: e.description,
-          timestamp: e.created_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.logistics_track_shipment,
   },
 
   // ─── 4. PEDIDOS & CHECKOUT ────────────────────────────────────────────────
@@ -639,45 +345,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "orderId"],
     },
-    handler: async (ctx, args) => {
-      const { data, error } = await ctx.supabase
-        .from("orders")
-        .select("id, status, payment_status, total_cents, subtotal_cents, shipping_fee_cents, discount_cents, payment_method, customer_name, customer_email, customer_phone, delivery_address, created_at, items:order_items(id, product_id, title, quantity, unit_price_cents, total_price_cents)")
-        .eq("id", args.orderId)
-        .eq("store_id", args.storeId)
-        .maybeSingle();
-
-      if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Pedido "${args.orderId}" não encontrado na loja ${args.storeId}.`);
-
-      return {
-        orderId: data.id,
-        status: data.status,
-        paymentStatus: data.payment_status,
-        paymentMethod: data.payment_method,
-        totals: {
-          subtotalBrl: (data.subtotal_cents || 0) / 100,
-          shippingBrl: (data.shipping_fee_cents || 0) / 100,
-          discountBrl: (data.discount_cents || 0) / 100,
-          totalBrl: (data.total_cents || 0) / 100,
-        },
-        customer: {
-          name: data.customer_name,
-          email: data.customer_email,
-          phone: data.customer_phone,
-        },
-        deliveryAddress: data.delivery_address,
-        createdAt: data.created_at,
-        items: (data.items || []).map((it: any) => ({
-          id: it.id,
-          productId: it.product_id,
-          title: it.title,
-          quantity: it.quantity,
-          unitPriceBrl: (it.unit_price_cents || 0) / 100,
-          totalPriceBrl: (it.total_price_cents || 0) / 100,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.orders_get_order_details,
   },
 
   orders_update_order_status: {
@@ -709,30 +377,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "orderId", "newStatus"],
     },
-    handler: async (ctx, args) => {
-      const { data, error } = await ctx.supabase
-        .from("orders")
-        .update({
-          status: args.newStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", args.orderId)
-        .eq("store_id", args.storeId)
-        .select("id, status, updated_at")
-        .maybeSingle();
-
-      if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Pedido "${args.orderId}" não pertence à loja ${args.storeId}.`);
-
-      return {
-        success: true,
-        orderId: data.id,
-        previousStatus: undefined,
-        currentStatus: data.status,
-        updatedAt: data.updated_at,
-        note: args.note || null,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.orders_update_order_status,
   },
 
   // ─── 5. AGENDAMENTO & SERVIÇOS ───────────────────────────────────────────
@@ -759,25 +404,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "date"],
     },
-    handler: async (ctx, args) => {
-      const { data: storeSchedule } = await ctx.supabase
-        .from("service_schedules")
-        .select("*")
-        .eq("store_id", args.storeId)
-        .maybeSingle();
-
-      const standardSlots = [
-        "08:00", "09:00", "10:00", "11:00", "13:30", "14:30", "15:30", "16:30", "17:30"
-      ];
-
-      return {
-        storeId: args.storeId,
-        date: args.date,
-        availableSlots: standardSlots,
-        timezone: "America/Sao_Paulo",
-        durationMinutes: storeSchedule?.default_duration_minutes || 60,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.scheduling_list_available_slots,
   },
 
   // ─── 6. TURISMO & VIAGENS ─────────────────────────────────────────────────
@@ -802,38 +429,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "tripId"],
     },
-    handler: async (ctx, args) => {
-      const { data: trip, error: tripErr } = await ctx.supabase
-        .from("tourism_trips")
-        .select("id, title, destination, departure_date, return_date, status, max_passengers, passengers:tourism_passengers(id, full_name, document_number, birth_date, seat_number), locators:tourism_locators(id, provider_name, locator_code)")
-        .eq("id", args.tripId)
-        .eq("store_id", args.storeId)
-        .maybeSingle();
-
-      if (tripErr) throw new Error(tripErr.message);
-      if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência ${args.storeId}.`);
-
-      return {
-        tripId: trip.id,
-        title: trip.title,
-        destination: trip.destination,
-        departureDate: trip.departure_date,
-        returnDate: trip.return_date,
-        status: trip.status,
-        passengerCount: trip.passengers?.length || 0,
-        maxCapacity: trip.max_passengers,
-        passengers: (trip.passengers || []).map((p: any) => ({
-          id: p.id,
-          fullName: p.full_name,
-          documentNumberMasked: p.document_number ? `***${p.document_number.slice(-4)}` : null,
-          seatNumber: p.seat_number,
-        })),
-        locators: (trip.locators || []).map((l: any) => ({
-          provider: l.provider_name,
-          code: l.locator_code,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_get_trip_manifest,
   },
 
   tourism_list_proposals: {
@@ -857,31 +453,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 15, 1), 30);
-      const { data, error } = await ctx.supabase
-        .from("tourism_proposals")
-        .select("id, client_name, destination, total_cents, status, created_at, expiration_date")
-        .eq("store_id", args.storeId)
-        .order("created_at", { ascending: false })
-        .limit(limit);
-
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        count: data?.length || 0,
-        proposals: (data || []).map((p: any) => ({
-          id: p.id,
-          clientName: p.client_name,
-          destination: p.destination,
-          totalBrl: (p.total_cents || 0) / 100,
-          status: p.status,
-          expirationDate: p.expiration_date,
-          createdAt: p.created_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_list_proposals,
   },
 
   tourism_convert_proposal_to_trip: {
@@ -948,40 +520,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
-      let query = ctx.supabase
-        .from("travel_departures_kanban")
-        .select("id, client_name, client_phone, destination, departure_date, return_date, stage, passengers_count, flight_number, hotel_name, destination_type")
-        .eq("store_id", args.storeId)
-        .order("departure_date", { ascending: true })
-        .limit(limit);
-
-      if (args.stage) {
-        query = query.eq("stage", args.stage);
-      }
-
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        count: data?.length || 0,
-        departures: (data || []).map((d: any) => ({
-          departureId: d.id,
-          clientName: d.client_name,
-          clientPhone: d.client_phone,
-          destination: d.destination,
-          departureDate: d.departure_date,
-          returnDate: d.return_date,
-          stage: d.stage,
-          passengersCount: d.passengers_count,
-          flightNumber: d.flight_number,
-          hotelName: d.hotel_name,
-          destinationType: d.destination_type,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_list_departures_kanban,
   },
 
   // ─── 7. PROPOSTAS COMERCIAIS & ORÇAMENTOS ─────────────────────────────────
@@ -1012,44 +551,14 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
-      let query = ctx.supabase
-        .from("commercial_proposals")
-        .select("id, title, client_name, client_email, total_cents, status, valid_until, created_at")
-        .eq("store_id", args.storeId)
-        .order("created_at", { ascending: false })
-        .limit(limit);
-
-      if (args.status) {
-        query = query.eq("status", args.status);
-      }
-
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        count: data?.length || 0,
-        proposals: (data || []).map((p: any) => ({
-          id: p.id,
-          title: p.title,
-          clientName: p.client_name,
-          clientEmail: p.client_email,
-          totalBrl: (p.total_cents || 0) / 100,
-          status: p.status,
-          validUntil: p.valid_until,
-          createdAt: p.created_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.proposals_list_store_proposals,
   },
 
   // ─── 8. CONTRATOS DIGITAIS ───────────────────────────────────────────────
   contracts_get_contract_status: {
     name: "contracts_get_contract_status",
     module: "contracts",
-    description: "Verifica a integridade e o status de assinatura de um contrato digital (pendente, assinado, cancelado).",
+    description: "Verifica a integridade e o status de assinatura de um contrato digital (rascunho, selado, em assinatura, concluído ou cancelado).",
     tier: "store_staff",
     requiredScope: "store:contracts:read",
     permission: { action: "read", resource: "reports" },
@@ -1063,46 +572,18 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       type: "object",
       properties: {
         storeId: { type: "string", description: "UUID da loja emissora" },
-        contractIdOrToken: { type: "string", description: "UUID do contrato ou token público de assinatura" },
+        contractIdOrToken: { type: "string", description: "UUID do contrato ou código de verificação" },
       },
       required: ["storeId", "contractIdOrToken"],
     },
-    handler: async (ctx, args) => {
-      const isUuid = /^[0-9a-fA-F-]{36}$/.test(args.contractIdOrToken);
-      let query = ctx.supabase
-        .from("digital_contracts")
-        .select("id, title, status, signer_name, signer_document, signed_at, public_token, created_at")
-        .eq("store_id", args.storeId)
-        .limit(1);
-
-      if (isUuid) {
-        query = query.or(`id.eq.${args.contractIdOrToken},public_token.eq.${args.contractIdOrToken}`);
-      } else {
-        query = query.eq("public_token", args.contractIdOrToken);
-      }
-
-      const { data, error } = await query.maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Contrato "${args.contractIdOrToken}" não localizado.`);
-
-      return {
-        id: data.id,
-        title: data.title,
-        status: data.status,
-        isSigned: Boolean(data.signed_at),
-        signerName: data.signer_name,
-        signerDocumentMasked: data.signer_document ? `***${data.signer_document.slice(-4)}` : null,
-        signedAt: data.signed_at,
-        publicToken: data.public_token,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.contracts_get_contract_status,
   },
 
   // ─── 9. FINANCEIRO & CAIXA ───────────────────────────────────────────────
   pos_get_cash_status: {
     name: "pos_get_cash_status",
     module: "financial",
-    description: "Retorna o status atual do caixa da loja, saldo em dinheiro e último operador com turno aberto.",
+    description: "Retorna o status atual do caixa da loja, saldo inicial e esperado do turno aberto.",
     tier: "store_staff",
     requiredScope: "store:pos:read",
     permission: { action: "read", resource: "reports" },
@@ -1118,26 +599,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const { data: openRegister, error: regErr } = await ctx.supabase
-        .from("cash_registers")
-        .select("*")
-        .eq("store_id", args.storeId)
-        .eq("status", "open")
-        .order("opened_at", { ascending: false })
-        .maybeSingle();
-
-      if (regErr) throw new Error(regErr.message);
-
-      return {
-        isOpen: Boolean(openRegister),
-        registerId: openRegister?.id || null,
-        operatorId: openRegister?.operator_id || null,
-        openedAt: openRegister?.opened_at || null,
-        openingAmountBrl: openRegister ? (openRegister.opening_amount_cents || 0) / 100 : 0,
-        currentCashBrl: openRegister ? (openRegister.current_cash_cents || 0) / 100 : 0,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.pos_get_cash_status,
   },
 
   financial_get_cash_flow_summary: {
@@ -1161,35 +623,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const sinceDate = new Date(Date.now() - (args.days || 30) * 86400000).toISOString();
-
-      const { data: orders, error } = await ctx.supabase
-        .from("orders")
-        .select("total_cents, payment_status, payment_method")
-        .eq("store_id", args.storeId)
-        .eq("payment_status", "paid")
-        .gte("created_at", sinceDate);
-
-      if (error) throw new Error(error.message);
-
-      let grossRevenueCents = 0;
-      const byMethod: Record<string, number> = {};
-
-      for (const ord of orders || []) {
-        grossRevenueCents += ord.total_cents || 0;
-        const method = ord.payment_method || "outros";
-        byMethod[method] = (byMethod[method] || 0) + ((ord.total_cents || 0) / 100);
-      }
-
-      return {
-        storeId: args.storeId,
-        periodDays: args.days || 30,
-        paidOrdersCount: orders?.length || 0,
-        grossRevenueBrl: grossRevenueCents / 100,
-        revenueByMethodBrl: byMethod,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.financial_get_cash_flow_summary,
   },
 
   // ─── 10. RH & EQUIPE ──────────────────────────────────────────────────────
@@ -1212,27 +646,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const { data, error } = await ctx.supabase
-        .from("workspace_members")
-        .select("id, role, created_at, profile:profiles(id, full_name, email, avatar_url)")
-        .eq("store_id", args.storeId);
-
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        memberCount: data?.length || 0,
-        members: (data || []).map((m: any) => ({
-          memberId: m.id,
-          role: m.role,
-          name: m.profile?.full_name || "Membro",
-          email: m.profile?.email,
-          avatarUrl: m.profile?.avatar_url,
-          joinedAt: m.created_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.hr_list_team_members,
   },
 
   // ─── 11. MARKETING & IA SIMULADA ──────────────────────────────────────────
@@ -1497,6 +911,121 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     },
   },
 
+  ads_get_group_funnel_ltv_metrics: {
+    name: "ads_get_group_funnel_ltv_metrics",
+    module: "marketing",
+    description:
+      "Retorna Unit Economics completos cruzando gasto diario Meta Ads, entradas e saidas de grupos WhatsApp, vendas assistidas por vendedor, churn D1/D7/D30, CAC, LTV 30/90/365d e ROAS real.",
+    tier: "store_staff",
+    requiredScope: "store:marketing:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      windowDays: z.number().int().min(7).max(365).default(90),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        windowDays: { type: "number", description: "Janela em dias (7 a 365, padrao 90)" },
+      },
+      required: ["storeId"],
+    },
+    handler: async (ctx, args) => {
+      const { executeComputeStoreMetaDualPlaneDashboard } = await import("@/services/meta-dual-plane.functions");
+      return executeComputeStoreMetaDualPlaneDashboard(
+        ctx.supabase,
+        ctx.storeId || args.storeId,
+        ctx.identity?.id || null,
+        args.windowDays ?? 90,
+      );
+    },
+  },
+
+  ads_detect_acquisition_anomalies: {
+    name: "ads_detect_acquisition_anomalies",
+    module: "marketing",
+    description:
+      "Avalia anomalias de aquisicao (alta de CPG >30%, churn de grupo em 24h >20%, fadiga de frequencia >3.5 ou ROAS abaixo de 1.0) e devolve recomendacoes acionaveis.",
+    tier: "store_staff",
+    requiredScope: "store:marketing:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      windowDays: z.number().int().min(7).max(90).default(30),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        windowDays: { type: "number", description: "Janela em dias para avaliacao (padrao 30)" },
+      },
+      required: ["storeId"],
+    },
+    handler: async (ctx, args) => {
+      const { executeComputeStoreMetaDualPlaneDashboard } = await import("@/services/meta-dual-plane.functions");
+      const dash = await executeComputeStoreMetaDualPlaneDashboard(
+        ctx.supabase,
+        ctx.storeId || args.storeId,
+        ctx.identity?.id || null,
+        args.windowDays ?? 30,
+      );
+      return {
+        storeId: dash.storeId,
+        windowDays: dash.windowDays,
+        anomaliesCount: dash.unitEconomics.anomalies.length,
+        anomalies: dash.unitEconomics.anomalies,
+      };
+    },
+  },
+
+  ads_sync_retention_custom_audience: {
+    name: "ads_sync_retention_custom_audience",
+    module: "marketing",
+    description:
+      "Sincroniza Publico Personalizado (telefones SHA-256) na Meta Marketing API: exclusao de churn 24h, retidos 14+ dias, compradores de alto LTV ou membros ativos de grupos.",
+    tier: "store_staff",
+    requiredScope: "store:marketing:write",
+    permission: { action: "update", resource: "marketing" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      audienceType: z.enum([
+        "churn_d1_exclusion",
+        "retained_d14_seed",
+        "buyers_high_ltv_seed",
+        "group_active_members",
+      ]),
+      dryRun: z.boolean().default(true),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        audienceType: {
+          type: "string",
+          enum: ["churn_d1_exclusion", "retained_d14_seed", "buyers_high_ltv_seed", "group_active_members"],
+          description: "Segmento de retencao/churn a sincronizar",
+        },
+        dryRun: { type: "boolean", description: "Se true, apenas simula contagem sem alterar a conta Meta" },
+      },
+      required: ["storeId", "audienceType"],
+    },
+    handler: async (ctx, args) => {
+      const { executeSyncRetentionCustomAudience } = await import("@/services/meta-dual-plane.functions");
+      return executeSyncRetentionCustomAudience(ctx.supabase, {
+        storeId: ctx.storeId || args.storeId,
+        audienceType: args.audienceType,
+        dryRun: args.dryRun ?? true,
+      });
+    },
+  },
+
   ads_mcp_ingest_conversion_event: {
     name: "ads_mcp_ingest_conversion_event",
     module: "marketing",
@@ -1562,32 +1091,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
-      const { data, error } = await ctx.supabase
-        .from("fiscal_invoices")
-        .select("id, order_id, access_key, invoice_number, series, status, total_cents, created_at")
-        .eq("store_id", args.storeId)
-        .order("created_at", { ascending: false })
-        .limit(limit);
-
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        count: data?.length || 0,
-        invoices: (data || []).map((inv: any) => ({
-          id: inv.id,
-          orderId: inv.order_id,
-          accessKey: inv.access_key,
-          number: inv.invoice_number,
-          series: inv.series,
-          status: inv.status,
-          totalBrl: (inv.total_cents || 0) / 100,
-          issuedAt: inv.created_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.fiscal_get_invoice_status,
   },
 
   // ─── 13. INTEGRAÇÕES & MARKETPLACES ───────────────────────────────────────
@@ -1610,22 +1114,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const { data: channels } = await ctx.supabase
-        .from("store_marketplace_integrations")
-        .select("marketplace, status, last_synced_at, errors_count")
-        .eq("store_id", args.storeId);
-
-      return {
-        storeId: args.storeId,
-        channels: (channels || []).map((ch: any) => ({
-          channel: ch.marketplace,
-          status: ch.status,
-          lastSync: ch.last_synced_at,
-          errorCount: ch.errors_count || 0,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.marketplaces_get_sync_health,
   },
 
   // ─── 14. ATENDIMENTO & CHAT & RMA ─────────────────────────────────────────
@@ -1652,31 +1141,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
-    handler: async (ctx, args) => {
-      const limit = Math.min(Math.max(Number(args.limit) || 15, 1), 30);
-      const { data, error } = await ctx.supabase
-        .from("chat_threads")
-        .select("id, customer_id, guest_email, status, last_message_at, unread_count")
-        .eq("store_id", args.storeId)
-        .eq("status", args.status || "open")
-        .order("last_message_at", { ascending: false })
-        .limit(limit);
-
-      if (error) throw new Error(error.message);
-
-      return {
-        storeId: args.storeId,
-        count: data?.length || 0,
-        threads: (data || []).map((t: any) => ({
-          threadId: t.id,
-          customerId: t.customer_id,
-          guestEmail: t.guest_email,
-          status: t.status,
-          unreadCount: t.unread_count || 0,
-          lastMessageAt: t.last_message_at,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.support_list_active_threads,
   },
 
   support_get_rma_case_status: {
@@ -1700,31 +1165,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "rmaId"],
     },
-    handler: async (ctx, args) => {
-      const { data, error } = await ctx.supabase
-        .from("rma_requests")
-        .select("id, order_id, type, reason, status, refund_method, photos, forensics_metadata, created_at, updated_at")
-        .eq("id", args.rmaId)
-        .eq("store_id", args.storeId)
-        .maybeSingle();
-
-      if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Chamado RMA "${args.rmaId}" não encontrado.`);
-
-      return {
-        rmaId: data.id,
-        orderId: data.order_id,
-        type: data.type,
-        reason: data.reason,
-        status: data.status,
-        refundMethod: data.refund_method,
-        photosCount: Array.isArray(data.photos) ? data.photos.length : 0,
-        hasForensics: Boolean(data.forensics_metadata),
-        forensics: data.forensics_metadata || null,
-        createdAt: data.created_at,
-        updatedAt: data.updated_at,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.support_get_rma_case_status,
   },
 
   // ─── 16. GOVERNANÇA, EVENTOS DE DOMÍNIO & MÁQUINAS DE ESTADO (P62-P65) ─────
@@ -1807,38 +1248,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["entityType", "entityId"],
     },
-    handler: async (ctx, args) => {
-      const storeId = ctx.storeId || ctx.identity?.store_id;
-      let query = ctx.supabase
-        .from("audit_logs")
-        .select("id, action, entity_type, entity_id, payload_snapshot, created_at, profiles:user_id(full_name)")
-        .eq("entity_type", args.entityType)
-        .eq("entity_id", args.entityId)
-        .order("created_at", { ascending: false })
-        .limit(args.limit || 50);
-
-      if (storeId) {
-        query = query.eq("store_id", storeId);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-
-      return {
-        entityType: args.entityType,
-        entityId: args.entityId,
-        totalEvents: (data || []).length,
-        events: (data || []).map((e: any) => ({
-          id: e.id,
-          action: e.action,
-          title: e.payload_snapshot?.title || e.action,
-          description: e.payload_snapshot?.description || "",
-          actor: e.profiles?.full_name || "Sistema",
-          timestamp: e.created_at,
-          metadata: e.payload_snapshot?.metadata || {},
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.get_entity_unified_timeline,
   },
 
   get_niche_manifest: {
@@ -1951,42 +1361,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "name"],
     },
-    handler: async (ctx, args) => {
-      const { data, error } = await ctx.supabase
-        .from("leads_crm")
-        .insert({
-          store_id: args.storeId,
-          name: args.name,
-          phone: args.phone || null,
-          email: args.email || null,
-          destination: args.destination || null,
-          estimated_budget: args.estimatedBudget || null,
-          notes: args.notes || null,
-          tags: args.tags || [],
-          status: "new",
-        })
-        .select()
-        .single();
-
-      if (error) throw new Error(error.message);
-
-      await publishDomainEvent({
-        eventName: "lead.created",
-        entityType: "lead",
-        entityId: data.id,
-        storeId: args.storeId,
-        title: `Lead capturado: ${args.name}`,
-        description: args.destination ? `Interesse em ${args.destination}` : undefined,
-        metadata: { source: "mcp_tool", budget: args.estimatedBudget },
-      });
-
-      return {
-        success: true,
-        leadId: data.id,
-        name: data.name,
-        status: data.status,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.crm_create_lead,
   },
 
   crm_get_customer_360: {
@@ -2010,49 +1385,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "customerId"],
     },
-    handler: async (ctx, args) => {
-      const { data: customer, error: custErr } = await ctx.supabase
-        .from("customers_crm")
-        .select("*")
-        .eq("id", args.customerId)
-        .eq("store_id", args.storeId)
-        .maybeSingle();
-
-      if (custErr) throw new Error(custErr.message);
-      if (!customer) throw new Error(`Cliente ${args.customerId} não encontrado.`);
-
-      const { data: trips } = await ctx.supabase
-        .from("tourism_trips")
-        .select("id, trip_number, title, destination_city, travel_start_date, status, total_cents")
-        .eq("store_id", args.storeId)
-        .or(`customer_id.eq.${args.customerId},client_whatsapp.eq.${customer.phone || 'none'},client_email.eq.${customer.email || 'none'}`)
-        .order("created_at", { ascending: false })
-        .limit(10);
-
-      return {
-        customer: {
-          id: customer.id,
-          fullName: customer.full_name,
-          email: customer.email,
-          phone: customer.phone,
-          document: customer.document,
-          status: customer.status,
-          tags: customer.tags || [],
-          channel: customer.channel,
-          createdAt: customer.created_at,
-        },
-        tripsCount: trips?.length || 0,
-        trips: (trips || []).map((t: any) => ({
-          tripId: t.id,
-          tripNumber: t.trip_number,
-          title: t.title,
-          destination: t.destination_city,
-          startDate: t.travel_start_date,
-          status: t.status,
-          totalBrl: (t.total_cents || 0) / 100,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.crm_get_customer_360,
   },
 
   // ─── 27. MOTOR CANÔNICO UNIFICADO DE ANÚNCIOS (F42) ──────────────────────
@@ -2081,44 +1414,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         limit: { type: "number", default: 12 },
       },
     },
-    handler: async (ctx, args) => {
-      let q = ctx.supabase
-        .from("unified_listings_view")
-        .select("id, origin, item_type, niche_id, category_id, title, price_cents, images, status, created_at")
-        .eq("status", "active")
-        .limit(args.limit || 12);
-
-      if (args.niche) {
-        q = q.eq("niche_id", args.niche);
-      }
-      if (args.origin) {
-        q = q.eq("origin", args.origin);
-      }
-      if (args.maxPriceCents) {
-        q = q.lte("price_cents", args.maxPriceCents);
-      }
-      if (args.query) {
-        q = q.ilike("title", `%${args.query}%`);
-      }
-
-      const { data, error } = await q;
-      if (error) {
-        throw new Error(`Falha na busca unificada: ${error.message}`);
-      }
-
-      return {
-        totalFound: data?.length || 0,
-        listings: (data || []).map((l: any) => ({
-          id: l.id,
-          origin: l.origin,
-          niche: l.niche_id,
-          title: l.title,
-          priceBrl: (l.price_cents || 0) / 100,
-          coverImage: l.images?.[0] || null,
-          status: l.status,
-        })),
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.search_unified_listings,
   },
 
   transact_unified_listing: {
@@ -2147,47 +1443,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["listingId", "origin", "transactionType"],
     },
-    handler: async (ctx, args) => {
-      const { data: listing, error } = await ctx.supabase
-        .from("unified_listings_view")
-        .select("*")
-        .eq("id", args.listingId)
-        .single();
-
-      if (error || listing === null || listing === undefined) {
-        throw new Error("Anúncio não localizado para transação.");
-      }
-
-      const totalCents = Number(listing.price_cents || 0) * args.quantity;
-
-      const { data: deal, error: dealErr } = await ctx.supabase
-        .from("deals")
-        .insert({
-          classified_id: args.origin === "classified" ? args.listingId : null,
-          buyer_id: ctx.identity?.id || "00000000-0000-0000-0000-000000000000",
-          seller_id: listing.author_id,
-          status: "accepted",
-          proposed_price_cents: totalCents,
-          total_price_cents: totalCents,
-          deal_type: args.transactionType === "booking" ? "rental" : "sale",
-          is_direct_booking: true,
-          terms: args.notes || `Transação iniciada via WebMCP (${args.transactionType}).`,
-        })
-        .select("id")
-        .single();
-
-      if (dealErr || deal === null || deal === undefined) {
-        throw new Error(`Falha ao registrar negociação WebMCP: ${dealErr?.message}`);
-      }
-
-      return {
-        success: true,
-        dealId: deal.id,
-        transactionType: args.transactionType,
-        totalBrl: totalCents / 100,
-        listingTitle: listing.title,
-      };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.transact_unified_listing,
   },
 
   calculate_canonical_offer_price: {
@@ -2339,21 +1595,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         limit: { type: "integer", default: 10 },
       },
     },
-    handler: async (ctx, args) => {
-      let query = ctx.supabase
-        .from("hotels_bank")
-        .select("id, name, city, state, stars, regime_options, cover_photo_url, description, internal_rating, website, phone, address")
-        .eq("is_active", true);
-
-      if (args.city) query = query.ilike("city", `%${args.city}%`);
-      if (args.state) query = query.ilike("state", `%${args.state}%`);
-      if (args.minStars) query = query.gte("stars", args.minStars);
-      if (args.query) query = query.ilike("name", `%${args.query}%`);
-
-      const { data, error } = await query.order("internal_rating", { ascending: false }).limit(args.limit || 10);
-      if (error) throw new Error(`Falha ao buscar hospedagens: ${error.message}`);
-      return { total: data?.length || 0, hotels: data || [] };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.search_hotels_and_resorts,
   },
 
   search_public_tenders: {
@@ -2380,19 +1622,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         limit: { type: "integer", default: 10 },
       },
     },
-    handler: async (ctx, args) => {
-      let query = ctx.supabase
-        .from("mined_tenders")
-        .select("id, pncp_id, title, agency_name, modality, estimated_amount_cents, publication_date, closing_date, city, uf, portal_url, ai_risk_score, ai_curated_digest");
-
-      if (args.city) query = query.ilike("city", `%${args.city}%`);
-      if (args.uf) query = query.ilike("uf", `%${args.uf}%`);
-      if (args.query) query = query.or(`title.ilike.%${args.query}%,description.ilike.%${args.query}%`);
-
-      const { data, error } = await query.order("publication_date", { ascending: false }).limit(args.limit || 10);
-      if (error) throw new Error(`Falha ao consultar licitações: ${error.message}`);
-      return { total: data?.length || 0, tenders: data || [] };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.search_public_tenders,
   },
 
   search_news_articles: {
@@ -2417,19 +1647,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         limit: { type: "integer", default: 10 },
       },
     },
-    handler: async (ctx, args) => {
-      let query = ctx.supabase
-        .from("news_articles")
-        .select("id, title, slug, subtitle, kicker, category, published_at, reading_time_minutes, source_name, cover_image_url")
-        .eq("status", "published");
-
-      if (args.category) query = query.eq("category", args.category);
-      if (args.query) query = query.ilike("title", `%${args.query}%`);
-
-      const { data, error } = await query.order("published_at", { ascending: false }).limit(args.limit || 10);
-      if (error) throw new Error(`Falha ao buscar notícias: ${error.message}`);
-      return { total: data?.length || 0, articles: data || [] };
-    },
+    handler: MCP_REGISTRY_DB_HANDLERS.search_news_articles,
   },
 
   // ── 9. META ADS & TELEMETRIA CLOSED-LOOP ─────────────────────────────────────
@@ -2452,32 +1670,52 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId"],
     },
+    handler: MCP_REGISTRY_DB_HANDLERS.meta_ads_diagnose_tracking,
+  },
+
+  meta_ads_enrich_ad_metadata: {
+    name: "meta_ads_enrich_ad_metadata",
+    module: "marketing",
+    description: "Resolve e enriquece metadados completos de Campanha, Conjunto e Anúncio (CTWA / Leadgen) via tabelas locais ou Meta Graph API.",
+    tier: "store_staff",
+    requiredScope: "marketing:read",
+    permission: { action: "read", resource: "marketing" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid("Store ID válido é obrigatório"),
+      adId: z.string().min(2).max(120).optional(),
+      campaignId: z.string().min(2).max(120).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+        adId: { type: "string", description: "ID externo do anúncio Meta" },
+        campaignId: { type: "string", description: "ID externo da campanha Meta" },
+      },
+      required: ["storeId"],
+    },
     handler: async (ctx, args) => {
-      const { data: config, error } = await ctx.supabase
-        .from("store_pixel_configs")
-        .select("meta_pixel_id, meta_capi_token, google_ads_id, google_analytics_id, track_lead, track_whatsapp_click, track_add_to_cart, track_initiate_checkout, updated_at")
-        .eq("store_id", args.storeId)
-        .maybeSingle();
-
-      if (error) throw new Error(`Falha ao obter telemetria: ${error.message}`);
-
-      const hasPixel = Boolean(config?.meta_pixel_id);
-      const hasCapi = Boolean(config?.meta_capi_token);
-
-      return {
+      const { resolveAndEnrichMetaAdMetadata, formatReadableCampaignDetail } = await import(
+        "@/services/meta-ad-enrichment.server"
+      );
+      const enriched = await resolveAndEnrichMetaAdMetadata(ctx.supabase, {
         storeId: args.storeId,
-        pixelConfigured: hasPixel,
-        capiConfigured: hasCapi,
-        trackingHealth: hasPixel && hasCapi ? "optimal" : (hasPixel ? "browser_only" : "disabled"),
-        enabledEvents: {
-          lead: Boolean(config?.track_lead),
-          whatsappClick: Boolean(config?.track_whatsapp_click),
-          addToCart: Boolean(config?.track_add_to_cart),
-          checkout: Boolean(config?.track_initiate_checkout),
-        },
-        recommendations: !hasCapi
-          ? ["Configure o token da Conversions API (CAPI) para garantir 100% de precisão server-side contra bloqueadores de anúncios e iOS 14+."]
-          : ["Telemetria CAPI ativa. Estágios de CRM disparam eventos de qualificação diretamente no Dataset."],
+        adId: args.adId || null,
+        campaignId: args.campaignId || null,
+      });
+      return {
+        enriched,
+        readableDetail: enriched
+          ? formatReadableCampaignDetail({
+              campaignName: enriched.campaignName,
+              adsetName: enriched.adsetName,
+              adName: enriched.adName,
+              adHeadline: enriched.adHeadline,
+              adId: enriched.adId,
+            })
+          : null,
       };
     },
   },
@@ -2507,56 +1745,754 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       },
       required: ["storeId", "leadId", "stage"],
     },
+    handler: MCP_REGISTRY_DB_HANDLERS.crm_sync_qualified_lead_conversion,
+  },
+
+  meta_ads_discover_accounts_and_pixels: {
+    name: "meta_ads_discover_accounts_and_pixels",
+    module: "marketing",
+    description: "Descobre todas as contas de anúncio, Pixels e Páginas Meta acessíveis pelo token OAuth sem limite de accounts[0].",
+    tier: "store_staff",
+    requiredScope: "marketing:read",
+    permission: { action: "read", resource: "marketing" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid("Store ID válido é obrigatório"),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+      },
+      required: ["storeId"],
+    },
     handler: async (ctx, args) => {
       if (!ctx.storeId || ctx.storeId !== args.storeId) {
         throw new Error("Tenant do contexto não corresponde à loja solicitada.");
       }
-      const { data: lead, error } = await ctx.supabase
-        .from("leads_crm")
-        .select("id, full_name, email, phone, notes, estimated_value_cents, custom_fields")
-        .eq("id", args.leadId)
-        .eq("store_id", args.storeId)
-        .single();
+      const { executeDiscoverAccessibleAdAccounts } = await import("@/services/ads.functions");
+      return executeDiscoverAccessibleAdAccounts(ctx.supabase, args.storeId, "meta_ads");
+    },
+  },
 
-      if (error || !lead) throw new Error("Lead não localizado no CRM da loja.");
+  meta_ads_get_closed_loop_roas: {
+    name: "meta_ads_get_closed_loop_roas",
+    module: "marketing",
+    description: "Retorna métricas fechadas de ROAS, CPL, CPA, entregas CAPI por Pixel/Fonte e campanhas ativas Meta Ads.",
+    tier: "store_staff",
+    requiredScope: "marketing:read",
+    permission: { action: "read", resource: "marketing" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid("Store ID válido é obrigatório"),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+      },
+      required: ["storeId"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.meta_ads_get_closed_loop_roas,
+  },
 
-      const { dispatchClosedLoopLeadQualification } = await import("@/services/pixels.functions");
-      const conversionValue = Number(lead.estimated_value_cents || 0) / 100;
-      if (["won", "converted"].includes(args.stage) && conversionValue <= 0) {
-        throw new Error("Conversão financeira exige valor persistido maior que zero.");
-      }
-      const cf = (lead.custom_fields as Record<string, any>) || {};
-
-      const result = await dispatchClosedLoopLeadQualification({
-        data: {
-          storeId: args.storeId,
-          leadId: lead.id,
-          stage: args.stage,
-          eventId: `lead_${lead.id}_${args.stage}`,
-          email: lead.email,
-          phone: lead.phone,
-          conversionValue,
-          fbp: cf.fbp || cf.attribution?.fbp || null,
-          fbc: cf.fbc || cf.attribution?.fbc || null,
-          clientUserAgent: cf.userAgent || cf.attribution?.userAgent || null,
-          sourceUrl: cf.sourceUrl || cf.attribution?.sourceUrl || null,
+  // ── 10. SIMLABS 4.0 & MINERAÇÃO DE DADOS ──────────────────────────────────
+  simlab_run_batch_simulation: {
+    name: "simlab_run_batch_simulation",
+    module: "simulation",
+    description:
+      "Executa simulação de mercado SimLabs 4.0 em lote com personas sintéticas para validar oferta, preço ou campanha.",
+    tier: "store_staff",
+    requiredScope: "marketing:write",
+    permission: { action: "create", resource: "marketing" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      title: z.string().min(2).max(160),
+      objective: z.string().min(5).max(1200),
+      municipalityFilter: z.string().max(120).optional(),
+      sampleSize: z.number().int().min(3).max(30).default(10),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+        title: { type: "string", description: "Título do experimento SimLab" },
+        objective: { type: "string", description: "Oferta, preço ou hipótese a testar" },
+        municipalityFilter: { type: "string", description: "Cidade/UF alvo opcional" },
+        sampleSize: { type: "number", description: "Quantidade de personas (3 a 30)" },
+      },
+      required: ["storeId", "title", "objective"],
+    },
+    handler: async (ctx, args) => {
+      const targetStoreId = ctx.storeId || args.storeId;
+      const { executeCreateSimLabExperiment, executeSimLabBatchSimulation } = await import(
+        "@/services/simlab.functions"
+      );
+      const { experiment } = await executeCreateSimLabExperiment({
+        storeId: targetStoreId,
+        title: args.title,
+        objective: args.objective,
+        municipalityFilter: args.municipalityFilter || "Nacional",
+        stimulusPayload: {
+          title: args.title,
+          description: args.objective,
+          municipality_filter: args.municipalityFilter || "Nacional",
         },
+        sampleSize: Math.min(Math.max(Number(args.sampleSize) || 10, 3), 30),
       });
-
-      if (!result.success) {
-        throw new Error("A conversão qualificada não foi entregue a nenhum canal conectado.");
-      }
-
+      const batchResult = await executeSimLabBatchSimulation({
+        experimentId: experiment.id,
+        storeId: targetStoreId,
+      });
       return {
-        status: "synced",
-        leadId: lead.id,
-        leadName: lead.full_name,
-        targetStage: args.stage,
-        conversionValue,
-        telemetry: result,
+        experimentId: experiment.id,
+        title: experiment.title,
+        responsesCount: batchResult.responsesCount,
+        synthesis: batchResult.synthesis,
+        sampleReactions: batchResult.responses.slice(0, 6).map((r) => ({
+          archetypeCode: r.archetype_code,
+          displayName: r.archetype?.display_name || "Perfil sintético",
+          reaction: r.verbatim_reaction,
+          objection: r.primary_barrier_objection || null,
+        })),
       };
     },
   },
+
+  simlab_generate_seven_sins_copy: {
+    name: "simlab_generate_seven_sins_copy",
+    module: "simulation",
+    description:
+      "Gera copy persuasiva sob um dos 7 gatilhos psicológicos (Seven Sins) vinculada a um produto real da loja.",
+    tier: "store_staff",
+    requiredScope: "marketing:write",
+    permission: { action: "create", resource: "marketing" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      sin: z.enum(["orgulho", "ganancia", "luxuria", "inveja", "gula", "ira", "preguica"]),
+      productId: z.string().uuid().optional(),
+      productNameFallback: z.string().min(2).max(160).optional(),
+      targetChannel: z
+        .enum(["whatsapp", "instagram_ad", "push_notification", "storefront_banner"])
+        .default("instagram_ad"),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+        sin: { type: "string", description: "Gatilho: orgulho, ganancia, luxuria, inveja, gula, ira, preguica" },
+        productId: { type: "string", description: "UUID opcional do produto" },
+        productNameFallback: { type: "string", description: "Nome do produto se sem UUID" },
+        targetChannel: { type: "string", description: "Canal: whatsapp, instagram_ad, push_notification, storefront_banner" },
+      },
+      required: ["storeId", "sin"],
+    },
+    handler: async (ctx, args) => {
+      const targetStoreId = ctx.storeId || args.storeId;
+      const { generateSevenSinCopyLogic } = await import("@/services/seven-sins-simlab.functions");
+      return generateSevenSinCopyLogic({
+        storeId: targetStoreId,
+        sin: args.sin,
+        productId: args.productId,
+        productNameFallback: args.productNameFallback,
+        targetChannel: args.targetChannel || "instagram_ad",
+      });
+    },
+  },
+
+  mining_scrape_url: {
+    name: "mining_scrape_url",
+    module: "mining",
+    description:
+      "Extrai conteúdo limpo em Markdown/HTML de uma URL pública externa validada contra SSRF usando React Mining.",
+    tier: "store_staff",
+    requiredScope: "marketing:read",
+    permission: { action: "read", resource: "marketing" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      url: z.string().url(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja solicitante" },
+        url: { type: "string", description: "URL pública HTTP/HTTPS a extrair" },
+      },
+      required: ["storeId", "url"],
+    },
+    handler: async (_ctx, args) => {
+      const { assertSafeUrl } = await import("@/services/onboarding-pipeline.server");
+      const safe = assertSafeUrl(args.url);
+      const { scrapeUrlWithReact } = await import("@/services/mining/react-mining-adapter");
+      const res = await scrapeUrlWithReact(safe.toString());
+      return {
+        url: safe.toString(),
+        success: res.success,
+        provider: res.provider,
+        quality: res.react.quality,
+        iterations: res.react.iterations,
+        markdownExcerpt: String(res.markdown || "").slice(0, 6000),
+        error: res.error || null,
+      };
+    },
+  },
+
+  mining_query_mined_catalog: {
+    name: "mining_query_mined_catalog",
+    module: "mining",
+    description:
+      "Consulta dados já minerados na base regional (notícias, vagas de emprego, eventos ou empresas indexadas).",
+    tier: "public",
+    requiredScope: "public:read",
+    permission: { action: "read", resource: "content" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      source: z.enum(["news", "jobs", "events", "places"]).default("places"),
+      query: z.string().max(120).optional(),
+      city: z.string().max(120).optional(),
+      limit: z.number().int().min(1).max(20).default(10),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        source: { type: "string", description: "Fonte: news, jobs, events, places" },
+        query: { type: "string", description: "Termo de busca opcional" },
+        city: { type: "string", description: "Cidade opcional" },
+        limit: { type: "number", description: "Limite de itens (1 a 20)" },
+      },
+      required: [],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.mining_query_mined_catalog,
+  },
+
+  mining_run_local_places_harvest: {
+    name: "mining_run_local_places_harvest",
+    module: "mining",
+    description:
+      "Executa mineração sob demanda de empresas locais ou licitações PNCP para uma cidade e persiste no banco.",
+    tier: "store_staff",
+    requiredScope: "marketing:write",
+    permission: { action: "create", resource: "marketing" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      mode: z.enum(["places", "pncp"]).default("places"),
+      city: z.string().min(2).max(120),
+      state: z.string().length(2).optional(),
+      categories: z.array(z.string().min(2)).max(4).optional(),
+      query: z.string().max(120).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja solicitante" },
+        mode: { type: "string", description: "places ou pncp" },
+        city: { type: "string", description: "Cidade alvo" },
+        state: { type: "string", description: "UF (2 letras)" },
+        categories: { type: "array", description: "Categorias (até 4) para places" },
+        query: { type: "string", description: "Termo opcional para PNCP" },
+      },
+      required: ["storeId", "city"],
+    },
+    handler: async (_ctx, args) => {
+      if (args.mode === "pncp") {
+        const { harvestAndPersistPncpTenders } = await import("@/services/mining/pncp-harvester");
+        return harvestAndPersistPncpTenders({
+          municipio: args.city,
+          uf: args.state,
+          query: args.query,
+        });
+      }
+      const { harvestLocalPlaces } = await import("@/services/mining/places-harvester");
+      return harvestLocalPlaces({
+        city: args.city,
+        state: args.state,
+        categories: args.categories?.slice(0, 3),
+      });
+    },
+  },
+  copilot_autonomous_prospecting: {
+    name: "copilot_autonomous_prospecting",
+    module: "mining",
+    description:
+      "Executa mineração e prospecção autônoma B2B/territorial (leads por cidade, CNPJ na Receita Federal, processos CNJ ou pesquisa de mercado) com geração automática de planilha/dossiê.",
+    tier: "store_staff",
+    requiredScope: "marketing:write",
+    permission: { action: "create", resource: "marketing" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      prompt: z.string().min(4).max(1500),
+      city: z.string().max(120).optional(),
+      state: z.string().length(2).optional(),
+      storeId: z.string().uuid().optional(),
+      threadId: z.string().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "Pedido detalhado de prospecção, CNPJ ou CNJ" },
+        city: { type: "string", description: "Cidade alvo para recorte geográfico" },
+        state: { type: "string", description: "UF (2 letras)" },
+        storeId: { type: "string", description: "UUID da loja" },
+      },
+      required: ["prompt"],
+    },
+    handler: async (ctx, args) => {
+      const { executeAutonomousCopilotTask } = await import(
+        "@/services/autonomous-copilot-orchestrator"
+      );
+      return executeAutonomousCopilotTask(args.prompt, {
+        threadId: args.threadId,
+        storeId: args.storeId || ctx.storeId,
+        activeCity: args.city,
+        activeState: args.state,
+      });
+    },
+  },
+  squad_orchestrator_run: {
+    name: "squad_orchestrator_run",
+    module: "marketing",
+    description:
+      "Aciona um squad multi-agente com handoff supervisionado (sales_squad para qualificação SDR e proposta; publishing_squad para campanha e revisão editorial; finance_squad para OCR e conciliação).",
+    tier: "store_staff",
+    requiredScope: "marketing:write",
+    permission: { action: "create", resource: "marketing" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      squadSlug: z.enum(["sales_squad", "publishing_squad", "finance_squad"]).default("sales_squad"),
+      prompt: z.string().min(4).max(4000),
+      city: z.string().max(120).optional(),
+      storeId: z.string().uuid().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        squadSlug: {
+          type: "string",
+          description: "sales_squad, publishing_squad ou finance_squad",
+        },
+        prompt: { type: "string", description: "Briefing e objetivo da missão multi-agente" },
+        city: { type: "string", description: "Cidade de contexto" },
+        storeId: { type: "string", description: "UUID da loja" },
+      },
+      required: ["prompt"],
+    },
+    handler: async (ctx, args) => {
+      const { runSquadGraphExecution } = await import(
+        "@/services/ai-agent-squad-orchestrator.functions"
+      );
+      return runSquadGraphExecution(
+        args.squadSlug || "sales_squad",
+        {
+          prompt: args.prompt,
+          context: {
+            city: args.city,
+            storeId: args.storeId || ctx.storeId,
+          },
+        },
+        {
+          userId: ctx.identity?.id || undefined,
+          storeId: args.storeId || ctx.storeId,
+        },
+      );
+    },
+  },
+  connector_github_ops: {
+    name: "connector_github_ops",
+    module: "integrations",
+    description:
+      "Lista repositórios, lê arquivo ou envia arquivos para repositório no GitHub usando token cifrado em Conectores.",
+    tier: "public",
+    requiredScope: "integrations:write",
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      action: z.string(),
+      repoName: z.string().optional(),
+      filePath: z.string().optional(),
+      files: z.record(z.string()).optional(),
+      isPrivate: z.boolean().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", description: "list_repos | get_file | push_files" },
+        repoName: { type: "string", description: "Nome ou owner/repo" },
+        filePath: { type: "string", description: "Caminho do arquivo (get_file)" },
+        files: { type: "object", description: "Mapa path -> conteúdo (push_files)" },
+        isPrivate: { type: "boolean", description: "Repositório privado ao criar (default true)" },
+      },
+      required: ["action"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.connector_github_ops,
+  },
+  connector_vercel_deploy: {
+    name: "connector_vercel_deploy",
+    module: "integrations",
+    description:
+      "Publica arquivos HTML/web diretamente na Vercel via API v13 usando o token cifrado do usuário.",
+    tier: "public",
+    requiredScope: "integrations:write",
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      projectName: z.string(),
+      files: z.record(z.string()),
+      target: z.string().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectName: { type: "string", description: "Slug minúsculo do projeto na Vercel" },
+        files: { type: "object", description: "Mapa path -> conteúdo" },
+        target: { type: "string", description: "production | preview" },
+      },
+      required: ["projectName", "files"],
+    },
+    handler: async (ctx, args) => {
+      if (!ctx.identity?.id) {
+        throw new Error("Autenticação obrigatória para publicar na Vercel.");
+      }
+      const { runDeployFilesToVercelForUser } = await import("@/services/copilot-deploy.functions");
+      return runDeployFilesToVercelForUser(ctx.identity.id, {
+        projectName: String(args.projectName)
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .slice(0, 64),
+        target: args.target === "preview" ? "preview" : "production",
+        files: (args.files && typeof args.files === "object" ? args.files : {}) as Record<string, string>,
+      });
+    },
+  },
+  connector_notion_ops: {
+    name: "connector_notion_ops",
+    module: "integrations",
+    description: "Pesquisa páginas/bancos no Notion conectado pelo usuário via API oficial Notion.",
+    tier: "public",
+    requiredScope: "integrations:read",
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      query: z.string(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Termo de busca no Notion" },
+      },
+      required: ["query"],
+    },
+    handler: async (ctx, args) => {
+      if (!ctx.identity?.id) {
+        throw new Error("Autenticação obrigatória para consultar o Notion.");
+      }
+      const { getDecryptedConnectorCredentialsForUser, extractConnectorToken } = await import(
+        "@/services/ai-connectors-secrets.server"
+      );
+      const record = await getDecryptedConnectorCredentialsForUser(ctx.identity.id, "notion");
+      const token = record ? extractConnectorToken(record.credentials) : "";
+      if (!token) {
+        throw new Error("Conector Notion não conectado ou sem Internal Integration Token.");
+      }
+      const res = await fetch("https://api.notion.com/v1/search", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Notion-Version": "2022-06-28",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query: String(args.query || ""), page_size: 8 }),
+      });
+      if (!res.ok) throw new Error(`Notion HTTP ${res.status}`);
+      const json = (await res.json()) as { results?: Array<{ id: string; object: string; url?: string }> };
+      return {
+        results: (json.results || []).map((item) => ({
+          id: item.id,
+          object: item.object,
+          url: item.url || null,
+        })),
+      };
+    },
+  },
+  connector_slack_post: {
+    name: "connector_slack_post",
+    module: "integrations",
+    description: "Lista canais ou envia mensagem para canal Slack usando Bot Token cifrado do usuário.",
+    tier: "public",
+    requiredScope: "integrations:write",
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_authenticated",
+    inputZodSchema: z.object({
+      action: z.string(),
+      channel: z.string().optional(),
+      text: z.string().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", description: "list_channels | post_message" },
+        channel: { type: "string", description: "ID do canal Slack" },
+        text: { type: "string", description: "Conteúdo da mensagem" },
+      },
+      required: ["action"],
+    },
+    handler: async (ctx, args) => {
+      if (!ctx.identity?.id) {
+        throw new Error("Autenticação obrigatória para operar o conector Slack.");
+      }
+      const { getDecryptedConnectorCredentialsForUser, extractConnectorToken } = await import(
+        "@/services/ai-connectors-secrets.server"
+      );
+      const record = await getDecryptedConnectorCredentialsForUser(ctx.identity.id, "slack");
+      const token = record ? extractConnectorToken(record.credentials) : "";
+      if (!token) {
+        throw new Error("Conector Slack não conectado ou sem Bot Token.");
+      }
+      if (args.action === "post_message" && args.channel && args.text) {
+        const res = await fetch("https://slack.com/api/chat.postMessage", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ channel: String(args.channel), text: String(args.text) }),
+        });
+        const json = (await res.json()) as { ok?: boolean; error?: string; ts?: string };
+        if (!res.ok || !json?.ok) throw new Error(json?.error || `Slack HTTP ${res.status}`);
+        return { posted: true, channel: args.channel, ts: json.ts };
+      }
+      const listRes = await fetch("https://slack.com/api/conversations.list?limit=15&types=public_channel", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const listJson = (await listRes.json()) as {
+        ok?: boolean;
+        error?: string;
+        channels?: Array<{ id: string; name: string }>;
+      };
+      if (!listRes.ok || !listJson?.ok) throw new Error(listJson?.error || `Slack HTTP ${listRes.status}`);
+      return {
+        channels: (listJson.channels || []).map((c) => ({ id: c.id, name: c.name })),
+      };
+    },
+  },
+
+  // ─── WORKSPACE VFS & COMPUTE SANDBOX ──────────────────────────────────────
+  workspace_vfs_write: {
+    name: "workspace_vfs_write",
+    module: "workspace",
+    description: "Cria, atualiza ou aplica patch cirúrgico em arquivo do Workspace Virtual (VFS) da tarefa atual com diff rastreável.",
+    tier: "public",
+    requiredScope: "workspace:write",
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      path: z.string().min(1).max(180),
+      mode: z.enum(["write", "patch"]).default("write"),
+      content: z.string().max(200_000).optional(),
+      search: z.string().max(50_000).optional(),
+      replace: z.string().max(200_000).optional(),
+      language: z.string().max(32).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Caminho relativo no VFS, ex: relatorio.md, dados.csv, script.py, index.html" },
+        mode: { type: "string", enum: ["write", "patch"] },
+        content: { type: "string", description: "Conteúdo completo quando mode=write" },
+        search: { type: "string", description: "Trecho exato a substituir quando mode=patch" },
+        replace: { type: "string", description: "Novo trecho quando mode=patch" },
+        language: { type: "string" },
+      },
+      required: ["path"],
+    },
+    handler: async (ctx, args) => {
+      const vfs: WorkspaceVfsMap = ctx.vfsFiles || {};
+      const mutation =
+        args.mode === "patch"
+          ? vfsPatchFile(vfs, args.path, String(args.search || ""), String(args.replace ?? ""))
+          : vfsWriteFile(vfs, args.path, String(args.content ?? ""), args.language);
+      await ctx.onVfsMutation?.(mutation.file, mutation.originalContent);
+      return {
+        path: mutation.file.path,
+        version: mutation.file.version,
+        sizeBytes: mutation.file.sizeBytes,
+        language: mutation.file.language,
+        diffPreview: mutation.diffPreview,
+        _summary: `Arquivo "${mutation.file.path}" salvo (v${mutation.file.version}, ${mutation.file.sizeBytes} bytes).`,
+      };
+    },
+  },
+
+  workspace_vfs_read: {
+    name: "workspace_vfs_read",
+    module: "workspace",
+    description: "Lista ou lê conteúdo de arquivos criados no Workspace Virtual (VFS) da execução atual.",
+    tier: "public",
+    requiredScope: "workspace:read",
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      path: z.string().max(180).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Se omitido, lista todos os arquivos do workspace da tarefa." },
+      },
+    },
+    handler: async (ctx, args) => {
+      const vfs: WorkspaceVfsMap = ctx.vfsFiles || {};
+      if (!args.path) {
+        const files = vfsListFiles(vfs);
+        return {
+          files,
+          count: files.length,
+          _summary: `${files.length} arquivo(s) no Workspace VFS.`,
+        };
+      }
+      const entry = vfsReadFile(vfs, args.path);
+      if (!entry) {
+        return {
+          found: false,
+          path: args.path,
+          _summary: `Arquivo "${args.path}" não encontrado no VFS.`,
+        };
+      }
+      return {
+        found: true,
+        ...entry,
+        content: entry.content.slice(0, 12_000),
+        _summary: `Arquivo "${entry.path}" (${entry.sizeBytes} bytes, v${entry.version}).`,
+      };
+    },
+  },
+
+  sandbox_compute: {
+    name: "sandbox_compute",
+    module: "workspace",
+    description: "Executa cálculos matemáticos exatos (AST seguro), estatísticas, agrupamentos, filtros em CSV/JSON do VFS ou script em Sandbox VM remota configurada.",
+    tier: "public",
+    requiredScope: "workspace:compute",
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      operation: z.enum(["evaluate_expression", "dataset_stats", "group_aggregate", "filter_sort", "remote_exec"]),
+      expression: z.string().max(600).optional(),
+      variables: z.record(z.number()).optional(),
+      vfsPath: z.string().max(180).optional(),
+      records: z.array(z.record(z.any())).max(1000).optional(),
+      csvText: z.string().max(100_000).optional(),
+      numericField: z.string().max(80).optional(),
+      groupByField: z.string().max(80).optional(),
+      filterField: z.string().max(80).optional(),
+      filterEquals: z.string().max(120).optional(),
+      sortByField: z.string().max(80).optional(),
+      sortOrder: z.enum(["asc", "desc"]).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      language: z.enum(["python", "javascript", "bash"]).optional(),
+      code: z.string().max(50_000).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        operation: { type: "string", enum: ["evaluate_expression", "dataset_stats", "group_aggregate", "filter_sort", "remote_exec"] },
+        expression: { type: "string", description: "Ex: (1250 * 0.15) + 89.9" },
+        vfsPath: { type: "string", description: "Arquivo CSV ou JSON no VFS para analisar" },
+        numericField: { type: "string" },
+        groupByField: { type: "string" },
+        code: { type: "string" },
+      },
+      required: ["operation"],
+    },
+    handler: async (ctx, args) => {
+      if (args.operation === "remote_exec" && !ctx.identity?.id) {
+        throw new Error("Execução em VM Sandbox remota exige sessão autenticada.");
+      }
+      const res = await executeSafeComputeSandbox(args, ctx.vfsFiles, ctx.signal);
+      return {
+        ...res,
+        _summary: res.success
+          ? `[${res.runtime}] ${res.stdout.slice(0, 240)}`
+          : `[${res.runtime} ERR] ${res.stderr || "Falha na computação"}`,
+      };
+    },
+  },
+
+  tourism_duplicate_itinerary: {
+    name: "tourism_duplicate_itinerary",
+    module: "tourism",
+    description: "Duplica uma proposta ou roteiro turístico existente na agência, adaptando título, cliente e datas para cotação rápida.",
+    tier: "store_staff",
+    requiredScope: "store:tourism:write",
+    permission: { action: "create", resource: "orders" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      sourceProposalId: z.string().uuid(),
+      newTitle: z.string().trim().min(3).max(160),
+      newClientName: z.string().trim().min(2).max(140).optional(),
+      travelStartDate: z.string().optional(),
+      travelEndDate: z.string().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da agência" },
+        sourceProposalId: { type: "string", description: "UUID da proposta de origem a duplicar" },
+        newTitle: { type: "string", description: "Novo título da proposta duplicada" },
+        newClientName: { type: "string", description: "Nome do novo cliente" },
+        travelStartDate: { type: "string", description: "Data de início (YYYY-MM-DD)" },
+        travelEndDate: { type: "string", description: "Data de fim (YYYY-MM-DD)" },
+      },
+      required: ["storeId", "sourceProposalId", "newTitle"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_duplicate_itinerary,
+  },
+
+  workspace_configure_ai_agent: {
+    name: "workspace_configure_ai_agent",
+    module: "workspace",
+    description: "Configura o modo do motor de IA WhatsApp da loja (disabled, assisted, sandbox, autonomous), humanização e skills ativas.",
+    tier: "store_staff",
+    requiredScope: "store:workspace:write",
+    permission: { action: "update", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      mode: z.enum(["disabled", "assisted", "sandbox", "autonomous"]),
+      enabledAgents: z.array(z.string()).optional(),
+      humanizeChunks: z.boolean().optional().default(true),
+      voiceRepliesEnabled: z.boolean().optional().default(false),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+        mode: { type: "string", enum: ["disabled", "assisted", "sandbox", "autonomous"] },
+        enabledAgents: { type: "array", items: { type: "string" } },
+        humanizeChunks: { type: "boolean" },
+        voiceRepliesEnabled: { type: "boolean" },
+      },
+      required: ["storeId", "mode"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.workspace_configure_ai_agent,
+  },
+
+  ...UNIVERSAL_WORKSPACE_MCP_TOOLS,
 };
 
 /**

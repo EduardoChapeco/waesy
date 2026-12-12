@@ -3,12 +3,21 @@ pages_build_output_dir = "dist"
 compatibility_date = "2026-06-18"
 compatibility_flags = ["nodejs_compat"]
 
-[vars]
-VITE_SITE_URL = "https://usewaesy.pages.dev"
-VITE_SUPABASE_URL = "https://jfuebqmltksyznovhlwa.supabase.co"
-SUPABASE_URL = "https://jfuebqmltksyznovhlwa.supabase.co"
-VITE_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpmdWVicW1sdGtzeXpub3ZobHdhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzOTQxOTcsImV4cCI6MjEwMTk3MDE5N30.14RG8TsXNmyauTp1L-VA2UJNC6jrU9tYj8Vk4RXH0Hc"
-SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpmdWVicW1sdGtzeXpub3ZobHdhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzOTQxOTcsImV4cCI6MjEwMTk3MDE5N30.14RG8TsXNmyauTp1L-VA2UJNC6jrU9tYj8Vk4RXH0Hc"
-SUPABASE_SERVICE_ROLE_KEY = "<configure with wrangler secret put; never commit>"
-VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8zwC-hJ2AwyMpXH00aaPdA_ZCFnR6gF"
-SUPABASE_PROJECT_REF = "jfuebqmltksyznovhlwa"
+# Runtime variables and secrets are managed exclusively in the Cloudflare Pages
+# production environment (22 encrypted secrets via `node scripts/ops/push-cloudflare-secrets.mjs`).
+# Do NOT duplicate secrets or Pages-managed keys in `[vars]`: Wrangler rejects duplicate names
+# during Pages Function publication.
+#
+# Canonical Multi-Supabase Topology (documented in docs/ops/SUPABASE_FEDERATION_SETUP.md
+# and docs/ops/multi-supabase-env-manifest.json):
+#   PRIMARY  = wlxapubsesiwtxzbuygt (https://wlxapubsesiwtxzbuygt.supabase.co)
+#   OFFLOAD  = vnmqummmgvgyazglnoav (https://vnmqummmgvgyazglnoav.supabase.co)
+#   ARCHIVE  = jfuebqmltksyznovhlwa (https://jfuebqmltksyznovhlwa.supabase.co)
+#   SUPABASE_TOPOLOGY_MODE = "auto" | SUPABASE_ROUTE_MINING = "0" | SUPABASE_ARCHIVE_ENABLED = "0"
+#
+# Required Cloudflare Pages secrets (never commit plaintext values):
+#   VITE_SITE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_SUPABASE_PUBLISHABLE_KEY,
+#   PROJECT_REF, SUPABASE_PROJECT_REF, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
+#   SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD, DB_PASSWORD, SUPABASE_DB_URL, DATABASE_URL,
+#   SUPABASE_TOPOLOGY_MODE, SUPABASE_ROUTE_MINING, SUPABASE_OFFLOAD_URL, SUPABASE_OFFLOAD_SERVICE_ROLE_KEY,
+#   JWT_SECRET, VAULT_MASTER_KEY, EVOLUTION_API_URL, EVOLUTION_API_KEY

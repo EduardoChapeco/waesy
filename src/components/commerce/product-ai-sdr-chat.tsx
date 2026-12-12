@@ -18,7 +18,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { chatWithSDR, escalateSdrToHuman } from "@/services/ai-sdr.functions";
+import { getNicheChatProfile } from "@/lib/ai/niche-chat-prompts";
 import { toast } from "sonner";
+import { CopilotMessageRenderer } from "@/components/chat/copilot-message-renderer";
+import { StructuredMessageView, type AIChatAction } from "@/components/chat/structured-message-view";
+import { dispatchCopilotClientAction } from "@/lib/copilot-action-dispatcher";
 
 export interface ProductAiSdrChatProps {
   productId?: string;
@@ -28,6 +32,7 @@ export interface ProductAiSdrChatProps {
   itemTitle?: string;
   niche?: string;
   triggerVariant?: "floating" | "button" | "compact";
+  onEscalateToStoreChat?: () => void;
   className?: string;
 }
 
@@ -35,6 +40,7 @@ interface ChatMessage {
   id: string;
   role: "assistant" | "user";
   content: string;
+  structuredPayload?: Record<string, any>;
 }
 
 export function ProductAiSdrChat({
@@ -45,6 +51,7 @@ export function ProductAiSdrChat({
   itemTitle = "Produto",
   niche = "geral",
   triggerVariant = "button",
+  onEscalateToStoreChat,
   className = "",
 }: ProductAiSdrChatProps) {
   const navigate = useNavigate();
@@ -53,17 +60,25 @@ export function ProductAiSdrChat({
   const [isSending, setIsSending] = useState(false);
   const [isEscalating, setIsEscalating] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const sessionIdRef = useRef<string | null>(null);
 
-  const isTourism =
-    niche === "tourism" ||
-    niche === "turismo" ||
-    niche === "viagem" ||
-    itemTitle.toLowerCase().includes("resort") ||
-    itemTitle.toLowerCase().includes("viagem");
+  const getSessionId = (): string | undefined => {
+    if (sessionIdRef.current) return sessionIdRef.current;
+    if (typeof window === "undefined") return undefined;
+    const storageKey = `sdr_session_id:${storeId || "global"}:${productId || classifiedId || "item"}`;
+    let sid = sessionStorage.getItem(storageKey) || sessionStorage.getItem("sdr_session_id");
+    if (!sid) {
+      sid = crypto.randomUUID();
+    }
+    sessionStorage.setItem(storageKey, sid);
+    sessionIdRef.current = sid;
+    return sid;
+  };
 
-  const initialAssistantGreeting = isTourism
-    ? `Ola! Sou o especialista virtual da ${storeName}. Posso esclarecer duvidas sobre o pacote ${itemTitle}, incluindo datas, manifesto de passageiros, politicas de cancelamento e formas de pagamento. Como posso ajudar voce?`
-    : `Ola! Sou o assistente virtual da ${storeName}. Posso esclarecer qualquer duvida sobre ${itemTitle}, disponibilidade e formas de pagamento. Como posso ajudar?`;
+  const isTourismByTitle =
+    itemTitle.toLowerCase().includes("resort") || itemTitle.toLowerCase().includes("viagem");
+  const nicheChatProfile = getNicheChatProfile(isTourismByTitle ? "tourism" : niche || "generic");
+  const initialAssistantGreeting = nicheChatProfile.buildSdrGreeting(storeName, itemTitle);
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -79,18 +94,7 @@ export function ProductAiSdrChat({
     }
   }, [messages, isOpen]);
 
-  const quickChips = isTourism
-    ? [
-        "Como funciona a reserva?",
-        "Quais as formas de pagamento?",
-        "Tem desconto via Pix?",
-        "Como emitir o voucher?",
-      ]
-    : [
-        "Tem pronta entrega?",
-        "Quais as formas de pagamento?",
-        "Qual o prazo de envio?",
-      ];
+  const quickChips = nicheChatProfile.sdrQuickChips;
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputMessage).trim();
@@ -119,6 +123,7 @@ export function ProductAiSdrChat({
           classifiedId,
           storeId,
           messages: payloadMessages,
+          sessionId: getSessionId(),
         },
       });
 
@@ -129,6 +134,7 @@ export function ProductAiSdrChat({
             id: `ast-${Date.now()}`,
             role: "assistant",
             content: res.reply,
+            structuredPayload: (res as any).structuredPayload,
           },
         ]);
       }
@@ -149,6 +155,12 @@ export function ProductAiSdrChat({
   };
 
   const handleEscalateToHuman = async () => {
+    if (onEscalateToStoreChat) {
+      setIsOpen(false);
+      onEscalateToStoreChat();
+      return;
+    }
+
     if (!storeId) {
       toast.error("Identificacao da loja nao encontrada para transferencia.");
       return;
@@ -193,7 +205,7 @@ export function ProductAiSdrChat({
         {triggerVariant === "floating" ? (
           <Button
             type="button"
-            className="fixed bottom-20 right-4 sm:bottom-8 sm:right-8 z-40 h-12 px-4 rounded-full bg-primary text-primary-foreground shadow-overlay flex items-center gap-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
+            className="fixed bottom-20 right-4 sm:bottom-8 sm:right-8 z-40 h-12 px-4 rounded-lg bg-primary text-primary-foreground shadow-overlay flex items-center gap-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
           >
             <ChatCircleDots className="size-4" weight="fill" />
             <span>Tirar Duvidas com IA</span>
@@ -219,7 +231,7 @@ export function ProductAiSdrChat({
         )}
       </DialogTrigger>
 
-      <DialogContent className="sm:max-w-md w-full h-vh-85 max-h-155 p-0 flex flex-col bg-card border-border rounded-lg overflow-hidden">
+      <DialogContent className="sm:max-w-lg w-full h-vh-85 max-h-155 p-0 flex flex-col bg-card border-border rounded-lg overflow-hidden">
         {/* Cabecalho da Conversa */}
         <DialogHeader className="p-4 border-b border-border bg-muted/30 flex flex-row items-center justify-between space-y-0">
           <div className="flex items-center gap-3">
@@ -248,7 +260,7 @@ export function ProductAiSdrChat({
               type="button"
               onClick={handleEscalateToHuman}
               disabled={isEscalating}
-              className="text-primary hover:underline font-semibold flex items-center gap-1 text-xs shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
+              className="min-h-11 px-2 text-primary hover:underline font-semibold flex items-center gap-1 text-xs shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
             >
               {isEscalating ? (
                 <CircleNotch className="size-3 animate-spin motion-reduce:animate-none" />
@@ -275,14 +287,35 @@ export function ProductAiSdrChat({
                 </div>
               )}
 
-              <div
-                className={`max-w-4/5 rounded-lg px-4 py-3 text-xs leading-relaxed ${
-                  m.role === "user"
-                    ? "bg-primary text-primary-foreground font-medium"
-                    : "bg-muted text-foreground border border-border/60"
-                }`}
-              >
-                {m.content}
+              <div className="flex-1 min-w-0 space-y-2 flex flex-col">
+                <div
+                  className={`max-w-4/5 rounded-lg px-4 py-3 text-xs leading-relaxed ${
+                    m.role === "user"
+                      ? "bg-primary text-primary-foreground font-medium self-end"
+                      : "bg-muted text-foreground border border-border/60"
+                  }`}
+                >
+                  <CopilotMessageRenderer content={m.content} isUser={m.role === "user"} />
+                </div>
+                {m.role === "assistant" && m.structuredPayload && (
+                  <StructuredMessageView
+                    payload={m.structuredPayload as any}
+                    onActionClick={(action: AIChatAction) =>
+                      dispatchCopilotClientAction(action, {
+                        navigate: (opts) => {
+                          setIsOpen(false);
+                          navigate({ to: opts.to as any, search: opts.search as any });
+                        },
+                        notify: {
+                          success: (msg) => toast.success(msg),
+                          info: (msg) => toast.info(msg),
+                          error: (msg) => toast.error(msg),
+                        },
+                        mode: "concierge",
+                      })
+                    }
+                  />
+                )}
               </div>
 
               {m.role === "user" && (
@@ -315,7 +348,7 @@ export function ProductAiSdrChat({
                 key={chip}
                 type="button"
                 onClick={() => handleSendMessage(chip)}
-                className="px-3 py-1 rounded-md text-xs bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
+                className="min-h-11 px-3 py-2 rounded-md text-xs bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
               >
                 {chip}
               </button>

@@ -16,7 +16,6 @@ import {
   Store,
   Trash2,
   Clock,
-  Sparkles,
   ArrowRight,
   ShieldCheck,
   Navigation,
@@ -315,10 +314,7 @@ function FretesCotacoesPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title="Cotações & Despacho"
-        description="Hub de gestão logística: despacho sob demanda para entregadores autônomos (MotoLink), tabela própria por bairros e gateways integrados."
-      />
+      <PageHeader title="Cotações de Frete" />
 
       {/* Hub de Despacho & Modalidades Ativas */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -756,13 +752,13 @@ function FretesCotacoesPage() {
         )}
       </div>
 
-      {/* Modal para Criação de Zona / Tabela Própria */}
+      {/* Modal para Criação de Zona */}
       <Dialog open={isCreateZoneOpen} onOpenChange={setIsCreateZoneOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Nova Zona / Tabela Própria</DialogTitle>
+            <DialogTitle>Nova Zona de Entrega</DialogTitle>
             <DialogDescription>
-              Cadastre uma região de atendimento com tarifas personalizadas para entregas locais.
+              Cadastre uma região com tarifas para entregas locais.
             </DialogDescription>
           </DialogHeader>
 

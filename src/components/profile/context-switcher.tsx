@@ -18,7 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { setTenantContext } from "@/services/identity.functions";
-import { setClientContextCookies } from "@/lib/context-auth";
+import { setClientContextCookies, purgeClientSessionResidue } from "@/lib/context-auth";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 
 export interface ContextMembership {
   store_id: string;
@@ -117,6 +118,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
 
   // ── 1. Alternar para a Conta Civil (Root Transacional) ──
   const handleSwitchToCivil = async () => {
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "civil" });
     await setTenantContext({ data: { store_id: null } }).catch(() => null);
 
@@ -137,6 +139,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
   // ── 2. Alternar para uma Persona de Criador ──
   const handleSwitchToCreator = async (persona: CreatorPersona) => {
     const handleClean = persona.handle || "criador";
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "creator", creatorHandle: handleClean });
     await setTenantContext({ data: { store_id: null } }).catch(() => null);
 
@@ -156,6 +159,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
 
   // ── 3. Alternar para uma Empresa / Workspace ──
   const handleSwitchToStore = async (store: ContextMembership) => {
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "store", storeId: store.store_id });
     await setTenantContext({ data: { store_id: store.store_id } }).catch(() => null);
 
@@ -174,6 +178,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
 
   // ── 4. Alternar para o Modo Condutor / Waesy Go ──
   const handleSwitchToCourier = async () => {
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "courier" });
     await setTenantContext({ data: { store_id: null } }).catch(() => null);
 
@@ -191,10 +196,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
   };
 
   // ── Rótulo & Ícone Ativo no Gatilho ──
-  const isPlatformAdmin =
-    (civilUser as any)?.role === "platform_admin" ||
-    (civilUser as any)?.role === "master" ||
-    (civilUser as any)?.role === "admin";
+  const isPlatformAdmin = isPlatformAdminSession(civilUser);
   const triggerLabel =
     currentContextType === "courier"
       ? "Waesy Go"
@@ -243,7 +245,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
             variant="outline"
             size="sm"
             className={cn(
-              "h-11 min-h-11 px-3 rounded-full border-border/80 bg-background hover:bg-muted/40 text-xs font-semibold flex items-center gap-2 max-w-56 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-primary",
+              "h-11 min-h-11 px-3 rounded-lg border-border/80 bg-background hover:bg-muted/40 text-xs font-semibold flex items-center gap-2 max-w-56 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-primary",
               className
             )}
           >
@@ -410,7 +412,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
         {stores.length > 0 && (
           <div className="mt-2 space-y-1">
             <span className="px-3 py-1 text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
-              Minhas Empresas e Lojas
+              Workspaces e Unidades
             </span>
 
             {stores.map((store) => {

@@ -2,8 +2,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
+import { TOKEN_HEX } from "@/lib/design-tokens";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { createHash } from "node:crypto";
+import {
+  extractJsonFromAiText,
+  inferMimeTypeFromFileName,
+  normalizeMultimodalMedia,
+  parseSupabaseStorageUrl,
+} from "@/lib/ai/multimodal-payload";
 
 export interface PersonalFinancialCategoryDTO {
   id: string;
@@ -108,7 +115,7 @@ export const listPersonalFinanceCategories = createServerFn({ method: "GET" })
           profileId: c.profile_id,
           name: c.name.trim(),
           icon: c.icon || "Receipt",
-          color: c.color || "#6366f1",
+          color: c.color || TOKEN_HEX.blue600,
           type: c.type,
           isSystem: c.profile_id === null,
         });
@@ -184,7 +191,7 @@ export const getPersonalFinanceSummary = createServerFn({ method: "GET" })
       const catKey = cat?.id || "outros";
       const catName = cat?.name || (isIncome ? "Outras Receitas" : "Outras Despesas");
       const catIcon = cat?.icon || "Receipt";
-      const catColor = cat?.color || (isIncome ? "#22c55e" : "#64748b");
+      const catColor = cat?.color || (isIncome ? TOKEN_HEX.green500 : TOKEN_HEX.neutral500);
 
       const existingCat = categoryMap.get(catKey) || {
         categoryId: cat?.id || null,
@@ -330,7 +337,7 @@ export const listPersonalFinanceEntries = createServerFn({ method: "GET" })
               profileId: e.personal_financial_categories.profile_id,
               name: e.personal_financial_categories.name,
               icon: e.personal_financial_categories.icon || "Receipt",
-              color: e.personal_financial_categories.color || "#6366f1",
+              color: e.personal_financial_categories.color || TOKEN_HEX.blue600,
               type: e.personal_financial_categories.type,
               isSystem: e.personal_financial_categories.profile_id === null,
             }
@@ -510,7 +517,7 @@ export const createPersonalFinanceCategory = createServerFn({ method: "POST" })
     z.object({
       name: z.string().min(2, "Nome da categoria deve ter no mínimo 2 caracteres."),
       icon: z.string().default("Receipt"),
-      color: z.string().default("#6366f1"),
+      color: z.string().default(TOKEN_HEX.blue600),
       type: z.enum(["income", "expense", "both"]).default("expense"),
     })
   )
@@ -556,38 +563,103 @@ export const createPersonalFinanceCategory = createServerFn({ method: "POST" })
  */
 export const analyzeReceiptWithAI = createServerFn({ method: "POST" })
   .validator(
-    z.object({
-      imageUrl: z.string().url("URL da imagem inválida"),
-    })
+    z
+      .object({
+        imageUrl: z.string().url("URL do comprovante inválida").optional(),
+        fileBase64: z.string().max(14_000_000, "Arquivo excede 10 MB").optional(),
+        fileMime: z.string().max(120).optional(),
+        fileName: z.string().max(255).optional(),
+      })
+      .refine((v) => Boolean(v.imageUrl || v.fileBase64), {
+        message: "Informe URL ou arquivo do comprovante para análise.",
+      })
   )
-  .handler(async ({ data: { imageUrl } }): Promise<OcrReceiptResult> => {
+  .handler(async ({ data }): Promise<OcrReceiptResult> => {
     const identity = await getServerIdentity();
     if (!identity.id) {
       throw new Error("Faça login para usar o OCR de comprovantes.");
     }
 
-    // 1. Baixa a imagem e converte para base64 para envio multimodal
+    // 1. Resolve mídia (inline base64, Supabase Storage privado/público ou HTTP) + extração mecânica de PDF
     let imageBase64 = "";
-    let mimeType = "image/jpeg";
-    try {
-      const imgRes = await fetch(imageUrl, { signal: AbortSignal.timeout(10000) });
-      if (!imgRes.ok) throw new Error(`Não foi possível baixar a imagem (status ${imgRes.status})`);
-      const contentType = imgRes.headers.get("content-type") || "image/jpeg";
-      mimeType = contentType.split(";")[0].trim() || "image/jpeg";
-      const arrayBuf = await imgRes.arrayBuffer();
-      imageBase64 = Buffer.from(arrayBuf).toString("base64");
-    } catch (err: any) {
-      throw new Error(`Falha ao processar imagem do comprovante: ${err.message}`);
+    let mimeType = inferMimeTypeFromFileName(data.fileName, data.fileMime || "image/jpeg");
+    if (data.fileBase64) {
+      const norm = normalizeMultimodalMedia({
+        base64: data.fileBase64,
+        mimeType,
+        filename: data.fileName,
+      });
+      imageBase64 = norm.base64;
+      mimeType = norm.mimeType;
+    } else if (data.imageUrl) {
+      try {
+        const db = getServerClient();
+        const storageRef = parseSupabaseStorageUrl(data.imageUrl);
+        let loaded = false;
+        if (storageRef) {
+          const { data: blobData } = await db.storage
+            .from(storageRef.bucket)
+            .download(storageRef.path)
+            .catch(() => ({ data: null }));
+          if (blobData) {
+            const arrayBuf = await blobData.arrayBuffer();
+            imageBase64 = Buffer.from(arrayBuf).toString("base64");
+            mimeType = inferMimeTypeFromFileName(storageRef.path, blobData.type || "image/jpeg");
+            loaded = true;
+          }
+        }
+        if (!loaded) {
+          const imgRes = await fetch(data.imageUrl, { signal: AbortSignal.timeout(25000) });
+          if (!imgRes.ok) throw new Error(`Não foi possível baixar o comprovante (status ${imgRes.status})`);
+          const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+          mimeType = inferMimeTypeFromFileName(data.imageUrl, contentType);
+          const arrayBuf = await imgRes.arrayBuffer();
+          imageBase64 = Buffer.from(arrayBuf).toString("base64");
+        }
+      } catch (err: any) {
+        throw new Error(`Falha ao processar arquivo do comprovante: ${err.message}`);
+      }
     }
 
-    const systemPrompt = `Você é um especialista em OCR e análise de comprovantes fiscais brasileiros.
-Analise a imagem do comprovante e extraia as informações em formato JSON estrito.
+    const normMedia = normalizeMultimodalMedia({
+      base64: imageBase64,
+      mimeType,
+      filename: data.fileName,
+    });
+
+    let mechanicalText = "";
+    let effectiveImages: Array<{ mimeType: string; base64: string }> = [
+      { mimeType: normMedia.mimeType, base64: normMedia.base64 },
+    ];
+    try {
+      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const mech = await extractDocumentMechanically({
+        base64: normMedia.base64,
+        mimeType: normMedia.mimeType,
+        name: normMedia.filename,
+      });
+      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 30) {
+        mechanicalText = mech.text.trim();
+        effectiveImages = [];
+      } else if (mech?.imagePages && mech.imagePages.length > 0) {
+        effectiveImages = mech.imagePages;
+      }
+    } catch {
+      // prossegue diretamente com OCR multimodal
+    }
+
+    const systemPrompt = `Você é um especialista em OCR e análise de comprovantes fiscais brasileiros (PIX, boletos, DANFE, cupom fiscal, PDF ou foto).
+Analise o comprovante e extraia as informações em formato JSON estrito.
 Sempre retorne um JSON com os campos especificados, usando null quando não encontrar a informação.
 Para o valor, converta para centavos inteiros (ex: R$ 34,90 = 3490).
 Para a data, use o formato YYYY-MM-DD.
 Seja preciso e não invente dados que não estejam claramente visíveis no comprovante.`;
 
-    const userPrompt = `Analise este comprovante e retorne um JSON com exatamente estes campos:
+    const userPrompt = `${
+      mechanicalText
+        ? `Analise o texto extraído deste comprovante (${data.fileName || "comprovante"}):\n\n${mechanicalText.slice(0, 15000)}\n\n`
+        : "Analise este comprovante e "
+    }Retorne um JSON com exatamente estes campos:
 {
   "amountCents": <número inteiro em centavos ou null>,
   "description": "<descrição curta do que é o comprovante>",
@@ -603,20 +675,27 @@ Seja preciso e não invente dados que não estejam claramente visíveis no compr
       const aiRes = await executeUnifiedAiCall({
         systemPrompt,
         userPrompt,
-        images: [{ mimeType, base64: imageBase64 }],
+        images: effectiveImages,
+        taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
         temperature: 0.1,
         expectJson: true,
-        preferProvider: "gemini",
+        responseFormat: "json_object",
+        preferProvider: effectiveImages.length === 0 ? "groq" : "gemini",
+        ownerId: identity.id,
+        storeId: identity.store_id || undefined,
       });
 
-      const parsed = (aiRes.parsedJson || {}) as OcrReceiptResult;
+      const rawParsed =
+        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+      const parsed = (rawParsed && typeof rawParsed === "object"
+        ? rawParsed
+        : {}) as OcrReceiptResult;
 
       if (!parsed || (!parsed.description && !parsed.amountCents)) {
         throw new Error("A IA não retornou dados legíveis do comprovante.");
       }
 
-      // Sanitiza: garante amountCents como inteiro
-      if (parsed.amountCents !== null && !Number.isInteger(parsed.amountCents)) {
+      if (parsed.amountCents !== null && parsed.amountCents !== undefined && !Number.isInteger(parsed.amountCents)) {
         parsed.amountCents = Math.round(Number(parsed.amountCents));
       }
 
@@ -721,10 +800,10 @@ export const listMySignedContracts = createServerFn({ method: "GET" }).handler(
     const { data, error } = await supabase
       .from("contract_envelopes")
       .select(
-        `id, status, signed_at, certificate_hash, created_at,
-        contracts!inner(title, stores(name, slug))`
+        `id, envelope_code, status, sealed_at, crypto_hash, created_at,
+        contracts!inner(title, customer_id, stores(name, slug))`
       )
-      .eq("signer_profile_id", identity.id)
+      .eq("contracts.customer_id", identity.id)
       .order("created_at", { ascending: false })
       .limit(50);
 
@@ -737,8 +816,8 @@ export const listMySignedContracts = createServerFn({ method: "GET" }).handler(
       id: env.id,
       title: env.contracts?.title || "Contrato",
       status: env.status,
-      signedAt: env.signed_at,
-      certificateHash: env.certificate_hash,
+      signedAt: env.sealed_at || null,
+      certificateHash: env.crypto_hash || env.envelope_code || null,
       storeName: env.contracts?.stores?.name || null,
       storeSlug: env.contracts?.stores?.slug || null,
       createdAt: env.created_at,

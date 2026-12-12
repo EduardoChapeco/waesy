@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -7,16 +7,29 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { connectStoreCustomDomain } from "@/services/cms.functions";
+import {
+  disconnectCustomDomain,
+  getCustomDomainState,
+  registerCustomDomain,
+  verifyCustomDomainStatus,
+  type CanonicalCustomDomainStatus,
+  type CustomDomainDnsRecord,
+} from "@/services/custom-domains.functions";
+import {
+  isRootApexDomain,
+  sanitizeAndValidateCustomDomain,
+} from "@/lib/custom-domain-routing";
 import {
   Globe,
-  Server,
-  Mail,
   Copy,
-  CheckCircle2,
+  Check,
   ExternalLink,
   ShieldCheck,
-  Zap,
+  RefreshCw,
+  Loader2,
+  AlertCircle,
+  Trash2,
+  ChevronDown,
 } from "lucide-react";
 
 export interface HostingDomainConnectModalProps {
@@ -26,238 +39,436 @@ export interface HostingDomainConnectModalProps {
   storeName: string;
   storeId?: string;
   currentCustomDomain?: string | null;
+  currentCustomDomainStatus?: string | null;
   onConnectCustomDomain?: (domain: string) => Promise<void>;
+  onDomainStateChange?: (domain: string | null, status: CanonicalCustomDomainStatus | null) => void;
 }
 
-export const HostingDomainConnectContent: React.FC<Omit<HostingDomainConnectModalProps, "isOpen" | "onClose">> = ({
+const STATUS_META: Record<
+  CanonicalCustomDomainStatus,
+  { label: string; badgeClass: string }
+> = {
+  pending_dns: {
+    label: "Aguardando DNS",
+    badgeClass: "bg-warning/10 text-warning border-warning/30",
+  },
+  verifying: {
+    label: "Emitindo SSL",
+    badgeClass: "bg-primary/10 text-primary border-primary/30",
+  },
+  active: {
+    label: "Ativo com HTTPS",
+    badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  },
+  error: {
+    label: "Erro de Validação",
+    badgeClass: "bg-destructive/10 text-destructive border-destructive/30",
+  },
+};
+
+export const HostingDomainConnectContent: React.FC<
+  Omit<HostingDomainConnectModalProps, "isOpen" | "onClose">
+> = ({
   storeSlug,
   storeName,
   storeId,
   currentCustomDomain,
+  currentCustomDomainStatus,
   onConnectCustomDomain,
+  onDomainStateChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<"subdomain" | "custom" | "email">("subdomain");
-  const [customDomainInput, setCustomDomainInput] = useState(currentCustomDomain || "");
+  const [activeTab, setActiveTab] = useState<"custom" | "subdomain">(
+    currentCustomDomain ? "custom" : "custom"
+  );
+  const [domainInput, setDomainInput] = useState(currentCustomDomain || "");
+  const [connectedDomain, setConnectedDomain] = useState<string | null>(currentCustomDomain || null);
+  const [domainStatus, setDomainStatus] = useState<CanonicalCustomDomainStatus | null>(
+    (currentCustomDomainStatus as CanonicalCustomDomainStatus) || (currentCustomDomain ? "pending_dns" : null)
+  );
+  const [fallbackHost, setFallbackHost] = useState("proxy.waesy.com.br");
+  const [dnsRecords, setDnsRecords] = useState<CustomDomainDnsRecord[]>([]);
+  const [verificationErrors, setVerificationErrors] = useState<string[]>([]);
+  const [isLoadingState, setIsLoadingState] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [copiedSubdomain, setCopiedSubdomain] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const freeUrl = `https://${storeSlug || "sua-loja"}.waesy.com.br`;
+  const freeUrl = `https://${storeSlug || "sua-empresa"}.waesy.com.br`;
 
-  const handleCopySubdomain = async () => {
+  useEffect(() => {
+    if (!storeId) return;
+    let active = true;
+    setIsLoadingState(true);
+    getCustomDomainState({ data: { storeId } })
+      .then((state) => {
+        if (!active) return;
+        if (state.customDomain) {
+          setConnectedDomain(state.customDomain);
+          setDomainInput(state.customDomain);
+        }
+        if (state.status) setDomainStatus(state.status);
+        if (state.fallbackHost) setFallbackHost(state.fallbackHost);
+        if (Array.isArray(state.verificationRecords)) setDnsRecords(state.verificationRecords);
+        if (Array.isArray(state.verificationErrors)) setVerificationErrors(state.verificationErrors);
+      })
+      .catch(() => {
+        // Mantém estado inicial sem mascarar
+      })
+      .finally(() => {
+        if (active) setIsLoadingState(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [storeId]);
+
+  const copyValue = async (key: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(freeUrl);
-      setCopiedSubdomain(true);
-      toast.success("Link copiado para a área de transferência!");
-      setTimeout(() => setCopiedSubdomain(false), 2000);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      toast.success("Copiado.");
+      setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      toast.error("Não foi possível copiar o link.");
+      toast.error("Não foi possível copiar.");
     }
   };
 
-  const handleSaveDomain = async (e: React.FormEvent) => {
+  const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanDomain = customDomainInput.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    if (!cleanDomain || cleanDomain.length < 4 || !cleanDomain.includes(".")) {
-      toast.error("Informe um domínio válido (ex: meusite.com.br)");
+    setFormError(null);
+    const check = sanitizeAndValidateCustomDomain(domainInput);
+    if (!check.valid) {
+      setFormError(check.error || "Domínio inválido.");
+      return;
+    }
+
+    if (!storeId) {
+      setFormError("Identificador da empresa não encontrado.");
       return;
     }
 
     setIsSubmitting(true);
     try {
-      if (onConnectCustomDomain) {
-        await onConnectCustomDomain(cleanDomain);
-      } else {
-        const res: any = await connectStoreCustomDomain({
-          data: {
-            domain: cleanDomain,
-            requestedStoreId: storeId || undefined,
-          },
-        });
-        if (!res || (res.status !== "pending_dns" && !res.success)) {
-          throw new Error(res?.error || "Falha ao vincular domínio personalizado.");
-        }
+      const state = await registerCustomDomain({
+        data: { storeId, domain: check.hostname },
+      });
+      setConnectedDomain(state.customDomain);
+      setDomainInput(state.customDomain || check.hostname);
+      setDomainStatus(state.status);
+      setFallbackHost(state.fallbackHost);
+      setDnsRecords(state.verificationRecords);
+      setVerificationErrors(state.verificationErrors || []);
+      onDomainStateChange?.(state.customDomain, state.status);
+      if (onConnectCustomDomain && state.customDomain) {
+        await onConnectCustomDomain(state.customDomain);
       }
-      toast.success(`Domínio ${cleanDomain} registrado com sucesso para provisionamento!`);
-      setActiveTab("custom");
+      toast.success("Domínio registrado. Configure o CNAME abaixo.");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao conectar domínio.");
+      const msg = err?.message || "Erro ao registrar domínio.";
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="flex items-center gap-3">
-          <div className="p-3 rounded-xl bg-primary/10 text-primary shrink-0">
-            <Globe className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-foreground">
-              Domínios & Hospedagem
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Gerencie a publicação do site e contas de e-mail corporativo de {storeName}.
-            </p>
-          </div>
-        </div>
-      </div>
+  const handleVerify = async () => {
+    if (!storeId) return;
+    setIsVerifying(true);
+    try {
+      const state = await verifyCustomDomainStatus({ data: { storeId } });
+      setDomainStatus(state.status);
+      setDnsRecords(state.verificationRecords);
+      setVerificationErrors(state.verificationErrors || []);
+      onDomainStateChange?.(state.customDomain, state.status);
+      if (state.status === "active") {
+        toast.success("Domínio ativo com HTTPS.");
+      } else {
+        toast.info("DNS ainda em propagação.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Falha ao verificar DNS.");
+    } finally {
+      setIsVerifying(false);
+    }
+  };
 
-      {/* Barra de Seleção de Abas (Horizontal e Acessível) */}
-      <div className="flex items-center gap-1 p-1 bg-muted/40 rounded-xl border border-border/60 mt-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("subdomain")}
-          className={`flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            activeTab === "subdomain"
-              ? "bg-background text-foreground shadow-xs border border-border/40"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Zap className="size-3.5" />
-          Link Grátis
-        </button>
+  const handleDisconnect = async () => {
+    if (!storeId) return;
+    setIsDisconnecting(true);
+    try {
+      await disconnectCustomDomain({ data: { storeId } });
+      setConnectedDomain(null);
+      setDomainInput("");
+      setDomainStatus(null);
+      setDnsRecords([]);
+      setVerificationErrors([]);
+      onDomainStateChange?.(null, null);
+      toast.success("Domínio desconectado.");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível desconectar.");
+    } finally {
+      setIsDisconnecting(false);
+    }
+  };
+
+  const normalizedInput = domainInput.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const showApexHint = Boolean(normalizedInput && normalizedInput.includes(".") && isRootApexDomain(normalizedInput));
+
+  const effectiveRecords: CustomDomainDnsRecord[] =
+    dnsRecords.length > 0
+      ? dnsRecords
+      : connectedDomain
+      ? [
+          {
+            type: "CNAME",
+            name: connectedDomain.split(".").length > 2 ? connectedDomain.split(".")[0] : "@",
+            value: fallbackHost,
+            purpose: "routing",
+          },
+        ]
+      : [];
+
+  const statusMeta = domainStatus ? STATUS_META[domainStatus] : null;
+
+  return (
+    <div className="space-y-5">
+      {/* Navegação Limpa: Domínio Próprio | Link Gratuito */}
+      <div className="grid grid-cols-2 p-1 bg-muted/50 rounded-xl border border-border/60">
         <button
           type="button"
           onClick={() => setActiveTab("custom")}
-          className={`flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`h-11 min-h-11 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             activeTab === "custom"
-              ? "bg-background text-foreground shadow-xs border border-border/40"
+              ? "bg-background text-foreground border border-border/60"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Server className="size-3.5" />
-          Domínio Próprio
+          <Globe className="size-4" />
+          <span>Domínio Próprio</span>
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab("email")}
-          className={`flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            activeTab === "email"
-              ? "bg-background text-foreground shadow-xs border border-border/40"
+          onClick={() => setActiveTab("subdomain")}
+          className={`h-11 min-h-11 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            activeTab === "subdomain"
+              ? "bg-background text-foreground border border-border/60"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Mail className="size-3.5" />
-          E-mails
+          <ShieldCheck className="size-4" />
+          <span>Link Waesy</span>
         </button>
       </div>
 
-      {/* Conteúdo Aba 1: Link Grátis */}
       {activeTab === "subdomain" && (
-        <div className="space-y-4 pt-2">
-          <div className="p-4 rounded-xl border border-border/70 bg-muted/20 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Endereço Web Ativo</span>
-              <Badge variant="outline" className="text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-2">
-                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                Pronto para Acessar
-              </Badge>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Input
-                readOnly
-                value={freeUrl}
-                className="h-11 min-h-11 text-xs font-mono bg-background border-border"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleCopySubdomain}
-                className="h-11 min-h-11 px-4 gap-2 text-xs font-medium shrink-0 focus-visible:ring-2"
-              >
-                {copiedSubdomain ? <CheckCircle2 className="size-4 text-emerald-500" /> : <Copy className="size-4" />}
-                {copiedSubdomain ? "Copiado" : "Copiar"}
-              </Button>
-              <a
-                href={freeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="h-11 min-h-11 px-4 rounded-md border border-border bg-background hover:bg-muted text-foreground flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                title="Abrir em nova aba"
-              >
-                <ExternalLink className="size-4" />
-              </a>
-            </div>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-foreground">Endereço Oficial</span>
+            <Badge
+              variant="outline"
+              className="text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+            >
+              SSL Ativo
+            </Badge>
           </div>
-
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30 text-xs text-muted-foreground">
-            <ShieldCheck className="size-4 text-primary shrink-0 mt-1" />
-            <span>
-              Certificado SSL gratuito pré-instalado com entrega em alta velocidade e cache global automático.
-            </span>
+          <div className="flex items-center gap-2">
+            <Input
+              readOnly
+              value={freeUrl}
+              className="h-11 min-h-11 text-sm font-mono bg-background border-border"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void copyValue("free", freeUrl)}
+              className="h-11 min-h-11 px-4 gap-2 text-xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2"
+            >
+              {copiedKey === "free" ? (
+                <Check className="size-4 text-emerald-500" />
+              ) : (
+                <Copy className="size-4" />
+              )}
+              <span>{copiedKey === "free" ? "Copiado" : "Copiar"}</span>
+            </Button>
+            <a
+              href={freeUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Abrir link"
+              className="h-11 min-h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ExternalLink className="size-4" />
+            </a>
           </div>
         </div>
       )}
 
-      {/* Conteúdo Aba 2: Domínio Próprio na Hospedagem */}
       {activeTab === "custom" && (
-        <form onSubmit={handleSaveDomain} className="space-y-4 pt-2">
-          <div className="space-y-2">
-            <label htmlFor="custom-domain-field" className="text-xs font-semibold text-foreground">
-              Seu Domínio Personalizado
-            </label>
-            <div className="flex items-center gap-2">
+        <div className="space-y-6">
+          {/* ── PASSO 1: DOMÍNIO ── */}
+          <form onSubmit={handleConnect} className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="custom-domain-field" className="text-sm font-semibold text-foreground">
+                1. Domínio de {storeName}
+              </label>
+              {isLoadingState && (
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <Input
                 id="custom-domain-field"
-                placeholder="ex: meusite.com.br"
-                value={customDomainInput}
-                onChange={(e) => setCustomDomainInput(e.target.value)}
-                className="h-11 min-h-11 text-sm bg-background border-border"
+                placeholder="app.suaempresa.com.br"
+                value={domainInput}
+                onChange={(e) => {
+                  setDomainInput(e.target.value);
+                  setFormError(null);
+                }}
+                disabled={isSubmitting}
+                className="h-11 min-h-11 text-base md:text-sm font-mono bg-background border-border"
               />
               <Button
                 type="submit"
-                disabled={isSubmitting}
-                className="h-11 min-h-11 px-5 text-xs font-semibold shrink-0 focus-visible:ring-2"
+                disabled={isSubmitting || !domainInput.trim()}
+                className="h-11 min-h-11 px-5 text-sm font-semibold shrink-0 cursor-pointer focus-visible:ring-2"
               >
-                {isSubmitting ? "Vinculando..." : "Conectar"}
+                {isSubmitting ? "Conectando..." : "Conectar Domínio"}
               </Button>
             </div>
-          </div>
 
-          <div className="p-4 rounded-xl border border-border/70 bg-muted/20 space-y-3">
-            <p className="text-xs font-bold text-foreground">
-              Apontamento DNS Master da Hospedagem (LiteSpeed SSD):
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
-              <div className="p-3 rounded-lg bg-background border border-border">
-                <span className="text-muted-foreground block text-2xs font-sans font-medium uppercase">DNS Primário</span>
-                <span className="font-bold text-foreground">ns1.cloudweby.com</span>
-              </div>
-              <div className="p-3 rounded-lg bg-background border border-border">
-                <span className="text-muted-foreground block text-2xs font-sans font-medium uppercase">DNS Secundário</span>
-                <span className="font-bold text-foreground">ns2.cloudweby.com</span>
-              </div>
-            </div>
-            <p className="text-2xs text-muted-foreground leading-relaxed">
-              Ao alterar os nameservers no Registro.br ou provedor do domínio, a hospedagem assume o tráfego do site, ativa SSL Let's Encrypt automático e libera a criação de e-mails corporativos.
-            </p>
-          </div>
-        </form>
-      )}
+            {showApexHint && (
+              <p className="text-xs text-muted-foreground">
+                Recomendamos usar um subdomínio como <code className="font-mono text-foreground">app.</code> ou <code className="font-mono text-foreground">www.</code> para apontamento CNAME.
+              </p>
+            )}
 
-      {/* Conteúdo Aba 3: E-mails Corporativos */}
-      {activeTab === "email" && (
-        <div className="space-y-4 pt-2">
-          <div className="p-4 rounded-xl border border-border/70 bg-muted/20 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-              <Mail className="size-4 text-primary" />
-              <span>E-mails Ilimitados Inclusos na Hospedagem</span>
+            {formError && (
+              <p role="alert" className="text-xs text-destructive flex items-center gap-2">
+                <AlertCircle className="size-3.5 shrink-0" />
+                <span>{formError}</span>
+              </p>
+            )}
+          </form>
+
+          {/* ── PASSO 2: APONTAMENTO DNS ── */}
+          {connectedDomain && (
+            <div className="space-y-3 pt-4 border-t border-border/50">
+              <span className="text-sm font-semibold text-foreground block">
+                2. Apontamento DNS
+              </span>
+
+              <div className="rounded-xl border border-border/70 bg-background divide-y divide-border/50 overflow-hidden">
+                {effectiveRecords.map((rec, idx) => (
+                  <div
+                    key={`${rec.type}-${rec.name}-${idx}`}
+                    className="p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Badge variant="outline" className="font-mono font-semibold text-xs shrink-0">
+                          {rec.type}
+                        </Badge>
+                        <span className="font-mono font-semibold text-foreground break-all" title={rec.name}>
+                          {rec.name}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void copyValue(`${rec.type}-${idx}`, rec.value)}
+                        className="h-11 sm:h-9 px-3 text-xs font-medium gap-2 shrink-0 cursor-pointer focus-visible:ring-2"
+                      >
+                        {copiedKey === `${rec.type}-${idx}` ? (
+                          <Check className="size-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="size-3.5" />
+                        )}
+                        <span>{copiedKey === `${rec.type}-${idx}` ? "Copiado" : "Copiar"}</span>
+                      </Button>
+                    </div>
+                    <div className="rounded-lg bg-muted/40 border border-border/50 px-3 py-2 font-mono text-muted-foreground break-all">
+                      {rec.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <details className="rounded-xl border border-border/60 px-4 py-3 text-xs text-muted-foreground">
+                <summary className="min-h-11 sm:min-h-8 flex items-center justify-between font-medium text-foreground cursor-pointer list-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                  <span>Passo a passo (Registro.br, GoDaddy, Hostinger)</span>
+                  <ChevronDown className="size-4 text-muted-foreground" />
+                </summary>
+                <div className="pt-3 pb-1 space-y-2 border-t border-border/40 mt-2">
+                  <p><strong className="text-foreground">Registro.br:</strong> Acesse DNS → Editar Zona → Nova Entrada → Tipo CNAME com Nome e Destino acima.</p>
+                  <p><strong className="text-foreground">GoDaddy:</strong> Meus Produtos → DNS → Adicionar Registro → Tipo CNAME apontando para <code className="font-mono">{fallbackHost}</code>.</p>
+                  <p><strong className="text-foreground">Hostinger:</strong> Domínios → DNS / Nameservers → Gerenciar Registros DNS → Adicionar CNAME.</p>
+                </div>
+              </details>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Cada domínio próprio vinculado à sua hospedagem conta com criação ilimitada de caixas postais corporativas (ex: contato@{customDomainInput || "seusite.com.br"}).
-            </p>
-            <div className="p-3 rounded-lg bg-background border border-border text-xs space-y-2">
-              <p className="font-semibold text-foreground">Recursos do CloudMail:</p>
-              <ul className="list-disc pl-4 space-y-1 text-muted-foreground text-2xs">
-                <li>Interface webmail limpa e responsiva</li>
-                <li>Compatível com Outlook, Apple Mail e Gmail (POP3 / IMAP / SMTP)</li>
-                <li>Proteção antispam inteligente e criptografia SSL/TLS ativa</li>
-              </ul>
+          )}
+
+          {/* ── PASSO 3: STATUS REAL AO VIVO ── */}
+          {connectedDomain && (
+            <div className="space-y-3 pt-4 border-t border-border/50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-foreground">
+                  3. Status da Conexão
+                </span>
+                {statusMeta && (
+                  <Badge variant="outline" className={`text-xs font-medium ${statusMeta.badgeClass}`}>
+                    {statusMeta.label}
+                  </Badge>
+                )}
+              </div>
+
+              {verificationErrors.length > 0 && (
+                <p role="alert" className="text-xs text-destructive">
+                  {verificationErrors[0]}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleVerify}
+                  disabled={isVerifying}
+                  className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2"
+                >
+                  <RefreshCw className={`size-4 ${isVerifying ? "animate-spin motion-reduce:animate-none" : ""}`} />
+                  <span>{isVerifying ? "Verificando..." : "Verificar Conexão"}</span>
+                </Button>
+
+                {domainStatus === "active" && (
+                  <a
+                    href={`https://${connectedDomain}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Abrir https://{connectedDomain}</span>
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )}
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={handleDisconnect}
+                  disabled={isDisconnecting}
+                  className="h-11 min-h-11 px-3 text-xs font-medium text-muted-foreground hover:text-destructive gap-2 ml-auto cursor-pointer focus-visible:ring-2"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{isDisconnecting ? "Removendo..." : "Desconectar domínio"}</span>
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

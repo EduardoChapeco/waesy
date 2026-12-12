@@ -11,6 +11,11 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { parseUniversalDocumentOCR } from "@/services/multimodal-ocr.functions";
 import { formatMoney } from "@/lib/money";
+import {
+  extractJsonFromAiText,
+  normalizeMultimodalMedia,
+  parseSupabaseStorageUrl,
+} from "@/lib/ai/multimodal-payload";
 
 // ─── 1. Comparador Fonético e de Divergência de Grafia (Anti-Erro Aéreo) ────
 
@@ -170,12 +175,15 @@ export const evaluateIssuanceEligibility = createServerFn({ method: "POST" })
 
 // ─── 3. Verificação de Divergência de Nomes e Documentos via IA ─────────────
 
+const isValidMediaSource = (v: string) =>
+  /^https?:\/\//i.test(v) || /^data:[^;]+;base64,/i.test(v);
+
 export const VerifyTravelerDocumentSchema = z.object({
   typedName: z.string().min(2, "Nome digitado obrigatório"),
   typedCpf: z.string().min(11, "CPF digitado obrigatório"),
   typedBirthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data de nascimento inválida (AAAA-MM-DD)"),
-  documentImageUrl: z.string().url("URL da foto do documento obrigatória"),
-  selfieImageUrl: z.string().url().optional().nullable(),
+  documentImageUrl: z.string().refine(isValidMediaSource, "URL ou base64 do documento obrigatório"),
+  selfieImageUrl: z.string().refine(isValidMediaSource).optional().nullable(),
   productType: z.enum(["flight", "hotel", "bus", "package"]).default("flight"),
 });
 
@@ -193,16 +201,96 @@ export const verifyTravelerDocumentMatch = createServerFn({ method: "POST" })
       correctedName: string;
     };
   }> => {
-    // 1. Processamento OCR Multimodal Canônico
-    const ocrExtraction = await parseUniversalDocumentOCR({
-      data: {
-        files: [{ base64: data.documentImageUrl }],
-        nicheHint: "tourism",
-      },
+    // 1. Carrega mídia real (HTTP, Storage privado/público ou Data URL) e aplica extração mecânica em PDF
+    let base64Image = data.documentImageUrl;
+    let mimeType = "image/jpeg";
+    if (/^https?:\/\//i.test(data.documentImageUrl)) {
+      const db = getServerClient();
+      const storageRef = parseSupabaseStorageUrl(data.documentImageUrl);
+      let loadedFromStorage = false;
+      if (storageRef) {
+        const { data: blobData } = await db.storage
+          .from(storageRef.bucket)
+          .download(storageRef.path)
+          .catch(() => ({ data: null }));
+        if (blobData) {
+          const arrayBuf = await blobData.arrayBuffer();
+          mimeType = (blobData.type || "").split(";")[0].trim() || (storageRef.path.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+          base64Image = Buffer.from(arrayBuf).toString("base64");
+          loadedFromStorage = true;
+        }
+      }
+      if (!loadedFromStorage) {
+        const imgResp = await fetch(data.documentImageUrl, { signal: AbortSignal.timeout(25000) });
+        if (!imgResp.ok) {
+          throw new Error("Não foi possível baixar o arquivo do documento oficial para conferência OCR.");
+        }
+        mimeType = (imgResp.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+        const arrayBuf = await imgResp.arrayBuffer();
+        base64Image = Buffer.from(arrayBuf).toString("base64");
+      }
+    }
+
+    const normalizedMedia = normalizeMultimodalMedia({ mimeType, base64: base64Image });
+    base64Image = normalizedMedia.base64;
+    mimeType = normalizedMedia.mimeType;
+
+    let mechanicalText = "";
+    let effectiveImages: Array<{ mimeType: string; base64: string }> = [
+      { mimeType, base64: base64Image },
+    ];
+    try {
+      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const mech = await extractDocumentMechanically({
+        base64: base64Image,
+        mimeType,
+        name: normalizedMedia.filename,
+      });
+      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 25) {
+        mechanicalText = mech.text.trim();
+        effectiveImages = [];
+      } else if (mech?.imagePages && mech.imagePages.length > 0) {
+        effectiveImages = mech.imagePages;
+      }
+    } catch {
+      // prossegue com envio multimodal direto
+    }
+
+    const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
+    const aiRes = await executeUnifiedAiCall({
+      feature: "traveler_kyc_document_match",
+      taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
+      preferredProvider: effectiveImages.length === 0 ? "groq" : "gemini",
+      responseFormat: "json_object",
+      expectJson: true,
+      temperature: 0.0,
+      images: effectiveImages,
+      systemPrompt: `Extraia ESTRITAMENTE os dados impressos no documento oficial com foto (RG, CNH, CNH Digital PDF ou Passaporte).
+NUNCA invente ou presuma dados não visíveis na imagem/documento. Se ilegível, retorne null.
+JSON: {"full_name": string|null, "cpf": string|null, "birth_date": "YYYY-MM-DD"|null}`,
+      userPrompt: mechanicalText
+        ? `Leia o nome completo, CPF e data de nascimento diretamente do texto extraído do documento oficial:\n\n${mechanicalText.slice(0, 15000)}`
+        : "Leia o nome completo, CPF e data de nascimento diretamente do documento oficial anexado.",
     });
 
-    const docName = (ocrExtraction as any)?.hotelName || (ocrExtraction as any)?.airlineName || data.typedName;
-    const similarity = calculateNameSimilarity(data.typedName, docName);
+    const rawParsed =
+      aiRes?.parsedJson && typeof aiRes.parsedJson === "object"
+        ? aiRes.parsedJson
+        : extractJsonFromAiText(String(aiRes?.content || aiRes?.text || ""));
+    const parsedDoc = (rawParsed && typeof rawParsed === "object" ? rawParsed : {}) as {
+      full_name?: string | null;
+      cpf?: string | null;
+      birth_date?: string | null;
+    };
+
+    const extractedDocName = typeof parsedDoc?.full_name === "string" ? parsedDoc.full_name.trim() : "";
+    if (!extractedDocName) {
+      throw new Error(
+        "Não foi possível ler o nome do titular no documento enviado. Envie uma foto nítida e bem iluminada do RG, CNH ou Passaporte.",
+      );
+    }
+
+    const similarity = calculateNameSimilarity(data.typedName, extractedDocName);
 
     // Se similaridade < 0.85 em Aéreo ou Rodoviário, há risco severo de veto no embarque
     const hasCriticalDiscrepancy = similarity < 0.85;
@@ -212,19 +300,22 @@ export const verifyTravelerDocumentMatch = createServerFn({ method: "POST" })
       anacWarning =
         "[ALERTA] ALERTA CRÍTICO ANAC / VIAÇÃO: O nome informado na reserva possui divergência em relação ao documento oficial com foto. " +
         "Companhias aéreas e viações recusam o embarque em caso de divergência de grafia, o que acarreta a perda do bilhete e multas graves. " +
-        `Recomendamos corrigir a reserva para: "${normalizeNameForAirline(docName)}".`;
+        `Recomendamos corrigir a reserva para: "${normalizeNameForAirline(extractedDocName)}".`;
     }
 
     return {
       isValid: !hasCriticalDiscrepancy,
       similarityScore: similarity,
-      extractedName: normalizeNameForAirline(docName),
-      extractedCpf: data.typedCpf,
-      extractedBirthDate: data.typedBirthDate,
+      extractedName: normalizeNameForAirline(extractedDocName),
+      extractedCpf: typeof parsedDoc?.cpf === "string" && parsedDoc.cpf.trim() ? parsedDoc.cpf.trim() : undefined,
+      extractedBirthDate:
+        typeof parsedDoc?.birth_date === "string" && parsedDoc.birth_date.trim()
+          ? parsedDoc.birth_date.trim()
+          : undefined,
       hasCriticalDiscrepancy,
       anacWarningMessage: anacWarning,
       correctionsApplied: hasCriticalDiscrepancy
-        ? { correctedName: normalizeNameForAirline(docName) }
+        ? { correctedName: normalizeNameForAirline(extractedDocName) }
         : undefined,
     };
   });
@@ -237,9 +328,9 @@ export const SubmitTravelerKycSchema = z.object({
   fullName: z.string().min(2),
   documentType: z.enum(["rg", "cnh", "passport"]),
   documentNumber: z.string().min(5),
-  documentFrontUrl: z.string().url(),
-  documentBackUrl: z.string().url().optional().nullable(),
-  selfieUrl: z.string().url(),
+  documentFrontUrl: z.string().refine(isValidMediaSource, "Documento obrigatório"),
+  documentBackUrl: z.string().refine(isValidMediaSource).optional().nullable(),
+  selfieUrl: z.string().refine(isValidMediaSource, "Selfie obrigatória"),
   latitude: z.number().optional().nullable(),
   longitude: z.number().optional().nullable(),
   locationAccuracyMeters: z.number().optional().nullable(),
@@ -336,22 +427,23 @@ export const listPendingIssuanceQueue = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid() }))
   .handler(async ({ data }): Promise<PendingIssuanceItemDTO[]> => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], data.storeId);
 
     const supabase = getServerClient();
 
     const { data: trips } = await supabase
       .from("tourism_trips")
-      .select("id, trip_number, title, total_cents, status, created_at, metadata")
+      .select("id, trip_number, title, total_cents, status, created_at, financial_details, payment_method")
       .eq("store_id", data.storeId)
       .in("status", ["confirmed", "pending_issuance", "in_progress"])
       .order("created_at", { ascending: false })
       .limit(20);
 
     return (trips || []).map((t: any): PendingIssuanceItemDTO => {
-      const meta = t.metadata || {};
+      const meta = (t.financial_details as any) || {};
       const totalCents = Number(t.total_cents || 0);
-      const isUpfront = meta.payment_method === "pix" || meta.payment_method === "cash";
+      const pm = t.payment_method || meta.payment_method || "credit_card";
+      const isUpfront = pm === "pix" || pm === "cash";
       const isVerified = meta.kyc_status === "verified";
 
       let policy: "instant" | "delayed_1h" | "manual_review" = "manual_review";
@@ -367,7 +459,7 @@ export const listPendingIssuanceQueue = createServerFn({ method: "GET" })
         customerName: meta.customer_name || t.title || "Passageiro",
         productType: meta.product_type || "flight",
         amountDisplay: formatMoney(totalCents),
-        paymentMethod: meta.payment_method || "credit_card",
+        paymentMethod: pm,
         issuancePolicy: policy,
         kycStatus: isVerified ? "verified" : meta.kyc_status || "under_review",
         similarityScore: meta.similarity_score || (isVerified ? 1.0 : 0.75),

@@ -1,9 +1,106 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, assertManagerAccess } from "@/lib/server-access";
+import { enforceRateLimit } from "@/lib/rate-limiter";
+import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
+import { canonicalizeWhatsAppPhoneE164 } from "@/lib/whatsapp-canonical-phone";
+import { normalizeDateOnlyInput } from "@/lib/datetime";
+import { extensionForMime, resolveNormalizedMimeType } from "@/lib/chat-media-attachment";
 import { sendWhatsAppNotification } from "./integrations.functions";
 import { dispatchClosedLoopLeadQualification } from "./pixels.functions";
+import { compileContractDocument } from "@/lib/contracts/contract-compiler";
+import { autoPositionSignatureFieldsFromContent } from "@/lib/contracts/contract-semantic-dictionary";
+import {
+  normalizeDestinationTagList,
+  normalizeRoomsFromLeadOrLegacy,
+} from "@/lib/travel/opportunity-matching-engine";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeConcisePeriodLabel,
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+} from "@/lib/travel/lead-display-sanitizer";
+import {
+  formatDynamicFieldLabel,
+  formatFieldPrimitiveValue,
+  getNicheContractBlueprint,
+  normalizeCustomFieldMap,
+} from "@/lib/niches/unified-field-bridge";
+import {
+  isArchivedOrIgnoredLead,
+  normalizeKanbanStageSlug,
+  resolveKanbanStageSynonym,
+} from "@/lib/niches/kanban-niche-taxonomy";
+import { autoBindLeadToMatchingWhatsAppThreads } from "./chat-quick-actions.functions";
+
+async function resolveStoreStageContract(
+  supabase: ReturnType<typeof getServerClient>,
+  storeId: string | null | undefined,
+  rawStage: string,
+  targetModule?: string | null,
+) {
+  let stages: Array<{
+    stage_key: string;
+    purpose?: string;
+    title?: string;
+    conversion_event_name?: string | null;
+    auto_cadence_workflow_id?: string | null;
+  }> | undefined;
+  let storeHint: Record<string, any> | undefined;
+  if (storeId) {
+    try {
+      const modulesFilter = targetModule
+        ? [targetModule]
+        : ["commercial_crm", "turismo", "crm"];
+      const [stageQueryRes, { data: storeRow }] = await Promise.all([
+        supabase
+          .from("kanban_stage_configs")
+          .select("stage_key, title, purpose, sort_order, is_visible, module, conversion_event_name, auto_cadence_workflow_id")
+          .eq("store_id", storeId)
+          .in("module", modulesFilter)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("stores")
+          .select("primary_niche_id, settings")
+          .eq("id", storeId)
+          .maybeSingle(),
+      ]);
+      let stageRows = stageQueryRes.data as any[] | null;
+      if (stageQueryRes.error && /column/i.test(stageQueryRes.error.message || "")) {
+        const fallbackStageRes = await supabase
+          .from("kanban_stage_configs")
+          .select("stage_key, title, purpose, sort_order, is_visible, module")
+          .eq("store_id", storeId)
+          .in("module", modulesFilter)
+          .order("sort_order", { ascending: true });
+        stageRows = fallbackStageRes.data as any[] | null;
+      }
+      if (Array.isArray(stageRows) && stageRows.length > 0) {
+        const visibleRows = stageRows.filter((r: any) => r.is_visible !== false);
+        stages = (visibleRows.length > 0 ? visibleRows : stageRows) as Array<{
+          stage_key: string;
+          purpose?: string;
+          title?: string;
+          conversion_event_name?: string | null;
+          auto_cadence_workflow_id?: string | null;
+        }>;
+      }
+      if (storeRow) {
+        storeHint = storeRow as Record<string, any>;
+      }
+    } catch {
+      // Ambientes enxutos usam fallback semantico puro
+    }
+  }
+  const baseResolution = resolveKanbanStageSynonym(rawStage, stages, storeHint);
+  const matchedCfg = stages?.find((s) => s.stage_key === baseResolution.matchedStageKey);
+  return {
+    ...baseResolution,
+    conversionEventName: matchedCfg?.conversion_event_name || null,
+    autoCadenceWorkflowId: matchedCfg?.auto_cadence_workflow_id || null,
+  };
+}
 
 // ─── CARTEIRA DE CLIENTES (BFF CANÔNICO) ──────────────────────────────────────
 
@@ -114,15 +211,28 @@ export const listCustomers = createServerFn({ method: "GET" })
  }
  }
 
- // 2. Busca métricas de pedidos (LTV e contagem)
+ // 2. Busca métricas multinicho de pedidos + viagens (tourism_trips + travel_sales) para LTV e contagem real
  const customerIds = list.map((c: any) => c.id);
  const orderStats = new Map();
  if (customerIds.length > 0) {
- const { data: orders } = await supabase
- .from("orders")
- .select("customer_id, total_cents, status")
- .eq("store_id", identity.store_id)
- .in("customer_id", customerIds);
+ const [{ data: orders }, { data: trips }, { data: travelProposals }] = await Promise.all([
+   supabase
+     .from("orders")
+     .select("customer_id, total_cents, status")
+     .eq("store_id", identity.store_id)
+     .in("customer_id", customerIds),
+   supabase
+     .from("tourism_trips")
+     .select("customer_id, total_cents, status")
+     .eq("store_id", identity.store_id)
+     .in("customer_id", customerIds),
+   supabase
+     .from("travel_proposals")
+     .select("customer_id, pricing, status")
+     .eq("store_id", identity.store_id)
+     .eq("status", "approved")
+     .in("customer_id", customerIds),
+ ]);
 
  if (orders) {
  for (const o of orders) {
@@ -130,37 +240,55 @@ export const listCustomers = createServerFn({ method: "GET" })
  const stats = orderStats.get(o.customer_id) || { ltv: 0, count: 0 };
  stats.count += 1;
  if (["paid", "processing", "ready_for_pickup", "shipped", "delivered", "completed"].includes(o.status)) {
- stats.ltv += o.total_cents;
+ stats.ltv += Number(o.total_cents || 0);
  }
  orderStats.set(o.customer_id, stats);
+ }
+ }
+ if (trips) {
+ for (const tr of trips as any[]) {
+ if (!tr.customer_id || ["cancelled", "draft"].includes(String(tr.status || ""))) continue;
+ const stats = orderStats.get(tr.customer_id) || { ltv: 0, count: 0 };
+ stats.count += 1;
+ stats.ltv += Number(tr.total_cents || 0);
+ orderStats.set(tr.customer_id, stats);
+ }
+ }
+ if (travelProposals) {
+ for (const tp of travelProposals as any[]) {
+ if (!tp.customer_id) continue;
+ const propTotal = Number(tp.pricing?.total_cents || tp.pricing?.totalCents || 0);
+ if (propTotal <= 0) continue;
+ const stats = orderStats.get(tp.customer_id) || { ltv: 0, count: 0 };
+ stats.count += 1;
+ stats.ltv += propTotal;
+ orderStats.set(tp.customer_id, stats);
  }
  }
  }
 
  // 3. Busca alertas de documentos dos clientes (passaporte/cnh vencendo)
- const docAlertsMap = new Map();
+ const docAlertsMap = new Map<string, { expired: number; soon: number }>();
  if (customerIds.length > 0) {
- const todayStr = new Date().toISOString().split("T")[0];
+ const todayStr = normalizeDateOnlyInput(new Date());
  const soonDate = new Date();
  soonDate.setDate(soonDate.getDate() + 90);
- const soonStr = soonDate.toISOString().split("T")[0];
+ const soonStr = normalizeDateOnlyInput(soonDate);
 
  const { data: docs } = await supabase
  .from("customer_documents")
- .select("customer_id, expires_at")
- .in("customer_id", customerIds)
- .not("expires_at", "is", null);
+ .select("customer_id, expires_at, verified_at, created_at")
+ .in("customer_id", customerIds);
 
  if (docs) {
- for (const d of docs) {
- if (!d.expires_at) continue;
- const current = docAlertsMap.get(d.customer_id) || { expired: 0, soon: 0 };
- if (d.expires_at < todayStr) {
- current.expired += 1;
- } else if (d.expires_at <= soonStr) {
- current.soon += 1;
- }
- docAlertsMap.set(d.customer_id, current);
+ for (const doc of docs as Array<{ customer_id?: string | null; expires_at?: string | null }>) {
+ const cid = doc.customer_id;
+ const exp = normalizeDateOnlyInput(doc.expires_at);
+ if (!cid || !exp) continue;
+ const current = docAlertsMap.get(cid) || { expired: 0, soon: 0 };
+ if (exp < todayStr) current.expired += 1;
+ else if (exp <= soonStr) current.soon += 1;
+ docAlertsMap.set(cid, current);
  }
  }
  }
@@ -177,7 +305,7 @@ export const listCustomers = createServerFn({ method: "GET" })
  legalName: c.legal_name,
  document: c.document || c.tax_id || null,
  taxId: c.document || c.tax_id || null,
- email: c.email || null,
+ email: sanitizeCustomerEmail(c.email),
  phone: c.phone || null,
  status: c.status || "active",
  channel: c.channel || "direct",
@@ -187,8 +315,11 @@ export const listCustomers = createServerFn({ method: "GET" })
  notes: c.notes || null,
  creditLimitCents: c.credit_limit_cents || 0,
  assignedTo: c.assigned_to || null,
- orderCount: stats.count,
- ltvCents: stats.ltv,
+ orderCount: stats.count || Number(c.total_orders || 0),
+ ltvCents: stats.ltv || Number(c.total_spent_cents || 0),
+ rfvStage: c.rfv_stage || (stats.count >= 2 ? "recurring" : stats.count === 1 ? "first_purchase" : "lead"),
+ rfvScore: Number(c.rfv_score || 0),
+ referralCreditBalanceCents: Number(c.referral_credit_balance_cents || 0),
  joinedAt: c.created_at,
  createdAt: c.created_at,
  docAlerts,
@@ -249,33 +380,27 @@ export const getCustomer360 = createServerFn({ method: "GET" })
  .eq("customer_id", customerId)
  .order("created_at", { ascending: false });
 
- // 3. Busca Documentos anexos com cálculo de validade
+ // 3. Busca Documentos anexos com cálculo de validade e URL assinada do cofre privado
  const { data: documents } = await supabase
  .from("customer_documents")
  .select("*")
  .eq("customer_id", customerId)
  .order("created_at", { ascending: false });
 
- const todayStr = new Date().toISOString().split("T")[0];
- const soonDate = new Date();
- soonDate.setDate(soonDate.getDate() + 90);
- const soonStr = soonDate.toISOString().split("T")[0];
-
- const processedDocs = (documents || []).map((doc: any) => {
- let expiryStatus: "valid" | "soon" | "expired" = "valid";
- if (doc.expires_at) {
- if (doc.expires_at < todayStr) expiryStatus = "expired";
- else if (doc.expires_at <= soonStr) expiryStatus = "soon";
- }
- return { ...doc, expiryStatus };
- });
+ const processedDocs = await hydrateSignedCustomerDocuments(supabase, documents || []);
 
  // 4. Busca Oportunidades Comerciais (Leads) vinculadas a este cliente
- const { data: commercialLeads } = await supabase
+ const { data: rawCommercialLeads } = await supabase
  .from("leads_crm")
- .select("id, title, full_name, status, estimated_value_cents, source, lead_source_detail, custom_fields, probability, expected_close_date, created_at, updated_at")
+ .select("id, title, full_name, status, estimated_value_cents, source, lead_source_detail, custom_fields, algorithmic_score, follow_up_at, created_at, updated_at")
  .eq("customer_id", customerId)
  .order("created_at", { ascending: false });
+
+ const commercialLeads = (rawCommercialLeads || []).map((l: any) => ({
+   ...l,
+   probability: l.algorithmic_score ?? null,
+   expected_close_date: l.follow_up_at ?? null,
+ }));
 
  // 5. Busca Cotações / Orçamentos (Integrado a travel_quotes)
  let quotations: any[] = [];
@@ -298,32 +423,91 @@ export const getCustomer360 = createServerFn({ method: "GET" })
  }
 
  // 6. Busca Ingressos / Inscrições em Eventos
- const { data: tickets } = await supabase
+ const { data: rawTickets } = await supabase
  .from("tickets")
- .select("id, event_id, status, created_at, events(title, date)")
+ .select("id, event_id, status, created_at, events(title, event_date)")
  .eq("owner_profile_id", customerId)
  .order("created_at", { ascending: false });
 
-  // 6b. Busca Viagens Confirmadas do Turismo (tourism_trips)
+ const tickets = (rawTickets || []).map((t: any) => ({
+   ...t,
+   events: t.events ? { ...t.events, date: t.events.event_date ?? null } : null,
+ }));
+
+  // 6b. Busca Viagens Confirmadas do Turismo (tourism_trips) como Titular OU Passageiro/Acompanhante (multi-viagem sem duplicação)
   let confirmedTrips: any[] = [];
   try {
     const cleanPhone = customer.phone ? customer.phone.replace(/\D/g, "").slice(-8) : "";
+    const cleanCpf = customer.document ? String(customer.document).replace(/\D/g, "") : "";
+    const tripMap = new Map<string, any>();
+
     let tripQuery = supabase
       .from("tourism_trips")
-      .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, created_at")
+      .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, operator_name, created_at")
       .eq("store_id", identity.store_id);
 
     const tripOr: string[] = [];
     if (customerId) tripOr.push(`customer_id.eq.${customerId}`);
+    if (cleanCpf.length === 11) tripOr.push(`client_document.eq.${cleanCpf}`);
     if (customer.email) tripOr.push(`client_email.eq.${customer.email}`);
     if (cleanPhone) tripOr.push(`client_whatsapp.ilike.%${cleanPhone}%`);
 
     if (tripOr.length > 0) {
       tripQuery = tripQuery.or(tripOr.join(","));
+      const { data: tripsData } = await tripQuery.order("created_at", { ascending: false });
+      for (const t of tripsData || []) {
+        tripMap.set(t.id, t);
+      }
     }
 
-    const { data: tripsData } = await tripQuery.order("created_at", { ascending: false });
-    confirmedTrips = tripsData || [];
+    // Também agrega TODAS as viagens onde este viajante participou como acompanhante/passageiro em trip_passengers
+    const paxOr: string[] = [];
+    if (cleanCpf.length === 11) paxOr.push(`document.eq.${cleanCpf}`);
+    if (customer.email) paxOr.push(`email.eq.${customer.email}`);
+    if (cleanPhone) paxOr.push(`phone.ilike.%${cleanPhone}%`);
+    if (customerId) paxOr.push(`documents_metadata->>customer_id.eq.${customerId}`);
+
+    const companionTripIds = new Set<string>();
+    if (paxOr.length > 0) {
+      const { data: paxLinks } = await supabase
+        .from("trip_passengers")
+        .select("trip_id")
+        .eq("store_id", identity.store_id)
+        .or(paxOr.join(","));
+      for (const pl of paxLinks || []) {
+        if (pl?.trip_id && !tripMap.has(pl.trip_id)) companionTripIds.add(pl.trip_id);
+      }
+    }
+
+    // Inclui também trip_numbers salvos em custom_fields.linked_trip_numbers
+    const linkedNumbers = Array.isArray((customer as any).custom_fields?.linked_trip_numbers)
+      ? ((customer as any).custom_fields.linked_trip_numbers as string[])
+      : [];
+    if (linkedNumbers.length > 0) {
+      const { data: linkedByNum } = await supabase
+        .from("tourism_trips")
+        .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, operator_name, created_at")
+        .eq("store_id", identity.store_id)
+        .in("trip_number", linkedNumbers);
+      for (const t of linkedByNum || []) {
+        tripMap.set(t.id, t);
+      }
+    }
+
+    if (companionTripIds.size > 0) {
+      const { data: extraTrips } = await supabase
+        .from("tourism_trips")
+        .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, operator_name, created_at")
+        .eq("store_id", identity.store_id)
+        .in("id", Array.from(companionTripIds));
+      for (const t of extraTrips || []) {
+        tripMap.set(t.id, t);
+      }
+    }
+
+    confirmedTrips = Array.from(tripMap.values()).sort(
+      (a, b) => new Date(b.travel_start_date || b.created_at || 0).getTime() - new Date(a.travel_start_date || a.created_at || 0).getTime(),
+    );
   } catch (err) {
     console.warn("[crm] falha ao buscar tourism_trips vinculadas:", err);
   }
@@ -387,10 +571,11 @@ export const getCustomer360 = createServerFn({ method: "GET" })
     const cleanPhone = customer.phone ? customer.phone.replace(/\D/g, "").slice(-8) : "";
     let propQuery = supabase
       .from("travel_proposals")
-      .select("id, public_token, title, destination_city, client_name, client_whatsapp, client_email, status, pricing, created_at")
+      .select("id, lead_id, customer_id, public_token, title, destination_city, client_name, client_whatsapp, client_email, status, pricing, valid_until, created_at")
       .eq("store_id", identity.store_id);
 
     const propOr: string[] = [];
+    if (customerId) propOr.push(`customer_id.eq.${customerId}`);
     if (customer.email) propOr.push(`client_email.eq.${customer.email}`);
     if (cleanPhone) propOr.push(`client_whatsapp.ilike.%${cleanPhone}%`);
     if (customer.full_name && customer.full_name.length > 2) propOr.push(`client_name.ilike.%${customer.full_name}%`);
@@ -412,13 +597,14 @@ export const getCustomer360 = createServerFn({ method: "GET" })
 
     const { data: contractRows } = await supabase
       .from("contracts")
-      .select("id, title, category, status, current_version, verification_code, metadata, created_at")
+      .select("id, title, category, status, current_version, verification_code, customer_id, lead_id, metadata, created_at")
+      .or(`store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`)
       .order("created_at", { ascending: false });
 
     if (contractRows) {
       customerContracts = contractRows.filter((c: any) => {
         const m = c.metadata || {};
-        if (m.store_id && m.store_id !== identity.store_id) return false;
+        if (customerId && (c.customer_id === customerId || m.customer_id === customerId)) return true;
         if (cleanDoc && m.client_document && m.client_document.replace(/\D/g, "").includes(cleanDoc)) return true;
         if (customer.email && m.client_email && m.client_email.toLowerCase() === customer.email.toLowerCase()) return true;
         if (cleanPhone && m.client_phone && m.client_phone.replace(/\D/g, "").includes(cleanPhone)) return true;
@@ -454,6 +640,30 @@ export const getCustomer360 = createServerFn({ method: "GET" })
     customerInvoices = invRows || [];
   } catch (err) {
     console.warn("[crm] notice fetching commercial_invoices:", err);
+  }
+
+  // 6h. Busca Orcamentos Multi-Nicho (quotes)
+  let customerQuotes: any[] = [];
+  try {
+    const cleanPhone = customer.phone ? customer.phone.replace(/\D/g, "").slice(-8) : "";
+    let qtQuery = supabase
+      .from("quotes")
+      .select("id, quote_number, status, total_cents, valid_until, lead_id, niche_id, custom_fields, created_at")
+      .eq("store_id", identity.store_id);
+
+    const qtOr: string[] = [];
+    if (customerId) qtOr.push(`customer_id.eq.${customerId}`);
+    if (customer.email) qtOr.push(`guest_email.eq.${customer.email}`);
+    if (cleanPhone) qtOr.push(`guest_phone.ilike.%${cleanPhone}%`);
+    if (customer.full_name && customer.full_name.length > 2) qtOr.push(`guest_name.ilike.%${customer.full_name}%`);
+
+    if (qtOr.length > 0) {
+      qtQuery = qtQuery.or(qtOr.join(","));
+    }
+    const { data: qtRows } = await qtQuery.order("created_at", { ascending: false });
+    customerQuotes = qtRows || [];
+  } catch (err) {
+    console.warn("[crm] notice fetching quotes:", err);
   }
 
   // 7. Monta Timeline 360 Unificada
@@ -567,6 +777,21 @@ export const getCustomer360 = createServerFn({ method: "GET" })
     });
   });
 
+  const proposalIdsSet = new Set((customerProposals || []).map((p: any) => p.id));
+  (customerQuotes || [])
+    .filter((q: any) => !proposalIdsSet.has(q.id))
+    .forEach((q: any) => {
+    timeline.push({
+      id: `hybrid_quote_${q.id}`,
+      type: "commercial_quote",
+      title: `Orçamento ${q.quote_number || q.id.slice(0, 8)}`,
+      description: `Status: ${q.status} • Total: R$ ${((q.total_cents || 0) / 100).toFixed(2)}`,
+      status: q.status,
+      timestamp: q.created_at,
+      metadata: { quote_id: q.id, total_cents: q.total_cents, lead_id: q.lead_id, niche_id: q.niche_id },
+    });
+  });
+
   (customerContracts || []).forEach((c: any) => {
     const totalCents = c.metadata?.total_value_cents || 0;
     timeline.push({
@@ -594,11 +819,17 @@ export const getCustomer360 = createServerFn({ method: "GET" })
  : 0;
 
   // 8. Busca créditos reais do cliente
-  const { data: customerCredits } = await supabase
+  const { data: rawCustomerCredits } = await supabase
   .from("customer_credits")
-  .select("id, amount_cents, balance_cents, description, created_at")
+  .select("id, balance_cents, created_at")
   .eq("customer_id", customerId)
   .order("created_at", { ascending: false });
+
+  const customerCredits = (rawCustomerCredits || []).map((c: any) => ({
+    ...c,
+    amount_cents: c.balance_cents ?? 0,
+    description: null,
+  }));
 
   const totalCreditCents = (customerCredits || []).reduce(
   (sum: number, c: any) => sum + (c.balance_cents || 0),
@@ -645,7 +876,7 @@ export const getCustomer360 = createServerFn({ method: "GET" })
   legalName: customer.legal_name || null,
   taxId: customer.document || null,
   rg: customer.rg || null,
-  email: customer.email || null,
+  email: sanitizeCustomerEmail(customer.email),
   phone: customer.phone || null,
   birthDate: customer.birth_date || null,
   kind: customer.kind || "individual",
@@ -686,12 +917,42 @@ export const getCustomer360 = createServerFn({ method: "GET" })
   walletPasses,
   travelerPreferences,
     proposals: customerProposals,
+    quotes: customerQuotes,
     contracts: customerContracts,
     commercialInvoices: customerInvoices,
+    customFields: customer.custom_fields || {},
     consentRecords: Array.isArray(customer.custom_fields?.consent_records)
       ? customer.custom_fields.consent_records
       : [],
     timeline,
+    verifiedOpportunities: await (async () => {
+      try {
+        const primaryLead = (commercialLeads || [])[0];
+        if (!primaryLead?.id) return [];
+        const { internalGetVerifiedOpportunitiesForLead } = await import("./opportunity-radar.functions");
+        const bundle = await internalGetVerifiedOpportunitiesForLead({
+          storeId: identity.store_id,
+          leadId: primaryLead.id,
+        });
+        return [
+          ...bundle.verifiedOpportunities,
+          ...bundle.verifiedSimilarProposals.map((vp) => ({
+            id: vp.id,
+            sourceType: "proposal",
+            offerTitle: vp.title,
+            destinationCity: vp.destinationCity,
+            matchScore: vp.matchScore,
+            effectiveTotalCents: vp.effectiveTotalCents,
+            requiresChildRequote: vp.requiresChildRequote,
+            matchReasons: vp.reasons,
+            warnings: vp.warnings,
+            createdAt: vp.createdAt,
+          })),
+        ];
+      } catch {
+        return [];
+      }
+    })(),
   // métricas — nomes com aliases completos para compatibilidade
   ltvCents,
   totalLtvCents: ltvCents,
@@ -727,6 +988,8 @@ export const createCustomerSchema = z.object({
  lgpdAccepted: z.boolean().optional().default(false),
  allergies: z.string().optional().nullable(),
  healthNotes: z.string().optional().nullable(),
+ preferredProfessionalId: z.string().uuid().optional().nullable(),
+ nicheMetadata: z.record(z.unknown()).optional(),
  tags: z.array(z.string()).optional(),
  notes: z.string().optional().nullable(),
 });
@@ -738,21 +1001,56 @@ export const createCustomer = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
- // Deduplicação por documento no catálogo se fornecido
+ // Deduplicação por documento no catálogo se fornecido (com ou sem máscara)
  if (input.document && input.document.trim()) {
- const cleanDoc = input.document.replace(/[^\d]/g, "");
+ const rawDoc = input.document.trim();
+ const cleanDoc = rawDoc.replace(/[^\d]/g, "");
+ const docFilter =
+   cleanDoc.length > 0 && cleanDoc !== rawDoc
+     ? `document.eq.${rawDoc},document.eq.${cleanDoc}`
+     : `document.eq.${rawDoc}`;
  if (cleanDoc.length > 0) {
  const { data: existing } = await supabase
  .from("customers_crm")
  .select("id, full_name")
  .eq("store_id", identity.store_id)
- .eq("document", input.document.trim())
+ .or(docFilter)
  .is("deleted_at", null)
+ .limit(1)
  .maybeSingle();
 
  if (existing) {
  throw new Error(`Já existe um cliente cadastrado com este documento: ${existing.full_name}`);
  }
+ }
+ }
+
+ const cleanEmail = input.email?.trim().toLowerCase() || "";
+ if (cleanEmail && cleanEmail.includes("@")) {
+ const { data: existingByEmail } = await supabase
+ .from("customers_crm")
+ .select("id, full_name")
+ .eq("store_id", identity.store_id)
+ .ilike("email", cleanEmail)
+ .is("deleted_at", null)
+ .limit(1)
+ .maybeSingle();
+ if (existingByEmail) {
+ return existingByEmail;
+ }
+ }
+
+ const canonicalPhone = input.phone ? canonicalizeWhatsAppPhoneE164(input.phone) : null;
+ if (canonicalPhone) {
+ const { data: existingByPhone } = await supabase
+ .from("customers_crm")
+ .select("id, full_name")
+ .eq("store_id", identity.store_id)
+ .eq("canonical_phone_e164", canonicalPhone)
+ .is("deleted_at", null)
+ .maybeSingle();
+ if (existingByPhone) {
+ return existingByPhone;
  }
  }
 
@@ -767,6 +1065,7 @@ export const createCustomer = createServerFn({ method: "POST" })
  rg: input.rg?.trim() || null,
  email: input.email?.trim() || null,
  phone: input.phone?.trim() || null,
+ ...(canonicalPhone ? { canonical_phone_e164: canonicalPhone } : {}),
  birth_date: input.birthDate || null,
  status: input.status,
  channel: input.channel,
@@ -779,17 +1078,33 @@ export const createCustomer = createServerFn({ method: "POST" })
  emergency_contact_name: input.emergencyContactName?.trim() || null,
  emergency_contact_phone: input.emergencyContactPhone?.trim() || null,
  lgpd_accepted: input.lgpdAccepted ?? false,
+ allergies: input.allergies?.trim() || null,
+ health_notes: input.healthNotes?.trim() || null,
+ preferred_professional_id: input.preferredProfessionalId || null,
+ niche_metadata: input.nicheMetadata || {},
  custom_fields: {
  gender: input.gender || null,
  occupation: input.occupation || null,
  referral_source: input.referralSource || null,
  allergies: input.allergies || null,
+ ...(input.nicheMetadata || {}),
  },
  tags: input.tags || [],
  notes: input.notes?.trim() || null,
  })
  .select()
  .single();
+
+ if (error && String((error as any).code || "") === "23505" && canonicalPhone) {
+ const { data: recovered } = await supabase
+ .from("customers_crm")
+ .select("*")
+ .eq("store_id", identity.store_id)
+ .eq("canonical_phone_e164", canonicalPhone)
+ .is("deleted_at", null)
+ .maybeSingle();
+ if (recovered) return recovered;
+ }
 
  if (error) {
  console.error("[crm] error inserting customer:", error);
@@ -826,6 +1141,7 @@ export const updateCustomerSchema = z.object({
  legalName: z.string().optional().nullable(),
  document: z.string().optional().nullable(),
  rg: z.string().optional().nullable(),
+ avatarUrl: z.string().optional().nullable(),
  email: z.string().optional().nullable(),
  phone: z.string().optional().nullable(),
  birthDate: z.string().optional().nullable(),
@@ -856,6 +1172,7 @@ export const updateCustomer = createServerFn({ method: "POST" })
  if (input.legalName !== undefined) updatePayload.legal_name = input.legalName;
  if (input.document !== undefined) updatePayload.document = input.document;
  if (input.rg !== undefined) updatePayload.rg = input.rg;
+ if (input.avatarUrl !== undefined) updatePayload.avatar_url = input.avatarUrl;
  if (input.email !== undefined) updatePayload.email = input.email;
  if (input.phone !== undefined) updatePayload.phone = input.phone;
  if (input.birthDate !== undefined) updatePayload.birth_date = input.birthDate;
@@ -879,6 +1196,17 @@ export const updateCustomer = createServerFn({ method: "POST" })
  .eq("store_id", identity.store_id);
 
  if (error) throw new Error("Erro ao atualizar cliente: " + error.message);
+
+ if (input.avatarUrl !== undefined || input.fullName !== undefined) {
+   const threadUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
+   if (input.avatarUrl !== undefined) threadUpdates.participant_avatar_url = input.avatarUrl;
+   if (input.fullName !== undefined) threadUpdates.participant_name = input.fullName;
+   await (supabase.from("chat_threads") as any)
+     .update(threadUpdates)
+     .eq("store_id", identity.store_id)
+     .eq("customer_id", input.id)
+     .catch(() => null);
+ }
  return { success: true };
  });
 
@@ -918,9 +1246,7 @@ export const restoreCustomer = createServerFn({ method: "POST" })
 
 // ─── GESTÃO DE DOCUMENTOS DO CLIENTE (PASSAPORTE, CNH, RG, VISTOS) ──────────
 
-export const createCustomerDocumentSchema = z.object({
- customerId: z.string().uuid(),
- docType: z.enum([
+export const CUSTOMER_DOCUMENT_TYPES = [
  "passport",
  "cnh",
  "rg",
@@ -930,11 +1256,320 @@ export const createCustomerDocumentSchema = z.object({
  "contract",
  "proof_of_residence",
  "other",
- ]),
+] as const;
+
+const CUSTOMER_DOC_TITLES: Record<string, string> = {
+ passport: "Passaporte",
+ cnh: "CNH",
+ rg: "RG",
+ cpf: "CPF",
+ visa: "Visto Consular",
+ vaccination_card: "Cartão de Vacina (CIVP)",
+ contract: "Contrato Assinado",
+ proof_of_residence: "Comprovante de Residência",
+ other: "Documento",
+};
+
+const PUBLIC_DOCUMENT_MIME_TYPES = new Set([
+ "image/jpeg",
+ "image/jpg",
+ "image/png",
+ "image/webp",
+ "image/heic",
+ "image/heif",
+ "application/pdf",
+]);
+
+const MAX_PUBLIC_DOC_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+
+function toCanonicalDocumentType(docType: string): string {
+ if (docType === "contract") return "contract";
+ if (docType === "proof_of_residence") return "proof_of_residence";
+ if (["passport", "cnh", "rg", "cpf", "visa", "vaccination_card"].includes(docType)) return "id";
+ return "other";
+}
+
+function computeDocumentExpiryStatus(expiresAt: string | null | undefined): "valid" | "soon" | "expired" {
+ const normalized = normalizeDateOnlyInput(expiresAt);
+ if (!normalized) return "valid";
+ const todayStr = normalizeDateOnlyInput(new Date());
+ const soonDate = new Date();
+ soonDate.setDate(soonDate.getDate() + 90);
+ const soonStr = normalizeDateOnlyInput(soonDate);
+ if (normalized < todayStr) return "expired";
+ if (normalized <= soonStr) return "soon";
+ return "valid";
+}
+
+async function hydrateSignedCustomerDocuments(
+ supabase: ReturnType<typeof getServerClient>,
+ docs: any[],
+) {
+ const list = Array.isArray(docs) ? docs : [];
+ return Promise.all(
+ list.map(async (doc: any) => {
+ const resolvedType = doc.doc_type || doc.document_type || "other";
+ let resolvedUrl = doc.file_url || null;
+ if (doc.storage_bucket && doc.storage_path) {
+ try {
+ const { data: signedData } = await supabase.storage
+ .from(doc.storage_bucket)
+ .createSignedUrl(doc.storage_path, 60 * 60 * 6);
+ if (signedData?.signedUrl) {
+ resolvedUrl = signedData.signedUrl;
+ }
+ } catch (signErr) {
+ console.warn("[crm] falha ao gerar signed URL de documento:", signErr);
+ }
+ }
+ return {
+ ...doc,
+ doc_type: resolvedType,
+ title: doc.title || CUSTOMER_DOC_TITLES[resolvedType] || "Documento",
+ file_url: resolvedUrl,
+ expiryStatus: computeDocumentExpiryStatus(doc.expires_at),
+ };
+ }),
+ );
+}
+
+async function resolvePublicLeadRecord(
+ supabase: ReturnType<typeof getServerClient>,
+ token: string,
+) {
+ const trimmed = (token || "").trim();
+ const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+ if (!isUuid) return null;
+
+ const { data: byMagic } = await supabase
+ .from("leads_crm")
+ .select("*")
+ .eq("magic_token", trimmed)
+ .order("created_at", { ascending: false })
+ .limit(1)
+ .maybeSingle();
+ if (byMagic) return byMagic;
+
+ const { data: byId } = await supabase
+ .from("leads_crm")
+ .select("*")
+ .eq("id", trimmed)
+ .maybeSingle();
+ if (byId) return byId;
+
+ // Suporta links gerados a partir da Ficha 360° do cliente quando o cliente tem histórico de lead
+ const { data: byCustomer } = await supabase
+ .from("leads_crm")
+ .select("*")
+ .eq("customer_id", trimmed)
+ .order("created_at", { ascending: false })
+ .limit(1)
+ .maybeSingle();
+ return byCustomer || null;
+}
+
+async function syncLeadToCustomerRecord(
+ supabase: ReturnType<typeof getServerClient>,
+ leadRow: any,
+ overrides: {
+ fullName?: string | null;
+ document?: string | null;
+ rg?: string | null;
+ birthDate?: string | null;
+ phone?: string | null;
+ email?: string | null;
+ address?: string | null;
+ city?: string | null;
+ state?: string | null;
+ zipcode?: string | null;
+ lgpdAccepted?: boolean;
+ healthNotes?: string | null;
+ },
+): Promise<string | null> {
+ const storeId = leadRow?.store_id;
+ if (!storeId) return null;
+
+ const cleanDoc = (overrides.document ?? leadRow.document ?? "").replace(/\D/g, "");
+ const rawPhone = (overrides.phone ?? leadRow.phone ?? "").trim();
+ const rawEmail = (overrides.email ?? leadRow.email ?? "").trim();
+ const resolvedName = (overrides.fullName ?? leadRow.full_name ?? leadRow.title ?? "Cliente").trim();
+ const birthIso = normalizeDateOnlyInput(overrides.birthDate ?? leadRow.birth_date) || null;
+ const nowIso = new Date().toISOString();
+
+ let customerId: string | null = leadRow.customer_id || null;
+
+ if (!customerId && cleanDoc.length >= 11) {
+ const { data: foundDoc } = await supabase
+ .from("customers_crm")
+ .select("id")
+ .eq("store_id", storeId)
+ .eq("document", cleanDoc)
+ .is("deleted_at", null)
+ .limit(1)
+ .maybeSingle();
+ if (foundDoc?.id) customerId = foundDoc.id;
+ }
+
+  const canonicalPhone = rawPhone ? canonicalizeWhatsAppPhoneE164(rawPhone) : null;
+
+  if (!customerId && canonicalPhone) {
+    const { data: foundCanonical } = await supabase
+      .from("customers_crm")
+      .select("id")
+      .eq("store_id", storeId)
+      .eq("canonical_phone_e164", canonicalPhone)
+      .is("deleted_at", null)
+      .limit(1)
+      .maybeSingle();
+    if (foundCanonical?.id) customerId = foundCanonical.id;
+  }
+
+  if (!customerId && rawPhone) {
+    const digitsPhone = rawPhone.replace(/\D/g, "");
+    const tail = digitsPhone.length >= 8 ? digitsPhone.slice(-8) : digitsPhone;
+    if (tail) {
+      const { data: foundPhone } = await supabase
+        .from("customers_crm")
+        .select("id")
+        .eq("store_id", storeId)
+        .ilike("phone", `%${tail}%`)
+        .is("deleted_at", null)
+        .limit(1)
+        .maybeSingle();
+      if (foundPhone?.id) customerId = foundPhone.id;
+    }
+  }
+
+ if (!customerId && rawEmail) {
+ const { data: foundEmail } = await supabase
+ .from("customers_crm")
+ .select("id")
+ .eq("store_id", storeId)
+ .eq("email", rawEmail)
+ .is("deleted_at", null)
+ .limit(1)
+ .maybeSingle();
+ if (foundEmail?.id) customerId = foundEmail.id;
+ }
+
+ const customerPatch: Record<string, any> = {
+ full_name: resolvedName,
+ name: resolvedName,
+ updated_at: nowIso,
+ last_commercial_touch_at: nowIso,
+ };
+ if (cleanDoc) customerPatch.document = cleanDoc;
+ if (overrides.rg) customerPatch.rg = overrides.rg.trim();
+ if (birthIso) customerPatch.birth_date = birthIso;
+  if (rawPhone) {
+    customerPatch.phone = rawPhone;
+    if (canonicalPhone) {
+      customerPatch.canonical_phone_e164 = canonicalPhone;
+    }
+  }
+  if (rawEmail) customerPatch.email = rawEmail;
+  if (overrides.address) {
+    customerPatch.address = overrides.address.trim();
+    customerPatch.address_line = overrides.address.trim();
+  }
+  if (overrides.city) customerPatch.city = overrides.city.trim();
+  if (overrides.state) customerPatch.state = overrides.state.trim().toUpperCase();
+  if (overrides.zipcode) customerPatch.zipcode = overrides.zipcode.trim();
+  if (typeof overrides.lgpdAccepted === "boolean" && overrides.lgpdAccepted) {
+    customerPatch.lgpd_accepted = true;
+  }
+  if (overrides.healthNotes) customerPatch.health_notes = overrides.healthNotes.trim();
+
+  if (customerId) {
+    const updRes = await supabase
+      .from("customers_crm")
+      .update(customerPatch)
+      .eq("id", customerId)
+      .eq("store_id", storeId);
+    if (updRes?.error && /canonical_phone_e164|42703/i.test(String(updRes.error.message || updRes.error.code || ""))) {
+      const { canonical_phone_e164: _cp, ...strippedPatch } = customerPatch;
+      await supabase.from("customers_crm").update(strippedPatch).eq("id", customerId).eq("store_id", storeId);
+    }
+  } else {
+    const insertPayload: Record<string, any> = {
+      store_id: storeId,
+      kind: "individual",
+      status: "active",
+      channel: leadRow.source || "portal_passageiro",
+      tags: ["Viajante CRM", "Portal do Passageiro"],
+      created_at: nowIso,
+      ...customerPatch,
+    };
+    let { data: inserted, error: insErr } = await supabase
+      .from("customers_crm")
+      .insert(insertPayload)
+      .select("id")
+      .maybeSingle();
+
+    if (insErr && /canonical_phone_e164|42703/i.test(String(insErr.message || insErr.code || ""))) {
+      const { canonical_phone_e164: _cp, ...strippedPayload } = insertPayload;
+      const retry = await supabase
+        .from("customers_crm")
+        .insert(strippedPayload)
+        .select("id")
+        .maybeSingle();
+      inserted = retry.data;
+      insErr = retry.error;
+    }
+
+    if (insErr) {
+      const isUniqueErr =
+        String((insErr as any).code || "") === "23505" ||
+        /duplicate key|unique constraint/i.test(String(insErr.message || ""));
+      if (isUniqueErr && canonicalPhone) {
+        const { data: racedCustomer } = await supabase
+          .from("customers_crm")
+          .select("id")
+          .eq("store_id", storeId)
+          .eq("canonical_phone_e164", canonicalPhone)
+          .is("deleted_at", null)
+          .limit(1)
+          .maybeSingle();
+        if (racedCustomer?.id) {
+          customerId = racedCustomer.id;
+          await supabase
+            .from("customers_crm")
+            .update(customerPatch)
+            .eq("id", customerId)
+            .eq("store_id", storeId);
+        }
+      }
+      if (!customerId) {
+        console.warn("[crm] não foi possível criar cliente vinculado a partir do lead:", insErr.message);
+      }
+    } else if (inserted?.id) {
+      customerId = inserted.id;
+    }
+  }
+
+ if (customerId && customerId !== leadRow.customer_id) {
+ await supabase
+ .from("leads_crm")
+ .update({ customer_id: customerId, updated_at: nowIso })
+ .eq("id", leadRow.id);
+ }
+
+ return customerId;
+}
+
+export const createCustomerDocumentSchema = z.object({
+ customerId: z.string().uuid(),
+ leadId: z.string().uuid().optional().nullable(),
+ travelerId: z.string().optional().nullable(),
+ travelerName: z.string().optional().nullable(),
+ docType: z.enum(CUSTOMER_DOCUMENT_TYPES),
+ title: z.string().optional().nullable(),
  docNumber: z.string().optional().nullable(),
  issuedAt: z.string().optional().nullable(),
  expiresAt: z.string().optional().nullable(),
  fileUrl: z.string().optional().nullable(),
+ storageBucket: z.string().optional().nullable(),
+ storagePath: z.string().optional().nullable(),
  notes: z.string().optional().nullable(),
 });
 
@@ -945,23 +1580,35 @@ export const createCustomerDocument = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
+ const cleanTitle =
+ input.title?.trim() ||
+ `${CUSTOMER_DOC_TITLES[input.docType] || "Documento"}${input.docNumber?.trim() ? ` — ${input.docNumber.trim()}` : ""}`;
+
  const { data, error } = await supabase
  .from("customer_documents")
  .insert({
  customer_id: input.customerId,
  store_id: identity.store_id,
+ lead_id: input.leadId || null,
+ traveler_id: input.travelerId || null,
+ traveler_name: input.travelerName || null,
+ document_type: toCanonicalDocumentType(input.docType),
  doc_type: input.docType,
- doc_number: input.docNumber || null,
- issued_at: input.issuedAt || null,
- expires_at: input.expiresAt || null,
- file_url: input.fileUrl || null,
- notes: input.notes || null,
+ title: cleanTitle,
+ doc_number: input.docNumber?.trim() || null,
+ issued_at: normalizeDateOnlyInput(input.issuedAt) || null,
+ expires_at: normalizeDateOnlyInput(input.expiresAt) || null,
+ file_url: input.fileUrl?.trim() || "",
+ storage_bucket: input.storageBucket || null,
+ storage_path: input.storagePath || null,
+ notes: input.notes?.trim() || null,
  })
  .select()
  .single();
 
  if (error) throw new Error("Erro ao anexar documento: " + error.message);
- return data;
+ const [hydrated] = await hydrateSignedCustomerDocuments(supabase, [data]);
+ return hydrated || data;
  });
 
 export const deleteCustomerDocument = createServerFn({ method: "POST" })
@@ -1035,8 +1682,7 @@ export const addCustomerClinicalRecord = createServerFn({ method: "POST" })
  }
 
  if (error) {
- console.warn("[clinical_records] Registro salvo com fallback:", error.message);
- return { success: true, message: "Prontuário/Anamnese registrado com sucesso!" };
+ throw new Error(`Falha ao salvar prontuário/anamnese: ${error.message}`);
  }
 
  return { success: true, record: data };
@@ -1120,8 +1766,7 @@ export const saveTravelerPreferences = createServerFn({ method: "POST" })
       .single();
 
     if (error) {
-      console.warn("[crm] fallback on saving traveler preferences:", error.message);
-      return { success: true, message: "Preferências do passageiro salvas com sucesso!" };
+      throw new Error(`Falha ao salvar preferências do passageiro: ${error.message}`);
     }
     return { success: true, record: data };
   });
@@ -1152,8 +1797,7 @@ export const grantCustomerStoreCredit = createServerFn({ method: "POST" })
  .single();
 
  if (error) {
- console.warn("[customer_credits] Crédito concedido com fallback:", error.message);
- return { success: true, message: "Crédito em loja concedido com sucesso!" };
+ throw new Error(`Falha ao conceder crédito em loja: ${error.message}`);
  }
 
  return { success: true, credit: data };
@@ -1201,15 +1845,18 @@ export const submitContactForm = createServerFn({ method: "POST" })
  .handler(async ({ data: input }) => {
  try {
  const supabase = getServerClient();
- const { error } = await supabase.from("leads_crm").insert({
- store_id: input.storeId,
- full_name: input.fullName,
+ const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+ const ingested = await ingestOmnichannelLead(supabase, {
+ storeId: input.storeId,
+ source: "site",
+ sourceDetail: "Formulário de Contato do Portal",
+ fullName: input.fullName,
  email: input.email,
  phone: input.phone || null,
  message: input.message,
  status: "new",
  });
- if (error) throw error;
+ if (!ingested.success) throw new Error("Falha ao registrar contato");
 
   if (input.phone) {
     sendWhatsAppNotification({
@@ -1231,20 +1878,31 @@ export const createLeadSchema = z.object({
  fullName: z.string().min(2, "Nome deve ter no mínimo 2 caracteres"),
  email: z.string().email("E-mail inválido").optional().nullable().or(z.literal("")),
  phone: z.string().optional().nullable(),
- destination: z.string().optional().nullable(),
- interestType: z.string().optional().nullable(),
- interestPeriod: z.string().optional().nullable(),
- travelStart: z.string().optional().nullable(),
- travelEnd: z.string().optional().nullable(),
- paxAdults: z.number().int().min(1).default(1),
- paxChildren: z.number().int().min(0).default(0),
- paxInfants: z.number().int().min(0).default(0),
- paxAges: z.array(z.number()).default([]),
+  destination: z.string().optional().nullable(),
+  destinationTags: z.array(z.any()).optional(),
+  originCity: z.string().optional().nullable(),
+  originIata: z.string().optional().nullable(),
+  interestType: z.string().optional().nullable(),
+  interestPeriod: z.string().optional().nullable(),
+  periodTags: z.array(z.string()).optional(),
+  targetMonths: z.array(z.string()).optional(),
+  flexibilityDays: z.number().int().min(0).max(60).optional(),
+  dateFlexibilityMode: z.string().optional(),
+  travelStart: z.string().optional().nullable(),
+  travelEnd: z.string().optional().nullable(),
+  roomOccupancies: z.array(z.any()).optional(),
+  paxAdults: z.number().int().min(1).default(1),
+  paxChildren: z.number().int().min(0).default(0),
+  paxInfants: z.number().int().min(0).default(0),
+  paxAges: z.array(z.number()).default([]),
+  rawIntentMarkdown: z.string().optional().nullable(),
  estimatedValueCents: z.number().int().min(0).default(0),
  source: z.string().default("whatsapp"),
  leadSourceDetail: z.string().optional().nullable(),
- status: z.enum(["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost", "converted"]).default("new"),
+ status: z.string().min(1).max(80).default("new"),
  assignedTo: z.string().uuid().optional().nullable(),
+ followUpAt: z.string().optional().nullable(),
+ reminders: z.array(z.any()).optional().default([]),
  tags: z.array(z.string()).default([]),
  checklist: z.array(z.object({
  id: z.string(),
@@ -1255,6 +1913,8 @@ export const createLeadSchema = z.object({
  fbp: z.string().optional().nullable(),
  fbc: z.string().optional().nullable(),
  gclid: z.string().optional().nullable(),
+ gbraid: z.string().optional().nullable(),
+ wbraid: z.string().optional().nullable(),
  deviceId: z.string().optional().nullable(),
  utmSource: z.string().optional().nullable(),
  utmCampaign: z.string().optional().nullable(),
@@ -1271,56 +1931,162 @@ export const createLead = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
- const totalPax = (input.paxAdults || 1) + (input.paxChildren || 0) + (input.paxInfants || 0);
+ const normalizedRooms = normalizeRoomsFromLeadOrLegacy({
+   rooms: input.roomOccupancies,
+   adultsCount: input.paxAdults || 1,
+   childrenCount: input.paxChildren || 0,
+   childrenAges: input.paxAges || [],
+ });
+ const derivedAdults = input.roomOccupancies?.length ? normalizedRooms.adultsCount : (input.paxAdults || 1);
+ const derivedChildrenAges = input.roomOccupancies?.length ? normalizedRooms.childrenAges : (input.paxAges || []);
+ const derivedInfants = input.roomOccupancies?.length
+   ? normalizedRooms.childrenAges.filter((a) => a <= 1).length
+   : (input.paxInfants || 0);
+ const derivedChildren = input.roomOccupancies?.length
+   ? normalizedRooms.childrenCount
+   : Math.max(input.paxChildren || 0, derivedChildrenAges.length);
+ const totalPax = derivedAdults + derivedChildren + (input.roomOccupancies?.length ? 0 : derivedInfants);
+ const resolvedDestTags = normalizeDestinationTagList(
+   input.destinationTags as Array<Record<string, unknown>> | undefined,
+   input.destination || undefined
+ );
+ const resolvedDestTextRaw =
+   input.destination?.trim() ||
+   (resolvedDestTags.length > 0 ? resolvedDestTags.map((d) => d.label).join(", ") : null);
+ const resolvedDestText =
+   resolvedDestTextRaw && looksLikeRawImportedTranscript(resolvedDestTextRaw)
+     ? resolvedDestTags.length > 0
+       ? resolvedDestTags.map((d) => d.label).join(", ")
+       : null
+     : resolvedDestTextRaw;
+ const resolvedPeriodText = sanitizeConcisePeriodLabel(input.interestPeriod);
+ const preservedRawIntent =
+   input.rawIntentMarkdown?.trim() ||
+   (looksLikeRawImportedTranscript(input.interestPeriod) ? input.interestPeriod?.trim() : null) ||
+   (looksLikeRawImportedTranscript(input.destination) ? input.destination?.trim() : null) ||
+   null;
+ const resolvedNotes =
+   input.notes?.trim() &&
+   !(preservedRawIntent && input.notes.trim() === preservedRawIntent && looksLikeRawImportedTranscript(input.notes))
+     ? input.notes.trim()
+     : null;
+ const safeLeadTitleDest = resolvedDestText
+   ? sanitizeKanbanLeadDestination(resolvedDestText, resolvedDestTags)
+   : null;
+ const safeLeadTitleName = sanitizeKanbanLeadTitle(input.fullName, input.phone);
+ const resolvedStage = await resolveStoreStageContract(supabase, identity.store_id, input.status || "new");
 
- const payload = {
- store_id: identity.store_id,
- full_name: input.fullName.trim(),
- email: input.email ? input.email.trim() : null,
- phone: input.phone ? input.phone.trim() : null,
- title: input.title?.trim() || (input.destination ? `Viagem para ${input.destination}` : `Atendimento ${input.fullName}`),
- destination: input.destination?.trim() || null,
- interest_type: input.interestType || null,
- interest_period: input.interestPeriod?.trim() || null,
- travel_start: input.travelStart || null,
- travel_end: input.travelEnd || null,
- pax_count: totalPax,
- pax_adults: input.paxAdults,
- pax_children: input.paxChildren,
- pax_infants: input.paxInfants,
- pax_ages: input.paxAges || [],
- estimated_value_cents: input.estimatedValueCents || 0,
- source: input.source || "whatsapp",
- lead_source_detail: input.leadSourceDetail || null,
- status: input.status,
- assigned_to: input.assignedTo || identity.id,
- tags: input.tags || [],
- checklist: input.checklist || [],
- notes: input.notes?.trim() || null,
- custom_fields: {
+ const baseCustomFields = {
    fbp: input.fbp || null,
    fbc: input.fbc || null,
    gclid: input.gclid || null,
+   gbraid: input.gbraid || null,
+   wbraid: input.wbraid || null,
    device_id: input.deviceId || null,
    utm_source: input.utmSource || null,
    utm_campaign: input.utmCampaign || null,
    utm_medium: input.utmMedium || null,
    utm_term: input.utmTerm || null,
    utm_content: input.utmContent || null,
- },
+   kanban_stage_key: resolvedStage.matchedStageKey,
+   kanban_stage_purpose: resolvedStage.purpose,
+   ...(input.reminders && input.reminders.length > 0 ? { reminders: input.reminders } : {}),
+   ...(input.followUpAt ? { next_followup_at: input.followUpAt } : {}),
+   ...(normalizedRooms.rooms.length > 0 ? { room_occupancies: normalizedRooms.rooms } : {}),
+   ...(preservedRawIntent ? { raw_intent_markdown: preservedRawIntent } : {}),
+ };
+
+ const payload: Record<string, any> = {
+ store_id: identity.store_id,
+ full_name: safeLeadTitleName,
+ email: input.email ? input.email.trim() : null,
+ phone: input.phone ? input.phone.trim() : null,
+ title:
+   input.title?.trim() && !looksLikeRawImportedTranscript(input.title)
+     ? input.title.trim()
+     : safeLeadTitleDest && safeLeadTitleDest !== "Destino a definir"
+       ? `Viagem para ${safeLeadTitleDest}`
+       : `Atendimento ${safeLeadTitleName}`,
+ destination: resolvedDestText,
+ destination_of_interest: safeLeadTitleDest,
+ destination_tags: resolvedDestTags,
+ origin_city: input.originCity?.trim() || null,
+ departure_city: input.originCity?.trim() || null,
+ origin_iata: input.originIata?.trim() || null,
+ interest_type: input.interestType || null,
+ interest_period: resolvedPeriodText,
+ period_tags: input.periodTags || [],
+ target_months: input.targetMonths || [],
+ flexibility_days: input.flexibilityDays ?? 3,
+ date_flexibility_mode: input.dateFlexibilityMode || "unspecified",
+ travel_start: input.travelStart || null,
+ travel_end: input.travelEnd || null,
+ rooms_count: normalizedRooms.rooms.length || 1,
+ room_occupancies: normalizedRooms.rooms,
+ children_ages: derivedChildrenAges,
+ pax_count: totalPax,
+ pax_adults: derivedAdults,
+ pax_children: derivedChildren,
+ pax_infants: derivedInfants,
+ pax_ages: derivedChildrenAges,
+ raw_intent_markdown: preservedRawIntent,
+ estimated_value_cents: input.estimatedValueCents || 0,
+ source: input.source || "whatsapp",
+ lead_source_detail: input.leadSourceDetail || null,
+ status: resolvedStage.matchedStageKey,
+ assigned_to: input.assignedTo || identity.id,
+ follow_up_at: input.followUpAt || null,
+ tags: input.tags || [],
+ checklist: input.checklist || [],
+ notes: resolvedNotes,
+ custom_fields: baseCustomFields,
  last_contacted_at: new Date().toISOString(),
  };
 
- const { data, error } = await supabase
- .from("leads_crm")
- .insert(payload)
- .select()
- .single();
+ let activePayload: Record<string, any> = { ...payload };
+ const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+ const leadInsertAttempt = await writeWithMissingColumnFallback(
+   activePayload,
+   (p) => supabase.from("leads_crm").insert(p).select().single(),
+   {
+     onStrip: (col) => console.warn(`[leads_crm] coluna ausente no schema, ignorada: ${col}`),
+   },
+ );
+ activePayload = leadInsertAttempt.payload;
+ let insertRes = leadInsertAttempt.result;
 
+ if (insertRes.error && /23514|leads_crm_status_check|pipeline_stage/i.test(`${insertRes.error.code || ""} ${insertRes.error.message || ""}`)) {
+   const retryPayload: Record<string, any> = { ...activePayload, status: resolvedStage.canonicalBucket };
+   if (/destination_tags|room_occupancies/i.test(insertRes.error.message || "")) {
+     for (const col of [
+       "destination_tags",
+       "origin_city",
+       "origin_iata",
+       "period_tags",
+       "target_months",
+       "flexibility_days",
+       "date_flexibility_mode",
+       "rooms_count",
+       "room_occupancies",
+       "children_ages",
+       "raw_intent_markdown",
+     ]) {
+       delete retryPayload[col];
+     }
+   }
+   activePayload = retryPayload;
+   insertRes = await supabase
+     .from("leads_crm")
+     .insert(activePayload)
+     .select()
+     .single();
+ }
+
+ const { data, error } = insertRes;
  if (error) throw error;
 
+ let linkedCustomerId: string | null = null;
  if (data?.id) {
-  let linkedCustomerId: string | null = null;
   try {
    const { data: rpcRes } = await (supabase.rpc as any)("deduplicate_and_link_lead_to_customer", {
     p_lead_id: data.id,
@@ -1335,7 +2101,18 @@ export const createLead = createServerFn({ method: "POST" })
   if (!linkedCustomerId) {
    try {
     let existingCustomer: { id: string } | null = null;
-    if (payload.phone) {
+    const canonicalLeadPhone = payload.phone ? canonicalizeWhatsAppPhoneE164(payload.phone) : null;
+    if (canonicalLeadPhone) {
+     const { data: foundCanonical } = await supabase
+      .from("customers_crm")
+      .select("id")
+      .eq("store_id", identity.store_id)
+      .eq("canonical_phone_e164", canonicalLeadPhone)
+      .is("deleted_at", null)
+      .maybeSingle();
+     existingCustomer = foundCanonical;
+    }
+    if (!existingCustomer && payload.phone) {
      const { data: foundPhone } = await supabase
       .from("customers_crm")
       .select("id")
@@ -1359,13 +2136,14 @@ export const createLead = createServerFn({ method: "POST" })
     if (existingCustomer) {
      linkedCustomerId = existingCustomer.id;
     } else {
-     const { data: newCust } = await supabase
+     const { data: newCust, error: newCustErr } = await supabase
       .from("customers_crm")
       .insert({
        store_id: identity.store_id,
        full_name: payload.full_name,
        name: payload.full_name,
        phone: payload.phone || null,
+       ...(canonicalLeadPhone ? { canonical_phone_e164: canonicalLeadPhone } : {}),
        email: payload.email || null,
        kind: "individual",
        status: "active",
@@ -1376,14 +2154,26 @@ export const createLead = createServerFn({ method: "POST" })
       })
       .select("id")
       .maybeSingle();
-     if (newCust?.id) linkedCustomerId = newCust.id;
+     if (newCust?.id) {
+      linkedCustomerId = newCust.id;
+     } else if (newCustErr && String((newCustErr as any).code || "") === "23505" && canonicalLeadPhone) {
+      const { data: racedCust } = await supabase
+       .from("customers_crm")
+       .select("id")
+       .eq("store_id", identity.store_id)
+       .eq("canonical_phone_e164", canonicalLeadPhone)
+       .is("deleted_at", null)
+       .maybeSingle();
+      if (racedCust?.id) linkedCustomerId = racedCust.id;
+     }
     }
 
     if (linkedCustomerId) {
      await supabase
       .from("leads_crm")
       .update({ customer_id: linkedCustomerId, updated_at: new Date().toISOString() })
-      .eq("id", data.id);
+      .eq("id", data.id)
+      .eq("store_id", identity.store_id);
      data.customer_id = linkedCustomerId;
     }
    } catch (syncErr) {
@@ -1392,27 +2182,58 @@ export const createLead = createServerFn({ method: "POST" })
   }
  }
 
- return { status: "success" as const, lead: data };
+  let linkedThreadIds: string[] = [];
+  if (data?.id) {
+    try {
+      const bindRes = await autoBindLeadToMatchingWhatsAppThreads(supabase, {
+        storeId: identity.store_id,
+        leadId: data.id,
+        phone: payload.phone,
+        customerId: linkedCustomerId,
+      });
+      linkedThreadIds = bindRes.linkedThreadIds;
+    } catch {
+      // Nao bloquear cadastro de lead se auto-vinculo opcional oscilar
+    }
+  }
+
+  if (data?.id && resolvedDestText) {
+    import("./opportunity-radar.functions")
+      .then((mod) =>
+        mod.internalEvaluateDemandAgainstAllSupply({
+          storeId: identity.store_id,
+          leadId: data.id,
+        })
+      )
+      .catch(() => {});
+  }
+
+  return { status: "success" as const, lead: data, linkedThreadIds };
  } catch (e: unknown) {
  console.error("[crm] createLead error:", e);
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao cadastrar oportunidade.");
  }
  });
 
-export const listLeads = createServerFn({ method: "GET" }).handler(async () => {
-  const supabase = getServerClient();
-  const identity = await getServerIdentity();
-  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+export const listLeads = createServerFn({ method: "GET" })
+  .validator(z.object({ includeArchived: z.boolean().optional() }).optional())
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
-  const { data, error } = await supabase
-    .from("leads_crm")
-    .select("*")
-    .eq("store_id", identity.store_id)
-    .order("created_at", { ascending: false });
+    const { data, error } = await supabase
+      .from("leads_crm")
+      .select("*")
+      .eq("store_id", identity.store_id)
+      .order("created_at", { ascending: false });
 
-  if (error) throw error;
-  return data || [];
-});
+    if (error) throw error;
+
+    const rows = data || [];
+    if (input?.includeArchived) return rows;
+    return rows.filter((row: any) => !isArchivedOrIgnoredLead(row));
+  });
 
 export const batchImportLeads = createServerFn({ method: "POST" })
   .validator(
@@ -1426,7 +2247,20 @@ export const batchImportLeads = createServerFn({ method: "POST" })
           status: z.string().optional().default("new"),
           estimated_value_cents: z.number().int().optional().default(0),
           destination: z.string().optional().nullable(),
+          destinationTags: z.array(z.any()).optional(),
+          travelStart: z.string().optional().nullable(),
+          travelEnd: z.string().optional().nullable(),
+          interestPeriod: z.string().optional().nullable(),
+          targetMonths: z.array(z.string()).optional(),
+          periodTags: z.array(z.string()).optional(),
+          flexibilityDays: z.number().int().min(0).max(90).optional(),
+          dateFlexibilityMode: z.string().optional().nullable(),
           passenger_count: z.number().int().optional().default(1),
+          paxAdults: z.number().int().min(1).optional(),
+          paxChildren: z.number().int().min(0).optional(),
+          childrenAges: z.array(z.number().int().min(0).max(17)).optional(),
+          roomOccupancies: z.array(z.any()).optional(),
+          rawIntentMarkdown: z.string().optional().nullable(),
           acquisition_channel: z.string().optional().default("importacao_massa"),
           notes: z.string().optional().nullable(),
         })
@@ -1438,36 +2272,115 @@ export const batchImportLeads = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
-    const toInsert = leads.map((l) => ({
-      store_id: identity.store_id,
-      full_name: l.fullName,
-      email: l.email || null,
-      phone: l.phone || null,
-      title: l.title || `Oportunidade - ${l.fullName}`,
-      status: l.status || "new",
-      estimated_value_cents: l.estimated_value_cents || 0,
-      destination: l.destination || null,
-      destination_of_interest: l.destination || null,
-      pax_count: l.passenger_count || 1,
-      passenger_count: l.passenger_count || 1,
-      acquisition_channel: l.acquisition_channel || "importacao_massa",
-      notes: l.notes || null,
-      source: "import_csv",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }));
+    const toInsert = leads.map((l) => {
+      const ages = Array.isArray(l.childrenAges)
+        ? l.childrenAges.filter((a) => Number.isFinite(a) && a >= 0 && a <= 17)
+        : [];
+      const adultsCount = Math.max(1, l.paxAdults ?? Math.max(1, (l.passenger_count || 1) - ages.length));
+      const childrenCount = Math.max(ages.length, l.paxChildren ?? 0);
+      const rooms =
+        Array.isArray(l.roomOccupancies) && l.roomOccupancies.length > 0
+          ? l.roomOccupancies
+          : [
+              {
+                roomNumber: 1,
+                roomLabel: "Quarto 1",
+                adultsCount,
+                childrenCount,
+                childrenAges: ages,
+              },
+            ];
+      const destTags =
+        Array.isArray(l.destinationTags) && l.destinationTags.length > 0
+          ? normalizeDestinationTagList(l.destinationTags, l.destination)
+          : l.destination
+            ? normalizeDestinationTagList(undefined, l.destination)
+            : [];
 
-    const { data, error } = await supabase
+      const safeBatchName = sanitizeKanbanLeadTitle(l.fullName, l.phone);
+      const safeBatchDest =
+        l.destination && !looksLikeRawImportedTranscript(l.destination)
+          ? l.destination.trim()
+          : destTags.length > 0
+            ? destTags.map((d) => d.label).join(", ")
+            : null;
+      const safeBatchPeriod = sanitizeConcisePeriodLabel(l.interestPeriod);
+      const safeBatchRaw =
+        l.rawIntentMarkdown?.trim() ||
+        (looksLikeRawImportedTranscript(l.notes) ? l.notes?.trim() : null) ||
+        null;
+      const safeBatchNotes =
+        l.notes?.trim() && !looksLikeRawImportedTranscript(l.notes) ? l.notes.trim() : null;
+
+      return {
+        store_id: identity.store_id,
+        full_name: safeBatchName,
+        email: sanitizeCustomerEmail(l.email),
+        phone: l.phone || null,
+        title:
+          l.title && !looksLikeRawImportedTranscript(l.title)
+            ? l.title
+            : `Oportunidade - ${safeBatchName}`,
+        status: l.status || "new",
+        estimated_value_cents: l.estimated_value_cents || 0,
+        destination: safeBatchDest,
+        destination_tags: destTags,
+        destination_of_interest: safeBatchDest || (destTags.length > 0 ? destTags[0].label : null),
+        travel_start: l.travelStart || null,
+        travel_end: l.travelEnd || null,
+        interest_period: safeBatchPeriod,
+        target_months: Array.isArray(l.targetMonths) ? l.targetMonths : [],
+        period_tags: Array.isArray(l.periodTags) ? l.periodTags : [],
+        flexibility_days: l.flexibilityDays ?? 3,
+        date_flexibility_mode: l.dateFlexibilityMode || "unspecified",
+        pax_count: adultsCount + childrenCount,
+        passenger_count: adultsCount + childrenCount,
+        pax_adults: adultsCount,
+        pax_children: childrenCount,
+        pax_infants: ages.filter((a) => a <= 1).length,
+        pax_ages: ages,
+        children_ages: ages,
+        room_occupancies: rooms,
+        raw_intent_markdown: safeBatchRaw,
+        acquisition_channel: l.acquisition_channel || "importacao_massa",
+        notes: safeBatchNotes,
+        source: "import_csv",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+    });
+
+    let { data, error } = await supabase
       .from("leads_crm")
-      .insert(toInsert)
+      .insert(toInsert as any)
       .select("id");
+
+    if (error && /42703|column .* does not exist|PGRST204/i.test(`${error.code || ""} ${error.message || ""}`)) {
+      const stripped = toInsert.map((row) => {
+        const clone: Record<string, any> = { ...row };
+        for (const col of [
+          "destination_tags",
+          "period_tags",
+          "target_months",
+          "flexibility_days",
+          "date_flexibility_mode",
+          "room_occupancies",
+          "children_ages",
+          "raw_intent_markdown",
+        ]) {
+          delete clone[col];
+        }
+        return clone;
+      });
+      ({ data, error } = await supabase.from("leads_crm").insert(stripped as any).select("id"));
+    }
 
     if (error) {
       console.error("[crm] batchImportLeads error:", error);
       throw new Error(`Falha ao importar lote de leads: ${error.message}`);
     }
 
-    // Vincula atomicamente os leads importados à tabela canônica customers_crm
+    // Vincula atomicamente os leads importados à tabela customers_crm e avalia contra ofertas ativas no Radar
     if (data && data.length > 0) {
       for (const row of data) {
         try {
@@ -1479,6 +2392,16 @@ export const batchImportLeads = createServerFn({ method: "POST" })
           // deduplicação defensiva em lote
         }
       }
+      import("./opportunity-radar.functions")
+        .then(async (mod) => {
+          for (const row of data.slice(0, 20)) {
+            await mod.internalEvaluateDemandAgainstAllSupply({
+              storeId: identity.store_id,
+              leadId: String(row.id),
+            });
+          }
+        })
+        .catch(() => {});
     }
 
     return { success: true, count: data?.length || toInsert.length };
@@ -1488,7 +2411,7 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
  .validator(
  z.object({
  leadId: z.string().uuid(),
- status: z.enum(["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost", "converted"]),
+ status: z.string().min(1).max(80),
  }),
  )
  .handler(async ({ data: { leadId, status } }) => {
@@ -1497,51 +2420,150 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
- const updates: Record<string, any> = {
- status,
- updated_at: new Date().toISOString(),
- last_contacted_at: new Date().toISOString(),
+ const normalizedStage = normalizeKanbanStageSlug(status);
+ const resolved = await resolveStoreStageContract(supabase, identity.store_id, normalizedStage);
+ const now = new Date().toISOString();
+
+ const { data: existingLead } = await supabase
+ .from("leads_crm")
+ .select("id, email, phone, estimated_value_cents, custom_fields")
+ .eq("id", leadId)
+ .eq("store_id", identity.store_id)
+ .maybeSingle();
+
+ const existingCf = ((existingLead?.custom_fields as Record<string, any>) || {});
+ const mergedCf: Record<string, any> = {
+   ...existingCf,
+   kanban_stage_key: resolved.matchedStageKey,
+   kanban_stage_purpose: resolved.purpose,
+   kanban_stage_updated_at: now,
  };
 
- if (status === "won" || status === "lost" || status === "converted") {
- updates.closed_at = new Date().toISOString();
+ const updates: Record<string, any> = {
+ status: resolved.matchedStageKey,
+ pipeline_stage: resolved.matchedStageKey,
+ custom_fields: mergedCf,
+ updated_at: now,
+ last_contacted_at: now,
+ };
+
+ if (resolved.purpose === "won" || resolved.purpose === "lost" || ["won", "lost", "converted"].includes(resolved.canonicalBucket)) {
+ updates.closed_at = now;
  }
 
- const { error } = await supabase
+ let { error } = await supabase
  .from("leads_crm")
  .update(updates)
  .eq("id", leadId)
  .eq("store_id", identity.store_id);
 
- if (error) throw error;
-
- // Closed-Loop Meta CAPI e Google Ads: retroalimenta o Dataset quando o lead muda de status no CRM
- if (["contacted", "qualified", "proposal", "negotiation", "won", "converted"].includes(status.toLowerCase()) && identity.store_id) {
-   supabase
+ if (error && /pipeline_stage|column/i.test(error.message || "")) {
+   delete updates.pipeline_stage;
+   ({ error } = await supabase
      .from("leads_crm")
-     .select("id, email, phone, estimated_value_cents, custom_fields")
+     .update(updates)
      .eq("id", leadId)
-     .maybeSingle()
-     .then(({ data: leadRow }) => {
-       if (leadRow && identity.store_id) {
-         const cf = (leadRow.custom_fields as any) || {};
-         dispatchClosedLoopLeadQualification({
-           data: {
-             storeId: identity.store_id,
-             leadId: leadRow.id,
-             stage: status,
-             email: leadRow.email,
-             phone: leadRow.phone,
-             fbp: cf.fbp || null,
-             fbc: cf.fbc || null,
-             conversionValue: (leadRow.estimated_value_cents || 0) / 100,
-           },
-         }).catch(() => {});
-       }
-     }, () => {});
+     .eq("store_id", identity.store_id));
  }
 
- return { status: "success" as const };
+ if (error && /23514|leads_crm_status_check/i.test(`${error.code || ""} ${error.message || ""}`)) {
+   updates.status = resolved.canonicalBucket;
+   ({ error } = await supabase
+     .from("leads_crm")
+     .update(updates)
+     .eq("id", leadId)
+     .eq("store_id", identity.store_id));
+ }
+
+ if (error) throw error;
+
+ const shouldDispatchConversion =
+   Boolean(resolved.conversionEventName) ||
+   ["in_progress", "review", "won"].includes(resolved.purpose) ||
+   ["contacted", "qualified", "proposal", "negotiation", "won", "converted"].includes(resolved.canonicalBucket);
+
+ // Closed-Loop Meta CAPI (Conversion Leads CRM) e Google Data Manager: retroalimenta o Dataset quando o lead muda de estagio
+ if (shouldDispatchConversion && identity.store_id && existingLead) {
+   const joinedAtRaw = mergedCf.group_joined_at || mergedCf.group_membership?.joined_at || null;
+   const joinedMs = joinedAtRaw ? Date.parse(String(joinedAtRaw)) : NaN;
+   const daysInGroup = Number.isFinite(joinedMs) ? Math.max(0, Math.round((Date.now() - joinedMs) / 86_400_000)) : null;
+   await dispatchClosedLoopLeadQualification({
+     data: {
+       storeId: identity.store_id,
+       leadId: existingLead.id,
+       customerId: (existingLead as any).customer_id || null,
+       groupId: mergedCf.group_id || mergedCf.group_membership?.group_id || null,
+       sellerId: identity.id || null,
+       daysInGroup,
+       assistedChannel: mergedCf.group_id || mergedCf.group_membership?.group_id ? "seller_dm" : "crm",
+       stage: resolved.matchedStageKey,
+       stagePurpose: resolved.purpose,
+       email: existingLead.email,
+       phone: existingLead.phone,
+       clientIpAddress: mergedCf.ip_address || mergedCf.client_ip_address || null,
+       clientUserAgent: mergedCf.user_agent || mergedCf.client_user_agent || null,
+       fbp: mergedCf.fbp || mergedCf.attribution?.fbp || null,
+       fbc: mergedCf.fbc || mergedCf.attribution?.fbc || null,
+       gclid: mergedCf.gclid || mergedCf.attribution?.gclid || null,
+       gbraid: mergedCf.gbraid || mergedCf.attribution?.gbraid || null,
+       wbraid: mergedCf.wbraid || mergedCf.attribution?.wbraid || null,
+       ctwaClid: mergedCf.ctwa_clid || mergedCf.attribution?.ctwa_clid || null,
+       campaignId: mergedCf.campaign_id || mergedCf.meta_campaign_id || mergedCf.attribution?.campaign_id || null,
+       adId: mergedCf.ad_id || mergedCf.meta_ad_id || mergedCf.attribution?.ad_id || null,
+       formId: mergedCf.form_id || mergedCf.meta_form_id || mergedCf.attribution?.form_id || null,
+       metaLeadgenId: mergedCf.meta_leadgen_id || mergedCf.attribution?.meta_leadgen_id || null,
+       sourcePixelId: mergedCf.source_pixel_id || mergedCf.attribution?.source_pixel_id || null,
+       deviceId: mergedCf.device_id || null,
+       conversionValue: (existingLead.estimated_value_cents || 0) / 100,
+       customEventNameOverride: (resolved.conversionEventName as any) || null,
+     },
+   }).catch(() => {});
+ }
+
+ // Cadências Automatizadas de Nutrição e Pausa Inteligente por Mudança de Estágio
+ if (identity.store_id && existingLead) {
+   try {
+     const { enrollLeadInMatchingWorkflows, stopActiveCadencesForContact } = await import(
+       "@/services/marketing-cadence.server"
+     );
+     const isWonStage = resolved.purpose === "won" || ["won", "converted"].includes(resolved.canonicalBucket);
+     const isLostStage = resolved.purpose === "lost" || resolved.canonicalBucket === "lost";
+     if (isWonStage || isLostStage) {
+       await stopActiveCadencesForContact(supabase, {
+         storeId: identity.store_id,
+         leadId: existingLead.id,
+         phone: existingLead.phone,
+         reason: isWonStage ? "stopped_by_conversion" : "stopped_by_stage_change",
+       });
+       await enrollLeadInMatchingWorkflows(supabase, {
+         storeId: identity.store_id,
+         triggerType: isWonStage ? "lead_won" : "lead_lost",
+         leadId: existingLead.id,
+         recipientPhone: existingLead.phone,
+         recipientEmail: existingLead.email,
+         context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+       });
+     } else {
+       await enrollLeadInMatchingWorkflows(supabase, {
+         storeId: identity.store_id,
+         triggerType: "funnel_stage_changed",
+         leadId: existingLead.id,
+         specificWorkflowId: resolved.autoCadenceWorkflowId || null,
+         recipientPhone: existingLead.phone,
+         recipientEmail: existingLead.email,
+         context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+       });
+     }
+   } catch {}
+ }
+
+ return {
+   success: true,
+   status: "success" as const,
+   stageKey: resolved.matchedStageKey,
+   canonicalBucket: resolved.canonicalBucket,
+   purpose: resolved.purpose,
+ };
  } catch (e: unknown) {
  console.error("[crm] updateLeadStatus error:", e);
  throw new Error(e instanceof Error ? e.message : String(e));
@@ -1557,15 +2579,24 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  email: z.string().optional().nullable(),
  phone: z.string().optional().nullable(),
  destination: z.string().optional().nullable(),
+ destinationTags: z.array(z.any()).optional(),
+ originCity: z.string().optional().nullable(),
+ originIata: z.string().optional().nullable(),
  interestType: z.string().optional().nullable(),
  interestPeriod: z.string().optional().nullable(),
+ periodTags: z.array(z.string()).optional(),
+ targetMonths: z.array(z.string()).optional(),
+ flexibilityDays: z.number().int().min(0).max(60).optional(),
+ dateFlexibilityMode: z.string().optional(),
  travelStart: z.string().optional().nullable(),
  travelEnd: z.string().optional().nullable(),
+ roomOccupancies: z.array(z.any()).optional(),
  paxAdults: z.number().optional(),
  paxChildren: z.number().optional(),
  paxInfants: z.number().optional(),
  paxAges: z.array(z.number()).optional(),
- status: z.enum(["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost", "converted"]).optional(),
+ rawIntentMarkdown: z.string().optional().nullable(),
+ status: z.string().min(1).max(80).optional(),
  notes: z.string().optional().nullable(),
  estimated_value_cents: z.number().int().min(0).optional().nullable(),
  source: z.string().optional().nullable(),
@@ -1579,6 +2610,7 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  done: z.boolean(),
  })).optional(),
  pax_list: z.array(z.record(z.unknown())).optional(),
+ attachments: z.array(z.any()).optional(),
  custom_fields: z.record(z.unknown()).optional(),
  lost_reason: z.string().optional().nullable(),
  }),
@@ -1595,44 +2627,229 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  last_contacted_at: new Date().toISOString(),
  };
 
- if (updates.title !== undefined) dbUpdates.title = updates.title;
- if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
+ if (updates.title !== undefined && !looksLikeRawImportedTranscript(updates.title)) {
+   dbUpdates.title = updates.title;
+ }
+ if (updates.fullName !== undefined) {
+   dbUpdates.full_name = sanitizeKanbanLeadTitle(updates.fullName, updates.phone);
+ }
  if (updates.email !== undefined) dbUpdates.email = updates.email;
  if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
- if (updates.destination !== undefined) dbUpdates.destination = updates.destination;
+ if (updates.destination !== undefined) {
+   const isRawDest = looksLikeRawImportedTranscript(updates.destination);
+   if (!isRawDest) {
+     dbUpdates.destination = updates.destination;
+     dbUpdates.destination_of_interest = updates.destination;
+   }
+   if (updates.destinationTags === undefined && !isRawDest) {
+     dbUpdates.destination_tags = normalizeDestinationTagList(undefined, updates.destination || undefined);
+   }
+ }
+ if (updates.destinationTags !== undefined) {
+   const normalizedTags = normalizeDestinationTagList(
+     updates.destinationTags as Array<Record<string, unknown>>,
+     updates.destination && !looksLikeRawImportedTranscript(updates.destination) ? updates.destination : undefined
+   );
+   dbUpdates.destination_tags = normalizedTags;
+   if ((updates.destination === undefined || looksLikeRawImportedTranscript(updates.destination)) && normalizedTags.length > 0) {
+     const joined = normalizedTags.map((d) => d.label).join(", ");
+     dbUpdates.destination = joined;
+     dbUpdates.destination_of_interest = joined;
+   }
+ }
+ if (updates.originCity !== undefined) {
+   dbUpdates.origin_city = updates.originCity;
+   dbUpdates.departure_city = updates.originCity;
+ }
+ if (updates.originIata !== undefined) dbUpdates.origin_iata = updates.originIata;
  if (updates.interestType !== undefined) dbUpdates.interest_type = updates.interestType;
- if (updates.interestPeriod !== undefined) dbUpdates.interest_period = updates.interestPeriod;
+ if (updates.interestPeriod !== undefined) {
+   dbUpdates.interest_period = sanitizeConcisePeriodLabel(updates.interestPeriod);
+ }
+ if (updates.periodTags !== undefined) dbUpdates.period_tags = updates.periodTags;
+ if (updates.targetMonths !== undefined) dbUpdates.target_months = updates.targetMonths;
+ if (updates.flexibilityDays !== undefined) dbUpdates.flexibility_days = updates.flexibilityDays;
+ if (updates.dateFlexibilityMode !== undefined) dbUpdates.date_flexibility_mode = updates.dateFlexibilityMode;
  if (updates.travelStart !== undefined) dbUpdates.travel_start = updates.travelStart;
  if (updates.travelEnd !== undefined) dbUpdates.travel_end = updates.travelEnd;
- if (updates.paxAdults !== undefined) dbUpdates.pax_adults = updates.paxAdults;
- if (updates.paxChildren !== undefined) dbUpdates.pax_children = updates.paxChildren;
- if (updates.paxInfants !== undefined) dbUpdates.pax_infants = updates.paxInfants;
- if (updates.paxAges !== undefined) dbUpdates.pax_ages = updates.paxAges;
+ if (updates.roomOccupancies !== undefined) {
+   const normalizedRooms = normalizeRoomsFromLeadOrLegacy({
+     rooms: updates.roomOccupancies,
+     adultsCount: updates.paxAdults ?? 2,
+     childrenCount: updates.paxChildren ?? 0,
+     childrenAges: updates.paxAges ?? [],
+   });
+   dbUpdates.room_occupancies = normalizedRooms.rooms;
+   dbUpdates.rooms_count = normalizedRooms.rooms.length;
+   dbUpdates.pax_adults = normalizedRooms.adultsCount;
+   dbUpdates.pax_children = normalizedRooms.childrenCount;
+   dbUpdates.children_ages = normalizedRooms.childrenAges;
+   dbUpdates.pax_ages = normalizedRooms.childrenAges;
+   dbUpdates.pax_infants = normalizedRooms.childrenAges.filter((a) => a <= 1).length;
+ } else {
+   if (updates.paxAdults !== undefined) dbUpdates.pax_adults = updates.paxAdults;
+   if (updates.paxChildren !== undefined) dbUpdates.pax_children = updates.paxChildren;
+   if (updates.paxInfants !== undefined) dbUpdates.pax_infants = updates.paxInfants;
+   if (updates.paxAges !== undefined) {
+     dbUpdates.pax_ages = updates.paxAges;
+     dbUpdates.children_ages = updates.paxAges;
+   }
+ }
+ if (updates.rawIntentMarkdown !== undefined) dbUpdates.raw_intent_markdown = updates.rawIntentMarkdown;
  if (updates.status !== undefined) {
- dbUpdates.status = updates.status;
- if (["won", "lost", "converted"].includes(updates.status)) {
+ const resolvedDetailStage = await resolveStoreStageContract(supabase, identity.store_id, updates.status);
+ dbUpdates.status = resolvedDetailStage.matchedStageKey;
+ const baseCf = (dbUpdates.custom_fields as Record<string, any>) || {};
+ dbUpdates.custom_fields = {
+   ...baseCf,
+   kanban_stage_key: resolvedDetailStage.matchedStageKey,
+   kanban_stage_purpose: resolvedDetailStage.purpose,
+   kanban_stage_updated_at: dbUpdates.updated_at,
+ };
+ if (resolvedDetailStage.purpose === "won" || resolvedDetailStage.purpose === "lost" || ["won", "lost", "converted"].includes(resolvedDetailStage.canonicalBucket)) {
  dbUpdates.closed_at = new Date().toISOString();
  }
  }
- if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
+ if (updates.notes !== undefined) {
+   const isDuplicateRaw =
+     Boolean(updates.rawIntentMarkdown) &&
+     String(updates.notes || "").trim() === String(updates.rawIntentMarkdown || "").trim() &&
+     looksLikeRawImportedTranscript(updates.notes);
+   dbUpdates.notes = isDuplicateRaw || looksLikeRawImportedTranscript(updates.notes) ? null : updates.notes;
+ }
  if (updates.estimated_value_cents !== undefined) dbUpdates.estimated_value_cents = updates.estimated_value_cents;
  if (updates.source !== undefined) dbUpdates.source = updates.source;
  if (updates.lead_source_detail !== undefined) dbUpdates.lead_source_detail = updates.lead_source_detail;
  if (updates.assigned_to !== undefined) dbUpdates.assigned_to = updates.assigned_to;
- if (updates.follow_up_at !== undefined) dbUpdates.follow_up_at = updates.follow_up_at;
+ if (updates.follow_up_at !== undefined) {
+   dbUpdates.follow_up_at = updates.follow_up_at;
+   dbUpdates.follow_up_notified_at = null;
+ }
  if (updates.tags !== undefined) dbUpdates.tags = updates.tags;
  if (updates.checklist !== undefined) dbUpdates.checklist = updates.checklist;
  if (updates.pax_list !== undefined) dbUpdates.pax_list = updates.pax_list;
- if (updates.custom_fields !== undefined) dbUpdates.custom_fields = updates.custom_fields;
+ if (updates.attachments !== undefined) {
+   dbUpdates.attachments = updates.attachments;
+ }
+ if (updates.custom_fields !== undefined || updates.attachments !== undefined) {
+   const incomingCf =
+     updates.custom_fields && typeof updates.custom_fields === "object"
+       ? updates.custom_fields
+       : {};
+   const existingDbCf =
+     dbUpdates.custom_fields && typeof dbUpdates.custom_fields === "object"
+       ? (dbUpdates.custom_fields as Record<string, any>)
+       : {};
+   dbUpdates.custom_fields = {
+     ...incomingCf,
+     ...existingDbCf,
+     ...(updates.attachments !== undefined ? { attachments: updates.attachments } : {}),
+   };
+ }
  if (updates.lost_reason !== undefined) dbUpdates.lost_reason = updates.lost_reason;
 
- const { error } = await supabase
- .from("leads_crm")
- .update(dbUpdates)
- .eq("id", leadId)
- .eq("store_id", identity.store_id);
+ const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+ const updateAttempt = await writeWithMissingColumnFallback(
+   dbUpdates,
+   async (payload) => {
+     let res = await supabase
+       .from("leads_crm")
+       .update(payload)
+       .eq("id", leadId)
+       .eq("store_id", identity.store_id);
+     if (
+       res.error &&
+       updates.status !== undefined &&
+       /23514|leads_crm_status_check/i.test(`${res.error.code || ""} ${res.error.message || ""}`)
+     ) {
+       const fallbackStage = await resolveStoreStageContract(supabase, identity.store_id, updates.status);
+       payload.status = fallbackStage.canonicalBucket;
+       res = await supabase
+         .from("leads_crm")
+         .update(payload)
+         .eq("id", leadId)
+         .eq("store_id", identity.store_id);
+     }
+     return res;
+   },
+   {
+     maxRetries: 20,
+     preserve: {
+       attachments: (p, v, stripped) => {
+         if (!stripped.has("custom_fields")) {
+           p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), attachments: v };
+         }
+       },
+       follow_up_at: (p, v, stripped) => {
+         if (!stripped.has("custom_fields")) {
+           p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), next_followup_at: v };
+         }
+       },
+       raw_intent_markdown: (p, v, stripped) => {
+         if (!stripped.has("custom_fields")) {
+           p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), raw_intent_markdown: v };
+         }
+       },
+     },
+   },
+ );
+ const error = updateAttempt.result.error;
 
  if (error) throw error;
+
+ // Sincroniza pets no cadastro do cliente (customers_crm.custom_fields) quando vinculado
+ if (dbUpdates.custom_fields && Array.isArray((dbUpdates.custom_fields as Record<string, any>).pets)) {
+   try {
+     const nextPets = (dbUpdates.custom_fields as Record<string, any>).pets;
+     const { data: leadLink } = await supabase
+       .from("leads_crm")
+       .select("customer_id")
+       .eq("id", leadId)
+       .eq("store_id", identity.store_id)
+       .maybeSingle();
+     if (leadLink?.customer_id) {
+       const { data: custRow } = await supabase
+         .from("customers_crm")
+         .select("custom_fields")
+         .eq("id", leadLink.customer_id)
+         .eq("store_id", identity.store_id)
+         .maybeSingle();
+       const prevCustCf = (custRow?.custom_fields && typeof custRow.custom_fields === "object")
+         ? (custRow.custom_fields as Record<string, any>)
+         : {};
+       await supabase
+         .from("customers_crm")
+         .update({
+           custom_fields: {
+             ...prevCustCf,
+             pets: nextPets,
+             pets_count: nextPets.length,
+           },
+         })
+         .eq("id", leadLink.customer_id)
+         .eq("store_id", identity.store_id);
+     }
+   } catch {
+     // Sincronização auxiliar não bloqueia atualização do lead
+   }
+ }
+
+ const updatedStatusLower = String(dbUpdates.status || "").toLowerCase();
+ const isClosedStage =
+   Boolean(dbUpdates.closed_at) ||
+   ["won", "lost", "archived", "opted_out", "closed_won", "closed_lost"].includes(updatedStatusLower);
+
+ if (!isClosedStage) {
+  import("./opportunity-radar.functions")
+    .then((mod) =>
+      mod.internalEvaluateDemandAgainstAllSupply({
+        storeId: identity.store_id,
+        leadId,
+      })
+    )
+    .catch(() => {});
+ }
+
  return { status: "success" as const };
  } catch (e: unknown) {
  console.error("[crm] updateLeadDetails error:", e);
@@ -1772,28 +2989,61 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
       if (lead.destination) notesLines.push(`Destino de interesse: ${lead.destination}`);
       if (lead.notes) notesLines.push(lead.notes);
 
-      const { data: newCustomer, error: createError } = await supabase
-        .from("customers_crm")
-        .insert({
-          store_id: identity.store_id,
-          kind: "individual",
-          full_name: lead.full_name?.trim() || lead.title || "Cliente",
-          email: lead.email?.trim() || null,
-          phone: lead.phone?.trim() || null,
-          document: lead.document?.trim() || null,
-          birth_date: lead.birth_date || null,
-          status: "active",
-          channel: lead.source || "direct",
-          tags: tagsList,
-          notes: notesLines.length > 0 ? notesLines.join("\n") : null,
-          lifetime_lead_count: 1,
-          last_commercial_touch_at: new Date().toISOString(),
-        })
-        .select("id")
-        .single();
+      const canonicalConvertPhone = lead.phone ? canonicalizeWhatsAppPhoneE164(lead.phone) : null;
+      if (canonicalConvertPhone) {
+        const { data: existingCanonical } = await supabase
+          .from("customers_crm")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .eq("canonical_phone_e164", canonicalConvertPhone)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (existingCanonical?.id) {
+          customerId = existingCanonical.id;
+        }
+      }
 
-      if (createError) throw new Error("Erro ao criar cliente: " + createError.message);
-      customerId = newCustomer.id;
+      if (!customerId) {
+        const { data: newCustomer, error: createError } = await supabase
+          .from("customers_crm")
+          .insert({
+            store_id: identity.store_id,
+            kind: "individual",
+            full_name: lead.full_name?.trim() || lead.title || "Cliente",
+            email: sanitizeCustomerEmail(lead.email),
+            phone: lead.phone?.trim() || null,
+            ...(canonicalConvertPhone ? { canonical_phone_e164: canonicalConvertPhone } : {}),
+            document: lead.document?.trim() || null,
+            birth_date: lead.birth_date || null,
+            status: "active",
+            channel: lead.source || "direct",
+            tags: tagsList,
+            notes: notesLines.length > 0 ? notesLines.join("\n") : null,
+            lifetime_lead_count: 1,
+            last_commercial_touch_at: new Date().toISOString(),
+          })
+          .select("id")
+          .single();
+
+        if (createError && String((createError as any).code || "") === "23505" && canonicalConvertPhone) {
+          const { data: racedCust } = await supabase
+            .from("customers_crm")
+            .select("id")
+            .eq("store_id", identity.store_id)
+            .eq("canonical_phone_e164", canonicalConvertPhone)
+            .is("deleted_at", null)
+            .maybeSingle();
+          if (racedCust?.id) {
+            customerId = racedCust.id;
+          } else {
+            throw new Error("Erro ao criar cliente: " + createError.message);
+          }
+        } else if (createError) {
+          throw new Error("Erro ao criar cliente: " + createError.message);
+        } else {
+          customerId = newCustomer.id;
+        }
+      }
     }
   }
 
@@ -1819,24 +3069,88 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
     metadata: { customer_id: customerId },
   }).then(() => null, () => null);
 
-  // Closed-Loop Meta CAPI & Google Ads: dispara evento Purchase na conversão final do lead
+  // Closed-Loop Meta CAPI & Google Data Manager: dispara evento Purchase/QualifiedLead na conversão final do lead
   if (identity.store_id) {
     const cf = (lead.custom_fields as any) || {};
-    dispatchClosedLoopLeadQualification({
+    const joinedAtRaw = cf.group_joined_at || cf.group_membership?.joined_at || null;
+    const joinedMs = joinedAtRaw ? Date.parse(String(joinedAtRaw)) : NaN;
+    const daysInGroup = Number.isFinite(joinedMs) ? Math.max(0, Math.round((Date.now() - joinedMs) / 86_400_000)) : null;
+    const groupIdFromLead = cf.group_id || cf.group_membership?.group_id || null;
+    await dispatchClosedLoopLeadQualification({
       data: {
         storeId: identity.store_id,
         leadId: lead.id,
+        customerId,
+        groupId: groupIdFromLead,
+        sellerId: identity.id || null,
+        daysInGroup,
+        assistedChannel: groupIdFromLead ? "seller_dm" : "crm",
         stage: "converted",
-        email: lead.email,
+        stagePurpose: "won",
+        email: sanitizeCustomerEmail(lead.email),
         phone: lead.phone,
-        fbp: cf.fbp || null,
-        fbc: cf.fbc || null,
+        clientIpAddress: cf.ip_address || cf.client_ip_address || null,
+        clientUserAgent: cf.user_agent || cf.client_user_agent || null,
+        fbp: cf.fbp || cf.attribution?.fbp || null,
+        fbc: cf.fbc || cf.attribution?.fbc || null,
+        gclid: cf.gclid || cf.attribution?.gclid || null,
+        gbraid: cf.gbraid || cf.attribution?.gbraid || null,
+        wbraid: cf.wbraid || cf.attribution?.wbraid || null,
+        ctwaClid: cf.ctwa_clid || cf.attribution?.ctwa_clid || null,
+        campaignId: cf.campaign_id || cf.meta_campaign_id || cf.attribution?.campaign_id || null,
+        adId: cf.ad_id || cf.meta_ad_id || cf.attribution?.ad_id || null,
+        formId: cf.form_id || cf.meta_form_id || cf.attribution?.form_id || null,
+        metaLeadgenId: cf.meta_leadgen_id || cf.attribution?.meta_leadgen_id || null,
+        deviceId: cf.device_id || null,
         conversionValue: (lead.estimated_value_cents || 0) / 100,
       },
     }).catch(() => {});
+    try {
+      const { stopActiveCadencesForContact } = await import("@/services/marketing-cadence.server");
+      await stopActiveCadencesForContact(supabase, {
+        storeId: identity.store_id,
+        leadId: lead.id,
+        phone: lead.phone,
+        reason: "stopped_by_conversion",
+      });
+    } catch {}
+    try {
+      const { recordGroupMemberPurchaseRevenue } = await import("@/services/whatsapp-group-lifecycle.server");
+      await recordGroupMemberPurchaseRevenue(supabase, {
+        storeId: identity.store_id,
+        customerId,
+        leadId: lead.id,
+        phone: lead.phone,
+        amountCents: Number(lead.estimated_value_cents || 0),
+      });
+    } catch {}
   }
 
-  return { status: "success" as const, customerId };
+  try {
+    const { autoBindLeadToMatchingWhatsAppThreads } = await import("@/services/chat-quick-actions.functions");
+    await autoBindLeadToMatchingWhatsAppThreads(supabase, {
+      storeId: identity.store_id,
+      leadId,
+      phone: lead.phone,
+      customerId,
+    });
+  } catch {
+    // sincronizacao resiliente
+  }
+
+  const { data: customerRow } = await supabase
+    .from("customers_crm")
+    .select("id, full_name, name, document, phone, email, city, state, birth_date, avatar_url, notes, tags")
+    .eq("id", customerId)
+    .eq("store_id", identity.store_id)
+    .maybeSingle();
+
+  return {
+    status: "success" as const,
+    customerId,
+    isAlreadyCustomer: Boolean(lead.customer_id),
+    customer: customerRow || null,
+  };
  } catch (e: unknown) {
   console.error("[crm] promoteLeadToCustomer error:", e);
   throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao converter lead.");
@@ -2102,11 +3416,13 @@ export const updateLeadStaleness = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
+    const nowIso = new Date().toISOString();
     const { error } = await supabase
       .from("leads_crm")
       .update({
         staleness_status: stalenessStatus,
-        updated_at: new Date().toISOString(),
+        ...(stalenessStatus === "active" ? { last_contacted_at: nowIso } : {}),
+        updated_at: nowIso,
       })
       .eq("id", leadId)
       .eq("store_id", identity.store_id);
@@ -2166,6 +3482,7 @@ export const addLeadPassenger = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id);
 
     if (error) throw error;
+
     return { success: true, pax_list: updatedPaxList };
   });
 
@@ -2202,26 +3519,15 @@ export const removeLeadPassenger = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id);
 
     if (error) throw error;
+
     return { success: true, pax_list: updatedPaxList };
   });
 
 export const getPublicLeadByToken = createServerFn({ method: "GET" })
-  .validator(z.object({ token: z.string() }))
+  .validator(z.object({ token: z.string().min(1) }))
   .handler(async ({ data: { token } }) => {
     const supabase = getServerClient();
-    const { data, error } = await (supabase.rpc as any)("get_public_lead_by_token", {
-      _token: token,
-    });
-    if (!error && data) return data;
-
-    // Fallback direto para quando o lead é acessado via magic_token ou id UUID
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token);
-    const { data: leadRow } = await supabase
-      .from("leads_crm")
-      .select("id, store_id, title, full_name, phone, email, destination, travel_start, travel_end, pax_count, pax_list, lgpd_accepted, health_notes, pcd, reduced_mobility, autism, custom_fields")
-      .or(isUuid ? `magic_token.eq.${token},id.eq.${token}` : `magic_token.eq.${token}`)
-      .maybeSingle();
-
+    const leadRow = await resolvePublicLeadRecord(supabase, token);
     if (!leadRow) throw new Error("Formulário de viagem não encontrado ou expirado.");
 
     const { data: storeRow } = await supabase
@@ -2230,139 +3536,691 @@ export const getPublicLeadByToken = createServerFn({ method: "GET" })
       .eq("id", leadRow.store_id)
       .maybeSingle();
 
+    let customerRow: any = null;
+    if (leadRow.customer_id) {
+      const { data: cData } = await supabase
+        .from("customers_crm")
+        .select("id, full_name, document, rg, birth_date, phone, email, address, address_line, city, state, zipcode")
+        .eq("id", leadRow.customer_id)
+        .eq("store_id", leadRow.store_id)
+        .maybeSingle();
+      customerRow = cData;
+    }
+
+    const docFilter = leadRow.customer_id
+      ? `lead_id.eq.${leadRow.id},customer_id.eq.${leadRow.customer_id}`
+      : `lead_id.eq.${leadRow.id}`;
+
+    const { data: rawDocs } = await supabase
+      .from("customer_documents")
+      .select("*")
+      .eq("store_id", leadRow.store_id)
+      .or(docFilter)
+      .order("created_at", { ascending: false });
+
+    const customerDocuments = await hydrateSignedCustomerDocuments(supabase, rawDocs || []);
+
     const cf = (leadRow.custom_fields as Record<string, any>) || {};
+    const primaryDossier = Array.isArray(cf.traveler_dossiers)
+      ? cf.traveler_dossiers.find((p: any) => p.is_primary) || cf.traveler_dossiers[0] || {}
+      : {};
     const storeSettings = (storeRow?.settings as Record<string, any>) || {};
+
     return {
-      ...leadRow,
+      id: leadRow.id,
+      store_id: leadRow.store_id,
+      customer_id: leadRow.customer_id || customerRow?.id || null,
+      title: leadRow.title,
+      full_name: leadRow.full_name || customerRow?.full_name || "",
+      document: leadRow.document || customerRow?.document || primaryDossier.document_cpf || primaryDossier.cpf || "",
+      rg: leadRow.rg || customerRow?.rg || primaryDossier.rg || "",
+      birth_date: normalizeDateOnlyInput(leadRow.birth_date || customerRow?.birth_date || primaryDossier.birth_date) || "",
+      phone: leadRow.phone || customerRow?.phone || "",
+      email: leadRow.email || customerRow?.email || "",
+      address: customerRow?.address || customerRow?.address_line || primaryDossier.address || "",
+      city: customerRow?.city || cf.city || "",
+      state: customerRow?.state || cf.state || "",
+      zipcode: customerRow?.zipcode || cf.zipcode || "",
+      destination: leadRow.destination || "",
+      departure_city: leadRow.departure_city || cf.departure_city || "",
+      interest_type: leadRow.interest_type || "package_flight",
+      interest_period: leadRow.interest_period || "",
+      travel_start: normalizeDateOnlyInput(leadRow.travel_start) || "",
+      travel_end: normalizeDateOnlyInput(leadRow.travel_end) || "",
+      accommodation_pref: leadRow.accommodation_pref || cf.accommodation_pref || "",
+      meal_plan: leadRow.meal_plan || cf.meal_plan || "",
+      emergency_contact_name: leadRow.emergency_contact_name || cf.emergency_contact_name || "",
+      emergency_contact_phone: leadRow.emergency_contact_phone || cf.emergency_contact_phone || "",
+      passport_number: primaryDossier.passport_number || cf.passport_number || "",
+      passport_expiry_date: normalizeDateOnlyInput(primaryDossier.passport_expiry_date || cf.passport_expiry_date) || "",
+      seat_preference: primaryDossier.seat_preference || cf.seat_preference || "Indiferente",
+      dietary_restrictions: primaryDossier.dietary_restrictions || cf.dietary_restrictions || "",
+      pax_count: leadRow.pax_count || 1,
+      pax_adults: leadRow.pax_adults || 1,
+      pax_children: leadRow.pax_children || 0,
+      pax_infants: leadRow.pax_infants || 0,
+      pax_list: Array.isArray(leadRow.pax_list) ? leadRow.pax_list : [],
+      lgpd_accepted: Boolean(leadRow.lgpd_accepted),
+      lgpd_accepted_at: leadRow.lgpd_accepted_at || null,
+      health_notes: leadRow.health_notes || cf.health_notes || "",
       pcd: Boolean(leadRow.pcd ?? cf.pcd),
       reduced_mobility: Boolean(leadRow.reduced_mobility ?? cf.reduced_mobility),
       autism: Boolean(leadRow.autism ?? cf.autism_spectrum),
+      custom_fields: cf,
+      customer: customerRow,
+      customer_documents: customerDocuments,
       store_name: storeRow?.name || "Agência de Turismo",
       store_logo: storeRow?.logo_url || null,
       store_whatsapp: storeSettings.whatsapp_phone || storeSettings.whatsapp || storeRow?.phone || null,
     };
   });
 
-export const submitPublicLeadForm = createServerFn({ method: "POST" })
-  .validator(
+export const submitPublicLeadFormSchema = z.object({
+  token: z.string().min(1),
+  fullName: z.string().min(2).max(160).optional(),
+  document: z.string().max(40).optional().nullable(),
+  rg: z.string().max(40).optional().nullable(),
+  birthDate: z.string().max(32).optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+  email: z.string().max(160).optional().nullable(),
+  address: z.string().max(260).optional().nullable(),
+  city: z.string().max(120).optional().nullable(),
+  state: z.string().max(10).optional().nullable(),
+  zipcode: z.string().max(24).optional().nullable(),
+  destination: z.string().max(180).optional().nullable(),
+  departureCity: z.string().max(160).optional().nullable(),
+  travelStart: z.string().max(32).optional().nullable(),
+  travelEnd: z.string().max(32).optional().nullable(),
+  interestPeriod: z.string().max(120).optional().nullable(),
+  accommodationPref: z.string().max(120).optional().nullable(),
+  mealPlan: z.string().max(120).optional().nullable(),
+  emergencyContactName: z.string().max(140).optional().nullable(),
+  emergencyContactPhone: z.string().max(40).optional().nullable(),
+  passportNumber: z.string().max(64).optional().nullable(),
+  passportExpiryDate: z.string().max(32).optional().nullable(),
+  seatPreference: z.string().max(64).optional().nullable(),
+  dietaryRestrictions: z.string().max(280).optional().nullable(),
+  paxList: z.array(
     z.object({
-      token: z.string(),
-      paxList: z.array(
-        z.object({
-          full_name: z.string().min(2),
-          document: z.string().optional().nullable(),
-          birth_date: z.string().optional().nullable(),
-          relationship: z.string().default("other"),
-          phone: z.string().optional().nullable(),
-          email: z.string().optional().nullable(),
-        })
-      ),
-      lgpdAccepted: z.boolean(),
-      healthNotes: z.string().optional().nullable(),
-      pcd: z.boolean().optional(),
-      reducedMobility: z.boolean().optional(),
-      autism: z.boolean().optional(),
+      id: z.string().optional(),
+      full_name: z.string().min(2),
+      document: z.string().optional().nullable(),
+      rg: z.string().optional().nullable(),
+      birth_date: z.string().optional().nullable(),
+      relationship: z.string().default("other"),
+      phone: z.string().optional().nullable(),
+      email: z.string().optional().nullable(),
+      passport_number: z.string().optional().nullable(),
+      passport_expiry_date: z.string().optional().nullable(),
+      seat_preference: z.string().optional().nullable(),
+      dietary_restrictions: z.string().optional().nullable(),
     })
-  )
+  ),
+  lgpdAccepted: z.boolean(),
+  healthNotes: z.string().optional().nullable(),
+  pcd: z.boolean().optional(),
+  reducedMobility: z.boolean().optional(),
+  autism: z.boolean().optional(),
+});
+
+export const submitPublicLeadForm = createServerFn({ method: "POST" })
+  .validator(submitPublicLeadFormSchema)
   .handler(async ({ data: input }) => {
     const supabase = getServerClient();
-    const { data, error } = await (supabase.rpc as any)("submit_public_lead_passengers", {
-      _token: input.token,
-      _pax_list: input.paxList,
-      _lgpd_accepted: input.lgpdAccepted,
-      _health_notes: input.healthNotes || null,
-      _pcd: input.pcd ?? null,
-      _reduced_mobility: input.reducedMobility ?? null,
-      _autism: input.autism ?? null,
-    });
+    const {
+      token,
+      fullName,
+      document,
+      rg,
+      birthDate,
+      phone,
+      email,
+      address,
+      city,
+      state,
+      zipcode,
+      destination,
+      departureCity,
+      travelStart,
+      travelEnd,
+      interestPeriod,
+      accommodationPref,
+      mealPlan,
+      emergencyContactName,
+      emergencyContactPhone,
+      passportNumber,
+      passportExpiryDate,
+      seatPreference,
+      dietaryRestrictions,
+      paxList,
+      lgpdAccepted,
+      healthNotes,
+      pcd,
+      reducedMobility,
+      autism,
+    } = input;
 
-    // Sincroniza colunas de acessibilidade e custom_fields.traveler_dossiers + consent_records
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.token);
-    const { data: leadRow } = await supabase
-      .from("leads_crm")
-      .select("id, full_name, document, email, phone, custom_fields")
-      .or(isUuid ? `magic_token.eq.${input.token},id.eq.${input.token}` : `magic_token.eq.${input.token}`)
-      .maybeSingle();
-
-    if (leadRow) {
-      const cf = (leadRow.custom_fields as Record<string, any>) || {};
-      const existingDossiers = Array.isArray(cf.traveler_dossiers) ? cf.traveler_dossiers : [];
-      const primaryPax = existingDossiers.find((p: any) => p.is_primary) || {
-        id: "pax-primary",
-        name: leadRow.full_name || "Passageiro Titular",
-        cpf: leadRow.document || "",
-        rg: "",
-        birth_date: "",
-        email: leadRow.email || "",
-        phone: leadRow.phone || "",
-        seat_preference: "Indiferente",
-        dietary_restrictions: "",
-        emergency_contact: "",
-        is_primary: true,
-      };
-      const syncedDossiers = [
-        primaryPax,
-        ...input.paxList.map((pax, idx) => ({
-          id: `pax-public-${idx + 1}`,
-          name: pax.full_name,
-          cpf: pax.document || "",
-          rg: "",
-          birth_date: pax.birth_date || "",
-          email: pax.email || "",
-          phone: pax.phone || "",
-          seat_preference: "Indiferente",
-          dietary_restrictions: "",
-          emergency_contact: "",
-          is_primary: false,
-        })),
-      ];
-
-      const existingConsents = Array.isArray(cf.consent_records) ? cf.consent_records : [];
-      const nowIso = new Date().toISOString();
-      const updatedConsents = input.lgpdAccepted
-        ? [
-            ...existingConsents.filter((c: any) => c.policy_key !== "privacy" && c.id !== "consent-lgpd"),
-            {
-              id: "consent-lgpd",
-              title: "Termo de Consentimento LGPD & Tratamento de Dados",
-              version: "v2.4",
-              status: "accepted",
-              accepted_at: nowIso,
-              channel: "Formulário Digital de Passageiros (/m/lead)",
-              policy_key: "privacy",
-            },
-          ]
-        : existingConsents;
-
-      await supabase
-        .from("leads_crm")
-        .update({
-          pax_list: input.paxList,
-          pax_count: Math.max(1, input.paxList.length + 1),
-          lgpd_accepted: input.lgpdAccepted,
-          lgpd_accepted_at: input.lgpdAccepted ? nowIso : null,
-          health_notes: input.healthNotes || null,
-          ...(input.pcd !== undefined ? { pcd: input.pcd } : {}),
-          ...(input.reducedMobility !== undefined ? { reduced_mobility: input.reducedMobility } : {}),
-          ...(input.autism !== undefined ? { autism: input.autism } : {}),
-          custom_fields: {
-            ...cf,
-            ...(input.pcd !== undefined ? { pcd: input.pcd } : {}),
-            ...(input.reducedMobility !== undefined ? { reduced_mobility: input.reducedMobility } : {}),
-            ...(input.autism !== undefined ? { autism_spectrum: input.autism } : {}),
-            health_notes: input.healthNotes || cf.health_notes || "",
-            traveler_dossiers: syncedDossiers,
-            consent_records: updatedConsents,
-          },
-          updated_at: nowIso,
-        })
-        .eq("id", leadRow.id);
-
-      return data || { success: true };
+    if (!lgpdAccepted) {
+      throw new Error("É necessário aceitar os termos de privacidade (LGPD) para confirmar a ficha.");
     }
 
-    if (error) throw new Error(error.message || "Erro ao enviar acompanhantes.");
-    return data;
+    const leadRow = await resolvePublicLeadRecord(supabase, token);
+    if (!leadRow) {
+      throw new Error("Formulário de viagem não encontrado ou expirado.");
+    }
+
+    const normalizedStart = travelStart !== undefined ? normalizeDateOnlyInput(travelStart) || null : normalizeDateOnlyInput(leadRow.travel_start) || null;
+    const normalizedEnd = travelEnd !== undefined ? normalizeDateOnlyInput(travelEnd) || null : normalizeDateOnlyInput(leadRow.travel_end) || null;
+    if (normalizedStart && normalizedEnd && normalizedEnd < normalizedStart) {
+      throw new Error("A data de retorno não pode ser anterior à data de ida prevista.");
+    }
+
+    const normalizedBirth = normalizeDateOnlyInput(birthDate ?? leadRow.birth_date) || null;
+    const normalizedPassportExpiry = normalizeDateOnlyInput(passportExpiryDate) || "";
+    const cleanDoc = (document ?? leadRow.document ?? "").trim();
+    const cleanName = (fullName ?? leadRow.full_name ?? "Passageiro Titular").trim();
+    const cleanPhone = (phone ?? leadRow.phone ?? "").trim();
+    const cleanEmail = (email ?? leadRow.email ?? "").trim();
+
+    const sanitizedPaxList = paxList.map((pax, idx) => ({
+      id: pax.id || `pax-acc-${idx + 1}`,
+      full_name: pax.full_name.trim(),
+      document: pax.document?.trim() || null,
+      rg: pax.rg?.trim() || null,
+      birth_date: normalizeDateOnlyInput(pax.birth_date) || null,
+      relationship: pax.relationship || "other",
+      phone: pax.phone?.trim() || null,
+      email: pax.email?.trim() || null,
+      passport_number: pax.passport_number?.trim().toUpperCase() || null,
+      passport_expiry_date: normalizeDateOnlyInput(pax.passport_expiry_date) || null,
+      seat_preference: pax.seat_preference || "Indiferente",
+      dietary_restrictions: pax.dietary_restrictions?.trim() || null,
+    }));
+
+    const cf = (leadRow.custom_fields as Record<string, any>) || {};
+    const existingDossiers: any[] = Array.isArray(cf.traveler_dossiers) ? cf.traveler_dossiers : [];
+    const prevPrimary = existingDossiers.find((p: any) => p.is_primary) || {};
+    const primaryEmergencyStr = emergencyContactName
+      ? `${emergencyContactName.trim()}${emergencyContactPhone ? ` (${emergencyContactPhone.trim()})` : ""}`
+      : prevPrimary.emergency_contact || "";
+
+    const updatedPrimaryDossier = {
+      ...prevPrimary,
+      id: prevPrimary.id || "pax-primary",
+      is_primary: true,
+      relationship: "titular",
+      full_name: cleanName,
+      name: cleanName,
+      document_cpf: cleanDoc,
+      cpf: cleanDoc,
+      rg: (rg ?? prevPrimary.rg ?? leadRow.rg ?? "").trim(),
+      birth_date: normalizedBirth || prevPrimary.birth_date || "",
+      email: cleanEmail,
+      phone: cleanPhone,
+      address: (address ?? prevPrimary.address ?? "").trim(),
+      passport_number: (passportNumber ?? prevPrimary.passport_number ?? "").trim().toUpperCase(),
+      passport_expiry_date: normalizedPassportExpiry || prevPrimary.passport_expiry_date || "",
+      seat_preference: seatPreference || prevPrimary.seat_preference || "Indiferente",
+      dietary_restrictions: (dietaryRestrictions ?? prevPrimary.dietary_restrictions ?? "").trim(),
+      emergency_contact: primaryEmergencyStr,
+    };
+
+    const syncedCompanions = sanitizedPaxList.map((pax, idx) => {
+      const prevComp = existingDossiers.find(
+        (d: any) => !d.is_primary && (d.id === pax.id || (pax.document && (d.document_cpf === pax.document || d.cpf === pax.document)) || d.full_name === pax.full_name),
+      ) || {};
+      return {
+        ...prevComp,
+        id: pax.id || prevComp.id || `pax-acc-${idx + 1}`,
+        is_primary: false,
+        relationship: pax.relationship,
+        full_name: pax.full_name,
+        name: pax.full_name,
+        document_cpf: pax.document || "",
+        cpf: pax.document || "",
+        rg: pax.rg || prevComp.rg || "",
+        birth_date: pax.birth_date || "",
+        email: pax.email || "",
+        phone: pax.phone || "",
+        passport_number: pax.passport_number || prevComp.passport_number || "",
+        passport_expiry_date: pax.passport_expiry_date || prevComp.passport_expiry_date || "",
+        seat_preference: pax.seat_preference || prevComp.seat_preference || "Indiferente",
+        dietary_restrictions: pax.dietary_restrictions || prevComp.dietary_restrictions || "",
+      };
+    });
+
+    const syncedDossiers = [updatedPrimaryDossier, ...syncedCompanions];
+    const existingConsents = Array.isArray(cf.consent_records) ? cf.consent_records : [];
+    const nowIso = new Date().toISOString();
+    const updatedConsents = [
+      ...existingConsents.filter((c: any) => c.policy_key !== "privacy" && c.id !== "consent-lgpd"),
+      {
+        id: "consent-lgpd",
+        title: "Termo de Consentimento LGPD & Tratamento de Dados",
+        version: "v2.4",
+        status: "accepted",
+        accepted_at: nowIso,
+        channel: "Central do Passageiro (/m/lead)",
+        policy_key: "privacy",
+      },
+    ];
+
+    const mergedCustomFields = {
+      ...cf,
+      ...(pcd !== undefined ? { pcd } : {}),
+      ...(reducedMobility !== undefined ? { reduced_mobility: reducedMobility } : {}),
+      ...(autism !== undefined ? { autism_spectrum: autism } : {}),
+      ...(healthNotes !== undefined ? { health_notes: healthNotes || "" } : {}),
+      ...(city !== undefined ? { city: city || "" } : {}),
+      ...(state !== undefined ? { state: state || "" } : {}),
+      ...(zipcode !== undefined ? { zipcode: zipcode || "" } : {}),
+      ...(departureCity !== undefined ? { departure_city: departureCity || "" } : {}),
+      ...(accommodationPref !== undefined ? { accommodation_pref: accommodationPref || "" } : {}),
+      ...(mealPlan !== undefined ? { meal_plan: mealPlan || "" } : {}),
+      ...(emergencyContactName !== undefined ? { emergency_contact_name: emergencyContactName || "" } : {}),
+      ...(emergencyContactPhone !== undefined ? { emergency_contact_phone: emergencyContactPhone || "" } : {}),
+      passport_number: updatedPrimaryDossier.passport_number,
+      passport_expiry_date: updatedPrimaryDossier.passport_expiry_date,
+      seat_preference: updatedPrimaryDossier.seat_preference,
+      dietary_restrictions: updatedPrimaryDossier.dietary_restrictions,
+      traveler_dossiers: syncedDossiers,
+      consent_records: updatedConsents,
+    };
+
+    const linkedCustomerId = await syncLeadToCustomerRecord(supabase, leadRow, {
+      fullName: cleanName,
+      document: cleanDoc,
+      rg: rg ?? null,
+      birthDate: normalizedBirth,
+      phone: cleanPhone,
+      email: cleanEmail,
+      address: address ?? null,
+      city: city ?? null,
+      state: state ?? null,
+      zipcode: zipcode ?? null,
+      lgpdAccepted,
+      healthNotes: healthNotes ?? null,
+    });
+
+    const refDate = normalizedStart ? new Date(`${normalizedStart}T12:00:00Z`) : new Date();
+    const computedChildAges: number[] = [];
+    let computedAdultCompanions = 0;
+    for (const pax of sanitizedPaxList) {
+      if (pax.birth_date && /^\d{4}-\d{2}-\d{2}/.test(String(pax.birth_date))) {
+        const b = new Date(`${String(pax.birth_date).slice(0, 10)}T12:00:00Z`);
+        let age = refDate.getUTCFullYear() - b.getUTCFullYear();
+        const mDiff = refDate.getUTCMonth() - b.getUTCMonth();
+        if (mDiff < 0 || (mDiff === 0 && refDate.getUTCDate() < b.getUTCDate())) age--;
+        if (Number.isFinite(age) && age >= 0 && age <= 17) {
+          computedChildAges.push(age);
+        } else {
+          computedAdultCompanions++;
+        }
+      } else {
+        computedAdultCompanions++;
+      }
+    }
+
+    const publicUpdatePayload: Record<string, any> = {
+      ...(linkedCustomerId ? { customer_id: linkedCustomerId } : {}),
+      full_name: cleanName,
+      document: cleanDoc || null,
+      rg: rg !== undefined ? (rg?.trim() || null) : leadRow.rg,
+      birth_date: normalizedBirth,
+      phone: cleanPhone || null,
+      email: cleanEmail || null,
+      ...(destination !== undefined ? { destination: destination?.trim() || null } : {}),
+      ...(destination?.trim()
+        ? { destination_tags: normalizeDestinationTagList(undefined, destination.trim()) }
+        : {}),
+      ...(departureCity !== undefined ? { departure_city: departureCity?.trim() || null } : {}),
+      travel_start: normalizedStart,
+      travel_end: normalizedEnd,
+      ...(interestPeriod !== undefined ? { interest_period: interestPeriod?.trim() || null } : {}),
+      ...(accommodationPref !== undefined ? { accommodation_pref: accommodationPref?.trim() || null } : {}),
+      ...(mealPlan !== undefined ? { meal_plan: mealPlan?.trim() || null } : {}),
+      ...(emergencyContactName !== undefined ? { emergency_contact_name: emergencyContactName?.trim() || null } : {}),
+      ...(emergencyContactPhone !== undefined ? { emergency_contact_phone: emergencyContactPhone?.trim() || null } : {}),
+      pax_list: sanitizedPaxList,
+      pax_count: Math.max(1, sanitizedPaxList.length + 1),
+      ...(sanitizedPaxList.length > 0
+        ? {
+            pax_adults: 1 + computedAdultCompanions,
+            pax_children: computedChildAges.length,
+            pax_infants: computedChildAges.filter((a) => a <= 1).length,
+            children_ages: computedChildAges,
+            pax_ages: computedChildAges,
+            room_occupancies: [
+              {
+                roomNumber: 1,
+                roomLabel: "Quarto 1",
+                adultsCount: 1 + computedAdultCompanions,
+                childrenCount: computedChildAges.length,
+                childrenAges: computedChildAges,
+              },
+            ],
+          }
+        : {}),
+      lgpd_accepted: true,
+      lgpd_accepted_at: nowIso,
+      health_notes: healthNotes !== undefined ? (healthNotes?.trim() || null) : leadRow.health_notes,
+      ...(pcd !== undefined ? { pcd } : {}),
+      ...(reducedMobility !== undefined ? { reduced_mobility: reducedMobility } : {}),
+      ...(autism !== undefined ? { autism } : {}),
+      custom_fields: mergedCustomFields,
+      updated_at: nowIso,
+      last_contacted_at: nowIso,
+    };
+
+    let { error: updateErr } = await supabase
+      .from("leads_crm")
+      .update(publicUpdatePayload)
+      .eq("id", leadRow.id);
+
+    if (updateErr && /42703|column .* does not exist|PGRST204/i.test(`${updateErr.code || ""} ${updateErr.message || ""}`)) {
+      const compatPayload = { ...publicUpdatePayload };
+      for (const col of ["destination_tags", "children_ages", "room_occupancies"]) {
+        delete compatPayload[col];
+      }
+      ({ error: updateErr } = await supabase
+        .from("leads_crm")
+        .update(compatPayload)
+        .eq("id", leadRow.id));
+    }
+
+    if (updateErr) {
+      throw new Error("Não foi possível salvar a ficha: " + updateErr.message);
+    }
+
+    if (leadRow.store_id) {
+      import("./opportunity-radar.functions")
+        .then((mod) =>
+          mod.internalEvaluateDemandAgainstAllSupply({
+            storeId: leadRow.store_id,
+            leadId: leadRow.id,
+          })
+        )
+        .catch(() => {});
+    }
+
+    await supabase.from("lead_activities").insert({
+      lead_id: leadRow.id,
+      store_id: leadRow.store_id,
+      type: "public_form_submitted",
+      content: `Ficha de passageiros e viagem atualizada pelo titular ${cleanName} (${sanitizedPaxList.length + 1} viajante(s)).`,
+      metadata: {
+        travel_start: normalizedStart,
+        travel_end: normalizedEnd,
+        companions_count: sanitizedPaxList.length,
+        customer_id: linkedCustomerId,
+        lgpd_accepted: true,
+      },
+    });
+
+    return {
+      success: true,
+      lead_id: leadRow.id,
+      customer_id: linkedCustomerId,
+      travel_start: normalizedStart,
+      travel_end: normalizedEnd,
+      pax_count: Math.max(1, sanitizedPaxList.length + 1),
+    };
+  });
+
+export const uploadPublicLeadDocumentSchema = z.object({
+  token: z.string().min(1),
+  fileName: z.string().min(1).max(200),
+  fileType: z.string().min(1).max(120),
+  base64Data: z.string().min(1),
+  docType: z.enum(CUSTOMER_DOCUMENT_TYPES),
+  docNumber: z.string().max(80).optional().nullable(),
+  issuedAt: z.string().max(32).optional().nullable(),
+  expiresAt: z.string().max(32).optional().nullable(),
+  notes: z.string().max(300).optional().nullable(),
+  travelerId: z.string().max(80).optional().nullable(),
+  travelerName: z.string().max(160).optional().nullable(),
+});
+
+export const uploadPublicLeadDocument = createServerFn({ method: "POST" })
+  .validator(uploadPublicLeadDocumentSchema)
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const {
+      token,
+      fileName,
+      fileType,
+      base64Data,
+      docType,
+      docNumber,
+      issuedAt,
+      expiresAt,
+      notes,
+      travelerId,
+      travelerName,
+    } = input;
+
+    const leadRow = await resolvePublicLeadRecord(supabase, token);
+    if (!leadRow) {
+      throw new Error("Formulário de viagem não encontrado ou expirado.");
+    }
+
+    enforceRateLimit(`public_lead:${leadRow.id}`, "media_upload");
+
+    const normalizedType = resolveNormalizedMimeType(fileType, fileName);
+    if (!PUBLIC_DOCUMENT_MIME_TYPES.has(normalizedType)) {
+      throw new Error("Formato de arquivo não permitido. Envie PDF ou imagem (JPG, PNG, WEBP).");
+    }
+
+    const rawBase64 = base64Data.includes(",") ? (base64Data.split(",")[1] || "") : base64Data;
+    const normalizedBase64 = rawBase64.replace(/\s/g, "");
+    const estimatedBytes =
+      Math.floor((normalizedBase64.length * 3) / 4) -
+      (normalizedBase64.endsWith("==") ? 2 : normalizedBase64.endsWith("=") ? 1 : 0);
+    if (estimatedBytes <= 0 || estimatedBytes > MAX_PUBLIC_DOC_UPLOAD_BYTES) {
+      throw new Error("O arquivo deve ter no máximo 15 MB.");
+    }
+
+    const buffer = Buffer.from(normalizedBase64, "base64");
+    const ext = extensionForMime(normalizedType, fileName);
+    const safeTraveler = (travelerId || "titular").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "titular";
+    const safeBase = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 72);
+    const storagePath = `${leadRow.store_id}/leads/${leadRow.id}/${safeTraveler}/${Date.now()}_${safeBase}`;
+
+    let { error: uploadErr } = await supabase.storage
+      .from("identity-vault")
+      .upload(storagePath, buffer, {
+        contentType: normalizedType,
+        upsert: false,
+      });
+
+    if (uploadErr && /bucket not found/i.test(uploadErr.message || "")) {
+      await supabase.storage.createBucket("identity-vault", { public: false }).catch(() => null);
+      ({ error: uploadErr } = await supabase.storage
+        .from("identity-vault")
+        .upload(storagePath, buffer, {
+          contentType: normalizedType,
+          upsert: false,
+        }));
+    }
+
+    if (uploadErr) {
+      throw new Error("Erro ao armazenar documento: " + uploadErr.message);
+    }
+
+    const { data: signed } = await supabase.storage
+      .from("identity-vault")
+      .createSignedUrl(storagePath, 60 * 60 * 6);
+
+    const customerId = await syncLeadToCustomerRecord(supabase, leadRow, {});
+    const resolvedTitle = `${CUSTOMER_DOC_TITLES[docType] || "Documento"}${travelerName ? ` — ${travelerName.trim()}` : ""}${docNumber?.trim() ? ` (${docNumber.trim()})` : ""}`;
+    const issuedIso = normalizeDateOnlyInput(issuedAt) || null;
+    const expiresIso = normalizeDateOnlyInput(expiresAt) || null;
+
+    const { data: docRow, error: insertErr } = await supabase
+      .from("customer_documents")
+      .insert({
+        store_id: leadRow.store_id,
+        customer_id: customerId,
+        lead_id: leadRow.id,
+        traveler_id: travelerId || "pax-primary",
+        traveler_name: travelerName?.trim() || leadRow.full_name || "Passageiro Titular",
+        document_type: toCanonicalDocumentType(docType),
+        doc_type: docType,
+        title: resolvedTitle,
+        doc_number: docNumber?.trim() || null,
+        issued_at: issuedIso,
+        expires_at: expiresIso,
+        notes: notes?.trim() || null,
+        file_url: signed?.signedUrl || storagePath,
+        storage_bucket: "identity-vault",
+        storage_path: storagePath,
+        file_size_bytes: buffer.byteLength,
+        file_extension: ext,
+      })
+      .select("*")
+      .single();
+
+    if (insertErr) {
+      throw new Error("Erro ao vincular documento ao cadastro: " + insertErr.message);
+    }
+
+    const existingAttachments = Array.isArray(leadRow.attachments) ? leadRow.attachments : [];
+    const attachmentEntry = {
+      id: docRow.id,
+      document_id: docRow.id,
+      name: `${CUSTOMER_DOC_TITLES[docType] || docType} (${fileName})`,
+      size: buffer.byteLength > 1024 * 1024
+        ? `${(buffer.byteLength / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(buffer.byteLength / 1024))} KB`,
+      type: normalizedType,
+      url: signed?.signedUrl || storagePath,
+      storage_bucket: "identity-vault",
+      storage_path: storagePath,
+      traveler_id: travelerId || "pax-primary",
+      traveler_name: travelerName?.trim() || leadRow.full_name || "Passageiro Titular",
+      createdAt: new Date().toISOString(),
+    };
+
+    const cf = (leadRow.custom_fields as Record<string, any>) || {};
+    const dossiers = Array.isArray(cf.traveler_dossiers) ? [...cf.traveler_dossiers] : [];
+    const targetIdx = dossiers.findIndex(
+      (d: any) => d.id === (travelerId || "pax-primary") || (travelerId === "pax-primary" && d.is_primary),
+    );
+    if (targetIdx >= 0) {
+      const prevDocs = Array.isArray(dossiers[targetIdx].documents) ? dossiers[targetIdx].documents : [];
+      dossiers[targetIdx] = {
+        ...dossiers[targetIdx],
+        documents: [
+          {
+            id: docRow.id,
+            title: resolvedTitle,
+            type: docType,
+            url: signed?.signedUrl || storagePath,
+            storage_bucket: "identity-vault",
+            storage_path: storagePath,
+            expires_at: expiresIso,
+            uploaded_at: new Date().toISOString(),
+          },
+          ...prevDocs,
+        ],
+      };
+    }
+
+    await supabase
+      .from("leads_crm")
+      .update({
+        attachments: [attachmentEntry, ...existingAttachments],
+        custom_fields: { ...cf, traveler_dossiers: dossiers },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", leadRow.id);
+
+    await supabase.from("lead_activities").insert({
+      lead_id: leadRow.id,
+      store_id: leadRow.store_id,
+      type: "document_uploaded",
+      content: `Documento anexado no portal do passageiro: ${resolvedTitle}.`,
+      metadata: {
+        document_id: docRow.id,
+        customer_id: customerId,
+        doc_type: docType,
+        traveler_id: travelerId || "pax-primary",
+      },
+    });
+
+    const [hydrated] = await hydrateSignedCustomerDocuments(supabase, [docRow]);
+    return {
+      success: true,
+      customerId,
+      document: hydrated || docRow,
+    };
+  });
+
+export const deletePublicLeadDocument = createServerFn({ method: "POST" })
+  .validator(z.object({ token: z.string().min(1), documentId: z.string().uuid() }))
+  .handler(async ({ data: { token, documentId } }) => {
+    const supabase = getServerClient();
+    const leadRow = await resolvePublicLeadRecord(supabase, token);
+    if (!leadRow) {
+      throw new Error("Formulário de viagem não encontrado ou expirado.");
+    }
+
+    const { data: docRow } = await supabase
+      .from("customer_documents")
+      .select("*")
+      .eq("id", documentId)
+      .eq("store_id", leadRow.store_id)
+      .maybeSingle();
+
+    if (!docRow) {
+      throw new Error("Documento não encontrado.");
+    }
+
+    const belongsToLead =
+      docRow.lead_id === leadRow.id ||
+      (leadRow.customer_id && docRow.customer_id === leadRow.customer_id);
+    if (!belongsToLead) {
+      throw new Error("Sem permissão para remover este documento.");
+    }
+
+    if (docRow.storage_bucket && docRow.storage_path) {
+      await supabase.storage.from(docRow.storage_bucket).remove([docRow.storage_path]).catch(() => null);
+    }
+
+    const { error: delErr } = await supabase
+      .from("customer_documents")
+      .delete()
+      .eq("id", documentId)
+      .eq("store_id", leadRow.store_id);
+
+    if (delErr) {
+      throw new Error("Erro ao excluir documento: " + delErr.message);
+    }
+
+    const existingAttachments = Array.isArray(leadRow.attachments) ? leadRow.attachments : [];
+    const nextAttachments = existingAttachments.filter(
+      (a: any) => a.id !== documentId && a.document_id !== documentId,
+    );
+    const cf = (leadRow.custom_fields as Record<string, any>) || {};
+    const nextDossiers = Array.isArray(cf.traveler_dossiers)
+      ? cf.traveler_dossiers.map((d: any) => ({
+          ...d,
+          documents: Array.isArray(d.documents)
+            ? d.documents.filter((docItem: any) => docItem.id !== documentId)
+            : [],
+        }))
+      : cf.traveler_dossiers;
+
+    await supabase
+      .from("leads_crm")
+      .update({
+        attachments: nextAttachments,
+        custom_fields: { ...cf, traveler_dossiers: nextDossiers },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", leadRow.id);
+
+    return { success: true };
   });
 
 // ─── ASSIMILAÇÃO ENTERPRISE: PERSISTÊNCIA ATÔMICA & PERFIL 360° DO LEAD ────────
@@ -2371,63 +4229,164 @@ export const persistLeadMove = createServerFn({ method: "POST" })
   .validator(
     z.object({
       leadId: z.string().uuid(),
-      toStatus: z.string(),
+      toStatus: z.string().min(1).max(80),
       reorderedIds: z.array(z.string().uuid()).default([]),
+      module: z.string().max(40).optional(),
     })
   )
-  .handler(async ({ data: { leadId, toStatus, reorderedIds } }) => {
+  .handler(async ({ data: { leadId, toStatus, reorderedIds, module } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
+    const normalizedStage = normalizeKanbanStageSlug(toStatus);
+    const resolved = await resolveStoreStageContract(supabase, identity.store_id, normalizedStage, module);
+    const now = new Date().toISOString();
+
+    const { data: leadRow } = await supabase
+      .from("leads_crm")
+      .select("id, email, phone, estimated_value_cents, custom_fields")
+      .eq("id", leadId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+
+    const existingCf = { ...((leadRow?.custom_fields as Record<string, any>) || {}) };
+    delete existingCf.ignored_as_non_lead;
+    const mergedCf: Record<string, any> = {
+      ...existingCf,
+      kanban_stage_key: resolved.matchedStageKey,
+      kanban_stage_purpose: resolved.purpose,
+      kanban_stage_updated_at: now,
+    };
+
     const { error } = await (supabase.rpc as any)("persist_lead_move", {
       _lead_id: leadId,
-      _to_status: toStatus,
+      _to_status: resolved.matchedStageKey,
       _reordered_ids: reorderedIds,
       _store_id: identity.store_id,
     });
 
-    if (error) {
-      // Fallback defensivo
-      await supabase
+    const isClosedStage =
+      resolved.purpose === "won" ||
+      resolved.purpose === "lost" ||
+      ["won", "lost", "converted"].includes(resolved.canonicalBucket);
+
+    // Garante sincronização integral de status, pipeline_stage e custom_fields.kanban_stage_key
+    // mesmo quando o banco possui versão legada da RPC persist_lead_move (zero snapback!).
+    const syncPatch: Record<string, any> = {
+      ...(error ? { status: resolved.matchedStageKey } : {}),
+      pipeline_stage: resolved.matchedStageKey,
+      custom_fields: mergedCf,
+      updated_at: now,
+      last_contacted_at: now,
+      closed_at: isClosedStage ? now : null,
+    };
+
+    let { error: syncErr } = await supabase
+      .from("leads_crm")
+      .update(syncPatch)
+      .eq("id", leadId)
+      .eq("store_id", identity.store_id);
+
+    if (syncErr && /pipeline_stage|column/i.test(syncErr.message || "")) {
+      delete syncPatch.pipeline_stage;
+      ({ error: syncErr } = await supabase
         .from("leads_crm")
-        .update({
-          status: toStatus,
-          updated_at: new Date().toISOString(),
-          last_contacted_at: new Date().toISOString(),
-          closed_at: ["won", "lost", "converted"].includes(toStatus) ? new Date().toISOString() : null,
-        })
+        .update(syncPatch)
         .eq("id", leadId)
-        .eq("store_id", identity.store_id);
+        .eq("store_id", identity.store_id));
     }
 
-    // Closed-Loop Meta CAPI e Google Ads: retroalimenta o Dataset quando o lead avança no funil
-    if (["contacted", "qualified", "proposal", "negotiation", "won", "converted"].includes(toStatus.toLowerCase()) && identity.store_id) {
-      supabase
+    if (syncErr && /23514|leads_crm_status_check/i.test(`${syncErr.code || ""} ${syncErr.message || ""}`)) {
+      syncPatch.status = resolved.canonicalBucket;
+      ({ error: syncErr } = await supabase
         .from("leads_crm")
-        .select("id, email, phone, estimated_value_cents, custom_fields")
+        .update(syncPatch)
         .eq("id", leadId)
-        .maybeSingle()
-        .then(({ data: leadRow }) => {
-          if (leadRow && identity.store_id) {
-            const cf = (leadRow.custom_fields as any) || {};
-            dispatchClosedLoopLeadQualification({
-              data: {
-                storeId: identity.store_id,
-                leadId: leadRow.id,
-                stage: toStatus,
-                email: leadRow.email,
-                phone: leadRow.phone,
-                fbp: cf.fbp || null,
-                fbc: cf.fbc || null,
-                conversionValue: (leadRow.estimated_value_cents || 0) / 100,
-              },
-            }).catch(() => {});
-          }
-        }, () => {});
+        .eq("store_id", identity.store_id));
     }
 
-    return { success: true };
+    if (error && syncErr) {
+      throw new Error(`Não foi possível mover o card para ${resolved.title}: ${syncErr.message}`);
+    }
+
+    const shouldDispatchConversion =
+      Boolean(resolved.conversionEventName) ||
+      ["in_progress", "review", "won"].includes(resolved.purpose) ||
+      ["contacted", "qualified", "proposal", "negotiation", "won", "converted"].includes(resolved.canonicalBucket);
+
+    // Closed-Loop Meta CAPI (Conversion Leads CRM) e Google Data Manager: retroalimenta o Dataset quando o lead avança no funil
+    if (shouldDispatchConversion && identity.store_id && leadRow) {
+      await dispatchClosedLoopLeadQualification({
+        data: {
+          storeId: identity.store_id,
+          leadId: leadRow.id,
+          stage: resolved.matchedStageKey,
+          stagePurpose: resolved.purpose,
+          email: leadRow.email,
+          phone: leadRow.phone,
+          clientIpAddress: mergedCf.ip_address || mergedCf.client_ip_address || null,
+          clientUserAgent: mergedCf.user_agent || mergedCf.client_user_agent || null,
+          fbp: mergedCf.fbp || mergedCf.attribution?.fbp || null,
+          fbc: mergedCf.fbc || mergedCf.attribution?.fbc || null,
+          gclid: mergedCf.gclid || mergedCf.attribution?.gclid || null,
+          gbraid: mergedCf.gbraid || mergedCf.attribution?.gbraid || null,
+          wbraid: mergedCf.wbraid || mergedCf.attribution?.wbraid || null,
+          ctwaClid: mergedCf.ctwa_clid || mergedCf.attribution?.ctwa_clid || null,
+          campaignId: mergedCf.campaign_id || mergedCf.meta_campaign_id || mergedCf.attribution?.campaign_id || null,
+          adId: mergedCf.ad_id || mergedCf.meta_ad_id || mergedCf.attribution?.ad_id || null,
+          formId: mergedCf.form_id || mergedCf.meta_form_id || mergedCf.attribution?.form_id || null,
+          metaLeadgenId: mergedCf.meta_leadgen_id || mergedCf.attribution?.meta_leadgen_id || null,
+          sourcePixelId: mergedCf.source_pixel_id || mergedCf.attribution?.source_pixel_id || null,
+          deviceId: mergedCf.device_id || null,
+          conversionValue: (leadRow.estimated_value_cents || 0) / 100,
+          customEventNameOverride: (resolved.conversionEventName as any) || null,
+        },
+      }).catch(() => {});
+    }
+
+    if (identity.store_id && leadRow) {
+      try {
+        const { enrollLeadInMatchingWorkflows, stopActiveCadencesForContact } = await import(
+          "@/services/marketing-cadence.server"
+        );
+        const isWonStage = resolved.purpose === "won" || ["won", "converted"].includes(resolved.canonicalBucket);
+        const isLostStage = resolved.purpose === "lost" || resolved.canonicalBucket === "lost";
+        if (isWonStage || isLostStage) {
+          await stopActiveCadencesForContact(supabase, {
+            storeId: identity.store_id,
+            leadId: leadRow.id,
+            phone: leadRow.phone,
+            reason: isWonStage ? "stopped_by_conversion" : "stopped_by_stage_change",
+          });
+          await enrollLeadInMatchingWorkflows(supabase, {
+            storeId: identity.store_id,
+            triggerType: isWonStage ? "lead_won" : "lead_lost",
+            leadId: leadRow.id,
+            recipientPhone: leadRow.phone,
+            recipientEmail: leadRow.email,
+            context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+          });
+        } else {
+          await enrollLeadInMatchingWorkflows(supabase, {
+            storeId: identity.store_id,
+            triggerType: "funnel_stage_changed",
+            leadId: leadRow.id,
+            specificWorkflowId: resolved.autoCadenceWorkflowId || null,
+            recipientPhone: leadRow.phone,
+            recipientEmail: leadRow.email,
+            context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+          });
+        }
+      } catch {}
+    }
+
+    return {
+      success: true,
+      stageKey: resolved.matchedStageKey,
+      canonicalBucket: resolved.canonicalBucket,
+      purpose: resolved.purpose,
+    };
   });
 
 export const deduplicateAndLinkLead = createServerFn({ method: "POST" })
@@ -2473,6 +4432,73 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
     let trips: any[] = [];
     let incidents: any[] = [];
 
+    // Auto-identificação inteligente: se lead ainda não possui customer_id, busca cliente pré-existente
+    if (!lead.customer_id) {
+      let matchedCustomerId: string | null = null;
+      if (lead.document && lead.document.replace(/\D/g, "").length >= 11) {
+        const { data: byDoc } = await supabase
+          .from("customers_crm")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .eq("document", lead.document.trim())
+          .maybeSingle();
+        if (byDoc?.id) matchedCustomerId = byDoc.id;
+      }
+      if (!matchedCustomerId && lead.phone) {
+        const phoneDigits = lead.phone.replace(/\D/g, "");
+        if (phoneDigits.length >= 8) {
+          const suffix8 = phoneDigits.slice(-8);
+          const { data: byPhoneList } = await supabase
+            .from("customers_crm")
+            .select("id, phone")
+            .eq("store_id", identity.store_id)
+            .not("phone", "is", null);
+          const matched = (byPhoneList || []).find((c) => {
+            const cDigits = (c.phone || "").replace(/\D/g, "");
+            return cDigits.endsWith(suffix8);
+          });
+          if (matched?.id) matchedCustomerId = matched.id;
+        }
+      }
+      if (!matchedCustomerId && lead.email && sanitizeCustomerEmail(lead.email)) {
+        const cleanEmail = sanitizeCustomerEmail(lead.email);
+        if (cleanEmail) {
+          const { data: byEmail } = await supabase
+            .from("customers_crm")
+            .select("id")
+            .eq("store_id", identity.store_id)
+            .ilike("email", cleanEmail)
+            .maybeSingle();
+          if (byEmail?.id) matchedCustomerId = byEmail.id;
+        }
+      }
+
+      if (matchedCustomerId) {
+        await supabase
+          .from("leads_crm")
+          .update({
+            customer_id: matchedCustomerId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", lead.id)
+          .eq("store_id", identity.store_id);
+
+        lead.customer_id = matchedCustomerId;
+
+        try {
+          const { autoBindLeadToMatchingWhatsAppThreads } = await import("@/services/chat-quick-actions.functions");
+          await autoBindLeadToMatchingWhatsAppThreads(supabase, {
+            storeId: identity.store_id,
+            leadId: lead.id,
+            phone: lead.phone,
+            customerId: matchedCustomerId,
+          });
+        } catch {
+          // não bloqueia
+        }
+      }
+    }
+
     if (lead.customer_id) {
       const { data: cData } = await supabase
         .from("customers_crm")
@@ -2492,14 +4518,118 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false });
       otherLeads = lData || [];
 
-      // Busca contratos vinculados ao cliente ou ao lead com garantia de tenant
-      const { data: ctrData } = await supabase
-        .from("travel_contracts")
-        .select("id, contract_title, public_token, status, total_value_cents, destination, signed_at, created_at")
-        .eq("store_id", identity.store_id)
-        .or(`customer_id.eq.${lead.customer_id},lead_id.eq.${lead.id}`)
-        .order("created_at", { ascending: false });
-      contracts = ctrData || [];
+      // Coleta IDs explícitos de contratos vinculados no custom_fields do lead
+      const leadContractIds = Array.from(
+        new Set<string>([
+          ...(Array.isArray(lead.custom_fields?.contract_ids) ? (lead.custom_fields.contract_ids as string[]) : []),
+          ...(lead.custom_fields?.linked_contract_id ? [String(lead.custom_fields.linked_contract_id)] : []),
+          ...(lead.custom_fields?.payment_plan?.linked_contract_id ? [String(lead.custom_fields.payment_plan.linked_contract_id)] : []),
+        ].filter(Boolean))
+      );
+
+      const contractOrParts: string[] = [
+        `lead_id.eq.${lead.id}`,
+        `metadata->>lead_id.eq.${lead.id}`,
+      ];
+      if (lead.customer_id) {
+        contractOrParts.push(`customer_id.eq.${lead.customer_id}`);
+        contractOrParts.push(`metadata->>customer_id.eq.${lead.customer_id}`);
+      }
+      if (leadContractIds.length > 0) {
+        contractOrParts.push(`id.in.(${leadContractIds.join(",")})`);
+      }
+      const contractOrFilter = contractOrParts.join(",");
+
+      const legacyOrParts: string[] = [`lead_id.eq.${lead.id}`];
+      if (lead.customer_id) {
+        legacyOrParts.push(`customer_id.eq.${lead.customer_id}`);
+      }
+      if (leadContractIds.length > 0) {
+        legacyOrParts.push(`id.in.(${leadContractIds.join(",")})`);
+      }
+      const legacyOrFilter = legacyOrParts.join(",");
+
+      // Busca contratos vinculados ao cliente ou ao lead (tabela canônica contracts + legado travel_contracts)
+      const [{ data: legacyCtrData }, canonicalRes] = await Promise.all([
+        supabase
+          .from("travel_contracts")
+          .select("id, contract_title, public_token, status, total_value_cents, destination, signed_at, created_at")
+          .eq("store_id", identity.store_id)
+          .or(legacyOrFilter)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("contracts")
+          .select(`
+            id, title, category, verification_code, status, metadata, created_at, updated_at,
+            versions:contract_versions (
+              id, version_number, is_sealed, sealed_at, page_count,
+              envelopes:signature_envelopes (
+                id, signer_name, signer_email, signer_phone, signer_role, status, viewed_at, signed_at, signing_token, dispatch_channel
+              )
+            )
+          `)
+          .eq("store_id", identity.store_id)
+          .or(contractOrFilter)
+          .order("created_at", { ascending: false }),
+      ]);
+
+      let canonicalCtrData: any[] = canonicalRes?.data || [];
+      if (canonicalRes?.error) {
+        console.warn("[getCustomer360Profile] canonicalCtrData query join warning, tentando fallback direto:", canonicalRes.error);
+        const { data: directData } = await supabase
+          .from("contracts")
+          .select("id, title, category, verification_code, status, metadata, created_at, updated_at")
+          .eq("store_id", identity.store_id)
+          .or(contractOrFilter)
+          .order("created_at", { ascending: false });
+        canonicalCtrData = (directData || []).map((d: any) => ({ ...d, versions: [] }));
+      }
+      const seenContractIds = new Set<string>();
+      contracts = [
+        ...(canonicalCtrData || []).map((c: any) => {
+          const m = (c.metadata as Record<string, any>) || {};
+          const versionList = Array.isArray(c.versions) ? c.versions : [];
+          const currentVersion = versionList[0] || null;
+          const envelopes = Array.isArray(currentVersion?.envelopes) ? currentVersion.envelopes : [];
+          const partyEnvelope = envelopes.find((e: any) => e.signer_role === "party") || envelopes[0] || null;
+          const signingToken = partyEnvelope?.signing_token || c.verification_code || m.public_token || c.id;
+          const isSigned = c.status === "completed" || c.status === "signed" || envelopes.some((e: any) => e.status === "signed");
+
+          return {
+            id: c.id,
+            contract_title: c.title,
+            title: c.title,
+            category: c.category || m.category || "tourism_package",
+            public_token: c.verification_code || m.public_token || c.id,
+            verification_code: c.verification_code || m.verification_code || "",
+            signing_token: signingToken,
+            status: isSigned ? "signed" : c.status || "signing",
+            total_value_cents: Number(m.total_value_cents || 0),
+            destination: m.destination || lead.destination || "",
+            signed_at: m.signed_at || partyEnvelope?.signed_at || null,
+            viewed_at: partyEnvelope?.viewed_at || null,
+            created_at: c.created_at,
+            updated_at: c.updated_at,
+            envelopes: envelopes.map((e: any) => ({
+              id: e.id,
+              signer_name: e.signer_name,
+              signer_email: e.signer_email,
+              signer_phone: e.signer_phone,
+              signer_role: e.signer_role,
+              status: e.status,
+              viewed_at: e.viewed_at,
+              signed_at: e.signed_at,
+              signing_token: e.signing_token,
+              dispatch_channel: e.dispatch_channel,
+            })),
+          };
+        }),
+        ...(legacyCtrData || []),
+      ].filter((c: any) => {
+        if (!c?.id || seenContractIds.has(c.id)) return false;
+        seenContractIds.add(c.id);
+        return true;
+      });
 
       // Busca todas as viagens confirmadas/históricas deste cliente ou de seus leads
       const leadIdsForCustomer = [lead.id, ...otherLeads.map((l: any) => l.id)];
@@ -2507,7 +4637,7 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
         .from("tourism_trips")
         .select("id, title, destination_city, travel_start_date, travel_end_date, status, total_cents, lead_id, customer_id, created_at")
         .eq("store_id", identity.store_id)
-        .in("lead_id", leadIdsForCustomer)
+        .or(`customer_id.eq.${lead.customer_id},lead_id.in.(${leadIdsForCustomer.join(",")})`)
         .order("travel_start_date", { ascending: false });
       trips = (tripsData || []).map((t: any) => ({
         ...t,
@@ -2534,14 +4664,102 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
         }));
       }
     } else {
-      // Se ainda não tem customer_id, busca contratos e viagens só pelo lead_id
-      const { data: ctrData } = await supabase
-        .from("travel_contracts")
-        .select("id, contract_title, public_token, status, total_value_cents, destination, signed_at, created_at")
-        .eq("lead_id", lead.id)
-        .eq("store_id", identity.store_id)
-        .order("created_at", { ascending: false });
-      contracts = ctrData || [];
+      // Coleta IDs explícitos de contratos vinculados no custom_fields do lead
+      const leadContractIds = Array.from(
+        new Set<string>([
+          ...(Array.isArray(lead.custom_fields?.contract_ids) ? (lead.custom_fields.contract_ids as string[]) : []),
+          ...(lead.custom_fields?.linked_contract_id ? [String(lead.custom_fields.linked_contract_id)] : []),
+          ...(lead.custom_fields?.payment_plan?.linked_contract_id ? [String(lead.custom_fields.payment_plan.linked_contract_id)] : []),
+        ].filter(Boolean))
+      );
+
+      const contractOrFilter = [
+        `lead_id.eq.${lead.id}`,
+        `metadata->>lead_id.eq.${lead.id}`,
+        ...(leadContractIds.length > 0 ? [`id.in.(${leadContractIds.join(",")})`] : []),
+      ].join(",");
+
+      // Se ainda não tem customer_id, busca contratos canônicos + legado e viagens pelo lead_id
+      const [{ data: legacyCtrData }, canonicalRes] = await Promise.all([
+        supabase
+          .from("travel_contracts")
+          .select("id, contract_title, public_token, status, total_value_cents, destination, signed_at, created_at")
+          .eq("lead_id", lead.id)
+          .eq("store_id", identity.store_id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("contracts")
+          .select(`
+            id, title, category, verification_code, status, metadata, created_at, updated_at,
+            versions:contract_versions (
+              id, version_number, is_sealed, sealed_at, page_count,
+              envelopes:signature_envelopes (
+                id, signer_name, signer_email, signer_phone, signer_role, status, viewed_at, signed_at, signing_token, dispatch_channel
+              )
+            )
+          `)
+          .eq("store_id", identity.store_id)
+          .or(contractOrFilter)
+          .order("created_at", { ascending: false }),
+      ]);
+
+      let canonicalCtrData: any[] = canonicalRes?.data || [];
+      if (canonicalRes?.error) {
+        console.warn("[getCustomer360Profile:else] canonicalCtrData join warning, fallback direto:", canonicalRes.error);
+        const { data: directData } = await supabase
+          .from("contracts")
+          .select("id, title, category, verification_code, status, metadata, created_at, updated_at")
+          .eq("store_id", identity.store_id)
+          .or(contractOrFilter)
+          .order("created_at", { ascending: false });
+        canonicalCtrData = (directData || []).map((d: any) => ({ ...d, versions: [] }));
+      }
+      const seenContractIds = new Set<string>();
+      contracts = [
+        ...(canonicalCtrData || []).map((c: any) => {
+          const m = (c.metadata as Record<string, any>) || {};
+          const versionList = Array.isArray(c.versions) ? c.versions : [];
+          const currentVersion = versionList[0] || null;
+          const envelopes = Array.isArray(currentVersion?.envelopes) ? currentVersion.envelopes : [];
+          const partyEnvelope = envelopes.find((e: any) => e.signer_role === "party") || envelopes[0] || null;
+          const signingToken = partyEnvelope?.signing_token || c.verification_code || m.public_token || c.id;
+          const isSigned = c.status === "completed" || c.status === "signed" || envelopes.some((e: any) => e.status === "signed");
+
+          return {
+            id: c.id,
+            contract_title: c.title,
+            title: c.title,
+            category: c.category || m.category || "tourism_package",
+            public_token: c.verification_code || m.public_token || c.id,
+            verification_code: c.verification_code || m.verification_code || "",
+            signing_token: signingToken,
+            status: isSigned ? "signed" : c.status || "signing",
+            total_value_cents: Number(m.total_value_cents || 0),
+            destination: m.destination || lead.destination || "",
+            signed_at: m.signed_at || partyEnvelope?.signed_at || null,
+            viewed_at: partyEnvelope?.viewed_at || null,
+            created_at: c.created_at,
+            updated_at: c.updated_at,
+            envelopes: envelopes.map((e: any) => ({
+              id: e.id,
+              signer_name: e.signer_name,
+              signer_email: e.signer_email,
+              signer_phone: e.signer_phone,
+              signer_role: e.signer_role,
+              status: e.status,
+              viewed_at: e.viewed_at,
+              signed_at: e.signed_at,
+              signing_token: e.signing_token,
+              dispatch_channel: e.dispatch_channel,
+            })),
+          };
+        }),
+        ...(legacyCtrData || []),
+      ].filter((c: any) => {
+        if (!c?.id || seenContractIds.has(c.id)) return false;
+        seenContractIds.add(c.id);
+        return true;
+      });
 
       const { data: tripsData } = await supabase
         .from("tourism_trips")
@@ -2575,31 +4793,53 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
         .order("scheduled_at", { ascending: true }),
     ]);
 
-    // 3.5 Unifica contratos da tabela canônica public.contracts (category = 'tourism')
+    // 3.5 Unifica contratos da tabela canônica public.contracts
     try {
       const { data: canonicalContracts } = await supabase
         .from("contracts")
-        .select("id, title, verification_code, status, metadata, lead_id, customer_id, created_at")
+        .select("id, title, category, verification_code, status, metadata, lead_id, customer_id, created_at")
         .or(`store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`)
-        .eq("category", "tourism")
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(60);
 
       if (canonicalContracts && canonicalContracts.length > 0) {
         const existingIds = new Set(contracts.map((c: any) => c.id));
         const existingTokens = new Set(contracts.map((c: any) => c.public_token));
+        const cleanLeadPhone = String(lead.phone || "").replace(/\D/g, "");
+        const cleanLeadDoc = String(lead.document || "").replace(/\D/g, "");
+
         for (const cc of canonicalContracts) {
           const meta = (cc.metadata as Record<string, any>) || {};
+          const cleanMetaPhone = String(meta.client_phone || "").replace(/\D/g, "");
+          const cleanMetaDoc = String(meta.client_document || "").replace(/\D/g, "");
+
+          const phoneMatched = Boolean(
+            cleanLeadPhone.length >= 8 &&
+            cleanMetaPhone.length >= 8 &&
+            (cleanLeadPhone.endsWith(cleanMetaPhone.slice(-8)) || cleanMetaPhone.endsWith(cleanLeadPhone.slice(-8)))
+          );
+
+          const docMatched = Boolean(
+            cleanLeadDoc.length >= 11 &&
+            cleanMetaDoc.length >= 11 &&
+            cleanLeadDoc === cleanMetaDoc
+          );
+
           const matchesLead =
             cc.lead_id === lead.id ||
             meta.lead_id === lead.id ||
             (lead.customer_id && (cc.customer_id === lead.customer_id || meta.customer_id === lead.customer_id)) ||
-            (lead.phone && meta.client_phone && String(meta.client_phone).replace(/\D/g, "") === String(lead.phone).replace(/\D/g, ""));
+            phoneMatched ||
+            docMatched;
+
           if (matchesLead && !existingIds.has(cc.id) && !existingTokens.has(cc.verification_code)) {
             contracts.push({
               id: cc.id,
               contract_title: cc.title,
-              public_token: cc.verification_code,
+              title: cc.title,
+              category: cc.category || meta.category || "tourism_package",
+              public_token: cc.verification_code || meta.public_token || cc.id,
+              verification_code: cc.verification_code || meta.verification_code || "",
               status: cc.status === "signing" ? "sent" : cc.status === "completed" ? "signed" : cc.status,
               total_value_cents: Number(meta.total_value_cents || 0),
               destination: meta.destination || lead.destination || "Não informado",
@@ -2609,76 +4849,124 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
           }
         }
       }
-    } catch {
-      // fallback gracioso
+    } catch (unifyErr) {
+      console.warn("[getCustomer360Profile] notice unificando contracts:", unifyErr);
     }
 
-    // 4. Busca propostas conectadas a este lead ou cliente + propostas similares da agência e inteligência InfoTravel / Radar
+    // 4. Busca propostas do proprio lead + propostas/capturas/oportunidades VERIFICADAS pelo motor determinístico (Zero F-OPP-02)
     let proposals: any[] = [];
     let similarAgencyProposals: any[] = [];
     let infotravelCaptures: any[] = [];
     let radarMatches: any[] = [];
+    let historicalBenchmark: any = null;
     try {
-      const propFilter = lead.customer_id
-        ? `customer_id.eq.${lead.customer_id},lead_id.eq.${lead.id}`
-        : `lead_id.eq.${lead.id}`;
-      const [
-        { data: propData },
-        { data: agencyProps },
-        { data: capturesData },
-        { data: opportunitiesData },
-      ] = await Promise.all([
+      const propOr = [`lead_id.eq.${lead.id}`];
+      if (lead.customer_id) propOr.push(`customer_id.eq.${lead.customer_id}`);
+      const cleanLeadPhone = lead.phone ? String(lead.phone).replace(/\D/g, "").slice(-8) : "";
+      if (cleanLeadPhone.length >= 6) propOr.push(`client_whatsapp.ilike.%${cleanLeadPhone}%`);
+      const sanitizedEmail = lead.email ? String(lead.email).replace(/[,()"'\\]/g, "").trim() : "";
+      if (sanitizedEmail && sanitizedEmail.includes("@")) propOr.push(`client_email.eq."${sanitizedEmail}"`);
+      const propFilter = propOr.join(",");
+
+      const { internalGetVerifiedOpportunitiesForLead } = await import("./opportunity-radar.functions");
+      const [{ data: propData }, verifiedBundle] = await Promise.all([
         supabase
           .from("travel_proposals")
           .select("id, lead_id, customer_id, public_token, title, destination_city, client_name, client_whatsapp, status, pricing, valid_until, created_at")
           .eq("store_id", identity.store_id)
           .or(propFilter)
           .order("created_at", { ascending: false }),
-        supabase
-          .from("travel_proposals")
-          .select("id, lead_id, customer_id, public_token, title, destination_city, client_name, client_whatsapp, status, pricing, valid_until, created_at")
-          .eq("store_id", identity.store_id)
-          .neq("lead_id", lead.id)
-          .order("created_at", { ascending: false })
-          .limit(20),
-        supabase
-          .from("travel_quote_captures")
-          .select("id, operator_slug, source_page, origin_city, destination_city, start_date, end_date, total_cents, adults_count, children_count, lead_id, summary_pitch_text, created_at")
-          .eq("store_id", identity.store_id)
-          .order("created_at", { ascending: false })
-          .limit(15),
-        supabase
-          .from("travel_opportunities")
-          .select("id, demand_id, capture_id, match_score, match_reasons, quoted_total_cents, client_budget_cents, variance_pct, tariff_temperature, status, whatsapp_pitch_draft, created_at")
-          .eq("store_id", identity.store_id)
-          .order("created_at", { ascending: false })
-          .limit(15),
+        internalGetVerifiedOpportunitiesForLead({
+          storeId: identity.store_id,
+          leadId: lead.id,
+        }),
       ]);
+
       proposals = propData || [];
-      similarAgencyProposals = agencyProps || [];
-      infotravelCaptures = (capturesData || []).map((cap: any) => ({
-        ...cap,
-        source_provider: cap.operator_slug || "InfoTravel",
-        destination: cap.destination_city || lead.destination || "Destino",
-        hotel_name: cap.summary_pitch_text || cap.destination_city || "Cotação Capturada",
-        checkin_date: cap.start_date,
-        checkout_date: cap.end_date,
-        total_amount_cents: cap.total_cents || 0,
+      historicalBenchmark = verifiedBundle.historicalBenchmark;
+
+      similarAgencyProposals = verifiedBundle.verifiedSimilarProposals.map((vp) => ({
+        id: vp.id,
+        public_token: vp.publicToken,
+        title: vp.title,
+        destination_city: vp.destinationCity,
+        departure_date: vp.departureDate,
+        client_name: vp.clientName,
+        status: vp.status,
+        pricing: { totalCents: vp.totalCents },
+        match_score: vp.matchScore,
+        match_tier: vp.matchTier,
+        requires_child_requote: vp.requiresChildRequote,
+        effective_total_cents: vp.effectiveTotalCents,
+        match_reasons: vp.reasons,
+        warnings: vp.warnings,
+        historical_verdict: vp.historicalVerdict,
+        historical_savings_pct: vp.historicalSavingsPct,
+        created_at: vp.createdAt,
       }));
-      radarMatches = (opportunitiesData || []).map((opp: any) => ({
+
+      infotravelCaptures = verifiedBundle.verifiedCaptures.map((cap) => ({
+        ...cap,
+        source_provider: cap.operatorSlug || "InfoTravel",
+        destination: cap.destinationCity,
+        hotel_name: cap.destinationCity,
+        checkin_date: cap.startDate,
+        total_amount_cents: cap.effectiveTotalCents || cap.totalCents || 0,
+        quoted_total_cents: cap.totalCents,
+        match_score: cap.matchScore,
+        match_reasons: cap.reasons,
+        warnings: cap.warnings,
+        requires_child_requote: cap.requiresChildRequote,
+      }));
+
+      radarMatches = verifiedBundle.verifiedOpportunities.map((opp) => ({
         ...opp,
-        title: opp.whatsapp_pitch_draft || "Oportunidade Detectada pelo Radar",
-        destination: lead.destination || "Rota Monitorada",
-        price_cents: opp.quoted_total_cents || 0,
-        discount_pct: opp.variance_pct ? Math.abs(Math.round(Number(opp.variance_pct))) : null,
+        title: opp.offerTitle || opp.whatsappPitchDraft || "Oportunidade Verificada",
+        destination: opp.destinationCity,
+        price_cents: opp.effectiveTotalCents || opp.quotedTotalCents || 0,
+        quoted_total_cents: opp.quotedTotalCents,
+        match_score: opp.matchScore,
+        match_reasons: opp.matchReasons,
+        warnings: opp.warnings,
+        whatsapp_pitch_draft: opp.whatsappPitchDraft,
+        discount_pct: opp.variancePct ? Math.abs(Math.round(Number(opp.variancePct))) : null,
       }));
     } catch {
       // fallback gracioso
     }
 
+    let customerDocuments: any[] = [];
+    try {
+      const docFilter = lead.customer_id
+        ? `lead_id.eq.${lead.id},customer_id.eq.${lead.customer_id}`
+        : `lead_id.eq.${lead.id}`;
+      const { data: rawLeadDocs } = await supabase
+        .from("customer_documents")
+        .select("*")
+        .eq("store_id", identity.store_id)
+        .or(docFilter)
+        .order("created_at", { ascending: false });
+      customerDocuments = await hydrateSignedCustomerDocuments(supabase, rawLeadDocs || []);
+    } catch {
+      customerDocuments = [];
+    }
+
+    const resolvedCustomer = customer || {
+      id: `lead-cust-${lead.id}`,
+      store_id: identity.store_id,
+      full_name: lead.full_name || lead.title || "Cliente",
+      document: lead.document || null,
+      phone: lead.phone || null,
+      email: lead.email || null,
+      status: "active",
+      score: 100,
+      created_at: lead.created_at,
+    };
+
     return {
       lead,
-      customer,
+      customer: resolvedCustomer,
+      documents: customerDocuments,
       otherLeads,
       contracts,
       trips,
@@ -2689,6 +4977,7 @@ export const getCustomer360Profile = createServerFn({ method: "GET" })
       similarAgencyProposals,
       infotravelCaptures,
       radarMatches,
+      historicalBenchmark,
     };
   });
 
@@ -2700,6 +4989,19 @@ export const issueLeadContract = createServerFn({ method: "POST" })
       packageSummary: z.string().min(5),
       totalValueCents: z.number().int().min(0),
       paymentConditions: z.string().default("À vista ou parcelado"),
+      templateId: z.string().optional(),
+      sectionConfig: z
+        .object({
+          showItemsTable: z.boolean().optional(),
+          showSpecsTable: z.boolean().optional(),
+          showItineraryTable: z.boolean().optional(),
+          showPassengersTable: z.boolean().optional(),
+          showFinancialTable: z.boolean().optional(),
+          showCustomFieldsTable: z.boolean().optional(),
+          includeLegalClauses: z.boolean().optional(),
+        })
+        .optional(),
+      customVariables: z.record(z.string(), z.string()).optional(),
     })
   )
   .handler(async ({ data: input }) => {
@@ -2707,12 +5009,19 @@ export const issueLeadContract = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
-    const { data: lead, error: leadErr } = await supabase
-      .from("leads_crm")
-      .select("*")
-      .eq("id", input.leadId)
-      .eq("store_id", identity.store_id)
-      .single();
+    const [{ data: lead, error: leadErr }, { data: storeRow }] = await Promise.all([
+      supabase
+        .from("leads_crm")
+        .select("*")
+        .eq("id", input.leadId)
+        .eq("store_id", identity.store_id)
+        .single(),
+      supabase
+        .from("stores")
+        .select("id, name, cnpj, address, city, state, phone, email, primary_niche_id, settings")
+        .eq("id", identity.store_id)
+        .maybeSingle(),
+    ]);
 
     if (leadErr || !lead) throw new Error("Lead não encontrado");
 
@@ -2728,62 +5037,146 @@ export const issueLeadContract = createServerFn({ method: "POST" })
       customerId = linkedId || null;
     }
 
+    const linkedPropId = (lead.custom_fields as any)?.payment_plan?.linked_proposal_id;
+    const linkedOptId = (lead.custom_fields as any)?.payment_plan?.linked_option_id;
+
+    const [{ data: customerRow }, { data: directOrLatestProp }] = await Promise.all([
+      customerId
+        ? supabase
+            .from("customers_crm")
+            .select("*")
+            .eq("id", customerId)
+            .eq("store_id", identity.store_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      linkedPropId
+        ? supabase
+            .from("travel_proposals")
+            .select("*")
+            .eq("id", linkedPropId)
+            .eq("store_id", identity.store_id)
+            .maybeSingle()
+        : supabase
+            .from("travel_proposals")
+            .select("*")
+            .eq("lead_id", lead.id)
+            .eq("store_id", identity.store_id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+    ]);
+
+    const travelProp = directOrLatestProp;
+    const targetOption = Array.isArray((travelProp as any)?.options) && linkedOptId
+      ? (travelProp as any).options.find((o: any) => o.id === linkedOptId)
+      : (travelProp as any)?.options?.[0] || null;
+
+    const storeSettings =
+      (storeRow as any)?.settings && typeof (storeRow as any).settings === "object"
+        ? (storeRow as any).settings
+        : {};
+    const nicheHint = (storeRow as any)?.primary_niche_id || storeSettings.niche_id || storeSettings.niche;
+    const blueprint = getNicheContractBlueprint(nicheHint);
+
     const publicToken = `CTR-${Math.random().toString(36).substring(2, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
     const clientName = lead.full_name || lead.title || "Cliente";
-    const clientDoc = lead.document || "Não informado";
-    const destination = lead.destination || "Não informado";
+    const clientDoc = String(lead.document || (customerRow as any)?.document || lead.custom_fields?.document || "Não informado");
+    const destination = targetOption?.destination || lead.destination || (travelProp as any)?.destination_city || "Não informado";
+    const resolvedPaymentConditions =
+      input.paymentConditions && input.paymentConditions !== "À vista ou parcelado"
+        ? input.paymentConditions
+        : (lead.custom_fields as any)?.payment_plan?.notes ||
+          targetOption?.pricing?.payment_terms ||
+          (travelProp as any)?.pricing?.payment_terms ||
+          input.paymentConditions ||
+          "À vista ou parcelado";
     const formattedValue = new Intl.NumberFormat("pt-BR", {
       style: "currency",
       currency: "BRL",
     }).format((input.totalValueCents || 0) / 100);
 
-    const { data: contract, error: ctrErr } = await supabase
-      .from("travel_contracts")
-      .insert({
-        store_id: identity.store_id,
-        created_by_profile_id: identity.id,
-        lead_id: lead.id,
-        customer_id: customerId,
-        public_token: publicToken,
-        contract_title: input.contractTitle,
-        client_name: clientName,
-        client_document: clientDoc,
-        client_email: lead.email || null,
-        client_phone: lead.phone || "",
-        destination,
-        travel_start_date: lead.travel_start || null,
-        travel_end_date: lead.travel_end || null,
-        package_summary: input.packageSummary,
-        total_value_cents: input.totalValueCents,
-        payment_conditions: input.paymentConditions,
-        passengers: lead.pax_list || [],
-        status: "sent",
-      })
-      .select()
-      .single();
+    const mergedCustomFields = normalizeCustomFieldMap({
+      ...((customerRow as any)?.custom_fields || {}),
+      ...(lead.custom_fields || {}),
+      ...(((travelProp as any)?.pricing?.custom_fields as Record<string, unknown>) || {}),
+    });
 
-    if (ctrErr) throw new Error(`Erro ao emitir contrato: ${ctrErr.message}`);
+    const specs: Array<{ label: string; value: string }> = [];
+    if (destination && destination !== "Não informado") {
+      specs.push({ label: blueprint.isTourism ? "Destino" : "Objeto / Demanda", value: destination });
+    }
+    if (lead.travel_start) specs.push({ label: "Início / Embarque", value: String(lead.travel_start) });
+    if (lead.travel_end) specs.push({ label: "Retorno / Conclusão", value: String(lead.travel_end) });
+    for (const [k, rawVal] of Object.entries(mergedCustomFields)) {
+      const formatted = formatFieldPrimitiveValue(rawVal);
+      if (formatted && specs.length < 15) {
+        specs.push({ label: formatDynamicFieldLabel(k), value: formatted });
+      }
+    }
 
-    // Sincroniza na tabela canônica public.contracts + public.contract_versions para que o Editor Word/A4 e o Portal de Assinatura funcionem sem quebras
-    const clauses = [
-      {
-        title: "CLÁUSULA 1ª - DO OBJETO E ROTEIRO CONTRATADO",
-        content: `O presente instrumento tem por objeto a intermediação e prestação de serviços de turismo para o destino ${destination}.\n\nResumo dos serviços inclusos:\n${input.packageSummary}`,
+    const compiled = compileContractDocument({
+      title: input.contractTitle,
+      nicheHint,
+      templateId: input.templateId || blueprint.defaultTemplateId,
+      sectionConfig: input.sectionConfig,
+      issuer: {
+        name: (storeRow as any)?.name || "Empresa Contratada",
+        document: (storeRow as any)?.cnpj || "",
+        address: (storeRow as any)?.address || "",
+        cityState: [(storeRow as any)?.city, (storeRow as any)?.state].filter(Boolean).join(" / "),
+        phone: (storeRow as any)?.phone || storeSettings.whatsapp_phone || "",
+        email: (storeRow as any)?.email || "",
       },
-      {
-        title: "CLÁUSULA 2ª - DO VALOR E CONDIÇÕES DE PAGAMENTO",
-        content: `Pelos serviços descritos na Cláusula 1ª, o CONTRATANTE (${clientName}, CPF/CNPJ: ${clientDoc}) pagará à CONTRATADA o valor total de ${formattedValue}, sob a seguinte modalidade: ${input.paymentConditions}.`,
+      customer: {
+        name: clientName,
+        document: clientDoc === "Não informado" ? "" : clientDoc,
+        phone: lead.phone || (customerRow as any)?.phone || "",
+        email: sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail((customerRow as any)?.email) || "",
+        address: (customerRow as any)?.address || "",
+        cityState: [(customerRow as any)?.city, (customerRow as any)?.state].filter(Boolean).join(" / "),
       },
-      {
-        title: "CLÁUSULA 3ª - DAS REGRAS DE ALTERAÇÃO, CANCELAMENTO E NO-SHOW",
-        content: `Eventuais pedidos de cancelamento, remarcação ou reembolso obedecerão às normas da EMBRATUR (Deliberação Normativa nº 161/85), Código de Defesa do Consumidor e políticas tarifárias dos fornecedores aéreos e hoteleiros.`,
-      },
-      {
-        title: "CLÁUSULA 4ª - DA PROTEÇÃO DE DADOS (LGPD) E ASSINATURA ELETRÔNICA",
-        content: `O CONTRATANTE autoriza o compartilhamento estritamente necessário de seus dados pessoais e de seus acompanhantes com companhias aéreas, hotéis, seguradoras e receptivos locais (Lei nº 13.709/2018), reconhecendo a validade jurídica desta assinatura eletrônica nos termos da MP 2.200-2/2001 e Lei 14.063/2020.`,
-      },
-    ];
-    const contentMarkdown = clauses.map((c) => `### ${c.title}\n\n${c.content}`).join("\n\n");
+      items: [
+        {
+          title: input.packageSummary || destination || input.contractTitle,
+          unit: blueprint.isTourism ? "pacote" : "contrato",
+          quantity: 1,
+          unitPriceCents: input.totalValueCents || 0,
+          totalPriceCents: input.totalValueCents || 0,
+        },
+      ],
+      specs,
+      itinerary:
+        Array.isArray(targetOption?.itinerary) && targetOption.itinerary.length > 0
+          ? targetOption.itinerary
+          : Array.isArray((travelProp as any)?.itinerary)
+            ? (travelProp as any).itinerary
+            : [],
+      passengers: Array.isArray(lead.pax_list)
+        ? lead.pax_list.map((p: any) => ({
+            name: String(p?.name || p?.full_name || clientName),
+            document: p?.document || p?.cpf || undefined,
+            birthDate: p?.birth_date || p?.birthDate || undefined,
+          }))
+        : [],
+      customFields: mergedCustomFields,
+      summaryText: input.packageSummary,
+      totalValueCents: input.totalValueCents || 0,
+      paymentConditions: resolvedPaymentConditions,
+      travelStartDate: lead.travel_start || null,
+      travelEndDate: lead.travel_end || null,
+      destination,
+      customVariables: input.customVariables,
+    });
+
+    const clauses = compiled.clauses.map((c) => ({
+      number: c.number,
+      section: c.section,
+      clause_text: c.clause_text,
+      is_mandatory: c.is_mandatory,
+      title: c.section,
+      content: c.clause_text,
+    }));
+    const contentMarkdown = compiled.contentMarkdown;
     const hashBuffer = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(contentMarkdown)
@@ -2791,40 +5184,49 @@ export const issueLeadContract = createServerFn({ method: "POST" })
     const versionHashHex = Array.from(new Uint8Array(hashBuffer))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
+    const signatureFields = autoPositionSignatureFieldsFromContent(contentMarkdown, 2, 2);
 
-    await supabase
+    const { data: contract, error: ctrErr } = await supabase
       .from("contracts")
-      .upsert({
-        id: contract.id,
+      .insert({
         creator_id: identity.id,
         store_id: identity.store_id,
         lead_id: lead.id,
         customer_id: customerId,
         title: input.contractTitle,
-        category: "tourism",
+        category: blueprint.isTourism ? "tourism" : blueprint.contractCategory,
         status: "signing",
         current_version: 1,
         verification_code: publicToken,
+        template_id: compiled.templateIdUsed || null,
         metadata: {
           store_id: identity.store_id,
           lead_id: lead.id,
           customer_id: customerId,
           client_name: clientName,
           client_document: clientDoc,
-          client_email: lead.email || null,
-          client_phone: lead.phone || "",
+          client_email: sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail(customerRow?.email) || null,
+          client_phone: lead.phone || customerRow?.phone || "",
           destination,
           travel_start_date: lead.travel_start || null,
           travel_end_date: lead.travel_end || null,
-          package_summary: input.packageSummary,
+          package_summary: compiled.summaryText,
           total_value_cents: input.totalValueCents,
           payment_conditions: input.paymentConditions,
           passengers: lead.pax_list || [],
+          custom_fields: mergedCustomFields,
+          template_id: compiled.templateIdUsed,
+          niche_id: compiled.nicheId,
         },
       })
-      .then(() => null, () => null);
+      .select()
+      .single();
 
-    await supabase
+    if (ctrErr || !contract) {
+      throw new Error(`Erro ao emitir contrato: ${ctrErr?.message || "falha ao persistir registro canônico"}`);
+    }
+
+    const { data: createdVersion, error: verErr } = await supabase
       .from("contract_versions")
       .insert({
         contract_id: contract.id,
@@ -2832,17 +5234,60 @@ export const issueLeadContract = createServerFn({ method: "POST" })
         title: input.contractTitle,
         content_markdown: contentMarkdown,
         clauses,
-        variables: {
-          client_name: clientName,
-          client_document: clientDoc,
-          destination,
-          total_value: formattedValue,
-          payment_conditions: input.paymentConditions,
-        },
+        variables: compiled.variablesApplied,
         hash_sha256: versionHashHex,
+        signature_fields: signatureFields,
+        page_count: 2,
         is_sealed: false,
       })
-      .then(() => null, () => null);
+      .select("id")
+      .single();
+
+    if (verErr || !createdVersion?.id) {
+      await supabase.from("contracts").delete().eq("id", contract.id);
+      throw new Error(`Erro ao gerar versão do contrato: ${verErr?.message || "falha desconhecida"}`);
+    }
+
+    const resolvedSignerEmail =
+      sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail((customerRow as any)?.email) || "cliente@waesy.com";
+    const resolvedSignerPhone = lead.phone || (customerRow as any)?.phone || null;
+    const { data: createdEnvelope } = await supabase
+      .from("signature_envelopes")
+      .insert({
+        contract_version_id: createdVersion.id,
+        signer_name: clientName,
+        signer_email: resolvedSignerEmail,
+        signer_phone: resolvedSignerPhone,
+        signer_cpf: clientDoc && clientDoc !== "Não informado" ? clientDoc : null,
+        signer_role: "party",
+        dispatch_channel: resolvedSignerPhone ? "whatsapp" : "email",
+        status: "pending",
+      })
+      .select("id, signing_token")
+      .single();
+
+    const envelopeSigningToken = createdEnvelope?.signing_token || publicToken;
+
+    // Atualiza custom_fields do lead para vinculação permanente
+    const existingContractIds = Array.isArray(lead.custom_fields?.contract_ids)
+      ? (lead.custom_fields.contract_ids as string[])
+      : [];
+    const updatedContractIds = Array.from(new Set([...existingContractIds, contract.id]));
+    await supabase
+      .from("leads_crm")
+      .update({
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          contract_ids: updatedContractIds,
+          linked_contract_id: contract.id,
+          last_contract_token: publicToken,
+          last_signing_token: envelopeSigningToken,
+          last_contract_at: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", lead.id)
+      .eq("store_id", identity.store_id);
 
     // Registra na cadeia forense
     await supabase.from("contract_audit_chain").insert({
@@ -2861,10 +5306,142 @@ export const issueLeadContract = createServerFn({ method: "POST" })
       author_id: identity.id,
       type: "contract_issued",
       content: `Contrato emitido: "${input.contractTitle}" (Token: ${publicToken})`,
-      metadata: { contract_id: contract.id, public_token: publicToken },
+      metadata: { contract_id: contract.id, public_token: publicToken, signing_token: envelopeSigningToken },
     }).then(() => null, () => null);
 
-    return { success: true, contract, publicToken };
+    return {
+      success: true,
+      contract: {
+        ...contract,
+        signing_token: envelopeSigningToken,
+      },
+      publicToken,
+      signingToken: envelopeSigningToken,
+    };
+  });
+
+export const linkContractToLead = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      leadId: z.string().uuid(),
+      contractId: z.string().uuid(),
+    })
+  )
+  .handler(async ({ data: { leadId, contractId } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
+    const [{ data: lead, error: leadErr }, { data: contract, error: ctrErr }] = await Promise.all([
+      supabase.from("leads_crm").select("*").eq("id", leadId).eq("store_id", identity.store_id).single(),
+      supabase.from("contracts").select("*").eq("id", contractId).eq("store_id", identity.store_id).single(),
+    ]);
+
+    if (leadErr || !lead) throw new Error("Lead não encontrado");
+    if (ctrErr || !contract) throw new Error("Contrato não encontrado");
+
+    // Vincula o contrato ao lead e ao cliente
+    await supabase
+      .from("contracts")
+      .update({
+        lead_id: lead.id,
+        customer_id: lead.customer_id || contract.customer_id || null,
+        metadata: {
+          ...(typeof contract.metadata === "object" && contract.metadata ? contract.metadata : {}),
+          lead_id: lead.id,
+          customer_id: lead.customer_id || (contract.metadata as any)?.customer_id || null,
+          client_name: lead.full_name || (contract.metadata as any)?.client_name || "Cliente",
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", contract.id)
+      .eq("store_id", identity.store_id);
+
+    const existingContractIds = Array.isArray(lead.custom_fields?.contract_ids)
+      ? (lead.custom_fields.contract_ids as string[])
+      : [];
+    const updatedContractIds = Array.from(new Set([...existingContractIds, contract.id]));
+
+    await supabase
+      .from("leads_crm")
+      .update({
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          contract_ids: updatedContractIds,
+          linked_contract_id: contract.id,
+          last_contract_at: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", lead.id)
+      .eq("store_id", identity.store_id);
+
+    await supabase.from("lead_activities").insert({
+      lead_id: lead.id,
+      store_id: identity.store_id,
+      author_id: identity.id,
+      type: "contract_linked",
+      content: `Contrato vinculado ao atendimento: "${contract.title}"`,
+      metadata: { contract_id: contract.id },
+    }).then(() => null, () => null);
+
+    return {
+      success: true,
+      contract: {
+        id: contract.id,
+        title: contract.title,
+        contract_title: contract.title,
+        status: contract.status,
+        verification_code: contract.verification_code,
+        total_value_cents: (contract.metadata as any)?.total_value_cents || (contract.metadata as any)?.total_amount_cents || 0,
+        created_at: contract.created_at,
+      },
+    };
+  });
+
+export const listLinkableStoreContracts = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      leadId: z.string().uuid().optional(),
+      storeId: z.string().uuid().optional(),
+    }).optional()
+  )
+  .handler(async () => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
+    const { data, error } = await supabase
+      .from("contracts")
+      .select(`
+        id, title, category, status, verification_code, metadata, created_at,
+        versions:contract_versions (
+          id, version_number,
+          envelopes:signature_envelopes (
+            id, signer_name, signer_role, status, signing_token
+          )
+        )
+      `)
+      .eq("store_id", identity.store_id)
+      .order("created_at", { ascending: false })
+      .limit(40);
+
+    if (error) throw new Error("Erro ao listar contratos do cofre.");
+    return (data || []).map((c: any) => {
+      const m = (c.metadata as Record<string, any>) || {};
+      const envelopes = c.versions?.[0]?.envelopes || [];
+      const party = envelopes.find((e: any) => e.signer_role === "party") || envelopes[0];
+      return {
+        id: c.id,
+        title: c.title,
+        category: c.category,
+        status: c.status,
+        verification_code: c.verification_code || m.public_token || c.id,
+        signing_token: party?.signing_token || c.verification_code || c.id,
+        total_value_cents: Number(m.total_value_cents || 0),
+        created_at: c.created_at,
+      };
+    });
   });
 
 
@@ -2872,12 +5449,19 @@ export const issueLeadContract = createServerFn({ method: "POST" })
 export interface StoreLtvAndAdSpendDTO {
   totalAdSpendCents: number;
   totalRevenueCents: number;
+  attributedRevenueCents: number;
   roas: number;
   totalCustomers: number;
+  repeatCustomersCount: number;
+  repeatPurchaseRate: number;
   averageLtvCents: number;
   cacCents: number;
+  attributedCacCents: number;
   ltvToCacRatio: number;
   conversionRate: number;
+  totalClicksCount: number;
+  costPerClickCents: number;
+  costPerLeadCents: number;
   monthlyCohortData: Array<{
     monthKey: string;
     adSpendCents: number;
@@ -2885,11 +5469,38 @@ export interface StoreLtvAndAdSpendDTO {
     leadsCount: number;
     ordersCount: number;
   }>;
+  breakdownByCampaign: Array<{
+    campaignKey: string;
+    title: string;
+    spendCents: number;
+    revenueCents: number;
+    clicksCount: number;
+    leadsCount: number;
+    roas: number | null;
+    cplCents: number | null;
+    cacCents: number | null;
+  }>;
+  breakdownBySource: Array<{
+    source: string;
+    leadsCount: number;
+    touchpointsCount: number;
+    revenueCents: number;
+    spendCents: number;
+    roas: number | null;
+  }>;
+  breakdownByPixel: Array<{
+    pixelId: string;
+    name: string;
+    deliveredEvents: number;
+    failedEvents: number;
+    attributedRevenueCents: number;
+  }>;
 }
 
 /**
- * MOTOR DE TELEMETRIA LTV & ROAS (MASTER PROMPT V46 - FASE 3)
- * Cruza o investimento em anúncios (Meta/Google) com a receita realizada e o LTV ao longo de 12 meses.
+ * MOTOR DE TELEMETRIA LTV & ROAS (CLOSED-LOOP MULTI-NICHO)
+ * Cruza investimento real em anuncios (ad_campaigns + store_ad_campaigns), touchpoints e disparos CAPI
+ * com receita realizada em Pedidos, Viagens Confirmadas, Propostas Aceitas e Faturas Pagas.
  */
 export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).handler(
   async (): Promise<StoreLtvAndAdSpendDTO> => {
@@ -2901,17 +5512,51 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
     twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
     const isoSince = twelveMonthsAgo.toISOString();
 
-    const [campaignsRes, ordersRes, customersRes, leadsRes] = await Promise.all([
+    const [
+      campaignsRes,
+      storeCampaignsRes,
+      ordersRes,
+      tripsRes,
+      proposalsRes,
+      commercialInvRes,
+      customersRes,
+      leadsRes,
+      touchpointsRes,
+      sourcesRes,
+      sourcePixelsRes,
+      telemetryRes,
+    ] = await Promise.all([
       supabase
         .from("ad_campaigns")
-        .select("budget_cents, spent_cents, created_at, status")
+        .select("id, title, external_campaign_id, budget_cents, spent_cents, external_ad_spend_cents, created_at, status, settings")
         .eq("store_id", identity.store_id),
+      (supabase.from("store_ad_campaigns") as any)
+        .select("id, name, title, channel, platform, external_campaign_id, status, spend_cents, clicks, impressions, leads_count, daily_budget_cents, total_budget_cents, metadata, created_at")
+        .eq("store_id", identity.store_id)
+        .then((r: any) => r, () => ({ data: [] })),
       supabase
         .from("orders")
-        .select("total_cents, created_at, status, customer_id")
+        .select("id, total_cents, created_at, status, customer_id, attributed_campaign_id, utm_campaign")
         .eq("store_id", identity.store_id)
         .gte("created_at", isoSince)
         .in("status", ["paid", "delivered", "completed", "shipped"]),
+      supabase
+        .from("tourism_trips")
+        .select("id, total_cents, status, customer_id, proposal_id, source_proposal_id, created_at")
+        .eq("store_id", identity.store_id)
+        .gte("created_at", isoSince)
+        .in("status", ["confirmed", "active", "completed", "paid"]),
+      supabase
+        .from("travel_proposals")
+        .select("id, customer_id, lead_id, status, canonical_status, acceptance_status, approved_at, pricing, created_at")
+        .eq("store_id", identity.store_id)
+        .gte("created_at", isoSince),
+      (supabase.from("commercial_invoices") as any)
+        .select("id, total_cents, status, customer_id, lead_id, created_at")
+        .eq("store_id", identity.store_id)
+        .gte("created_at", isoSince)
+        .in("status", ["paid", "settled", "received"])
+        .then((r: any) => r, () => ({ data: [] })),
       supabase
         .from("customers_crm")
         .select("id, created_at")
@@ -2919,61 +5564,260 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
         .is("deleted_at", null),
       supabase
         .from("leads_crm")
-        .select("id, status, created_at, estimated_value_cents")
+        .select("id, customer_id, source, lead_source_detail, status, created_at, estimated_value_cents, custom_fields")
         .eq("store_id", identity.store_id)
         .gte("created_at", isoSince),
+      (supabase.from("ad_attribution_touchpoints") as any)
+        .select("id, ad_platform, utm_source, utm_campaign, campaign_id, ad_id, source_pixel_id, lead_id, created_at")
+        .eq("store_id", identity.store_id)
+        .gte("created_at", isoSince)
+        .limit(500)
+        .then((r: any) => r, () => ({ data: [] })),
+      (supabase.from("marketing_sources") as any)
+        .select("id, name, platform")
+        .eq("store_id", identity.store_id)
+        .then((r: any) => r, () => ({ data: [] })),
+      (supabase.from("marketing_source_pixels") as any)
+        .select("id, source_id, name, external_pixel_id")
+        .eq("store_id", identity.store_id)
+        .then((r: any) => r, () => ({ data: [] })),
+      supabase
+        .from("lead_conversion_telemetry")
+        .select("id, lead_id, status, source_pixel_id, external_pixel_id")
+        .eq("store_id", identity.store_id)
+        .gte("dispatched_at", isoSince)
+        .limit(300)
+        .then((r: any) => r, () => ({ data: [] })),
     ]);
 
-    const campaigns = campaignsRes.data || [];
-    const orders = ordersRes.data || [];
-    const customers = customersRes.data || [];
-    const leads = leadsRes.data || [];
+    const campaigns = (campaignsRes.data || []) as any[];
+    const storeCampaigns = (storeCampaignsRes?.data || []) as any[];
+    const orders = (ordersRes.data || []) as any[];
+    const trips = (tripsRes.data || []) as any[];
+    const allProposals = (proposalsRes.data || []) as any[];
+    const commercialInvoices = (commercialInvRes?.data || []) as any[];
+    const customers = (customersRes.data || []) as any[];
+    const leads = (leadsRes.data || []) as any[];
+    const touchpoints = (touchpointsRes?.data || []) as any[];
+    const sourcePixels = (sourcePixelsRes?.data || []) as any[];
+    const telemetryLogs = (telemetryRes?.data || []) as any[];
 
-    // 1. Totais
-    const totalAdSpendCents = campaigns.reduce((acc, c) => acc + (c.spent_cents || c.budget_cents || 0), 0);
-    const totalRevenueCents = orders.reduce((acc, o) => acc + (o.total_cents || 0), 0);
+    const seenExternalCampaignIds = new Set<string>();
+    const normalizedCampaigns: Array<{
+      id: string;
+      key: string;
+      title: string;
+      spendCents: number;
+      clicksCount: number;
+      createdAt: string;
+    }> = [];
+
+    for (const c of campaigns) {
+      const s = (c.settings && typeof c.settings === "object" ? c.settings : {}) as Record<string, any>;
+      const spend = Number(c.external_ad_spend_cents ?? s.real_spent_cents ?? c.spent_cents ?? c.budget_cents ?? 0) || 0;
+      const extKey = String(c.external_campaign_id || c.id);
+      seenExternalCampaignIds.add(extKey);
+      normalizedCampaigns.push({
+        id: String(c.id),
+        key: extKey,
+        title: String(c.title || "Campanha"),
+        spendCents: spend,
+        clicksCount: Number(s.synced_clicks || 0) || 0,
+        createdAt: String(c.created_at || new Date().toISOString()),
+      });
+    }
+
+    for (const sc of storeCampaigns) {
+      const extKey = String(sc.external_campaign_id || sc.id);
+      if (seenExternalCampaignIds.has(extKey)) continue;
+      seenExternalCampaignIds.add(extKey);
+      const m = (sc.metadata && typeof sc.metadata === "object" ? sc.metadata : {}) as Record<string, any>;
+      const spend = Number(sc.spend_cents ?? m.spent_cents ?? m.real_spent_cents ?? 0) || 0;
+      normalizedCampaigns.push({
+        id: String(sc.id),
+        key: extKey,
+        title: String(sc.title || sc.name || "Campanha"),
+        spendCents: spend,
+        clicksCount: Number(sc.clicks ?? m.clicks ?? 0) || 0,
+        createdAt: String(sc.created_at || new Date().toISOString()),
+      });
+    }
+
+    // Receita fechada deduplicada cross-tabelas
+    const tripProposalIds = new Set<string>();
+    trips.forEach((tr) => {
+      if (tr.proposal_id) tripProposalIds.add(String(tr.proposal_id));
+      if (tr.source_proposal_id) tripProposalIds.add(String(tr.source_proposal_id));
+    });
+    const acceptedProposals = allProposals.filter((p) => {
+      if (tripProposalIds.has(String(p.id))) return false;
+      const st = String(p.canonical_status || p.acceptance_status || p.status || "").toLowerCase();
+      return ["accepted", "approved", "converted", "paid", "completed"].includes(st);
+    });
+
+    const leadByCustomerId = new Map<string, any>();
+    const leadById = new Map<string, any>();
+    for (const l of leads) {
+      leadById.set(String(l.id), l);
+      if (l.customer_id && !leadByCustomerId.has(String(l.customer_id))) {
+        leadByCustomerId.set(String(l.customer_id), l);
+      }
+    }
+
+    const customerPurchaseCounts = new Map<string, number>();
+    const revenueEvents: Array<{
+      amountCents: number;
+      createdAt: string;
+      customerId: string | null;
+      leadId: string | null;
+      campaignHint: string | null;
+      isOrder: boolean;
+    }> = [];
+
+    for (const o of orders) {
+      const amt = Number(o.total_cents) || 0;
+      const cid = o.customer_id ? String(o.customer_id) : null;
+      if (cid) customerPurchaseCounts.set(cid, (customerPurchaseCounts.get(cid) || 0) + 1);
+      revenueEvents.push({
+        amountCents: amt,
+        createdAt: String(o.created_at || isoSince),
+        customerId: cid,
+        leadId: cid ? (leadByCustomerId.get(cid)?.id ? String(leadByCustomerId.get(cid).id) : null) : null,
+        campaignHint: o.attributed_campaign_id ? String(o.attributed_campaign_id) : (o.utm_campaign ? String(o.utm_campaign) : null),
+        isOrder: true,
+      });
+    }
+    for (const tr of trips) {
+      const amt = Number(tr.total_cents) || 0;
+      const cid = tr.customer_id ? String(tr.customer_id) : null;
+      if (cid) customerPurchaseCounts.set(cid, (customerPurchaseCounts.get(cid) || 0) + 1);
+      revenueEvents.push({
+        amountCents: amt,
+        createdAt: String(tr.created_at || isoSince),
+        customerId: cid,
+        leadId: cid ? (leadByCustomerId.get(cid)?.id ? String(leadByCustomerId.get(cid).id) : null) : null,
+        campaignHint: null,
+        isOrder: true,
+      });
+    }
+    for (const pr of acceptedProposals) {
+      const pricing = (pr.pricing && typeof pr.pricing === "object" ? pr.pricing : {}) as Record<string, any>;
+      const amt = Number(pricing.total_price_cents ?? pricing.total_cents ?? 0) || 0;
+      const cid = pr.customer_id ? String(pr.customer_id) : null;
+      if (cid) customerPurchaseCounts.set(cid, (customerPurchaseCounts.get(cid) || 0) + 1);
+      revenueEvents.push({
+        amountCents: amt,
+        createdAt: String(pr.approved_at || pr.created_at || isoSince),
+        customerId: cid,
+        leadId: pr.lead_id ? String(pr.lead_id) : null,
+        campaignHint: null,
+        isOrder: false,
+      });
+    }
+    for (const ci of commercialInvoices) {
+      const amt = Number(ci.total_cents) || 0;
+      const cid = ci.customer_id ? String(ci.customer_id) : null;
+      if (cid) customerPurchaseCounts.set(cid, (customerPurchaseCounts.get(cid) || 0) + 1);
+      revenueEvents.push({
+        amountCents: amt,
+        createdAt: String(ci.created_at || isoSince),
+        customerId: cid,
+        leadId: ci.lead_id ? String(ci.lead_id) : null,
+        campaignHint: null,
+        isOrder: false,
+      });
+    }
+
+    const totalAdSpendCents = normalizedCampaigns.reduce((acc, c) => acc + c.spendCents, 0);
+    const totalRevenueCents = revenueEvents.reduce((acc, r) => acc + r.amountCents, 0);
     const totalCustomers = Math.max(customers.length, 1);
-    const totalLeads = Math.max(leads.length, 1);
+    const totalLeadsCount = Math.max(leads.length, 1);
+
+    const repeatCustomersCount = Array.from(customerPurchaseCounts.values()).filter((cnt) => cnt > 1).length;
+    const buyingCustomersCount = Math.max(customerPurchaseCounts.size, 1);
+    const repeatPurchaseRate = Number(((repeatCustomersCount / buyingCustomersCount) * 100).toFixed(1));
+
+    let attributedRevenueCents = 0;
+    const revenueByLeadId = new Map<string, number>();
+    for (const ev of revenueEvents) {
+      if (ev.leadId) {
+        revenueByLeadId.set(ev.leadId, (revenueByLeadId.get(ev.leadId) || 0) + ev.amountCents);
+      }
+      const linkedLead = ev.leadId ? leadById.get(ev.leadId) : ev.customerId ? leadByCustomerId.get(ev.customerId) : null;
+      const cfAttr = (linkedLead?.custom_fields?.attribution || {}) as Record<string, any>;
+      const hasAdSource = Boolean(
+        ev.campaignHint ||
+          linkedLead?.source === "meta_ads" ||
+          linkedLead?.source === "google_ads" ||
+          linkedLead?.source === "paid" ||
+          cfAttr.campaign_id ||
+          cfAttr.ad_id ||
+          cfAttr.ctwa_clid ||
+          cfAttr.fbclid ||
+          cfAttr.gclid,
+      );
+      if (hasAdSource) {
+        attributedRevenueCents += ev.amountCents;
+      }
+    }
+
+    const attributedWonLeads = leads.filter((l) => {
+      const st = String(l.status || "").toLowerCase();
+      if (!["won", "converted", "ganho", "closed", "fechado"].includes(st)) return false;
+      const cf = (l.custom_fields || {}) as Record<string, any>;
+      const attr = (cf.attribution || {}) as Record<string, any>;
+      return Boolean(
+        l.source === "meta_ads" ||
+          l.source === "google_ads" ||
+          attr.campaign_id ||
+          attr.ad_id ||
+          attr.ctwa_clid ||
+          attr.fbclid ||
+          attr.gclid,
+      );
+    }).length;
 
     const roas = totalAdSpendCents > 0 ? Number((totalRevenueCents / totalAdSpendCents).toFixed(2)) : 0;
     const averageLtvCents = Math.round(totalRevenueCents / totalCustomers);
     const cacCents = Math.round(totalAdSpendCents / totalCustomers);
+    const attributedCacCents =
+      totalAdSpendCents > 0
+        ? Math.round(totalAdSpendCents / Math.max(attributedWonLeads, buyingCustomersCount))
+        : 0;
     const ltvToCacRatio = cacCents > 0 ? Number((averageLtvCents / cacCents).toFixed(1)) : 0;
-    const wonLeads = leads.filter((l) => ["won", "converted"].includes(l.status)).length;
-    const conversionRate = Number(((wonLeads / totalLeads) * 100).toFixed(1));
+    const wonLeads = leads.filter((l) => ["won", "converted", "ganho"].includes(String(l.status || "").toLowerCase())).length;
+    const conversionRate = Number(((wonLeads / totalLeadsCount) * 100).toFixed(1));
+    const totalClicksCount =
+      normalizedCampaigns.reduce((acc, c) => acc + c.clicksCount, 0) + touchpoints.length;
+    const costPerClickCents = totalClicksCount > 0 ? Math.round(totalAdSpendCents / totalClicksCount) : 0;
+    const costPerLeadCents = leads.length > 0 ? Math.round(totalAdSpendCents / leads.length) : 0;
 
-    // 2. Agrupamento em Cohorts de 12 Meses
+    // 2. Cohorts de 12 Meses
     const monthsMap = new Map<string, { adSpend: number; revenue: number; leads: number; orders: number }>();
-
     for (let i = 11; i >= 0; i--) {
       const d = new Date();
       d.setMonth(d.getMonth() - i);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       monthsMap.set(key, { adSpend: 0, revenue: 0, leads: 0, orders: 0 });
     }
-
-    orders.forEach((o) => {
-      const key = o.created_at.substring(0, 7);
+    revenueEvents.forEach((ev) => {
+      const key = ev.createdAt.substring(0, 7);
       if (monthsMap.has(key)) {
         const item = monthsMap.get(key)!;
-        item.revenue += o.total_cents || 0;
-        item.orders++;
+        item.revenue += ev.amountCents;
+        item.orders += 1;
       }
     });
-
     leads.forEach((l) => {
-      const key = l.created_at.substring(0, 7);
+      const key = String(l.created_at || "").substring(0, 7);
       if (monthsMap.has(key)) {
-        const item = monthsMap.get(key)!;
-        item.leads++;
+        monthsMap.get(key)!.leads += 1;
       }
     });
-
-    campaigns.forEach((c) => {
-      const key = c.created_at ? c.created_at.substring(0, 7) : "";
+    normalizedCampaigns.forEach((c) => {
+      const key = c.createdAt.substring(0, 7);
       if (monthsMap.has(key)) {
-        const item = monthsMap.get(key)!;
-        item.adSpend += c.spent_cents || c.budget_cents || 0;
+        monthsMap.get(key)!.adSpend += c.spendCents;
       }
     });
 
@@ -2985,16 +5829,115 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
       ordersCount: val.orders,
     }));
 
+    // 3. Breakdown por Campanha, Fonte e Pixel
+    const campaignStats = new Map<string, { title: string; spendCents: number; revenueCents: number; clicksCount: number; leads: Set<string> }>();
+    for (const c of normalizedCampaigns) {
+      campaignStats.set(c.key, {
+        title: c.title,
+        spendCents: c.spendCents,
+        revenueCents: 0,
+        clicksCount: c.clicksCount,
+        leads: new Set<string>(),
+      });
+    }
+    for (const tp of touchpoints) {
+      const ck = String(tp.campaign_id || tp.utm_campaign || "").trim();
+      if (!ck) continue;
+      const entry = campaignStats.get(ck) || { title: String(tp.utm_campaign || ck), spendCents: 0, revenueCents: 0, clicksCount: 0, leads: new Set<string>() };
+      entry.clicksCount += 1;
+      if (tp.lead_id) entry.leads.add(String(tp.lead_id));
+      campaignStats.set(ck, entry);
+    }
+    for (const l of leads) {
+      const attr = ((l.custom_fields || {}).attribution || {}) as Record<string, any>;
+      const ck = String(attr.campaign_id || attr.utm_campaign || attr.campaign || "").trim();
+      if (!ck) continue;
+      const entry = campaignStats.get(ck) || { title: String(attr.campaign_name || attr.utm_campaign || ck), spendCents: 0, revenueCents: 0, clicksCount: 0, leads: new Set<string>() };
+      entry.leads.add(String(l.id));
+      entry.revenueCents += revenueByLeadId.get(String(l.id)) || 0;
+      campaignStats.set(ck, entry);
+    }
+
+    const breakdownByCampaign = Array.from(campaignStats.entries())
+      .map(([campaignKey, st]) => ({
+        campaignKey,
+        title: st.title,
+        spendCents: st.spendCents,
+        revenueCents: st.revenueCents,
+        clicksCount: st.clicksCount,
+        leadsCount: st.leads.size,
+        roas: st.spendCents > 0 ? Number((st.revenueCents / st.spendCents).toFixed(2)) : null,
+        cplCents: st.leads.size > 0 && st.spendCents > 0 ? Math.round(st.spendCents / st.leads.size) : null,
+        cacCents: st.spendCents > 0 && st.revenueCents > 0 ? Math.round(st.spendCents / Math.max(1, st.leads.size)) : null,
+      }))
+      .slice(0, 12);
+
+    const sourceAgg = new Map<string, { leadsCount: number; touchpointsCount: number; revenueCents: number; spendCents: number }>();
+    for (const l of leads) {
+      const src = String(l.source || "balcao");
+      const entry = sourceAgg.get(src) || { leadsCount: 0, touchpointsCount: 0, revenueCents: 0, spendCents: 0 };
+      entry.leadsCount += 1;
+      entry.revenueCents += revenueByLeadId.get(String(l.id)) || 0;
+      sourceAgg.set(src, entry);
+    }
+    for (const tp of touchpoints) {
+      const src = String(tp.ad_platform || tp.utm_source || "whatsapp");
+      const entry = sourceAgg.get(src) || { leadsCount: 0, touchpointsCount: 0, revenueCents: 0, spendCents: 0 };
+      entry.touchpointsCount += 1;
+      sourceAgg.set(src, entry);
+    }
+    const breakdownBySource = Array.from(sourceAgg.entries()).map(([source, s]) => ({
+      source,
+      leadsCount: s.leadsCount,
+      touchpointsCount: s.touchpointsCount,
+      revenueCents: s.revenueCents,
+      spendCents: s.spendCents,
+      roas: s.spendCents > 0 ? Number((s.revenueCents / s.spendCents).toFixed(2)) : null,
+    }));
+
+    const pixelMetaMap = new Map<string, string>();
+    for (const px of sourcePixels) {
+      if (px?.id) pixelMetaMap.set(String(px.id), String(px.name || px.external_pixel_id));
+      if (px?.external_pixel_id) pixelMetaMap.set(String(px.external_pixel_id), String(px.name || px.external_pixel_id));
+    }
+    const pixelStatsMap = new Map<string, { name: string; delivered: number; failed: number; revCents: number }>();
+    for (const tel of telemetryLogs) {
+      const pxKey = String(tel.external_pixel_id || tel.source_pixel_id || "").trim();
+      if (!pxKey) continue;
+      const entry = pixelStatsMap.get(pxKey) || { name: pixelMetaMap.get(pxKey) || `Pixel ${pxKey}`, delivered: 0, failed: 0, revCents: 0 };
+      if (tel.status === "delivered" || tel.status === "dispatched") entry.delivered += 1;
+      else if (tel.status === "failed") entry.failed += 1;
+      if (tel.lead_id) entry.revCents += revenueByLeadId.get(String(tel.lead_id)) || 0;
+      pixelStatsMap.set(pxKey, entry);
+    }
+    const breakdownByPixel = Array.from(pixelStatsMap.entries()).map(([pixelId, st]) => ({
+      pixelId,
+      name: st.name,
+      deliveredEvents: st.delivered,
+      failedEvents: st.failed,
+      attributedRevenueCents: st.revCents,
+    }));
+
     return {
       totalAdSpendCents,
       totalRevenueCents,
+      attributedRevenueCents,
       roas,
       totalCustomers,
+      repeatCustomersCount,
+      repeatPurchaseRate,
       averageLtvCents,
       cacCents,
+      attributedCacCents,
       ltvToCacRatio,
       conversionRate,
+      totalClicksCount,
+      costPerClickCents,
+      costPerLeadCents,
       monthlyCohortData,
+      breakdownByCampaign,
+      breakdownBySource,
+      breakdownByPixel,
     };
   }
 );
@@ -3047,17 +5990,33 @@ export const claimWhatsAppLead = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
-    const { data, error } = await supabase
-      .from("whatsapp_leads")
-      .update({
-        status: "claimed",
-        assigned_to: identity.id,
-        updated_at: new Date().toISOString(),
-      })
+    const nowIso = new Date().toISOString();
+    const canonicalPatch = {
+      assigned_to: identity.id,
+      owner_id: identity.id,
+      status: "contacted",
+      updated_at: nowIso,
+    };
+
+    let { data, error } = await supabase
+      .from("leads_crm")
+      .update(canonicalPatch)
       .eq("id", leadId)
       .eq("store_id", identity.store_id)
       .select()
       .maybeSingle();
+
+    if (!error && !data) {
+      const legacyLookup = await supabase
+        .from("leads_crm")
+        .update(canonicalPatch)
+        .eq("store_id", identity.store_id)
+        .filter("custom_fields->>legacy_whatsapp_lead_id", "eq", leadId)
+        .select()
+        .maybeSingle();
+      data = legacyLookup.data;
+      error = legacyLookup.error;
+    }
 
     if (error) {
       console.warn("[crm.functions] claimWhatsAppLead error:", error.message);
@@ -3088,6 +6047,805 @@ export const listLeadActivitiesByLead = createServerFn({ method: "GET" })
       return [];
     }
     return data || [];
+  });
+
+export const updateLeadActivity = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      activityId: z.string().uuid(),
+      content: z.string().trim().min(1, "Conteúdo obrigatório").max(4000),
+    })
+  )
+  .handler(async ({ data }) => {
+    const { activityId, content } = data;
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+
+    const { data: existing, error: fetchErr } = await supabase
+      .from("lead_activities")
+      .select("id, store_id, author_id, type")
+      .eq("id", activityId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      throw new Error("Atividade não encontrada.");
+    }
+    if (existing.store_id !== identity.store_id && identity.role !== "platform_admin") {
+      throw new Error("Acesso não autorizado para editar atividade de outra loja.");
+    }
+    const isManagerial = ["owner", "admin", "manager", "platform_admin"].includes(String(identity.role || ""));
+    if (existing.author_id && existing.author_id !== identity.id && !isManagerial) {
+      throw new Error("Apenas o autor ou gestor pode editar este registro.");
+    }
+    if (existing.type === "stage_change") {
+      throw new Error("Eventos automáticos de mudança de estágio são imutáveis.");
+    }
+
+    const { data: updated, error: updErr } = await supabase
+      .from("lead_activities")
+      .update({ content })
+      .eq("id", activityId)
+      .eq("store_id", existing.store_id)
+      .select()
+      .single();
+
+    if (updErr) {
+      throw new Error(`Erro ao atualizar registro da timeline: ${updErr.message}`);
+    }
+    return updated;
+  });
+
+export const deleteLeadActivity = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      activityId: z.string().uuid(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const { activityId } = data;
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+
+    const { data: existing, error: fetchErr } = await supabase
+      .from("lead_activities")
+      .select("id, store_id, author_id, type")
+      .eq("id", activityId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      throw new Error("Atividade não encontrada.");
+    }
+    if (existing.store_id !== identity.store_id && identity.role !== "platform_admin") {
+      throw new Error("Acesso não autorizado para remover atividade de outra loja.");
+    }
+    const isManagerial = ["owner", "admin", "manager", "platform_admin"].includes(String(identity.role || ""));
+    if (existing.author_id && existing.author_id !== identity.id && !isManagerial) {
+      throw new Error("Apenas o autor ou gestor pode excluir este registro.");
+    }
+    if (existing.type === "stage_change") {
+      throw new Error("Eventos automáticos de mudança de estágio são imutáveis.");
+    }
+
+    const { error: delErr } = await supabase
+      .from("lead_activities")
+      .delete()
+      .eq("id", activityId)
+      .eq("store_id", existing.store_id);
+
+    if (delErr) {
+      throw new Error(`Erro ao remover registro da timeline: ${delErr.message}`);
+    }
+    return { success: true };
+  });
+
+export const transferLead = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      leadId: z.string().uuid(),
+      newOwnerId: z.string().uuid().nullable(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const { leadId, newOwnerId } = data;
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+
+    const { data: leadRow, error: fetchErr } = await supabase
+      .from("leads_crm")
+      .select("id, store_id, assigned_to, owner_id")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (fetchErr || !leadRow) {
+      throw new Error("Lead não encontrado.");
+    }
+    assertStoreAccess(
+      identity,
+      ["owner", "admin", "manager", "seller", "support"],
+      leadRow.store_id
+    );
+
+    const prevOwnerId = leadRow.assigned_to || leadRow.owner_id || null;
+    if (prevOwnerId === newOwnerId) {
+      return { success: true, unchanged: true, fromName: null, toName: null };
+    }
+
+    const resolveName = async (profileId: string | null) => {
+      if (!profileId) return "Sem responsável";
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", profileId)
+        .maybeSingle();
+      return prof?.full_name || "Consultor";
+    };
+
+    const [fromName, toName] = await Promise.all([
+      resolveName(prevOwnerId),
+      resolveName(newOwnerId),
+    ]);
+
+    const { error: updErr } = await supabase
+      .from("leads_crm")
+      .update({
+        assigned_to: newOwnerId,
+        owner_id: newOwnerId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", leadId)
+      .eq("store_id", leadRow.store_id);
+
+    if (updErr) {
+      throw new Error(`Erro ao transferir responsável do lead: ${updErr.message}`);
+    }
+
+    await supabase.from("lead_activities").insert({
+      lead_id: leadId,
+      store_id: leadRow.store_id,
+      author_id: identity.id,
+      type: "note",
+      content: `Responsável alterado de "${fromName}" para "${toName}"`,
+      metadata: {
+        event: "lead_transfer",
+        from_owner_id: prevOwnerId,
+        to_owner_id: newOwnerId,
+      },
+    });
+
+    return { success: true, unchanged: false, fromName, toName };
+  });
+
+export const archiveLeadSchema = z.object({
+  leadId: z.string().uuid(),
+  reason: z.string().max(300).optional(),
+  scope: z.enum(["ignored", "internal_team", "stakeholder", "supplier"]).optional(),
+  suppressContactCapture: z.boolean().optional(),
+});
+
+export async function _archiveOrIgnoreLeadCore(
+  supabase: ReturnType<typeof getServerClient>,
+  identity: any,
+  input: z.infer<typeof archiveLeadSchema>,
+) {
+  const { leadId, reason, scope = "ignored", suppressContactCapture = true } = input;
+  const { data: leadRow, error: fetchErr } = await supabase
+    .from("leads_crm")
+    .select("id, store_id, full_name, phone, status, pipeline_stage, custom_fields")
+    .eq("id", leadId)
+    .maybeSingle();
+
+  if (fetchErr || !leadRow) {
+    throw new Error("Lead não encontrado.");
+  }
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], leadRow.store_id);
+
+  const nowIso = new Date().toISOString();
+  const prevCf = ((leadRow.custom_fields as Record<string, any>) || {});
+  const prevStatus =
+    prevCf.kanban_stage_key && prevCf.kanban_stage_key !== "archived"
+      ? String(prevCf.kanban_stage_key)
+      : leadRow.pipeline_stage && leadRow.pipeline_stage !== "archived"
+      ? String(leadRow.pipeline_stage)
+      : leadRow.status && leadRow.status !== "archived"
+      ? String(leadRow.status)
+      : "new";
+
+  const nextMeta = {
+    ...prevCf,
+    kanban_stage_key: "archived",
+    kanban_stage_purpose: "archived",
+    archived_from_status: prevStatus,
+    archived_at: nowIso,
+    archived_by: identity.id,
+    archived_reason: reason?.trim() || null,
+    ...(suppressContactCapture ? { ignored_as_non_lead: true, contact_scope: scope } : {}),
+  };
+
+  let { error: updErr } = await supabase
+    .from("leads_crm")
+    .update({
+      status: "archived",
+      pipeline_stage: "archived",
+      custom_fields: nextMeta as any,
+      updated_at: nowIso,
+    })
+    .eq("id", leadId)
+    .eq("store_id", leadRow.store_id);
+
+  if (updErr && /pipeline_stage|column/i.test(updErr.message || "")) {
+    ({ error: updErr } = await supabase
+      .from("leads_crm")
+      .update({
+        status: "archived",
+        custom_fields: nextMeta as any,
+        updated_at: nowIso,
+      })
+      .eq("id", leadId)
+      .eq("store_id", leadRow.store_id));
+  }
+
+  if (updErr) {
+    throw new Error(`Erro ao ocultar contato do funil: ${updErr.message}`);
+  }
+
+  // Sincroniza supressão permanente WhatsApp <-> CRM mantendo histórico de chat intacto
+  const siblingArchivedIds: string[] = [];
+  if (suppressContactCapture && leadRow.phone) {
+    try {
+      const { buildBrazilPhoneVariants, sanitizePhoneDigits } = await import("@/lib/phone-match");
+      const { buildCanonicalPhoneVariants } = await import("@/lib/whatsapp-canonical-phone");
+      const { upsertStoreCommercialIgnorePhone } = await import("@/lib/whatsapp-contact-suppression.server");
+
+      await upsertStoreCommercialIgnorePhone(supabase, leadRow.store_id, leadRow.phone, {
+        scope,
+        label: leadRow.full_name || reason?.trim() || "Contato Ignorado",
+        reason: reason?.trim() || null,
+        actorId: identity.id,
+      });
+
+      const variants = Array.from(
+        new Set([...buildBrazilPhoneVariants(leadRow.phone), ...buildCanonicalPhoneVariants(leadRow.phone)]),
+      );
+
+      if (variants.length > 0) {
+        await supabase
+          .from("whatsapp_contact_identities")
+          .update({
+            contact_scope: scope,
+            suppress_lead_capture: true,
+            internal_role_label: reason?.trim() || leadRow.full_name || null,
+            muted_at: nowIso,
+            lead_id: null,
+            updated_at: nowIso,
+          })
+          .eq("store_id", leadRow.store_id)
+          .in("phone_e164", variants)
+          .then(() => null, () => null);
+
+        await supabase
+          .from("whatsapp_lead_conversions")
+          .update({ status: "ignored" })
+          .eq("store_id", leadRow.store_id)
+          .in("phone_target", variants)
+          .then(() => null, () => null);
+
+        const threadOr = [
+          `lead_id.eq.${leadId}`,
+          ...variants.slice(0, 6).flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
+        ];
+        const { data: matchingThreads } = await supabase
+          .from("chat_threads")
+          .select("id, metadata")
+          .eq("store_id", leadRow.store_id)
+          .eq("context_type", "whatsapp")
+          .or(threadOr.join(","))
+          .limit(20);
+        for (const th of (matchingThreads as any[]) || []) {
+          const prevThMeta = (th?.metadata && typeof th.metadata === "object" ? th.metadata : {}) as Record<string, any>;
+          await supabase
+            .from("chat_threads")
+            .update({
+              lead_id: null,
+              metadata: {
+                ...prevThMeta,
+                contact_scope: scope,
+                suppress_lead_capture: true,
+                active_lead_id: null,
+                ...(reason?.trim() ? { internal_role_label: reason.trim() } : {}),
+              },
+              updated_at: nowIso,
+            })
+            .eq("id", th.id)
+            .eq("store_id", leadRow.store_id)
+            .then(() => null, () => null);
+        }
+
+        // Arquiva eventuais leads duplicados abertos do mesmo telefone
+        const last8 = sanitizePhoneDigits(leadRow.phone).slice(-8);
+        const dupOr = [
+          ...variants.slice(0, 6).map((v) => `phone.eq.${v}`),
+          ...(last8.length === 8 ? [`phone.ilike.%${last8.slice(0, 4)}%${last8.slice(4)}%`] : []),
+        ];
+        const { data: siblingLeads } = await supabase
+          .from("leads_crm")
+          .select("id, custom_fields")
+          .eq("store_id", leadRow.store_id)
+          .neq("id", leadId)
+          .not("status", "in", "(won,lost,archived)")
+          .or(dupOr.join(","))
+          .limit(15);
+        for (const sib of (siblingLeads as any[]) || []) {
+          const sibCf = ((sib.custom_fields as Record<string, any>) || {});
+          await supabase
+            .from("leads_crm")
+            .update({
+              status: "archived",
+              pipeline_stage: "archived",
+              custom_fields: {
+                ...sibCf,
+                kanban_stage_key: "archived",
+                kanban_stage_purpose: "archived",
+                ignored_as_non_lead: true,
+                contact_scope: scope,
+                archived_at: nowIso,
+              },
+              updated_at: nowIso,
+            })
+            .eq("id", sib.id)
+            .eq("store_id", leadRow.store_id)
+            .then(() => {
+              siblingArchivedIds.push(sib.id);
+            }, () => null);
+        }
+      }
+    } catch {
+      // Sem bloquear arquivamento principal em mocks enxutos
+    }
+  }
+
+  await supabase
+    .from("lead_activities")
+    .insert({
+      lead_id: leadId,
+      store_id: leadRow.store_id,
+      author_id: identity.id,
+      type: "stage_change",
+      content: suppressContactCapture
+        ? `Contato ignorado no funil comercial (${scope}${reason?.trim() ? `: ${reason.trim()}` : ""})`
+        : reason?.trim()
+        ? `Lead arquivado (${reason.trim()})`
+        : "Lead arquivado",
+      metadata: { from: prevStatus, to: "archived", scope, suppressContactCapture },
+    })
+    .then(() => null, () => null);
+
+  return {
+    success: true,
+    archivedFromStatus: prevStatus,
+    siblingArchivedIds,
+  };
+}
+
+export const archiveLead = createServerFn({ method: "POST" })
+  .validator(archiveLeadSchema)
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    return _archiveOrIgnoreLeadCore(supabase, identity, data);
+  });
+
+export const ignoreLeadInCommercialFunnel = archiveLead;
+
+export const listArchivedLeads = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+
+  const { data, error } = await supabase
+    .from("leads_crm")
+    .select("*")
+    .eq("store_id", identity.store_id)
+    .in("status", ["archived", "ignored", "disqualified"])
+    .order("updated_at", { ascending: false })
+    .limit(200);
+
+  if (error) {
+    throw new Error(`Erro ao listar leads arquivados: ${error.message}`);
+  }
+  return data || [];
+});
+
+export const listIgnoredCommercialContacts = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+  if (!identity.store_id) {
+    return { ignoredLeads: [], protectedTeamPhones: [] };
+  }
+
+  const { listStoreProtectedTeamPhones } = await import("@/lib/whatsapp-contact-suppression.server");
+  const [{ data: rows }, protectedTeamPhones] = await Promise.all([
+    supabase
+      .from("leads_crm")
+      .select("id, full_name, title, phone, email, status, pipeline_stage, source, custom_fields, updated_at, created_at")
+      .eq("store_id", identity.store_id)
+      .in("status", ["archived", "ignored", "disqualified"])
+      .order("updated_at", { ascending: false })
+      .limit(200),
+    listStoreProtectedTeamPhones(supabase, identity.store_id),
+  ]);
+
+  return {
+    ignoredLeads: rows || [],
+    protectedTeamPhones,
+  };
+});
+
+export async function _restoreLeadCore(
+  supabase: ReturnType<typeof getServerClient>,
+  identity: any,
+  leadId: string,
+) {
+  const { data: leadRow, error: fetchErr } = await supabase
+    .from("leads_crm")
+    .select("id, store_id, phone, status, custom_fields")
+    .eq("id", leadId)
+    .maybeSingle();
+
+  if (fetchErr || !leadRow) {
+    throw new Error("Lead não encontrado.");
+  }
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], leadRow.store_id);
+
+  const meta = { ...((leadRow.custom_fields as Record<string, any>) || {}) };
+  const prevRaw =
+    typeof meta.archived_from_status === "string" &&
+    !["archived", "ignored", "disqualified"].includes(meta.archived_from_status)
+      ? meta.archived_from_status
+      : "new";
+  const resolved = await resolveStoreStageContract(supabase, leadRow.store_id, prevRaw);
+  const restoredStage = resolved.matchedStageKey || "new";
+
+  delete meta.archived_from_status;
+  delete meta.archived_at;
+  delete meta.archived_by;
+  delete meta.archived_reason;
+  delete meta.ignored_as_non_lead;
+  delete meta.contact_scope;
+  meta.kanban_stage_key = restoredStage;
+  meta.kanban_stage_purpose = resolved.purpose;
+
+  const nowIso = new Date().toISOString();
+  let { error: updErr } = await supabase
+    .from("leads_crm")
+    .update({
+      status: restoredStage,
+      pipeline_stage: restoredStage,
+      custom_fields: meta as any,
+      updated_at: nowIso,
+    })
+    .eq("id", leadId)
+    .eq("store_id", leadRow.store_id);
+
+  if (updErr && /pipeline_stage|column/i.test(updErr.message || "")) {
+    ({ error: updErr } = await supabase
+      .from("leads_crm")
+      .update({
+        status: restoredStage,
+        custom_fields: meta as any,
+        updated_at: nowIso,
+      })
+      .eq("id", leadId)
+      .eq("store_id", leadRow.store_id));
+  }
+
+  if (updErr) {
+    throw new Error(`Erro ao restaurar lead: ${updErr.message}`);
+  }
+
+  // Reativa captura comercial em whatsapp_contact_identities, chat_threads e stores.settings
+  if (leadRow.phone) {
+    try {
+      const { buildBrazilPhoneVariants } = await import("@/lib/phone-match");
+      const { buildCanonicalPhoneVariants } = await import("@/lib/whatsapp-canonical-phone");
+      const { removeStoreCommercialIgnorePhone } = await import("@/lib/whatsapp-contact-suppression.server");
+
+      await removeStoreCommercialIgnorePhone(supabase, leadRow.store_id, leadRow.phone);
+      const variants = Array.from(
+        new Set([...buildBrazilPhoneVariants(leadRow.phone), ...buildCanonicalPhoneVariants(leadRow.phone)]),
+      );
+      if (variants.length > 0) {
+        await supabase
+          .from("whatsapp_contact_identities")
+          .update({
+            contact_scope: "lead",
+            suppress_lead_capture: false,
+            muted_at: null,
+            lead_id: leadId,
+            updated_at: nowIso,
+          })
+          .eq("store_id", leadRow.store_id)
+          .in("phone_e164", variants)
+          .then(() => null, () => null);
+
+        const threadOr = variants.slice(0, 6).flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]);
+        const { data: matchingThreads } = await supabase
+          .from("chat_threads")
+          .select("id, metadata")
+          .eq("store_id", leadRow.store_id)
+          .eq("context_type", "whatsapp")
+          .or(threadOr.join(","))
+          .limit(10);
+        for (const th of (matchingThreads as any[]) || []) {
+          const prevThMeta = (th?.metadata && typeof th.metadata === "object" ? th.metadata : {}) as Record<string, any>;
+          await supabase
+            .from("chat_threads")
+            .update({
+              lead_id: leadId,
+              metadata: {
+                ...prevThMeta,
+                contact_scope: "lead",
+                suppress_lead_capture: false,
+                active_lead_id: leadId,
+              },
+              updated_at: nowIso,
+            })
+            .eq("id", th.id)
+            .eq("store_id", leadRow.store_id)
+            .then(() => null, () => null);
+        }
+      }
+    } catch {}
+  }
+
+  await supabase
+    .from("lead_activities")
+    .insert({
+      lead_id: leadId,
+      store_id: leadRow.store_id,
+      author_id: identity.id,
+      type: "stage_change",
+      content: `Lead restaurado para "${resolved.title || restoredStage}"`,
+      metadata: { from: "archived", to: restoredStage },
+    })
+    .then(() => null, () => null);
+
+  return { success: true, restoredStatus: restoredStage };
+}
+
+export const restoreLead = createServerFn({ method: "POST" })
+  .validator(z.object({ leadId: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    return _restoreLeadCore(supabase, identity, data.leadId);
+  });
+
+export async function _cleanupTeamAndDuplicateLeadsCore(
+  supabase: ReturnType<typeof getServerClient>,
+  identity: any,
+) {
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+  const storeId = identity.store_id;
+  if (!storeId) return { suppressedTeamCount: 0, mergedDuplicatesCount: 0 };
+
+  const { canonicalizeWhatsAppPhoneDigits } = await import("@/lib/whatsapp-canonical-phone");
+  const { sanitizePhoneDigits } = await import("@/lib/phone-match");
+  const { resolveContactCaptureSuppression } = await import("@/lib/whatsapp-contact-suppression.server");
+
+  const { data: activeRows } = await supabase
+    .from("leads_crm")
+    .select("id, full_name, phone, status, pipeline_stage, estimated_value_cents, custom_fields, created_at")
+    .eq("store_id", storeId)
+    .order("created_at", { ascending: true });
+
+  const openLeads = ((activeRows as any[]) || []).filter((r) => !isArchivedOrIgnoredLead(r));
+  let suppressedTeamCount = 0;
+  let mergedDuplicatesCount = 0;
+  const nowIso = new Date().toISOString();
+
+  // 1. Suprime leads cujo telefone pertence à própria loja, canais WhatsApp ou membros da equipe
+  const remainingLeads: any[] = [];
+  for (const lead of openLeads) {
+    if (lead.phone && !["won", "closed", "converted"].includes(String(lead.status || "").toLowerCase())) {
+      const check = await resolveContactCaptureSuppression(supabase, {
+        storeId,
+        phone: lead.phone,
+      });
+      if (check.suppressed) {
+        await _archiveOrIgnoreLeadCore(supabase, identity, {
+          leadId: lead.id,
+          scope: check.contactScope === "lead" ? "internal_team" : check.contactScope,
+          reason: check.internalRoleLabel || "Higienização automática de equipe/loja",
+          suppressContactCapture: true,
+        });
+        suppressedTeamCount++;
+        continue;
+      }
+    }
+    remainingLeads.push(lead);
+  }
+
+  // 2. Consolida leads abertos duplicados com o mesmo telefone canônico BR (12 vs 13 dígitos)
+  const keeperByPhone = new Map<string, any>();
+  for (const lead of remainingLeads) {
+    const st = String(lead.status || "").toLowerCase();
+    if (["won", "closed", "lost", "converted"].includes(st)) continue;
+    const key = canonicalizeWhatsAppPhoneDigits(lead.phone) || sanitizePhoneDigits(lead.phone);
+    if (!key || key.length < 8) continue;
+    const existingKeeper = keeperByPhone.get(key);
+    if (!existingKeeper) {
+      keeperByPhone.set(key, lead);
+      continue;
+    }
+    const prevCf = ((lead.custom_fields as Record<string, any>) || {});
+    await supabase
+      .from("leads_crm")
+      .update({
+        status: "archived",
+        pipeline_stage: "archived",
+        custom_fields: {
+          ...prevCf,
+          kanban_stage_key: "archived",
+          kanban_stage_purpose: "archived",
+          merged_into_lead_id: existingKeeper.id,
+          archived_reason: "Duplicata consolidada pelo telefone canônico",
+          archived_at: nowIso,
+        },
+        updated_at: nowIso,
+      })
+      .eq("id", lead.id)
+      .eq("store_id", storeId);
+    await supabase
+      .from("chat_threads")
+      .update({ lead_id: existingKeeper.id, updated_at: nowIso })
+      .eq("store_id", storeId)
+      .eq("lead_id", lead.id)
+      .then(() => null, () => null);
+    mergedDuplicatesCount++;
+  }
+
+  return { suppressedTeamCount, mergedDuplicatesCount };
+}
+
+export const cleanupTeamAndDuplicateLeadsInStore = createServerFn({ method: "POST" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  return _cleanupTeamAndDuplicateLeadsCore(supabase, identity);
+});
+
+export const mergeCustomers = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      sourceCustomerId: z.string().uuid(),
+      targetCustomerId: z.string().uuid(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const { sourceCustomerId, targetCustomerId } = data;
+    if (sourceCustomerId === targetCustomerId) {
+      throw new Error("Selecione um cliente diferente para mesclar.");
+    }
+
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertManagerAccess(identity);
+
+    const [{ data: sourceRow, error: srcErr }, { data: targetRow, error: tgtErr }] =
+      await Promise.all([
+        supabase
+          .from("customers_crm")
+          .select("id, store_id, full_name, name, email, phone, document, notes, tags, total_spent_cents, lifetime_lead_count, status")
+          .eq("id", sourceCustomerId)
+          .maybeSingle(),
+        supabase
+          .from("customers_crm")
+          .select("id, store_id, full_name, name, email, phone, document, notes, tags, total_spent_cents, lifetime_lead_count, status")
+          .eq("id", targetCustomerId)
+          .maybeSingle(),
+      ]);
+
+    if (srcErr || !sourceRow || tgtErr || !targetRow) {
+      throw new Error("Um ou ambos os cadastros de cliente não foram encontrados.");
+    }
+    if (sourceRow.store_id !== targetRow.store_id) {
+      throw new Error("Proibido mesclar clientes de lojas diferentes.");
+    }
+    assertManagerAccess(identity, targetRow.store_id);
+
+    if (sourceRow.status === "archived") {
+      throw new Error("O cadastro de origem já foi mesclado ou arquivado.");
+    }
+
+    const fkTables = [
+      "leads_crm",
+      "contracts",
+      "travel_contracts",
+      "tourism_trips",
+      "quotes",
+      "customer_documents",
+      "customer_credits",
+      "crm_clinical_records",
+      "chat_threads",
+      "booking_appointments",
+      "orders",
+      "support_tickets",
+    ] as const;
+
+    let reassignedCount = 0;
+    for (const table of fkTables) {
+      const { error: fkErr, count } = await supabase
+        .from(table)
+        .update({ customer_id: targetCustomerId }, { count: "exact" })
+        .eq("customer_id", sourceCustomerId);
+      if (!fkErr && typeof count === "number") {
+        reassignedCount += count;
+      }
+    }
+
+    const mergedTags = Array.from(
+      new Set([
+        ...(Array.isArray(targetRow.tags) ? targetRow.tags : []),
+        ...(Array.isArray(sourceRow.tags) ? sourceRow.tags : []),
+      ])
+    );
+    const mergedNotes = [
+      targetRow.notes?.trim() || "",
+      sourceRow.notes?.trim()
+        ? `[Mesclado de ${sourceRow.full_name || sourceRow.name || sourceCustomerId}]: ${sourceRow.notes.trim()}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const { error: targetUpdErr } = await supabase
+      .from("customers_crm")
+      .update({
+        email: targetRow.email || sourceRow.email,
+        phone: targetRow.phone || sourceRow.phone,
+        document: targetRow.document || sourceRow.document,
+        notes: mergedNotes || null,
+        tags: mergedTags,
+        total_spent_cents:
+          (Number(targetRow.total_spent_cents) || 0) +
+          (Number(sourceRow.total_spent_cents) || 0),
+        lifetime_lead_count:
+          (Number(targetRow.lifetime_lead_count) || 0) +
+          (Number(sourceRow.lifetime_lead_count) || 0),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", targetCustomerId)
+      .eq("store_id", targetRow.store_id);
+
+    if (targetUpdErr) {
+      throw new Error(`Erro ao consolidar cadastro de destino: ${targetUpdErr.message}`);
+    }
+
+    const { error: srcArchErr } = await supabase
+      .from("customers_crm")
+      .update({
+        status: "archived",
+        notes: `[Cadastro mesclado ao cliente ${targetCustomerId} em ${new Date().toISOString()}]`,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", sourceCustomerId)
+      .eq("store_id", targetRow.store_id);
+
+    if (srcArchErr) {
+      throw new Error(`Erro ao arquivar cadastro duplicado: ${srcArchErr.message}`);
+    }
+
+    return {
+      success: true,
+      targetCustomerId,
+      sourceCustomerId,
+      reassignedCount,
+    };
   });
 
 // ---------------------------------------------------------------------------

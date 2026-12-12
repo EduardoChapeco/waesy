@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatMoney } from "@/lib/money";
@@ -60,6 +61,7 @@ import {
   FolderLock,
   Kanban,
   Stethoscope,
+  DollarSign,
 } from "lucide-react";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 
@@ -366,6 +368,7 @@ function HrFinancePage() {
 
   // Dossiê Digital, ASO & Benefícios em Lote
   const [selectedDossierEmployee, setSelectedDossierEmployee] = useState<StoreEmployeeDTO | null>(null);
+  const [dossierInitialTab, setDossierInitialTab] = useState<"aso" | "commercial">("aso");
   const [isBatchBenefitsOpen, setIsBatchBenefitsOpen] = useState(false);
   const [batchDeptForm, setBatchDeptForm] = useState({
     departmentName: "Operações",
@@ -789,13 +792,13 @@ function HrFinancePage() {
       />
 
       {/* ── BARRA DE SELEÇÃO DE COMPETÊNCIA & ABAS SOBERANAS ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-3 rounded-lg border border-border">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-3 rounded-lg border border-border min-w-0">
         {/* Seletor de Competência */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Calendar className="size-4 text-primary shrink-0" />
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Competência:</span>
           <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-            <SelectTrigger className="h-9 w-40 rounded-lg text-xs font-mono font-bold bg-background">
+            <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg text-xs font-mono font-bold bg-background">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="rounded-lg">
@@ -807,12 +810,12 @@ function HrFinancePage() {
           </Select>
         </div>
 
-        {/* Abas */}
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 overflow-x-auto scroll-area">
+        {/* Abas com scroll horizontal interno */}
+        <div className="waesy-tab-strip items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 min-w-0 max-w-full">
           <button
             type="button"
             onClick={() => setActiveTab("folha")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               activeTab === "folha"
                 ? "bg-background text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -823,7 +826,7 @@ function HrFinancePage() {
           <button
             type="button"
             onClick={() => setActiveTab("colaboradores")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               activeTab === "colaboradores"
                 ? "bg-background text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -834,7 +837,7 @@ function HrFinancePage() {
           <button
             type="button"
             onClick={() => setActiveTab("simulador")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               activeTab === "simulador"
                 ? "bg-background text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -1015,15 +1018,11 @@ function HrFinancePage() {
 
                             {/* Salário Base (Editável Inline) */}
                             <td className="p-3">
-                              <Input
-                                type="number"
-                                step="10"
-                                value={(row.baseSalaryCents / 100).toFixed(2)}
-                                onChange={(e) => {
-                                  const valCents = Math.round(parseFloat(e.target.value || "0") * 100);
-                                  updateGridField(row.employeeId, "baseSalaryCents", valCents);
-                                }}
-                                className="h-8 w-28 text-xs font-mono font-bold bg-background text-right"
+                              <CurrencyField
+                                compact
+                                value={row.baseSalaryCents}
+                                onChange={(cents) => updateGridField(row.employeeId, "baseSalaryCents", cents ?? 0)}
+                                className="h-8 w-28 text-xs font-bold bg-background text-right"
                               />
                             </td>
 
@@ -1081,29 +1080,21 @@ function HrFinancePage() {
 
                             {/* Vales (-) */}
                             <td className="p-3 text-right">
-                              <Input
-                                type="number"
-                                step="10"
-                                value={(row.advancesCents / 100).toFixed(2)}
-                                onChange={(e) => {
-                                  const valCents = Math.round(parseFloat(e.target.value || "0") * 100);
-                                  updateGridField(row.employeeId, "advancesCents", valCents);
-                                }}
-                                className="h-8 w-24 text-xs font-mono text-right ml-auto bg-background text-rose-600"
+                              <CurrencyField
+                                compact
+                                value={row.advancesCents}
+                                onChange={(cents) => updateGridField(row.employeeId, "advancesCents", cents ?? 0)}
+                                className="h-8 w-24 text-xs text-right ml-auto bg-background text-destructive"
                               />
                             </td>
 
                             {/* Bônus (+) */}
                             <td className="p-3 text-right">
-                              <Input
-                                type="number"
-                                step="10"
-                                value={(row.bonusCents / 100).toFixed(2)}
-                                onChange={(e) => {
-                                  const valCents = Math.round(parseFloat(e.target.value || "0") * 100);
-                                  updateGridField(row.employeeId, "bonusCents", valCents);
-                                }}
-                                className="h-8 w-24 text-xs font-mono text-right ml-auto bg-background text-emerald-600"
+                              <CurrencyField
+                                compact
+                                value={row.bonusCents}
+                                onChange={(cents) => updateGridField(row.employeeId, "bonusCents", cents ?? 0)}
+                                className="h-8 w-24 text-xs text-right ml-auto bg-background text-success"
                               />
                             </td>
 
@@ -1216,7 +1207,27 @@ function HrFinancePage() {
                           size="sm"
                           onClick={() => {
                             const emp = storeEmployees.find((e) => e.id === row.employeeId);
-                            if (emp) setSelectedDossierEmployee(emp);
+                            if (emp) {
+                              setDossierInitialTab("commercial");
+                              setSelectedDossierEmployee(emp);
+                            }
+                          }}
+                          className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 text-primary cursor-pointer focus-visible:ring-2"
+                        >
+                          <DollarSign className="size-3.5 text-primary" />
+                          <span>Vendas & Prêmios</span>
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const emp = storeEmployees.find((e) => e.id === row.employeeId);
+                            if (emp) {
+                              setDossierInitialTab("aso");
+                              setSelectedDossierEmployee(emp);
+                            }
                           }}
                           className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                         >
@@ -2022,6 +2033,7 @@ function HrFinancePage() {
         isOpen={!!selectedDossierEmployee}
         onClose={() => setSelectedDossierEmployee(null)}
         employee={selectedDossierEmployee}
+        initialTab={dossierInitialTab}
         onSaved={() => router.invalidate()}
       />
 

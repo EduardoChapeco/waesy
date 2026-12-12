@@ -12,7 +12,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/types/domain";
-import type { ServerIdentity } from "@/lib/identity-core";
+import {
+  assertStoreAccess,
+  MANAGER_ROLES,
+  type ServerIdentity,
+} from "@/lib/identity-core";
 
 export type { ServerIdentity };
 export {
@@ -34,6 +38,18 @@ export async function getSSRClient(preCapturedHeaders?: Headers | null): Promise
 export async function getServerIdentity(): Promise<ServerIdentity> {
  const mod = await import("@/lib/identity.server");
  return mod.getServerIdentity();
+}
+
+/** Exige acesso gerencial (ou papéis extras autorizados) na loja ativa. */
+export async function requireStoreManagerIdentity(
+  extraRoles: readonly string[] = [],
+): Promise<ServerIdentity & { id: string; store_id: string }> {
+  const identity = await getServerIdentity();
+  assertStoreAccess(
+    identity,
+    extraRoles.length > 0 ? [...MANAGER_ROLES, ...extraRoles] : MANAGER_ROLES,
+  );
+  return identity;
 }
 
 /** Resolve o tenant ativo sem criar aresta estática para tenant.server. */
@@ -64,51 +80,64 @@ export async function setSellerRefCookie(sellerId: string): Promise<void> {
 }
 
 /** Exige um dos papéis informados. Lança se não autorizado. Servidor apenas. */
-export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireRole(
+  allowedRoles: Role[],
+): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
  const mod = await import("@/lib/auth-guards.server");
  return mod.requireRole(allowedRoles);
 }
 
 /** Exige acesso estrito de proprietário / administrador societário. Servidor apenas. */
-export async function requireOwner(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireOwner(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireOwner();
 }
 
 /** Exige acesso gerencial ou superior. Servidor apenas. */
-export async function requireManager(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireManager(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireManager();
 }
 
 /** Exige acesso administrativo/gerencial. Servidor apenas. */
-export async function requireAdmin(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireAdmin(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireAdmin();
 }
 
 /** Exige acesso financeiro ou superior. Servidor apenas. */
-export async function requireFinance(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireFinance(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireFinance();
 }
 
 /** Exige que o usuário seja membro ativo de staff da loja. Servidor apenas. */
-export async function requireStaff(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireStaff(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireStaff();
 }
 
 /** Exige acesso administrativo global (master). Servidor apenas. */
-export async function requirePlatformAdmin(): Promise<{ id: string; role: Role; store_id: string | null }> {
+export async function requirePlatformAdmin(): Promise<
+  ServerIdentity & { id: string; role: Role; store_id: string | null }
+> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requirePlatformAdmin();
 }
 
-/** Invalida o cache em memória de identidades (chamado em logout ou troca de tenant). */
-export async function clearIdentityCache(): Promise<void> {
+/** Exige que a loja ativa possua plano ativo na vertical solicitada (ou Waesy Pro All-in-One). Servidor apenas. */
+export async function requireStoreVerticalAccess(
+  targetVertical: string,
+  requestedStoreId?: string | null,
+) {
+  const mod = await import("@/lib/auth-guards.server");
+  return mod.requireStoreVerticalAccess(targetVertical, requestedStoreId);
+}
+
+/** Invalida o cache em memória de identidades (chamado em logout, troca de tenant ou atualização de marca). */
+export async function clearIdentityCache(userId?: string): Promise<void> {
   const mod = await import("@/lib/identity.server");
-  mod.clearIdentityCache();
+  mod.clearIdentityCache(userId);
 }
 
 

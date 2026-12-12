@@ -2,7 +2,7 @@ import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { getPlatformStoresList, toggleStoreStatus } from "@/services/master.functions";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies } from "@/lib/context-auth";
-import { Store, Search, Download, ExternalLink, Sliders, ShieldCheck, Check, Sparkles, Loader2 } from "lucide-react";
+import { Store, Search, Download, ExternalLink, Sliders, ShieldCheck, Check, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,18 +25,25 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import {
   STORE_PLANS,
+  VERTICAL_PLAN_CATALOG,
   COMMERCIAL_MODULE_CATALOG,
+  resolveStoreWorkspaceCapabilities,
   CommercialModuleId,
   StorePlanTier,
+  VerticalPlanSkuId,
 } from "@/lib/architecture/module-plan-governance";
 import {
   updateStorePlanTier,
+  updateStoreVerticalSubscription,
   toggleStoreModuleAddon,
 } from "@/services/store-modules.functions";
+import { adminSetCompanyApprovalFn } from "@/services/vertical-subsystems.functions";
+import { ErrorState } from "@/components/state/states";
+import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
 import { toast } from "sonner";
 import { useState } from "react";
 import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin-master/lojas")({
@@ -44,10 +51,13 @@ export const Route = createFileRoute("/admin-master/lojas")({
   loader: async () => {
     try {
       const stores = await getPlatformStoresList();
-      return { stores: stores || [] };
-    } catch (err) {
+      return { stores: stores || [], loadError: null as string | null };
+    } catch (err: unknown) {
       console.error("[loader:admin-master.lojas] Unhandled loader error:", err);
-      return { stores: [] };
+      return {
+        stores: [],
+        loadError: err instanceof Error ? err.message : "Falha ao carregar lojas da plataforma.",
+      };
     }
   },
   component: MasterLojasPage,
@@ -56,21 +66,61 @@ export const Route = createFileRoute("/admin-master/lojas")({
 function MasterLojasPage() {
   const loaderData = (Route.useLoaderData() as any) || {};
   const stores = loaderData.stores || [];
+  const loadError = loaderData.loadError as string | null;
  const router = useRouter();
  const [loadingId, setLoadingId] = useState<string | null>(null);
  const [searchTerm, setSearchTerm] = useState("");
  const [selectedStoreForPlan, setSelectedStoreForPlan] = useState<any | null>(null);
  const [planDialogOpen, setPlanDialogOpen] = useState(false);
  const [selectedTier, setSelectedTier] = useState<StorePlanTier>("free");
+ const [selectedVerticalSku, setSelectedVerticalSku] = useState<VerticalPlanSkuId>("waesy_retail_commerce");
  const [activeAddons, setActiveAddons] = useState<string[]>([]);
  const [isUpdatingPlan, setIsUpdatingPlan] = useState(false);
 
+ if (loadError) {
+   return (
+     <div className="mx-auto max-w-xl px-4 py-16">
+       <ErrorState
+         title="Erro ao carregar Lojas"
+         description={loadError}
+         onRetry={() => router.invalidate()}
+       />
+     </div>
+   );
+ }
+
  const handleOpenPlanModal = (store: any) => {
    setSelectedStoreForPlan(store);
-   const tier = (store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier;
-   setSelectedTier(STORE_PLANS[tier] ? tier : "free");
+   const caps = resolveStoreWorkspaceCapabilities(store);
+   const rawTier = String(
+     store.plan_tier || store.subscription_tier || store.settings?.plan_tier || caps.tier || "free",
+   ).toLowerCase();
+   const normalizedTier = (rawTier === "pro" ? "professional" : rawTier) as StorePlanTier;
+   setSelectedTier(STORE_PLANS[normalizedTier] ? normalizedTier : "free");
+   setSelectedVerticalSku(caps.verticalSku);
    setActiveAddons(Array.isArray(store.settings?.active_modules) ? store.settings.active_modules : []);
    setPlanDialogOpen(true);
+ };
+
+ const handleSaveVerticalSku = async (verticalSku: VerticalPlanSkuId) => {
+   if (!selectedStoreForPlan) return;
+   setIsUpdatingPlan(true);
+   try {
+     await updateStoreVerticalSubscription({
+       data: {
+         storeId: selectedStoreForPlan.id,
+         verticalSku,
+       },
+     });
+     setSelectedVerticalSku(verticalSku);
+     setSelectedTier(VERTICAL_PLAN_CATALOG[verticalSku].baseTier);
+     toast.success(`Sistema vertical atualizado para ${VERTICAL_PLAN_CATALOG[verticalSku].name}.`);
+     router.invalidate();
+   } catch (e: unknown) {
+     toast.error(e instanceof Error ? e.message : "Erro ao atualizar sistema vertical.");
+   } finally {
+     setIsUpdatingPlan(false);
+   }
  };
 
  const handleSaveTier = async (newTier: StorePlanTier) => {
@@ -121,6 +171,26 @@ function MasterLojasPage() {
  s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
  s.slug.toLowerCase().includes(searchTerm.toLowerCase()),
  );
+
+  const handleApprovalChange = async (
+    storeId: string,
+    approvalStatus: "approved" | "pending" | "suspended" | "rejected",
+  ) => {
+    setLoadingId(storeId);
+    try {
+      await adminSetCompanyApprovalFn({ data: { storeId, approvalStatus } });
+      toast.success(
+        approvalStatus === "approved"
+          ? "Empresa aprovada e módulos liberados."
+          : "Empresa ocultada/suspensa pelo Admin Master.",
+      );
+      router.invalidate();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingId(null);
+    }
+  };
 
  const handleToggleStore = async (storeId: string, currentStatus: boolean) => {
  if (
@@ -197,7 +267,7 @@ function MasterLojasPage() {
  variant="outline"
  size="sm"
  onClick={handleExportStoresCsv}
- className="h-9 px-4 rounded-lg text-xs font-medium gap-2 cursor-pointer bg-card border-border/60"
+ className="h-11 min-h-11 sm:h-9 px-4 rounded-lg text-xs font-medium gap-2 cursor-pointer bg-card border-border/60"
  >
  <Download className="size-3.5" />
  <span>Exportar CSV</span>
@@ -265,7 +335,7 @@ function MasterLojasPage() {
      variant="outline"
      size="sm"
      onClick={() => handleOpenPlanModal(store)}
-     className="h-7 px-2 rounded-lg text-2xs font-bold gap-1 border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+     className="h-11 min-h-11 sm:h-8 px-2 rounded-lg text-2xs font-bold gap-1 border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
    >
      <Sliders className="size-3 text-primary" />
      <span className="capitalize">{STORE_PLANS[(store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier]?.name || "Free"}</span>
@@ -276,21 +346,36 @@ function MasterLojasPage() {
  </td>
  <td className="px-5 py-4">
  <Badge
- variant={store.is_active ? "default" : "destructive"}
+ variant={store.is_active && store.approval_status !== "pending" ? "default" : "destructive"}
  className={cn(
  "text-2xs font-medium px-2 py-1",
- store.is_active ? "bg-emerald-600/90 text-foreground" : ""
+ store.is_active && store.approval_status !== "pending" ? "bg-emerald-600/90 text-foreground" : ""
  )}
  >
- {store.is_active ? "Ativa" : "Bloqueada"}
+ {store.approval_status === "pending"
+   ? "Pendente Aprovação"
+   : store.is_active
+   ? "Aprovada / Ativa"
+   : "Suspensa / Oculta"}
  </Badge>
  </td>
  <td className="px-5 py-4 text-right">
  <div className="flex items-center justify-end gap-2">
+ {(!store.is_active || store.approval_status === "pending") && (
  <Button
  size="sm"
  variant="outline"
- className="h-7 px-3 rounded-lg text-xs font-medium bg-card focus-visible:ring-2 focus-visible:ring-primary"
+ className="h-11 min-h-11 sm:h-8 px-3 rounded-lg text-xs font-medium text-emerald-600 border-emerald-600/40 hover:bg-emerald-600/10 focus-visible:ring-2 focus-visible:ring-primary"
+ disabled={loadingId === store.id}
+ onClick={() => handleApprovalChange(store.id, "approved")}
+ >
+ Aprovar
+ </Button>
+ )}
+ <Button
+ size="sm"
+ variant="outline"
+ className="h-11 min-h-11 sm:h-8 px-3 rounded-lg text-xs font-medium bg-card focus-visible:ring-2 focus-visible:ring-primary"
  disabled={loadingId === store.id}
  onClick={() => handleImpersonateStore(store.id, store.name)}
  >
@@ -299,7 +384,7 @@ function MasterLojasPage() {
  <Button
  size="sm"
  variant="ghost"
- className="h-7 px-2 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+ className="h-11 min-h-11 sm:h-8 px-2 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
  title="Gerenciar Plano e Módulos"
  onClick={() => handleOpenPlanModal(store)}
  >
@@ -309,7 +394,7 @@ function MasterLojasPage() {
  size="sm"
  variant="ghost"
  className={cn(
- "h-7 px-2 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary",
+ "h-11 min-h-11 sm:h-8 px-2 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary",
  store.is_active ? "text-destructive hover:bg-destructive/10" : "text-emerald-600"
  )}
  disabled={loadingId === store.id}
@@ -335,7 +420,7 @@ function MasterLojasPage() {
 
  {/* Modal de Gestão de Plano e Módulos Comerciais da Loja */}
  <Dialog open={planDialogOpen} onOpenChange={setPlanDialogOpen}>
-   <DialogContent className="max-w-xl max-h-screen overflow-y-auto">
+   <DialogContent className="max-w-3xl max-h-screen overflow-y-auto">
      <DialogHeader>
        <DialogTitle className="flex items-center gap-2 text-base font-bold">
          <Sliders className="size-5 text-primary" />
@@ -347,6 +432,27 @@ function MasterLojasPage() {
      </DialogHeader>
 
      <div className="space-y-5 py-2">
+       {/* Seletor de Sistema Vertical / SKU */}
+       <div className="space-y-2">
+         <Label className="text-xs font-bold text-foreground">Sistema Vertical / SKU</Label>
+         <Select
+           value={selectedVerticalSku}
+           onValueChange={(val) => handleSaveVerticalSku(val as VerticalPlanSkuId)}
+           disabled={isUpdatingPlan}
+         >
+           <SelectTrigger className="w-full h-11 min-h-11 text-xs">
+             <SelectValue placeholder="Selecione o sistema vertical" />
+           </SelectTrigger>
+           <SelectContent>
+             {Object.values(VERTICAL_PLAN_CATALOG).map((skuDef) => (
+               <SelectItem key={skuDef.sku} value={skuDef.sku} className="text-xs py-2">
+                 {skuDef.name} — R$ {(skuDef.monthlyPriceCents / 100).toFixed(0)}/mês
+               </SelectItem>
+             ))}
+           </SelectContent>
+         </Select>
+       </div>
+
        {/* Seletor de Tier */}
        <div className="space-y-2">
          <Label className="text-xs font-bold text-foreground">Tier do Plano da Empresa</Label>
@@ -361,12 +467,14 @@ function MasterLojasPage() {
            <SelectContent>
              {Object.values(STORE_PLANS).map((p) => (
                <SelectItem key={p.tier} value={p.tier} className="text-xs py-2">
-                 <div className="flex items-center justify-between gap-4 w-full">
+                 <div className="flex items-center justify-between gap-3 w-full">
                    <span className="font-bold">{p.name}</span>
                    <span className="text-muted-foreground font-mono">
-                     {p.monthlyPriceCents === 0
-                       ? "Gratuito"
-                       : `R$ ${(p.monthlyPriceCents / 100).toFixed(2)}/mês`}
+                     {p.isLicenseGrant
+                       ? "R$ 0,00 (Licença Full)"
+                       : p.monthlyPriceCents === 0
+                         ? "Gratuito"
+                         : `R$ ${(p.monthlyPriceCents / 100).toFixed(2).replace(".", ",")}/mês${p.annualDiscountPercent > 0 ? ` • Anual R$ ${(p.annualMonthlyPriceCents / 100).toFixed(2).replace(".", ",")}` : ""}`}
                    </span>
                  </div>
                </SelectItem>
@@ -377,7 +485,15 @@ function MasterLojasPage() {
 
        {/* Detalhes do Tier Selecionado */}
        {STORE_PLANS[selectedTier] && (
-         <div className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-1 text-xs">
+         <div className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-2 text-xs">
+           <div className="flex items-center justify-between gap-2">
+             <span className="font-bold text-foreground">{STORE_PLANS[selectedTier].tagline}</span>
+             {STORE_PLANS[selectedTier].badgeLabel && (
+               <Badge variant="secondary" className="text-3xs shrink-0">
+                 {STORE_PLANS[selectedTier].badgeLabel}
+               </Badge>
+             )}
+           </div>
            <div className="flex items-center justify-between">
              <span className="font-semibold text-foreground">Usuários de Equipe Inclusos:</span>
              <span className="font-mono text-muted-foreground">
@@ -450,6 +566,18 @@ function MasterLojasPage() {
            })}
          </div>
        </div>
+
+       {selectedStoreForPlan?.id && (
+         <div className="pt-4 border-t border-border/40">
+           <MultiBrandEcosystemGovernanceCard
+             storeId={selectedStoreForPlan.id}
+             mode="admin-master"
+             hideTierSelector={true}
+             externalTier={selectedTier}
+             onUpdated={() => router.invalidate()}
+           />
+         </div>
+       )}
      </div>
 
      <DialogFooter className="flex items-center justify-between sm:justify-between pt-3 border-t border-border/40">

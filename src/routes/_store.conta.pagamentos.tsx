@@ -49,6 +49,7 @@ import {
 } from "@/services/payment-operational.functions";
 import { getProfilePixSettings, saveProfilePixSettings } from "@/services/payment.functions";
 import { getReceiptDetails, type FinancialReceiptDTO } from "@/services/financial-ledger.functions";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 
 export const Route = createFileRoute("/_store/conta/pagamentos")({
   head: () => ({ meta: [{ title: "Pagamentos | Waesy" }] }),
@@ -88,6 +89,7 @@ type FilterStatus = "all" | "paid" | "pending" | "received" | "refunded";
 function CustomerPaymentsCenterPage() {
   const loaderData = Route.useLoaderData() as any;
   const router = useRouter();
+  const { isCompact } = useWindowSizeClass();
 
   const [activeTab, setActiveTab] = useState<MainTab>("history");
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
@@ -326,7 +328,7 @@ function CustomerPaymentsCenterPage() {
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground w-full max-w-5xl mx-auto space-y-6 pb-24 px-4 sm:px-6 md:px-0">
+    <div className="min-h-dvh bg-background text-foreground w-full max-w-5xl mx-auto space-y-6 pb-24 px-0 sm:px-6 md:px-0">
       {/* ── 1. Top Bar Canônica Apple HIG (Mobile Native Header vs Desktop System Header) ── */}
       <NativeMobileHeader
         title="Pagamentos"
@@ -569,10 +571,8 @@ function CustomerPaymentsCenterPage() {
                 </Button>
               )}
             </div>
-          ) : (
-            <>
-              {/* 1. Mobile Native App View (< 640px): Cards Squircles */}
-              <div className="block sm:hidden space-y-3">
+          ) : isCompact ? (
+              <div className="space-y-3">
                 {filteredHistory.map((item: any) => {
                   const isIncoming = item.direction === "incoming";
                   const isPaid = item.status === "paid";
@@ -647,9 +647,8 @@ function CustomerPaymentsCenterPage() {
                   );
                 })}
               </div>
-
-              {/* 2. Desktop System App View (>= 640px): Tabela Estruturada */}
-              <div className="hidden sm:block rounded-lg border border-border/40 overflow-hidden bg-card">
+            ) : (
+              <div className="rounded-lg border border-border/40 overflow-hidden bg-card">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -735,8 +734,7 @@ function CustomerPaymentsCenterPage() {
                   </TableBody>
                 </Table>
               </div>
-            </>
-          )}
+            )}
         </div>
       )}
 
@@ -1173,11 +1171,11 @@ function CustomerPaymentsCenterPage() {
             type="button"
             aria-label="Fechar diálogo de detalhes"
             onClick={() => setSelectedTx(null)}
-            className="fixed inset-0 bg-background/80 backdrop-blur-sm cursor-pointer focus-visible:outline-none"
+            className="fixed inset-0 bg-overlay cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
 
-          <div className="relative w-full max-w-md rounded-3xl bg-card border border-border/80 p-6 space-y-4 z-10  animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-border/40 pb-3">
+          <div className="relative w-full max-w-md rounded-3xl bg-card border border-border p-6 space-y-4 z-10 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <div>
                 <h3 className="text-base font-bold text-foreground">Detalhe da Transação</h3>
                 <p className="text-xs text-muted-foreground font-mono">{selectedTx.reference_token}</p>
@@ -1185,8 +1183,9 @@ function CustomerPaymentsCenterPage() {
 
               <button
                 type="button"
+                aria-label="Fechar"
                 onClick={() => setSelectedTx(null)}
-                className="size-11 min-h-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                className="size-11 min-h-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer"
               >
                 <X className="size-5" />
               </button>
@@ -1264,11 +1263,11 @@ function CustomerPaymentsCenterPage() {
             type="button"
             aria-label="Fechar diálogo de comprovante"
             onClick={() => setReceiptModalOpen(false)}
-            className="fixed inset-0 bg-background/80 backdrop-blur-sm cursor-pointer focus-visible:outline-none"
+            className="fixed inset-0 bg-foreground/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
 
-          <div className="relative w-full max-w-md rounded-3xl bg-card border border-border/80 p-6 space-y-4 z-10  animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-border/40 pb-3">
+          <div className="relative w-full max-w-md rounded-3xl bg-card border border-border p-6 space-y-4 z-10 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="size-5 text-primary" weight="bold" />
                 <h3 className="text-base font-bold text-foreground">Comprovante Oficial</h3>
@@ -1276,15 +1275,16 @@ function CustomerPaymentsCenterPage() {
 
               <button
                 type="button"
+                aria-label="Fechar comprovante"
                 onClick={() => setReceiptModalOpen(false)}
-                className="size-11 min-h-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                className="size-11 min-h-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <X className="size-5" />
               </button>
             </div>
 
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200/60 text-center space-y-1">
+              <div className="p-4 rounded-2xl bg-muted border border-border text-center space-y-1">
                 <span className="text-xs text-muted-foreground uppercase">{selectedReceipt.emitterName}</span>
                 <p className="text-3xl font-black font-mono text-foreground tracking-tight">
                   {formatMoney(selectedReceipt.amountCents)}
@@ -1292,7 +1292,7 @@ function CustomerPaymentsCenterPage() {
                 <p className="text-xs text-muted-foreground">{formatDate(selectedReceipt.issuedAt)}</p>
               </div>
 
-              <div className="space-y-2 text-xs divide-y divide-border/20">
+              <div className="space-y-2 text-xs divide-y divide-border">
                 <div className="py-2 flex justify-between">
                   <span className="text-muted-foreground">Pagador</span>
                   <span className="font-semibold text-foreground">{selectedReceipt.payerName}</span>
@@ -1311,14 +1311,14 @@ function CustomerPaymentsCenterPage() {
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-muted/10 border border-border/20 text-xs font-mono text-muted-foreground break-all">
+              <div className="p-3 rounded-lg bg-muted border border-border text-xs font-mono text-muted-foreground break-all">
                 Assinatura Digital HMAC: {selectedReceipt.hmacSignature}
               </div>
 
               <div className="pt-2 flex items-center justify-end">
                 <Button
                   onClick={() => setReceiptModalOpen(false)}
-                  className="h-12 min-h-12 px-6 text-xs font-bold rounded-xl bg-warning hover:bg-warning active:bg-warning text-zinc-950 focus-visible:ring-2 focus-visible:ring-warning focus-visible:outline-none shadow-xs"
+                  className="h-12 min-h-12 px-6 text-xs font-bold rounded-lg bg-warning hover:bg-warning active:bg-warning text-zinc-950 focus-visible:ring-2 focus-visible:ring-warning focus-visible:outline-none"
                 >
                   Concluir
                 </Button>

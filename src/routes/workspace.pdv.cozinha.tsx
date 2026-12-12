@@ -13,8 +13,10 @@ import { cn } from "@/lib/utils";
 import { playNewOrderAlert } from "@/lib/audio-chimes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
+import { KdsStationsSheet } from "@/components/pos/kds-stations-sheet";
+import { KdsDedicatedQueueSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
 
 // ─── Estações de Preparo ──────────────────────────────────────────
 type PrepStation = "all" | "chapa" | "forno" | "bebidas" | "sobremesas";
@@ -67,10 +69,12 @@ function playKitchenChime() {
 }
 
 export const Route = createFileRoute("/workspace/pdv/cozinha")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "KDS Cozinha — Estação de Preparo | Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
  return { store };
  } catch {
  return { store: null };
@@ -96,12 +100,15 @@ function KDSDashboard() {
  const [stationFilter, setStationFilter] = useState<PrepStation>("all");
  const [itemsSummaryOpen, setItemsSummaryOpen] = useState(false);
  const [orderToPrint, setOrderToPrint] = useState<any | null>(null);
+ const [stationsSheetOpen, setStationsSheetOpen] = useState(false);
+ const [dedicatedQueueOpen, setDedicatedQueueOpen] = useState(false);
 
  // Polling a cada 3s para atualização em tempo real
  const { data: orders } = useQuery({
  queryKey: ["kds-orders"],
  queryFn: () => listOrders(),
- refetchInterval: 3000,
+ refetchInterval: 10000,
+ refetchOnWindowFocus: true,
  });
 
  const { mutate: changeStatus, isPending } = useMutation({
@@ -299,6 +306,26 @@ function KDSDashboard() {
  <Button
  variant="outline"
  size="sm"
+ onClick={() => setDedicatedQueueOpen(true)}
+ className="gap-2 text-xs font-bold rounded-lg min-h-11 px-4"
+ >
+ <CheckSquare className="size-3.5 text-primary" />
+ <span>Fila KDS Itens</span>
+ </Button>
+
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => setStationsSheetOpen(true)}
+ className="gap-2 text-xs font-bold rounded-lg min-h-11 px-4"
+ >
+ <ChefHat className="size-3.5 text-primary" />
+ <span>Praças KDS</span>
+ </Button>
+
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setItemsSummaryOpen(true)}
  className="gap-2 text-xs font-bold rounded-lg min-h-11 px-4"
  >
@@ -398,7 +425,7 @@ function KDSDashboard() {
  </header>
 
  {/* ── Kanban Board de Produção ── */}
- <main className="flex-1 overflow-x-auto scroll-area-carousel no-scrollbar overflow-y-hidden p-4 md:p-6">
+ <main className="flex-1 min-h-0 overflow-x-auto scroll-area-kanban waesy-kanban-strip overflow-y-hidden p-4 md:p-6">
  <div className="flex gap-4 md:gap-6 h-full items-start min-w-270">
  <KitchenColumn
  title="Recebidos (Fila)"
@@ -460,7 +487,7 @@ function KDSDashboard() {
  </SheetTitle>
  </SheetHeader>
 
- <div className="flex-1 overflow-y-auto no-scrollbar py-4 space-y-3">
+ <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy py-4 space-y-3">
  {/* Resumo por estação */}
  {Object.entries(stationCounts).some(([, v]) => v > 0) && (
  <div className="grid grid-cols-2 gap-2">
@@ -596,6 +623,15 @@ function KDSDashboard() {
  </DialogFooter>
  </DialogContent>
  </Dialog>
+
+ <KdsStationsSheet
+   open={stationsSheetOpen}
+   onOpenChange={setStationsSheetOpen}
+ />
+ <KdsDedicatedQueueSheet
+   open={dedicatedQueueOpen}
+   onOpenChange={setDedicatedQueueOpen}
+ />
  </div>
  </NicheOperationalGuard>
  );
@@ -618,7 +654,7 @@ function KitchenColumn({
  stationFilter,
 }: any) {
  return (
- <div className="flex flex-col w-95 shrink-0 min-h-144 h-full max-h-full rounded-2xl bg-muted/50 dark:bg-muted/30 overflow-hidden">
+ <div className="flex flex-col w-95 shrink-0 min-h-0 h-full max-h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 overflow-hidden">
  <div className={cn("p-4 flex items-center justify-between shrink-0 font-bold", headerClass)}>
  <h2 className="text-sm flex items-center gap-2 font-bold">
  <Icon className="size-4" /> {title}
@@ -628,7 +664,7 @@ function KitchenColumn({
  </Badge>
  </div>
 
- <div className="flex-1 overflow-y-auto no-scrollbar px-3 pb-3 space-y-3">
+ <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy px-3 pb-3 space-y-3">
  {orders.map((o: any) => (
  <KitchenTicketCard
  key={o.id}
@@ -687,7 +723,7 @@ function KitchenTicketCard({
  }[urgency];
 
  return (
- <div className="rounded-2xl bg-card overflow-hidden flex flex-col transition-colors duration-200">
+ <div className="rounded-2xl bg-card overflow-hidden min-w-0 flex flex-col transition-colors duration-200">
  {/* Topo do Ticket */}
  <div className={cn("p-3 flex justify-between items-center", headerUrgencyClass)}>
  <div className="flex items-center gap-2">

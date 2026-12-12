@@ -121,7 +121,7 @@ export function ProductEditorLayout({ sections, children, preview }: ProductEdit
             variant="outline"
             size="sm"
             onClick={() => setIsWideMode(false)} /* focus-visible: */
-             className="h-11 min-h-11 px-3 text-xs font-semibold rounded-full gap-2 shrink-0 bg-card border-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring cursor-pointer hidden lg:inline-flex"
+             className="h-11 min-h-11 px-3 text-xs font-semibold rounded-lg gap-2 shrink-0 bg-card border-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring cursor-pointer hidden lg:inline-flex"
             title="Restaurar visualização dividida com preview ao vivo"
           >
             <Minimize2 className="size-3.5 text-primary" />

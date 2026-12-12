@@ -143,10 +143,9 @@ export const createStoreCondicional = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "seller", "manager"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "seller", "manager"], targetStoreId);
 
     const totalEstimatedCents = data.items.reduce((acc, item) => acc + item.priceCents, 0);
 

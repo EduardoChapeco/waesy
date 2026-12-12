@@ -3,8 +3,11 @@ import { useForm } from "react-hook-form";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { extractErrorMessage } from "@/lib/utils";
+import { slugify } from "@/lib/slug-utils";
+export { slugify };
 import { getClientActiveTenant } from "@/lib/context-auth";
 import { createProduct, createCategory, createStoreBrand } from "@/services/admin-catalog.functions";
+import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { importProductFromUrl } from "@/services/api-orchestrator.functions";
 import type { MasterProductRecord } from "@/lib/data/master-products-catalog";
 import type { RawVariant } from "@/components/admin/catalog/variant-matrix-grid";
@@ -15,15 +18,6 @@ import type { TravelPackageData } from "@/types/travel-package";
 import type { FiscalData } from "./product-fiscal-tab";
 import type { NicheAttributesData } from "./product-specs-tab";
 import type { ProductLogisticsMetadata } from "./product-packaging-selector";
-
-export function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)+/g, "");
-}
 
 export function useProductEditor(
   initialCategories: any[],
@@ -385,6 +379,22 @@ export function useProductEditor(
       const uniqueVariantImages = Array.from(new Set(variantImages));
       const effectiveMediaUrls = images.length > 0 ? images : uniqueVariantImages;
 
+      const travelVisMode = isTravelPackageMode ? (travelData as any)?.visibility_mode : null;
+      const isPrivateTravel = travelVisMode === "private" || travelVisMode === "private_draft";
+      const effectiveStatus = isPrivateTravel
+        ? "draft"
+        : data.status || "published";
+      const effectivePublishedToMarketplace =
+        travelVisMode === "unlisted" || isPrivateTravel
+          ? false
+          : (data as any).is_published_to_marketplace !== false;
+      const effectiveVisibilityChannel =
+        travelVisMode === "unlisted"
+          ? "unlisted"
+          : isPrivateTravel
+            ? "private_draft"
+            : data.visibility_channel || "marketplace_and_store";
+
       const commercialRules = {
         payment_mode: data.payment_mode || "inherit",
         allow_pix: data.allow_pix ?? true,
@@ -394,7 +404,7 @@ export function useProductEditor(
         allow_delivery: data.allow_delivery ?? true,
         allow_takeaway: data.allow_takeaway ?? true,
         allow_dine_in: data.allow_dine_in ?? false,
-        visibility_channel: data.visibility_channel || "marketplace_and_store",
+        visibility_channel: effectiveVisibilityChannel,
         allow_coupons: data.allow_coupons ?? true,
         offer_valid_from: data.offer_valid_from || null,
         offer_valid_until: data.offer_valid_until || null,
@@ -420,7 +430,7 @@ export function useProductEditor(
           short_description: data.short_description || null,
           meta_title: data.seo_title || null,
           meta_description: data.seo_description || null,
-          status: data.status || "published",
+          status: effectiveStatus,
           brand: data.brand || null,
           ean: foodSpecs.barcodeEan?.trim() || data.ean || null,
           price_cents: effectiveEntryPriceCents,
@@ -435,16 +445,18 @@ export function useProductEditor(
           preparation_time_days: data.preparation_time_days ? Number(data.preparation_time_days) : null,
           preparation_time_minutes: foodSpecs.preparationTimeMinutes ? Number(foodSpecs.preparationTimeMinutes) : null,
           show_stock_publicly: data.show_stock_publicly ?? false,
-          is_published_to_marketplace: (data as any).is_published_to_marketplace !== false,
+          is_published_to_marketplace: effectivePublishedToMarketplace,
           media_urls: effectiveMediaUrls,
           category_ids: data.category_id ? [data.category_id] : [],
           option_group_ids: selectedOptionGroupIds.length > 0 ? selectedOptionGroupIds : undefined,
           variants: variantsPayload,
           attributes: {
             template_style: isGroceryMode ? "conveniencia" : isTravelPackageMode ? "editorial" : "standard",
+            showcase_mode: showcaseMode,
             ...(isTravelPackageMode ? { travel: travelData } : {}),
             bill_of_materials: bomItems,
-            is_published_to_marketplace: (data as any).is_published_to_marketplace !== false,
+            bom_items: bomItems,
+            is_published_to_marketplace: effectivePublishedToMarketplace,
             food_specs: foodSpecs,
             fiscal: fiscalData,
             commercial_rules: commercialRules,
@@ -458,6 +470,7 @@ export function useProductEditor(
         },
       });
       toast.success(`${nicheCtx.entityName} cadastrado com sucesso!`);
+      void notifyOnboardingProgressUpdated(store?.id);
       navigate({ to: "/workspace/catalogo/produtos" });
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err, "Erro ao salvar produto."));

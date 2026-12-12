@@ -336,7 +336,7 @@ function WorkspaceAdvocaciaPage() {
  <div className="flex items-center gap-3">
  <Button
  onClick={() => setIsDeadlineSheetOpen(true)}
- className="h-10 px-4 rounded-lg bg-primary text-primary-foreground font-bold text-xs gap-2 shadow-xs"
+ className="h-11 min-h-11 sm:h-9 px-4 rounded-lg bg-primary text-primary-foreground font-bold text-xs gap-2"
  >
  <Plus className="size-4" />
  <span>Novo Prazo Fatal</span>
@@ -344,7 +344,7 @@ function WorkspaceAdvocaciaPage() {
           <Button
             asChild
             variant="outline"
-            className="h-10 px-4 rounded-lg font-bold text-xs gap-2"
+            className="h-11 min-h-11 sm:h-9 px-4 rounded-lg font-bold text-xs gap-2"
           >
             <Link to="/workspace/contratos/novo">
               <FileText className="size-3.5 text-primary" />
@@ -354,7 +354,7 @@ function WorkspaceAdvocaciaPage() {
  <Button
  variant="outline"
  onClick={() => setIsMonitorSheetOpen(true)}
- className="h-10 px-4 rounded-lg font-bold text-xs gap-2"
+ className="h-11 min-h-11 sm:h-9 px-4 rounded-lg font-bold text-xs gap-2"
  >
  <Radio className="size-3.5 text-primary" />
  <span>Consulta Histórica</span>
@@ -489,7 +489,7 @@ function WorkspaceAdvocaciaPage() {
  onValueChange={(v) => setActiveMainTab(v as any)}
  className="space-y-6"
  >
- <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-11 bg-muted p-1 rounded-xl">
+ <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 bg-muted p-1 rounded-lg gap-1">
  <TabsTrigger value="prazos" className="text-xs font-bold rounded-lg gap-2">
  <Calendar className="size-3.5" />
  <span>
@@ -593,7 +593,7 @@ function WorkspaceAdvocaciaPage() {
 
  {/* Quadro Kanban ou Lista / Tabela de Prazos */}
  {deadlineViewMode === "kanban" ? (
- <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 items-stretch min-h-144">
+ <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip waesy-kanban-viewport pb-2 items-stretch">
  {[
  {
  id: "pending",
@@ -622,21 +622,21 @@ function WorkspaceAdvocaciaPage() {
  ].map((col) => (
  <div
  key={col.id}
- className="flex-none w-80 min-h-144 h-full rounded-2xl bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3 overflow-hidden"
+ className="flex-none w-80 h-full min-h-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
  >
- <div className="flex items-center justify-between px-2 py-1">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
  <span className={cn("size-2 rounded-full shrink-0", col.dotClass)} />
- <h4 className="text-xs font-bold text-foreground">{col.title}</h4>
+ <h4 className="text-xs font-semibold text-foreground">{col.title}</h4>
  </div>
- <span className="text-2xs font-mono font-bold px-2 py-1 rounded-full bg-card text-foreground">
+ <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {col.items.length}
  </span>
  </div>
- <div className="flex-1 space-y-3 overflow-y-auto no-scrollbar">
+ <div className="flex-1 min-h-0 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
  {col.items.length === 0 ? (
- <div className="h-32 rounded-2xl bg-card flex items-center justify-center text-xs text-muted-foreground p-4 text-center">
- Nenhum prazo nesta coluna
+ <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+ Sem prazos
  </div>
  ) : (
  col.items.map((dl: any) => {
@@ -644,7 +644,7 @@ function WorkspaceAdvocaciaPage() {
  return (
  <div
  key={dl.id}
- className="rounded-2xl bg-card p-4 space-y-3 transition-colors"
+ className="rounded-2xl bg-card p-4 space-y-3 transition-colors overflow-hidden min-w-0"
  >
  <div className="flex items-start justify-between gap-2">
  <div className="min-w-0 flex-1 space-y-1">
@@ -669,7 +669,7 @@ function WorkspaceAdvocaciaPage() {
  <span className="font-bold text-foreground">{formatDate(dl.due_date)}</span>
  </div>
  </div>
- <div className="flex items-center justify-between gap-2 pt-1">
+ <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
  <Badge variant="secondary" className="text-2xs font-mono capitalize bg-muted text-muted-foreground border-0">
  {dl.deadline_type}
  </Badge>

@@ -2,6 +2,8 @@ import React, { useState, useMemo } from "react";
 import { NicheTemplateDefinition, applyTemplateToPage } from "./templates";
 import { createEmptyOmniPage, OmniPageDocument } from "./types";
 import { OmniPageRenderer } from "./OmniPageRenderer";
+import { BuilderViewportFrame } from "./BuilderViewportFrame";
+import { getDocumentThemeCanvasStyle } from "@/lib/builder/block-data-resolver";
 import { BuilderViewportProvider } from "@/design-system/vitrine";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -26,14 +28,30 @@ export const LiveTemplatePreviewModal: React.FC<LiveTemplatePreviewModalProps> =
   const previewDocument: OmniPageDocument | null = useMemo(() => {
     if (!template) return null;
     const base = createEmptyOmniPage(template.id, template.name, template.niche);
-    return applyTemplateToPage(base, template.id);
+    const applied = applyTemplateToPage(base, template.id);
+    if (applied.blocks.length > 0) return applied;
+    if (Array.isArray(template.blocks) && template.blocks.length > 0) {
+      return {
+        ...applied,
+        theme: template.theme || applied.theme,
+        blocks: template.blocks.map((block, index) => ({
+          id: `preview_blk_${index}`,
+          type: block.type,
+          config: JSON.parse(JSON.stringify(block.config || {})),
+          ...(block.styling ? { styling: JSON.parse(JSON.stringify(block.styling)) } : {}),
+          ...(block.sectionAnchorId ? { sectionAnchorId: block.sectionAnchorId } : {}),
+          isHidden: false,
+        })),
+      };
+    }
+    return applied;
   }, [template]);
 
   if (!template || !previewDocument) return null;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="fixed inset-0 z-50 max-w-none w-screen h-screen-dvh m-0 p-0 rounded-none bg-background flex flex-col border-none shadow-none overflow-hidden duration-200">
+      <DialogContent className="fixed inset-0 z-50 max-w-none w-full h-screen-dvh m-0 p-0 rounded-none bg-background flex flex-col border-none shadow-none overflow-hidden duration-200">
         <header className="h-14 border-b border-border/70 bg-card px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <span className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -108,19 +126,20 @@ export const LiveTemplatePreviewModal: React.FC<LiveTemplatePreviewModalProps> =
           </div>
         </header>
 
-        <div className="flex-1 bg-muted/20 overflow-y-auto p-2 sm:p-8 flex justify-center items-start overflow-x-hidden">
-          <div
-            className={`transition-colors duration-200 motion-reduce:transition-none ${
-              viewport === "mobile"
-                ? "w-full max-w-sm min-h-dvh shadow-xs rounded-lg border border-border/80 overflow-hidden bg-background my-2 shrink-0"
-                : "w-full max-w-6xl shadow-xs bg-background rounded-lg border border-border/60 my-2"
-            }`}
-          >
-            <BuilderViewportProvider viewport={viewport}>
-              <OmniPageRenderer document={previewDocument} />
-            </BuilderViewportProvider>
-          </div>
-        </div>
+        <BuilderViewportFrame
+          viewport={viewport}
+          onChangeViewport={(vp) => setViewport(vp === "desktop" ? "desktop" : "mobile")}
+          themeStyle={getDocumentThemeCanvasStyle(previewDocument.theme, {
+            forceIsolate: true,
+            settings: previewDocument.settings,
+          })}
+          showControlsBar={false}
+          className="flex-1 min-h-0"
+        >
+          <BuilderViewportProvider viewport={viewport}>
+            <OmniPageRenderer document={previewDocument} />
+          </BuilderViewportProvider>
+        </BuilderViewportFrame>
       </DialogContent>
     </Dialog>
   );

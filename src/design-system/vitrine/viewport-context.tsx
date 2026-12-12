@@ -1,8 +1,9 @@
 import * as React from "react";
 import { useWindowSizeClass, type WindowSizeClass } from "@/hooks/use-mobile";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 
-export type BuilderForcedViewport = "desktop" | "mobile" | null;
+export type BuilderForcedViewport = "desktop" | "tablet" | "mobile" | null;
 export type DeviceVisibilityMode = "all" | "mobile_only" | "desktop_only";
 
 export interface EffectiveViewportValue {
@@ -76,6 +77,20 @@ export function useEffectiveViewport(): EffectiveViewportValue {
     };
   }
 
+  if (builderCtx.forcedViewport === "tablet") {
+    return {
+      sizeClass: "medium",
+      isCompact: false,
+      isMedium: true,
+      isExpanded: false,
+      isMobile: false,
+      isDesktop: false,
+      isForcedViewport: true,
+      forcedViewport: "tablet",
+      isEditorCanvas: builderCtx.isEditorCanvas,
+    };
+  }
+
   if (builderCtx.forcedViewport === "desktop") {
     return {
       sizeClass: "expanded",
@@ -137,7 +152,13 @@ export function isVideoAssetUrl(url: string | undefined | null, explicitType?: s
   return /\.(mp4|webm|ogg|mov)(?:\?.*)?$/i.test(url.trim());
 }
 
-export function resolveSafeLinkHref(rawHref?: string | null): string | undefined {
+export function resolveSafeLinkHref(
+  rawHref?: string | null,
+  scope?: { isBrandedApp?: boolean; storeSlug?: string | null },
+): string | undefined {
   if (!rawHref || !rawHref.trim()) return undefined;
+  if (scope?.isBrandedApp) {
+    return sanitizeBrandedAppHref(rawHref.trim(), { storeSlug: scope.storeSlug }) ?? undefined;
+  }
   return getSafeBuilderHref(rawHref.trim()) ?? undefined;
 }

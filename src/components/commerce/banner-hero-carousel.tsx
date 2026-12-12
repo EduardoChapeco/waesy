@@ -1,23 +1,53 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Layers, ArrowRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Layers, ArrowRight, Clock } from "lucide-react";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import type { BannerDTO } from "@/services/banner.functions";
 
 export interface BannerHeroCarouselProps {
   banners: BannerDTO[];
   className?: string;
   autoPlayIntervalMs?: number;
+  /** Quando null (ex: App Oficial isolado), banners sem target_url explícito não escapam para /mercado */
+  fallbackHref?: string | null;
+  isBrandedApp?: boolean;
+  storeSlug?: string | null;
+  onBannerClick?: (banner: BannerDTO) => boolean | void;
 }
 
 export function BannerHeroCarousel({
   banners,
   className = "",
   autoPlayIntervalMs = 6000,
+  fallbackHref = "/mercado",
+  isBrandedApp = false,
+  storeSlug = null,
+  onBannerClick,
 }: BannerHeroCarouselProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    const hasEndingBanner = (banners || []).some((b) => Boolean(b.ends_at));
+    if (!hasEndingBanner) return;
+    const id = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, [banners]);
+
+  const formatCountdown = (endsAt?: string | null): string | null => {
+    if (!endsAt) return null;
+    const diffMs = new Date(endsAt).getTime() - nowTick;
+    if (Number.isNaN(diffMs) || diffMs <= 0) return null;
+    const totalMinutes = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMinutes / (60 * 24));
+    const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+    const mins = totalMinutes % 60;
+    if (days > 0) return `${days}d ${hours}h`;
+    return `${hours}h ${mins}m`;
+  };
 
   const activeBanners = banners && banners.length > 0 ? banners : [];
 
@@ -131,7 +161,20 @@ export function BannerHeroCarousel({
     );
   };
 
-  const targetLink = bannerTargetLink(currentBanner) || "/mercado";
+  const isScopedBrandedApp = Boolean(isBrandedApp || fallbackHref === null);
+  const targetLink = bannerTargetLink(currentBanner, fallbackHref, {
+    isBrandedApp: isScopedBrandedApp,
+    storeSlug,
+  });
+  const canTriggerInAppClick = Boolean(
+    isScopedBrandedApp &&
+      !targetLink &&
+      onBannerClick &&
+      (currentBanner.target_type === "product" ||
+        currentBanner.target_type === "category" ||
+        /^\/?(?:loja\/)?produto\/[^/?#]+/i.test(String(currentBanner.target_url || "").trim()) ||
+        /^\/?mercado\?.*categoria=/i.test(String(currentBanner.target_url || "").trim())),
+  );
 
   return (
     <div
@@ -146,12 +189,31 @@ export function BannerHeroCarousel({
         {/* Render Actual Image / Video */}
         {renderMedia(currentBanner)}
 
-        {/* Clickable entire card link */}
-        <Link
-          to={targetLink as any}
-          className="absolute inset-0 z-10"
-          aria-label={currentBanner.title || "Banner em Destaque"}
-        />
+        {/* Clickable entire card link (omitido quando fallbackHref === null / BrandedApp sem destino seguro) */}
+        {targetLink ? (
+          isScopedBrandedApp ? (
+            <a
+              href={targetLink}
+              target={/^https?:\/\//i.test(targetLink) ? "_blank" : undefined}
+              rel={/^https?:\/\//i.test(targetLink) ? "noopener noreferrer" : undefined}
+              className="absolute inset-0 z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={currentBanner.title || "Banner em Destaque"}
+            />
+          ) : (
+            <Link
+              to={targetLink as any}
+              className="absolute inset-0 z-10"
+              aria-label={currentBanner.title || "Banner em Destaque"}
+            />
+          )
+        ) : canTriggerInAppClick ? (
+          <button
+            type="button"
+            onClick={() => onBannerClick?.(currentBanner)}
+            className="absolute inset-0 z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={currentBanner.title || "Banner em Destaque"}
+          />
+        ) : null}
 
         {/* Gradient Overlay & Text (DESATIVADO POR PADRÃO — Apenas se explicitamente ativado no Admin) */}
         {currentBanner.show_overlay === true &&
@@ -168,6 +230,13 @@ export function BannerHeroCarousel({
                   </div>
                 )}
 
+                {formatCountdown(currentBanner.ends_at) && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background/90 text-xs font-bold tabular-nums text-foreground border border-border/60">
+                    <Clock className="size-3 text-primary" />
+                    <span>Termina em {formatCountdown(currentBanner.ends_at)}</span>
+                  </div>
+                )}
+
                 {currentBanner.show_title === true && currentBanner.title && (
                   <h2 className="text-base sm:text-2xl lg:text-4xl font-black tracking-tight leading-tight line-clamp-2 text-foreground">
                     {currentBanner.title}
@@ -180,15 +249,38 @@ export function BannerHeroCarousel({
                   </p>
                 )}
 
-                {currentBanner.show_cta === true && (
+                {currentBanner.show_cta === true && (targetLink || canTriggerInAppClick) && (
                   <div className="pt-2 sm:pt-2">
-                    <Link
-                      to={targetLink as any}
-                      className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-3 rounded-lg bg-card text-foreground font-bold text-xs sm:text-sm hover:bg-muted hover:scale-105 active:scale-95 transition-transform"
-                    >
-                      <span>{currentBanner.cta_label || "Conferir"}</span>
-                      <ArrowRight className="size-3.5 sm:size-4" />
-                    </Link>
+                    {targetLink ? (
+                      isScopedBrandedApp ? (
+                        <a
+                          href={targetLink}
+                          target={/^https?:\/\//i.test(targetLink) ? "_blank" : undefined}
+                          rel={/^https?:\/\//i.test(targetLink) ? "noopener noreferrer" : undefined}
+                          className="inline-flex items-center gap-2 min-h-11 px-4 py-2 sm:px-5 sm:py-3 rounded-lg bg-card text-foreground font-bold text-xs sm:text-sm hover:bg-muted transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span>{currentBanner.cta_label || "Conferir"}</span>
+                          <ArrowRight className="size-3.5 sm:size-4" />
+                        </a>
+                      ) : (
+                        <Link
+                          to={targetLink as any}
+                          className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-3 rounded-lg bg-card text-foreground font-bold text-xs sm:text-sm hover:bg-muted hover:scale-105 active:scale-95 transition-transform"
+                        >
+                          <span>{currentBanner.cta_label || "Conferir"}</span>
+                          <ArrowRight className="size-3.5 sm:size-4" />
+                        </Link>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onBannerClick?.(currentBanner)}
+                        className="inline-flex items-center gap-2 min-h-11 px-4 py-2 sm:px-5 sm:py-3 rounded-lg bg-card text-foreground font-bold text-xs sm:text-sm hover:bg-muted transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span>{currentBanner.cta_label || "Conferir"}</span>
+                        <ArrowRight className="size-3.5 sm:size-4" />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -233,17 +325,28 @@ export function BannerHeroCarousel({
   );
 }
 
-function bannerTargetLink(banner: BannerDTO): string {
+function bannerTargetLink(
+  banner: BannerDTO,
+  fallbackHref: string | null = "/mercado",
+  scope?: { isBrandedApp?: boolean; storeSlug?: string | null },
+): string | null {
+  if (scope?.isBrandedApp || fallbackHref === null) {
+    if (banner.target_url) {
+      return sanitizeBrandedAppHref(banner.target_url, { storeSlug: scope?.storeSlug });
+    }
+    return null;
+  }
   if (banner.target_url) return banner.target_url;
+  if (fallbackHref === null) return null;
   switch (banner.target_type) {
     case "product":
-      return banner.target_id ? `/loja/produto/${banner.target_id}` : "/mercado";
+      return banner.target_id ? `/loja/produto/${banner.target_id}` : fallbackHref;
     case "store":
-      return banner.target_id ? `/loja/${banner.target_id}` : "/mercado";
+      return banner.target_id ? `/loja/${banner.target_id}` : fallbackHref;
     case "category":
-      return banner.target_id ? `/mercado?categoria=${banner.target_id}` : "/mercado";
+      return banner.target_id ? `/mercado?categoria=${banner.target_id}` : fallbackHref;
     case "hotpage":
     default:
-      return "/mercado";
+      return fallbackHref;
   }
 }

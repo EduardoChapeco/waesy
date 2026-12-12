@@ -24,10 +24,9 @@ describe("HostingDomainConnectModal — Modal de Domínios & Hospedagem", () => 
       />
     );
 
-    expect(html).toContain("Domínios &amp; Hospedagem");
-    expect(html).toContain("padaria-central.waesy.com.br");
-    expect(html).toContain("Link Grátis");
     expect(html).toContain("Domínio Próprio");
-    expect(html).toContain("E-mails");
+    expect(html).toContain("Link Waesy");
+    expect(html).toContain("Padaria Central");
+    expect(html).toContain("custom-domain-field");
   });
 });

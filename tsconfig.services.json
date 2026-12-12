@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": [
+    "src/services/**/*.ts",
+    "src/registries/**/*.ts",
+    "src/types/**/*.ts",
+    "src/integrations/**/*.ts",
+    "src/config/**/*.ts",
+    "src/generated/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/**/*.test.ts",
+    "src/**/__tests__/**/*.ts"
+  ],
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["vite/client", "node"],
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/tsconfig.services.tsbuildinfo"
+  }
+}

@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetDescription } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
@@ -123,18 +124,18 @@ export function EventoParceiros({ eventId }: EventoParceirosProps) {
           </SheetTrigger>
           <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-6 overscroll-contain">
             <SheetHeader>
-              <SheetTitle className="text-lg font-bold">Cadastrar Patrocinador / Apoiador</SheetTitle>
+              <SheetTitle className="text-lg font-bold">Cadastrar Patrocinador</SheetTitle>
               <SheetDescription className="text-xs text-muted-foreground">
-                Informe os dados da marca e a cota de patrocínio negociada.
+                Informe a empresa e a cota de patrocínio.
               </SheetDescription>
             </SheetHeader>
 
             <form onSubmit={handleCreate} className="space-y-4 mt-6">
               <div className="space-y-2">
-                <Label className="text-xs font-bold">Nome da Empresa / Marca *</Label>
+                <Label className="text-xs font-bold">Empresa ou Marca *</Label>
                 <Input
                   required
-                  placeholder="Ex: Cervejaria Heineken / Banco Sicoob"
+                  placeholder="Ex: Cooperativa Regional"
                   className="h-11 rounded-lg text-xs"
                   value={nome}
                   onChange={(e) => setNome(e.target.value)}
@@ -185,12 +186,13 @@ export function EventoParceiros({ eventId }: EventoParceirosProps) {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs font-bold">URL da Logo (Vetor ou PNG)</Label>
-                <Input
-                  placeholder="https://..."
-                  className="h-11 rounded-lg text-xs"
+                <Label className="text-xs font-bold">Logo do Patrocinador (Upload Nativo)</Label>
+                <ImageUpload
                   value={logoUrl}
-                  onChange={(e) => setLogoUrl(e.target.value)}
+                  onChange={(url) => setLogoUrl(url)}
+                  onRemove={() => setLogoUrl("")}
+                  bucket="store-assets"
+                  aspectPreset="square"
                 />
               </div>
 

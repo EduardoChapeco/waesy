@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Zap, Plus, Trash2, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card } from "@/components/ui/card";
@@ -268,18 +269,18 @@ export function ProductUpsellCard({ productId, productTitle }: ProductUpsellCard
                 Desconto Promocional de 1-Clique (%)
               </Label>
               <div className="flex items-center gap-2">
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
+                  fallbackValue={0}
+                  suffix="%"
                   disabled={!isEnabled}
                   value={discountPercentage}
-                  onChange={(e) => {
-                    setDiscountPercentage(
-                      Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0))
-                    );
+                  onChange={(val) => {
+                    setDiscountPercentage(val);
                     setSuccessMsg(null);
                   }}
+                  aria-label="Desconto Promocional de 1-Clique (%)"
                   className="h-11 w-24 text-xs rounded-lg"
                 />
                 <div className="flex items-center gap-2 flex-wrap">

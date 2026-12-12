@@ -10,7 +10,6 @@ import {
   Lightbulb,
   Loader2,
   Layers,
-  Sparkles,
   MapPin,
   Clock,
   Zap,
@@ -587,7 +586,7 @@ export function ClassifiedAnalyticsSheet({
                       {rec.type === "warning" ? (
                         <AlertCircle className="size-3.5 text-warning-strong shrink-0" />
                       ) : (
-                        <Sparkles className="size-3.5 text-primary shrink-0" />
+                        <Lightbulb className="size-3.5 text-primary shrink-0" />
                       )}
                       <span>{rec.title}</span>
                     </span>
@@ -619,7 +618,7 @@ export function ClassifiedAnalyticsSheet({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           side="bottom"
-          className="rounded-t-lg p-4 sm:p-6 max-h-screen bg-card border-t border-border/70 overflow-y-auto no-scrollbar overscroll-contain"
+          className="rounded-t-lg p-4 sm:p-6 max-h-dvh bg-card border-t border-border/70 overflow-y-auto no-scrollbar overscroll-contain"
         >
           <SheetHeader className="text-left pb-2">
             <SheetTitle className="text-base font-bold text-foreground">
@@ -637,7 +636,7 @@ export function ClassifiedAnalyticsSheet({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-screen rounded-lg p-6 overflow-y-auto bg-card border border-border/70">
+      <DialogContent className="max-w-2xl max-h-dvh rounded-lg p-6 overflow-y-auto bg-card border border-border/70">
         <DialogHeader className="text-left pb-2">
           <DialogTitle className="text-base font-bold text-foreground">
             Performance Comercial do Anúncio

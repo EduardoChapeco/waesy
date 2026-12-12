@@ -1,54 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
 import { z } from "zod";
-
-/**
- * Valida se o usuário autenticado é Platform Admin (Master)
- */
-async function requirePlatformAdmin() {
-  const identity = await getServerIdentity();
-  if (!identity.id) {
-    throw new Error("Não autenticado. Por favor, faça login.");
-  }
-
-  if (identity.role === "platform_admin" || identity.role === "master") {
-    return identity;
-  }
-
-  const db = getServerClient();
-  const { data: p } = await db
-    .from("profiles")
-    .select("role")
-    .eq("id", identity.id)
-    .maybeSingle();
-
-  if (p?.role === "platform_admin" || p?.role === "master") {
-    return { ...identity, role: "platform_admin" };
-  }
-
-  const { data: userData } = await db.auth.admin.getUserById(identity.id).catch(() => ({ data: { user: null } }));
-  const email = userData?.user?.email?.toLowerCase();
-  const MASTER_EMAILS = [
-    "contato@usewaesy.com",
-    "admin@usewaesy.com",
-    "meuwaesy@gmail.com",
-    "meuwider@gmail.com",
-    "excelenciatour.smo@gmail.com",
-    "admin@jah.com",
-  ];
-
-  if (email && MASTER_EMAILS.includes(email)) {
-    const { error: promotionError } = await db.from("profiles").update({ role: "platform_admin" }).eq("id", identity.id);
-    if (promotionError) {
-      console.error("[curadoria] Falha ao persistir promoção para platform_admin:", promotionError);
-      throw new Error("Não foi possível confirmar a autorização administrativa.");
-    }
-    return { ...identity, role: "platform_admin" };
-  }
-
-  throw new Error("Acesso negado. Apenas administradores globais master podem realizar esta ação.");
-}
 
 export interface MysteryShopperAudit {
   id: string;
@@ -348,7 +301,20 @@ export const submitAuditReview = createServerFn({ method: "POST" })
       throw new Error("Missão de auditoria não encontrada.");
     }
 
-    const oldPayload = targetLog.payload_snapshot || {};
+    const oldPayload = (targetLog.payload_snapshot || {}) as Record<string, unknown>;
+    const assignedAuditorId =
+      (oldPayload.auditor_user_id as string | undefined) ||
+      (oldPayload.shopper_id as string | undefined) ||
+      (targetLog as any).user_id;
+
+    if (
+      !identity.isPlatformAdmin &&
+      identity.role !== "platform_admin" &&
+      identity.role !== "master" &&
+      assignedAuditorId !== identity.id
+    ) {
+      throw new Error("Acesso negado: esta auditoria de cliente oculto pertence a outro avaliador.");
+    }
     const updatedPayload = {
       ...oldPayload,
       status: "reviewed",
@@ -564,14 +530,24 @@ export const listAirportsForAdminCuration = createServerFn({ method: "GET" })
       search: z.string().optional(),
     }).optional().parse(data)
   )
-  .handler(async () => {
+  .handler(async ({ data }) => {
     await requirePlatformAdmin();
     const db = getServerClient();
 
-    const { data: customProfiles } = await db
+    let query = db
       .from("airport_cms_profiles")
       .select("*")
       .order("view_count", { ascending: false });
+
+    const term = data?.search?.trim();
+    if (term) {
+      const safe = term.replace(/[,%()]/g, "");
+      if (safe) {
+        query = query.or(`iata_code.ilike.%${safe}%,airport_name.ilike.%${safe}%,city_name.ilike.%${safe}%`);
+      }
+    }
+
+    const { data: customProfiles } = await query;
 
     return {
       customProfiles: customProfiles || [],

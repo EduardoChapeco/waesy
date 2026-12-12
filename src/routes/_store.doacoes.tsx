@@ -14,6 +14,7 @@ import { PageSkeleton } from "@/components/state/loading";
 import { getPublicClassifieds, upsertClassified } from "@/services/classifieds.functions";
 import { uploadClassifiedMedia } from "@/lib/classifieds/upload-classified-media";
 import { cn } from "@/lib/utils";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 
 const SearchSchema = z.object({
   q: z.string().optional(),
@@ -138,6 +139,7 @@ function DoacoesPage() {
   const loaderData = Route.useLoaderData();
   const navigate = useNavigate({ from: Route.fullPath });
   const router = useRouter();
+  const { isCompact } = useWindowSizeClass();
 
   const [activeCategory, setActiveCategory] = useState(search.categoria || "todos");
   const [searchInput, setSearchInput] = useState(search.q || "");
@@ -381,8 +383,8 @@ function DoacoesPage() {
           - Desktop (hidden md:grid): Spatial Bento Grid com <FrostedCard>.
          ══════════════════════════════════════════════════════════════════════ */}
 
-      {/* MOBILE NATIVE LIST (Padrão Configurações iOS — Zero Text-Cards Gigantes) */}
-      <section aria-label="Categorias Solidárias Mobile" className="block md:hidden">
+      {isCompact ? (
+      <section aria-label="Categorias Solidárias Mobile">
         <div className="w-full bg-background border-y border-border/60 divide-y divide-border/50">
           {DOACOES_CATEGORIES.filter((c) => c.id !== "todos").map((cat) => {
             const Icon = cat.icon;
@@ -435,11 +437,10 @@ function DoacoesPage() {
           })}
         </div>
       </section>
-
-      {/* DESKTOP SPATIAL BENTO GRID (hidden md:grid com <FrostedCard>) */}
+      ) : (
       <section
         aria-label="Bento Grid Solidário Desktop"
-        className="hidden md:grid md:grid-cols-12 gap-4"
+        className="grid md:grid-cols-12 gap-4"
       >
         {DOACOES_CATEGORIES.filter((c) => c.id !== "todos").map((cat) => {
           const Icon = cat.icon;
@@ -453,7 +454,7 @@ function DoacoesPage() {
               }
               className={cn(
                 cat.bentoSpan,
-                "group relative overflow-hidden cursor-pointer hover:-translate-y-0.5 hover:border-primary/40 transition-transform duration-200 duration-200 min-h-44 flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "group relative overflow-hidden cursor-pointer hover:-translate-y-0.5 hover:border-primary/40 transition-transform duration-200 min-h-44 flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 isSelected && "ring-2 ring-primary border-primary"
               )}
             >
@@ -472,7 +473,7 @@ function DoacoesPage() {
               <FrostedCardHeader className="relative z-10 flex flex-row items-center justify-between space-y-0 pb-2">
                 <div
                   className={cn(
-                    "size-10 rounded-lg flex items-center justify-center backdrop-blur-md",
+                    "size-10 rounded-lg flex items-center justify-center",
                     cat.accentClass
                   )}
                 >
@@ -480,7 +481,7 @@ function DoacoesPage() {
                 </div>
                 <Badge
                   variant={isSelected ? "default" : "secondary"}
-                  className="rounded-full text-2xs font-semibold backdrop-blur-md"
+                  className="rounded-full text-2xs font-semibold"
                 >
                   {isSelected ? "Filtro Ativo" : "Explorar"}
                 </Badge>
@@ -503,15 +504,15 @@ function DoacoesPage() {
           );
         })}
       </section>
+      )}
 
       {/* ══════════════════════════════════════════════════════════════════════
           FEED REAL DE DOAÇÕES (BIFURCADO MOBILE LIST / DESKTOP FROSTED CARDS)
          ══════════════════════════════════════════════════════════════════════ */}
       <section aria-label="Itens disponíveis para doação" className="pt-1">
         {donations.length > 0 ? (
-          <>
-            {/* Mobile Feed: Native Silent List */}
-            <div className="block md:hidden bg-background border-y border-border/60 divide-y divide-border/50">
+          isCompact ? (
+            <div className="bg-background border-y border-border/60 divide-y divide-border/50">
               {donations.map((item: any) => {
                 const thumb =
                   Array.isArray(item.images) && item.images.length > 0
@@ -522,7 +523,7 @@ function DoacoesPage() {
                     key={item.id}
                     to="/classificados/$id"
                     params={{ id: String(item.id) }}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-3 active:bg-muted/60 transition-colors"
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 active:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       {thumb ? (
@@ -557,9 +558,8 @@ function DoacoesPage() {
                 );
               })}
             </div>
-
-            {/* Desktop Feed: Bento Frosted Grid */}
-            <div className="hidden md:grid md:grid-cols-3 gap-4">
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {donations.map((item: any) => {
                 const thumb =
                   Array.isArray(item.images) && item.images.length > 0
@@ -570,7 +570,7 @@ function DoacoesPage() {
                     key={item.id}
                     to="/classificados/$id"
                     params={{ id: String(item.id) }}
-                    className="block group"
+                    className="block group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
                   >
                     <FrostedCard
                       intensity="standard"
@@ -613,7 +613,7 @@ function DoacoesPage() {
                 );
               })}
             </div>
-          </>
+          )
         ) : (
           /* Estado Vazio Silencioso (Marca d'água sutil + tipografia discreta, sem botões gigantes) */
           <div className="py-14 px-4 flex flex-col items-center justify-center text-center select-none">
@@ -653,13 +653,13 @@ function DoacoesPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Anunciar Doação"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/60 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-overlay animate-in fade-in duration-150"
         >
-          <div className="w-full h-dvh sm:h-auto sm:max-h-vh-90 sm:max-w-lg bg-background sm:rounded-lg flex flex-col overflow-hidden ">
+          <div className="w-full h-dvh sm:h-auto sm:max-h-vh-90 sm:max-w-lg bg-background sm:rounded-lg flex flex-col overflow-hidden">
             {/* Sheet Top Bar */}
-            <div className="px-4 h-14 border-b border-border/60 flex items-center justify-between shrink-0">
+            <div className="px-4 h-14 border-b border-border flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
-                <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                <div className="size-8 rounded-lg bg-muted border border-border text-primary flex items-center justify-center">
                   <Heart size={17} weight="fill" />
                 </div>
                 <span className="text-base font-bold text-foreground">

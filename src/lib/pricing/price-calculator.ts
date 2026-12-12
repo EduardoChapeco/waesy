@@ -145,3 +145,232 @@ export function formatCurrencyBRL(cents: number): string {
     currency: 'BRL',
   });
 }
+
+/**
+ * Simulador determinístico Tabela Price de financiamento imobiliário em centavos.
+ */
+export function calcPropertyFinancingMonthlyCents(input: {
+  finAmountCents: number;
+  monthlyInterestPct: number;
+  years: number;
+}): { monthlyPaymentCents: number; totalInstallments: number } {
+  const principal = Math.max(0, Math.round(input.finAmountCents || 0));
+  const months = Math.max(1, Math.round((input.years || 0) * 12));
+  if (principal <= 0) {
+    return { monthlyPaymentCents: 0, totalInstallments: months };
+  }
+  const rate = Math.max(0, input.monthlyInterestPct || 0) / 100;
+  if (rate <= 0) {
+    return {
+      monthlyPaymentCents: Math.round(principal / months),
+      totalInstallments: months,
+    };
+  }
+  const factor = Math.pow(1 + rate, months);
+  const monthly = (principal * rate * factor) / (factor - 1);
+  return {
+    monthlyPaymentCents: Number.isFinite(monthly) ? Math.round(monthly) : 0,
+    totalInstallments: months,
+  };
+}
+
+/**
+ * Consolida custo mensal real de locação imobiliária (Aluguel + Condomínio + IPTU/12) em centavos.
+ */
+export function calcRentalMonthlyTotalCents(input: {
+  rentCents: number;
+  condoCents?: number | null;
+  iptuAnnualCents?: number | null;
+}): {
+  rentCents: number;
+  condoCents: number;
+  iptuMonthlyCents: number;
+  totalMonthlyCents: number;
+} {
+  const rentCents = Math.max(0, Math.round(input.rentCents || 0));
+  const condoCents = Math.max(0, Math.round(input.condoCents || 0));
+  const iptuMonthlyCents = Math.max(0, Math.round((input.iptuAnnualCents || 0) / 12));
+  return {
+    rentCents,
+    condoCents,
+    iptuMonthlyCents,
+    totalMonthlyCents: rentCents + condoCents + iptuMonthlyCents,
+  };
+}
+
+export interface FipeDiscountSummary {
+  fipeCents: number;
+  priceCents: number;
+  diffCents: number;
+  diffPct: number;
+  relation: "below" | "above" | "equal";
+}
+
+/**
+ * Compara o preço anunciado de veículo contra o valor de referência Tabela FIPE em centavos.
+ */
+export function calcFipeDiscountSummary(input: {
+  priceCents: number;
+  fipeCents: number;
+}): FipeDiscountSummary | null {
+  const priceCents = Math.max(0, Math.round(input.priceCents || 0));
+  const fipeCents = Math.max(0, Math.round(input.fipeCents || 0));
+  if (priceCents <= 0 || fipeCents <= 0) return null;
+
+  const diffCents = priceCents - fipeCents;
+  const rawPct = (diffCents / fipeCents) * 100;
+  const diffPct = Number(rawPct.toFixed(1));
+  const relation =
+    diffCents < 0 ? "below" : diffCents > 0 ? "above" : "equal";
+
+  return {
+    fipeCents,
+    priceCents,
+    diffCents,
+    diffPct,
+    relation,
+  };
+}
+
+export interface DepositBalancePlanInput {
+  totalCents: number;
+  depositPercent?: number | null;
+  explicitDepositCents?: number | null;
+  applyDepositRule?: boolean;
+  fullPaymentBeforeDeparture?: boolean;
+  departureDate?: string | Date | null;
+  balanceDeadlineDays?: number | null;
+  requestedInstallments?: number | null;
+  referenceDate?: string | Date | null;
+}
+
+export interface DepositBalancePlanResult {
+  totalCents: number;
+  depositPercent: number;
+  depositCents: number;
+  balanceCents: number;
+  summedTotalCents: number;
+  isSumValid: boolean;
+  fullPaymentBeforeDeparture: boolean;
+  settlementDeadlineIso: string | null;
+  maxInstallmentsUntilDeadline: number | null;
+  effectiveInstallments: number;
+  installmentCents: number;
+  lastInstallmentCents: number;
+}
+
+/**
+ * Calcula entrada (sinal), saldo restante e teto de parcelas até a data do embarque,
+ * garantindo que entrada + saldo somem exatamente o total em centavos.
+ */
+export function calcDepositAndBalancePlan(
+  input: DepositBalancePlanInput
+): DepositBalancePlanResult {
+  const totalCents = Math.max(0, Math.round(input.totalCents || 0));
+  const applyRule = input.applyDepositRule !== false;
+  const clampedPct = applyRule
+    ? Math.min(Math.max(0, Number(input.depositPercent || 0)), 100)
+    : 0;
+
+  let depositCents = 0;
+  if (applyRule) {
+    if (
+      input.explicitDepositCents !== undefined &&
+      input.explicitDepositCents !== null &&
+      input.explicitDepositCents >= 0
+    ) {
+      depositCents = Math.min(totalCents, Math.round(input.explicitDepositCents));
+    } else if (clampedPct > 0) {
+      depositCents = Math.min(totalCents, Math.round((totalCents * clampedPct) / 100));
+    }
+  }
+
+  const balanceCents = Math.max(0, totalCents - depositCents);
+  const summedTotalCents = depositCents + balanceCents;
+
+  const fullPaymentBeforeDeparture = Boolean(input.fullPaymentBeforeDeparture);
+  const deadlineDays = Math.max(0, Math.round(input.balanceDeadlineDays || 0));
+
+  let settlementDeadlineIso: string | null = null;
+  let maxInstallmentsUntilDeadline: number | null = null;
+
+  if (fullPaymentBeforeDeparture && input.departureDate) {
+    const dep = input.departureDate instanceof Date
+      ? new Date(input.departureDate.getTime())
+      : new Date(input.departureDate);
+    if (!Number.isNaN(dep.getTime())) {
+      dep.setUTCDate(dep.getUTCDate() - deadlineDays);
+      settlementDeadlineIso = dep.toISOString().slice(0, 10);
+
+      const ref = input.referenceDate
+        ? input.referenceDate instanceof Date
+          ? new Date(input.referenceDate.getTime())
+          : new Date(input.referenceDate)
+        : new Date();
+
+      if (!Number.isNaN(ref.getTime())) {
+        const diffDays = Math.floor((dep.getTime() - ref.getTime()) / (1000 * 60 * 60 * 24));
+        maxInstallmentsUntilDeadline = diffDays <= 0 ? 1 : Math.max(1, Math.floor(diffDays / 30) || 1);
+      }
+    }
+  }
+
+  const requested = Math.max(1, Math.round(input.requestedInstallments || 1));
+  const effectiveInstallments =
+    maxInstallmentsUntilDeadline !== null
+      ? Math.min(requested, maxInstallmentsUntilDeadline)
+      : requested;
+
+  const schedule = calcInstallmentScheduleCents(balanceCents, effectiveInstallments);
+
+  return {
+    totalCents,
+    depositPercent: clampedPct,
+    depositCents,
+    balanceCents,
+    summedTotalCents,
+    isSumValid: summedTotalCents === totalCents,
+    fullPaymentBeforeDeparture,
+    settlementDeadlineIso,
+    maxInstallmentsUntilDeadline,
+    effectiveInstallments,
+    installmentCents: schedule.installmentCents,
+    lastInstallmentCents: schedule.lastInstallmentCents,
+  };
+}
+
+/**
+ * Divide um valor em centavos inteiros em N parcelas exatas sem perda/ganho de centavos.
+ * Invariante: installmentCents * (n - 1) + lastInstallmentCents === totalCents.
+ */
+export function calcInstallmentScheduleCents(
+  totalCentsInput: number,
+  installmentsInput: number
+): {
+  totalCents: number;
+  installments: number;
+  installmentCents: number;
+  lastInstallmentCents: number;
+  isSumExact: boolean;
+} {
+  const totalCents = Math.max(0, Math.round(totalCentsInput || 0));
+  const installments = Math.max(1, Math.round(installmentsInput || 1));
+  if (totalCents === 0) {
+    return {
+      totalCents: 0,
+      installments,
+      installmentCents: 0,
+      lastInstallmentCents: 0,
+      isSumExact: true,
+    };
+  }
+  const installmentCents = Math.floor(totalCents / installments);
+  const lastInstallmentCents = totalCents - installmentCents * (installments - 1);
+  return {
+    totalCents,
+    installments,
+    installmentCents,
+    lastInstallmentCents,
+    isSumExact: installmentCents * (installments - 1) + lastInstallmentCents === totalCents,
+  };
+}

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Plus, Plane, Hotel, CheckCircle2, Circle, ChevronLeft, ChevronRight, Send, FileText, ShieldAlert, ExternalLink, Loader2, AlertTriangle, Users, MapPin, Clock, Upload, X, Star, Download, Smartphone } from 'lucide-react';
@@ -14,23 +14,27 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
+import { SegmentedControl } from '@/design-system/components';
 import { EmptyState } from '@/components/state/states';
 import { cn } from '@/lib/utils';
 import { FileAttachmentUpload } from '@/components/ui/file-attachment-upload';
 import { toast } from 'sonner';
 import { humanizeErrorMessage } from '@/lib/humanize-error';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { exportElementAsPdf } from '@/lib/pdf-export';
 import { listDepartureCards, getDepartureWithChecklist, createDepartureCard, updateDepartureStage, updateDepartureDetails, toggleChecklistItem, addChecklistItem, uploadBoardingDocument, deleteDepartureCard, AIRLINE_CHECKIN_LINKS, resolveAirlineCheckinUrl, type DepartureWithChecklist, type ChecklistItem, type BoardingDocument, type ChecklistCategory, type DocumentType } from '@/services/travel-departures.functions';
+import { listUpcomingRegulatoryDeadlines } from '@/services/travel-lifecycle.functions';
 import { DEPARTURE_STAGES, type DepartureStage } from '@/types/travel-departures';
 import { useWorkspaceStore } from '@/lib/store-context';
-import { listCustomers } from '@/services/crm.functions';
+import { CustomerSearchCombobox } from '@/components/crm/CustomerSearchCombobox';
 
 export const Route = createFileRoute('/workspace/turismo/embarques')({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: 'Embarques & Calendário | Workspace' }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       return { store };
     } catch {
       return { store: null };
@@ -175,18 +179,17 @@ function WorkspaceBoardingPage() {
     enabled: Boolean(storeId),
   });
 
+  const { data: regulatoryDeadlines = [] } = useQuery({
+    queryKey: ['travel-upcoming-regulatory-deadlines', storeId],
+    queryFn: () => listUpcomingRegulatoryDeadlines({ data: { daysAhead: 45 } }),
+    enabled: Boolean(storeId),
+  });
+
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['departure-detail', selectedDepartureId],
     queryFn: () => getDepartureWithChecklist({ data: { departure_id: selectedDepartureId! } }),
     enabled: Boolean(selectedDepartureId),
   });
-
-  const { data: crmData } = useQuery({
-    queryKey: ['crm-customers-for-departures', storeId],
-    queryFn: () => listCustomers({ data: {} }),
-    enabled: Boolean(storeId),
-  });
-  const crmCustomers: any[] = Array.isArray(crmData) ? crmData : (crmData as any)?.customers || [];
 
   // ── Mutations ──
   const createMutation = useMutation({
@@ -501,11 +504,21 @@ function WorkspaceBoardingPage() {
     ? Math.ceil((new Date(detail.departure_date).getTime() - Date.now()) / 86400000)
     : null;
 
+  const isKanbanMode = viewMode === 'kanban' || viewMode === 'kanban_days';
+
   return (
-    <div className="w-full px-0 sm:px-4 flex flex-col min-h-dvh pb-12 overflow-x-hidden">
+    <div
+      className={cn(
+        "w-full px-0 sm:px-4 flex flex-col flex-1 min-h-0 overflow-x-hidden",
+        isKanbanMode && !isLoading
+          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+          : "pb-20 sm:pb-12",
+      )}
+    >
       {/* ── Canonical Toolbar ── */}
       {/* design-lint-ignore DL-15 reason:"Toolbar canônica encapsula foco e alvos em suas primitivas" expiry:"2026-12-31" */}
       <WorkspaceCanonicalToolbar
+        className="shrink-0"
         viewModes={[
           { id: 'calendar', label: 'Calendário', icon: Calendar },
           { id: 'kanban', label: 'Estágios', icon: Users },
@@ -529,31 +542,70 @@ function WorkspaceBoardingPage() {
           onClick: () => setOcrModalOpen(true),
         }}
         filterSlot={
-          <div className="waesy-tab-strip flex items-center gap-2 py-1 max-w-full">
-            {[
-              { id: 'all', label: 'Todos' },
-              { id: 'urgent', label: `Urgentes (${urgentCount})` },
-              { id: 'booked', label: 'Confirmados' },
-              { id: 'voucher_issued', label: 'Vouchers' },
-              { id: 'in_travel', label: 'Em Viagem' },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`h-11 px-4 rounded-lg text-xs text-muted-foreground/75 font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 flex items-center justify-center ${
-                  activeTab === tab.id
-                    ? 'bg-primary text-primary-foreground font-bold '
-                    : 'bg-muted text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="waesy-tab-strip flex items-center max-w-full">
+            <SegmentedControl
+              size="sm"
+              value={activeTab}
+              onChange={(val) => setActiveTab(val)}
+              options={[
+                { id: 'all', label: 'Todos' },
+                { id: 'urgent', label: `Urgentes (${urgentCount})` },
+                { id: 'booked', label: 'Confirmados' },
+                { id: 'voucher_issued', label: 'Vouchers' },
+                { id: 'in_travel', label: 'Em Viagem' },
+              ]}
+            />
           </div>
         }
       />
 
-      <div className="flex-1 py-4 sm:py-6 w-full mx-auto overflow-x-hidden">
+      <div
+        className={cn(
+          "flex-1 min-h-0 w-full mx-auto overflow-x-hidden flex flex-col",
+          isKanbanMode && !isLoading ? "pt-4 sm:overflow-hidden" : "py-4 sm:py-6",
+        )}
+      >
+        {regulatoryDeadlines.length > 0 && (
+          <div className="mb-4 rounded-xl border border-warning/40 bg-warning/5 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <ShieldAlert className="size-4 text-warning shrink-0" />
+                <span>Prazos Pendentes de Taxas, Vistos &amp; Escalas ({regulatoryDeadlines.length})</span>
+              </div>
+              <span className="text-2xs text-muted-foreground">
+                Sincronizado automaticamente com Minha Viagem e App do Cliente
+              </span>
+            </div>
+            <div className="waesy-tab-strip flex items-center gap-2 overflow-x-auto pb-1">
+              {regulatoryDeadlines.slice(0, 8).map((dl) => (
+                <Link
+                  key={`${dl.tripId}-${dl.itemId}`}
+                  to="/workspace/turismo/viagens/$id"
+                  params={{ id: dl.tripId }}
+                  className="shrink-0 rounded-lg bg-muted/40 hover:bg-muted/70 px-3 py-2 text-xs space-y-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-foreground">{dl.clientName}</span>
+                    {dl.airportIata && (
+                      <Badge variant="outline" className="text-2xs">
+                        Escala {dl.airportIata}
+                      </Badge>
+                    )}
+                    {dl.isOverdue && (
+                      <Badge variant="destructive" className="text-2xs">
+                        Atrasado
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-2xs text-muted-foreground truncate max-w-xs">
+                    {dl.title} {dl.deadline ? `· Prazo: ${dl.deadline}` : ''}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* ── CALENDAR VIEW ── */}
         {viewMode === 'calendar' && (
           <div className="space-y-4">
@@ -722,22 +774,25 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando embarques...
             </div>
           ) : (
-            <div className="flex gap-4 pb-4 min-h-144 items-stretch waesy-kanban-strip">
-              {DEPARTURE_STAGES.map(col => {
-                const colCards = filteredKanban.filter(c => c.stage === col.id);
+            <div className="flex gap-4 pb-2 flex-1 min-h-0 items-stretch overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip">
+              {DEPARTURE_STAGES.map((col, colIdx) => {
+                const knownStages = new Set(DEPARTURE_STAGES.map((s) => s.id));
+                const colCards = filteredKanban.filter(
+                  (c) => c.stage === col.id || (colIdx === 0 && !knownStages.has(c.stage)),
+                );
                 return (
                   <div
                     key={col.id}
-                    className="flex-none w-80 min-h-144 bg-muted/50 dark:bg-muted/30 rounded-2xl flex flex-col overflow-hidden"
+                    className="flex-none w-80 min-h-96 sm:min-h-0 sm:h-full border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden"
                   >
-                    <div className="px-4 py-3 flex items-center justify-between shrink-0">
+                    <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
                       <div>
-                        <h3 className="text-xs font-bold text-foreground">{col.label}</h3>
+                        <h3 className="text-xs font-semibold text-foreground">{col.label}</h3>
                         <p className="text-xs text-muted-foreground">{col.desc}</p>
                       </div>
-                      <Badge variant="outline" className="font-mono text-xs h-5 px-2 bg-card">{colCards.length}</Badge>
+                      <Badge variant="outline" className="font-mono text-2xs h-5 px-2 bg-background/80 border-border/50 text-muted-foreground">{colCards.length}</Badge>
                     </div>
-                    <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-3 no-scrollbar">
+                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
                       {colCards.length === 0 ? (
                         <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
                           Sem viagens
@@ -760,28 +815,28 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando linha do tempo diária...
             </div>
           ) : (
-            <div className="flex gap-4 pb-4 min-h-144 items-stretch waesy-kanban-strip">
+            <div className="flex gap-4 pb-2 flex-1 min-h-0 items-stretch overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip">
               {dailyKanbanColumns.map(col => (
                 <div
                   key={col.dateKey}
-                  className="flex-none w-72 min-h-144 rounded-2xl bg-muted/50 dark:bg-muted/30 flex flex-col transition-colors"
+                  className="flex-none w-72 min-h-96 sm:min-h-0 sm:h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden transition-colors motion-reduce:transition-none"
                 >
-                  <div className="px-4 py-3 flex items-center justify-between shrink-0">
+                  <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
-                      {col.isToday && <span className="size-2 rounded-full bg-primary animate-pulse" />}
-                      <span className={`text-xs font-bold truncate ${col.isToday ? 'text-primary' : 'text-foreground'}`}>
+                      {col.isToday && <span className="size-2 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />}
+                      <span className={`text-xs font-semibold truncate ${col.isToday ? 'text-primary' : 'text-foreground'}`}>
                         {col.label}
                       </span>
                     </div>
                     <Badge
                       variant={col.isToday ? 'default' : 'outline'}
-                      className="font-mono text-xs h-6 px-2"
+                      className="font-mono text-2xs h-5 px-2"
                     >
                       {col.cards.length}
                     </Badge>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-3 no-scrollbar">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
                     {col.cards.length === 0 ? (
                       <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
                         Nenhum embarque
@@ -838,30 +893,21 @@ function WorkspaceBoardingPage() {
             onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}
             className="flex-1 flex flex-col overflow-hidden"
           >
-            <div className="flex-1 overflow-y-auto no-scrollbar p-5 space-y-4">
-              {crmCustomers.length > 0 && (
-                <div className="space-y-2 p-3 rounded-lg border border-border/70 bg-muted/20">
-                  <Label className="text-xs text-muted-foreground/75 font-semibold text-muted-foreground">Vincular Cliente da Carteira (CRM)</Label>
-                  <select
-                    className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs font-medium focus:outline-none"
-                    onChange={e => {
-                      const sel = crmCustomers.find((c: any) => c.id === e.target.value);
-                      if (sel) {
-                        setClientName(sel.full_name || sel.legal_name || "");
-                        if (sel.phone || sel.mobile) setClientPhone(sel.phone || sel.mobile || "");
-                      }
-                    }}
-                    defaultValue=""
-                  >
-                    <option value="">Selecionar cliente existente...</option>
-                    {crmCustomers.map((c: any) => (
-                      <option key={c.id} value={c.id}>
-                        {c.full_name || c.legal_name} {c.phone ? `(${c.phone})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-5 space-y-4">
+              <div className="space-y-2 p-3 rounded-lg border border-border/70 bg-muted/20">
+                <Label className="text-xs text-muted-foreground/75 font-semibold text-muted-foreground">Vincular Cliente da Carteira (CRM)</Label>
+                <CustomerSearchCombobox
+                  value=""
+                  placeholder="Selecionar cliente existente..."
+                  searchPlaceholder="Digite nome, telefone ou CPF..."
+                  onSelectCustomer={(sel) => {
+                    if (sel) {
+                      setClientName(sel.full_name || sel.legal_name || "");
+                      if (sel.phone || sel.mobile) setClientPhone(sel.phone || sel.mobile || "");
+                    }
+                  }}
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1 sm:col-span-2">
@@ -969,7 +1015,7 @@ function WorkspaceBoardingPage() {
               Cartão Digital de Embarque 9:16 (WhatsApp)
             </DialogTitle>
           </DialogHeader>
-          <div className="p-4 max-h-dvh overflow-y-auto no-scrollbar flex justify-center">
+          <div className="p-4 max-h-dvh overflow-y-auto overscroll-contain scrollbar-waesy flex justify-center">
             {companionCardData && (
               <DigitalCompanionCard {...companionCardData} />
             )}
@@ -986,7 +1032,7 @@ function WorkspaceBoardingPage() {
               Scanner Inteligente de Embarque e Bilhetes
             </DialogTitle>
           </DialogHeader>
-          <div className="p-4 max-h-dvh overflow-y-auto no-scrollbar">
+          <div className="p-4 max-h-dvh overflow-y-auto overscroll-contain scrollbar-waesy">
             <MultimodalOcrUploader
               nicheHint="tourism"
               showPreviewModal={false}
@@ -1095,7 +1141,7 @@ function DepartureCard({
           onOpen();
         }
       }}
-      className="p-4 rounded-2xl bg-card cursor-pointer hover:bg-card/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none"
+      className="p-4 rounded-2xl bg-card cursor-pointer hover:bg-card/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none overflow-hidden min-w-0"
     >
       <div className="flex items-start justify-between gap-1 mb-2">
         <div className="min-w-0 flex-1">
@@ -1170,7 +1216,7 @@ function DepartureCard({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                  className="inline-flex items-center gap-1 min-h-11 px-2 rounded text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ExternalLink className="size-3" />
                   <span>Check-in CIA</span>

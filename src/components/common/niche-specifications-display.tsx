@@ -17,7 +17,6 @@ import {
   Zap,
   Briefcase,
   GraduationCap,
-  Sparkles,
   Award,
   Smartphone,
   Laptop,
@@ -30,6 +29,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TeteterisGridView } from "@/components/common/teteterisgrid-view";
+import { tryResolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 export interface SpecDisplayItem {
   key?: string;
@@ -115,14 +115,36 @@ export function NicheSpecificationsDisplay({
       });
     }
   } else if (attributes && typeof attributes === "object") {
-    // Fallback de extração direta de attributes caso items não venham pré-resolvidos
+    // Fallback de extração direta de attributes com isolamento estrito por nicho via SSOT
+    const cleanNiche = String(nicheId || "").toLowerCase().trim();
+    const unified = tryResolveUnifiedNicheId(cleanNiche);
+    const allowVehicleSpecs =
+      !cleanNiche ||
+      cleanNiche === "generic" ||
+      unified === "automotive" ||
+      ["vehicles", "vehicle", "car_rental", "moto"].includes(cleanNiche);
+    const allowRealEstateSpecs =
+      !cleanNiche ||
+      cleanNiche === "generic" ||
+      unified === "real_estate" ||
+      ["imoveis", "hospitality", "hospitality_stay", "rental", "locacao", "hotel"].includes(cleanNiche);
+    const allowTechSpecs =
+      !cleanNiche ||
+      cleanNiche === "generic" ||
+      unified === "retail" ||
+      ["tech_repair", "assistencia", "electronic", "electronics", "wholesale", "atacado"].includes(cleanNiche);
+    const allowPhysicalCondition =
+      !unified ||
+      !["tourism", "gastronomy", "market_perishables", "law_firm", "accounting", "psychology", "healthcare", "dental", "education", "organizations"].includes(unified) &&
+      !["jobs", "vagas", "news", "noticias", "legal", "food"].includes(cleanNiche);
+
     if (attributes.brand || attributes.marca) {
       resolvedList.push({ label: "Marca", value: String(attributes.brand || attributes.marca) });
     }
     if (attributes.model || attributes.modelo) {
       resolvedList.push({ label: "Modelo", value: String(attributes.model || attributes.modelo) });
     }
-    if (attributes.condition || attributes.condicao) {
+    if (allowPhysicalCondition && (attributes.condition || attributes.condicao)) {
       const rawCond = String(attributes.condition || attributes.condicao).toLowerCase();
       const condMap: Record<string, string> = {
         new: "Novo",
@@ -134,70 +156,70 @@ export function NicheSpecificationsDisplay({
       };
       resolvedList.push({ label: "Condição", value: condMap[rawCond] || String(attributes.condition || attributes.condicao), highlight: true });
     }
-    if (attributes.year || attributes.ano_fabricacao || attributes.ano_modelo) {
+    if (allowVehicleSpecs && (attributes.year || attributes.ano_fabricacao || attributes.ano_modelo)) {
       const yr = attributes.ano_fabricacao && attributes.ano_modelo
         ? `${attributes.ano_fabricacao}/${attributes.ano_modelo}`
         : String(attributes.year || attributes.ano_modelo || attributes.ano_fabricacao);
       resolvedList.push({ label: "Ano", value: yr, highlight: true });
     }
-    if (attributes.mileage !== undefined || attributes.quilometragem !== undefined || attributes.km !== undefined) {
+    if (allowVehicleSpecs && (attributes.mileage !== undefined || attributes.quilometragem !== undefined || attributes.km !== undefined)) {
       const km = Number(attributes.mileage ?? attributes.quilometragem ?? attributes.km);
       if (!isNaN(km)) resolvedList.push({ label: "Quilometragem", value: `${km.toLocaleString("pt-BR")} km`, highlight: true });
     }
-    if (attributes.transmission || attributes.cambio) {
+    if (allowVehicleSpecs && (attributes.transmission || attributes.cambio)) {
       const raw = String(attributes.transmission || attributes.cambio).toLowerCase();
       const cMap: Record<string, string> = { automatic: "Automático", manual: "Manual", cvt: "CVT" };
       resolvedList.push({ label: "Câmbio", value: cMap[raw] || String(attributes.transmission || attributes.cambio), highlight: true });
     }
-    if (attributes.fuel_type || attributes.combustivel || attributes.fuel) {
+    if (allowVehicleSpecs && (attributes.fuel_type || attributes.combustivel || attributes.fuel)) {
       const raw = String(attributes.fuel_type || attributes.combustivel || attributes.fuel).toLowerCase();
       const fMap: Record<string, string> = { flex: "Flex", gasolina: "Gasolina", etanol: "Etanol", diesel: "Diesel", electric: "Elétrico" };
       resolvedList.push({ label: "Combustível", value: fMap[raw] || String(attributes.fuel_type || attributes.combustivel || attributes.fuel), highlight: true });
     }
-    if (attributes.doors || attributes.portas) {
+    if (allowVehicleSpecs && (attributes.doors || attributes.portas)) {
       resolvedList.push({ label: "Portas", value: `${attributes.doors || attributes.portas} Portas` });
     }
-    if (attributes.motor || attributes.potencia) {
+    if (allowVehicleSpecs && (attributes.motor || attributes.potencia)) {
       resolvedList.push({ label: "Motorização", value: String(attributes.motor || attributes.potencia) });
     }
-    if (attributes.usable_area || attributes.area_util || attributes.area_sqm) {
+    if (allowRealEstateSpecs && (attributes.usable_area || attributes.area_util || attributes.area_sqm)) {
       const a = attributes.usable_area || attributes.area_util || attributes.area_sqm;
       resolvedList.push({ label: "Área Útil", value: `${a} m²`, highlight: true });
     }
-    if (attributes.bedrooms || attributes.quartos) {
+    if (allowRealEstateSpecs && (attributes.bedrooms || attributes.quartos)) {
       resolvedList.push({ label: "Quartos", value: String(attributes.bedrooms || attributes.quartos), highlight: true });
     }
-    if (attributes.suites) {
+    if (allowRealEstateSpecs && attributes.suites) {
       resolvedList.push({ label: "Suítes", value: String(attributes.suites), highlight: true });
     }
-    if (attributes.parking_spaces || attributes.vagas) {
+    if (allowRealEstateSpecs && (attributes.parking_spaces || attributes.vagas)) {
       resolvedList.push({ label: "Vagas", value: String(attributes.parking_spaces || attributes.vagas), highlight: true });
     }
-    if (attributes.condo_cents || attributes.condominio) {
+    if (allowRealEstateSpecs && (attributes.condo_cents || attributes.condominio)) {
       const c = attributes.condo_cents ? `R$ ${(attributes.condo_cents / 100).toFixed(2).replace(".", ",")}` : String(attributes.condominio);
       resolvedList.push({ label: "Condomínio", value: c });
     }
-    if (attributes.iptu_cents || attributes.iptu) {
+    if (allowRealEstateSpecs && (attributes.iptu_cents || attributes.iptu)) {
       const i = attributes.iptu_cents ? `R$ ${(attributes.iptu_cents / 100).toFixed(2).replace(".", ",")}` : String(attributes.iptu);
       resolvedList.push({ label: "IPTU", value: i });
     }
-    if (attributes.fipe_price_cents || attributes.fipe_price) {
+    if (allowVehicleSpecs && (attributes.fipe_price_cents || attributes.fipe_price)) {
       const f = attributes.fipe_price_cents ? `R$ ${(attributes.fipe_price_cents / 100).toFixed(2).replace(".", ",")}` : String(attributes.fipe_price);
       resolvedList.push({ label: "Tabela FIPE", value: f, highlight: true });
     }
-    if (attributes.bathrooms || attributes.banheiros) {
+    if (allowRealEstateSpecs && (attributes.bathrooms || attributes.banheiros)) {
       resolvedList.push({ label: "Banheiros", value: String(attributes.bathrooms || attributes.banheiros), highlight: true });
     }
-    if (attributes.plate_end || attributes.final_placa) {
+    if (allowVehicleSpecs && (attributes.plate_end || attributes.final_placa)) {
       resolvedList.push({ label: "Final da Placa", value: String(attributes.plate_end || attributes.final_placa) });
     }
-    if (attributes.storage) {
+    if (allowTechSpecs && attributes.storage) {
       resolvedList.push({ label: "Armazenamento", value: String(attributes.storage), highlight: true });
     }
-    if (attributes.battery_health) {
+    if (allowTechSpecs && attributes.battery_health) {
       resolvedList.push({ label: "Saúde da Bateria", value: `${attributes.battery_health}%`, highlight: true });
     }
-    if (attributes.voltage || attributes.voltagem) {
+    if (allowTechSpecs && (attributes.voltage || attributes.voltagem)) {
       resolvedList.push({ label: "Voltagem", value: String(attributes.voltage || attributes.voltagem) });
     }
   }
