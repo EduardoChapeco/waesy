@@ -25,6 +25,9 @@ const DocumentInputSchema = z
     rawText: z.string().optional(),
     sourceKind: SourceKindSchema.default("operator_quote"),
     leadId: z.string().uuid().optional().nullable(),
+    unitId: z.string().trim().min(1).max(80).optional().nullable(),
+    operatorCode: z.string().trim().min(1).max(80).optional().nullable(),
+    stableExternalId: z.string().trim().min(2).max(120).optional().nullable(),
   })
   .refine((data) => Boolean(data.fileBase64 || data.rawText?.trim()), {
     message: "Envie um arquivo ou texto para extração.",
@@ -64,10 +67,10 @@ export const ingestTravelDocument = createServerFn({ method: "POST" })
       `${data.fileMime || ""}|${data.fileName || ""}|${data.fileBase64 || data.rawText || ""}`,
     );
 
-    // PERSIST-F10: Deduplicacao idempotente por hash para evitar OCR duplicado e ingestao redundante
+    // PERSIST-F10 + SPEC-001: Deduplicacao idempotente por hash E por chave composta (store_id, unit_id, operator_code, stable_external_id, source_kind)
     const { data: existingIngestion } = await supabase
       .from("travel_document_ingestions")
-      .select("id, extraction_status, extraction, normalized_payload, operator_code")
+      .select("id, extraction_status, extraction, normalized_payload, operator_code, stable_external_id")
       .eq("store_id", identity.store_id)
       .eq("content_sha256", contentSha256)
       .order("created_at", { ascending: false })
@@ -86,11 +89,48 @@ export const ingestTravelDocument = createServerFn({ method: "POST" })
       };
     }
 
+    const normalizedUnitId = data.unitId?.trim() || "default";
+    const normalizedExternalId = data.stableExternalId?.trim() || null;
+    if (normalizedExternalId) {
+      let compositeQuery = supabase
+        .from("travel_document_ingestions")
+        .select("id, extraction_status, extraction, normalized_payload, operator_code, stable_external_id")
+        .eq("store_id", identity.store_id)
+        .eq("source_kind", data.sourceKind)
+        .eq("stable_external_id", normalizedExternalId)
+        .neq("extraction_status", "failed");
+      if (data.unitId?.trim()) {
+        compositeQuery = compositeQuery.eq("unit_id", normalizedUnitId);
+      }
+      if (data.operatorCode?.trim()) {
+        compositeQuery = compositeQuery.eq("operator_code", data.operatorCode.trim().toLowerCase());
+      }
+      const { data: existingByComposite } = await compositeQuery
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existingByComposite) {
+        return {
+          success: true,
+          ingestionId: existingByComposite.id,
+          requiresReview: existingByComposite.extraction_status === "needs_review",
+          sourceKind: data.sourceKind,
+          data: existingByComposite.extraction,
+          canonical: existingByComposite.normalized_payload,
+          isDuplicate: true,
+        };
+      }
+    }
+
     const { data: ingestion, error: insertError } = await supabase
       .from("travel_document_ingestions")
       .insert({
         store_id: identity.store_id,
         lead_id: data.leadId || null,
+        unit_id: normalizedUnitId,
+        operator_code: data.operatorCode?.trim().toLowerCase() || null,
+        stable_external_id: normalizedExternalId,
         source_kind: data.sourceKind,
         file_name: data.fileName || null,
         file_mime: data.fileMime || null,
@@ -178,11 +218,32 @@ export const ingestTravelDocument = createServerFn({ method: "POST" })
         extraction: extractedPayload,
       });
 
+      const derivedExternalId =
+        normalizedExternalId ||
+        String(
+          (canonical as any)?.reservation?.locator ||
+            (canonical as any)?.quote?.reference_number ||
+            (extractedPayload as any)?.quote_reference_number ||
+            (extractedPayload as any)?.locator ||
+            "",
+        ).trim() ||
+        null;
+
+      const fieldEvidence = {
+        source_kind: data.sourceKind,
+        extracted_at: new Date().toISOString(),
+        file_name: data.fileName || null,
+        operator_code: canonical.operator.code,
+        stable_external_id: derivedExternalId,
+      };
+
       const { error: updateError } = await supabase
         .from("travel_document_ingestions")
         .update({
           extraction: extractedPayload,
           operator_code: canonical.operator.code,
+          stable_external_id: derivedExternalId,
+          field_evidence_json: fieldEvidence,
           normalized_payload: canonical,
           canonical_status: "review_required",
           extraction_status: "needs_review",

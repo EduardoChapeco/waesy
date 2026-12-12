@@ -3,7 +3,16 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, getSSRClient } from "@/lib/server-access";
 import { getRequestScopedInflightMap } from "@/lib/request-inflight";
 
-export type PersistedExecutionStatus = "queued" | "running" | "paused" | "completed" | "failed_retryable" | "failed_final" | "cancelled";
+export type PersistedExecutionStatus =
+  | "queued"
+  | "running"
+  | "paused"
+  | "awaiting_approval"
+  | "completed"
+  | "failed_retryable"
+  | "failed_final"
+  | "uncertain_outcome"
+  | "cancelled";
 
 interface ExecutionContext {
   executionId: string;
@@ -74,13 +83,17 @@ export async function completeCopilotExecution(context: Pick<ExecutionContext, "
   const db = getServerClient();
   const currentPhase = status === "completed"
     ? "COMPLETED"
-    : status === "failed_retryable"
-      ? "FAILED_RETRYABLE"
-      : status === "failed_final"
-        ? "FAILED_FINAL"
-        : status === "cancelled"
-          ? "CANCELLED"
-          : "RUNNING";
+    : status === "awaiting_approval"
+      ? "AWAITING_APPROVAL"
+      : status === "uncertain_outcome"
+        ? "UNCERTAIN_OUTCOME"
+        : status === "failed_retryable"
+          ? "FAILED_RETRYABLE"
+          : status === "failed_final"
+            ? "FAILED_FINAL"
+            : status === "cancelled"
+              ? "CANCELLED"
+              : "RUNNING";
   await db.from("copilot_executions").update({ current_phase: currentPhase, status, state, last_error: error ?? null, completed_at: ["completed", "failed_final", "cancelled"].includes(status) ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", context.executionId).throwOnError();
 }
 

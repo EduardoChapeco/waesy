@@ -335,3 +335,95 @@ export function resolveTravelDocumentConflicts(
 export function normalizeTravelDocumentValue(value: unknown, fieldPath = "") {
   return normalize(value, fieldPath);
 }
+
+export type TripOperationalPendingCode =
+  | "missing_signed_contract"
+  | "open_document_conflicts"
+  | "missing_payment_confirmation"
+  | "missing_voucher_or_ticket"
+  | "boarding_window_attention";
+
+export interface TripOperationalPendingItem {
+  code: TripOperationalPendingCode;
+  severity: "blocker" | "warning";
+  message: string;
+  evidenceRef?: string | null;
+}
+
+/**
+ * Calcula de forma 100% determinística (fora do LLM) as pendências operacionais
+ * de uma viagem/ficha. Nunca infere pagamento, assinatura ou emissão de assunto de e-mail.
+ */
+export function computeTripOperationalPendings(input: {
+  contractStatus: "missing" | "draft" | "sent" | "signed" | "cancelled";
+  requireSignedContractBeforeIssuance?: boolean;
+  openConflictsCount: number;
+  hasConfirmedPaymentReceipt: boolean;
+  hasIssuedVoucherOrTicket: boolean;
+  departureDateIso?: string | null;
+  nowIso?: string;
+}): {
+  pendings: TripOperationalPendingItem[];
+  readyForIssuance: boolean;
+  readyForBoarding: boolean;
+} {
+  const pendings: TripOperationalPendingItem[] = [];
+  const requireContract = input.requireSignedContractBeforeIssuance !== false;
+
+  if (requireContract && input.contractStatus !== "signed") {
+    pendings.push({
+      code: "missing_signed_contract",
+      severity: "blocker",
+      message: `Contrato ainda não assinado (status atual: ${input.contractStatus}). Política exige assinatura antes da emissão.`,
+    });
+  }
+
+  if (input.openConflictsCount > 0) {
+    pendings.push({
+      code: "open_document_conflicts",
+      severity: "blocker",
+      message: `Há ${input.openConflictsCount} divergência(s) documental(is) aberta(s) aguardando revisão de staff.`,
+    });
+  }
+
+  if (!input.hasConfirmedPaymentReceipt) {
+    pendings.push({
+      code: "missing_payment_confirmation",
+      severity: "warning",
+      message: "Comprovante/recebível financeiro ainda não confirmado em registro canônico.",
+    });
+  }
+
+  if (!input.hasIssuedVoucherOrTicket) {
+    pendings.push({
+      code: "missing_voucher_or_ticket",
+      severity: "warning",
+      message: "Bilhete/voucher emitido ainda não anexado e confirmado.",
+    });
+  }
+
+  if (input.departureDateIso) {
+    const depMs = Date.parse(input.departureDateIso);
+    const nowMs = Date.parse(input.nowIso || new Date().toISOString());
+    const hoursToDeparture = (depMs - nowMs) / (1000 * 60 * 60);
+    if (
+      !Number.isNaN(hoursToDeparture) &&
+      hoursToDeparture <= 72 &&
+      hoursToDeparture > -24 &&
+      (!input.hasIssuedVoucherOrTicket || input.openConflictsCount > 0 || (requireContract && input.contractStatus !== "signed"))
+    ) {
+      pendings.push({
+        code: "boarding_window_attention",
+        severity: "blocker",
+        message: "Embarque em menos de 72h com pendências críticas abertas.",
+      });
+    }
+  }
+
+  const hasBlocker = pendings.some((p) => p.severity === "blocker");
+  return {
+    pendings,
+    readyForIssuance: !hasBlocker && input.openConflictsCount === 0 && (!requireContract || input.contractStatus === "signed"),
+    readyForBoarding: !hasBlocker && input.hasIssuedVoucherOrTicket,
+  };
+}

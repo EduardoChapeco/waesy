@@ -432,6 +432,33 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: MCP_REGISTRY_DB_HANDLERS.tourism_get_trip_manifest,
   },
 
+  tourism_get_trip_reconciliation_brief: {
+    name: "tourism_get_trip_reconciliation_brief",
+    module: "tourism",
+    description:
+      "Consulta somente leitura da ficha reconciliada de uma viagem: documentos ingeridos, conflitos abertos, status do contrato, pendências determinísticas de emissão/embarque e próximo passo recomendado (zero efeito externo).",
+    tier: "store_staff",
+    requiredScope: "store:tourism:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      tripId: z.string().uuid(),
+      unitId: z.string().trim().min(1).max(80).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da agência/loja autorizada" },
+        tripId: { type: "string", description: "UUID da viagem turística" },
+        unitId: { type: "string", description: "Identificador opcional da unidade/filial (ex.: chapeco, smo)" },
+      },
+      required: ["storeId", "tripId"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.tourism_get_trip_reconciliation_brief,
+  },
+
   tourism_list_proposals: {
     name: "tourism_list_proposals",
     module: "tourism",

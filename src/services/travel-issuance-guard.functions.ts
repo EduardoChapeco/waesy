@@ -16,6 +16,12 @@ import {
   normalizeMultimodalMedia,
   parseSupabaseStorageUrl,
 } from "@/lib/ai/multimodal-payload";
+export {
+  evaluateContractBeforeIssuancePolicy,
+  resolveEffectiveUnitPolicy,
+  type ContractBeforeIssuanceDecision,
+  type EffectiveUnitPolicy,
+} from "@/lib/tourism/unit-policy-and-approvals";
 
 // ─── 1. Comparador Fonético e de Divergência de Grafia (Anti-Erro Aéreo) ────
 

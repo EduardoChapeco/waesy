@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-641: Execução E2E Ondas 1–5 — Turismo Piloto Chapecó, Copilot Durável, Arte Sanitizada, Trello e Check-in/Reacomodação
+- **Data (ISO):** 2026-12-12
+- **ID da Decisão:** DEC-641
+- **Contexto:** Diagnóstico integral (Modo A no SHA `3c39ff31`) identificou 5 lacunas estruturais para a evolução do turismo e do Copilot canônico sem criar assistente paralelo: (1) ausência de replay SQL descartável em CI; (2) ausência de estados `AWAITING_APPROVAL`/`UNCERTAIN_OUTCOME` e políticas versionadas por unidade (SMO vs Chapecó); (3) dedupe de ingestão apenas por `content_sha256` e falta de trava determinística de contrato assinado antes da emissão; (4) necessidade de sanitização estrita de arte pública (sem localizador/QR/PII) e projeção Trello idempotente; (5) janelas de check-in por companhia/trecho e invalidação automática em reacomodação.
+- **Decisão Adotada:**
+  1. **Onda 1:** Criados `scripts/audit/replay-migrations-rls.mjs` (fail-closed para host descartável) e `.github/workflows/sql-replay-rls.yml` (Postgres 17 em CI).
+  2. **Onda 2 & 3:** Adicionada migration aditiva `20270806000000_tourism_pilot_unit_policies_ingestion_dedupe_and_approvals.sql` (`travel_unit_policies`, `copilot_action_approvals`, `travel_flight_checkin_monitors` com RLS `ENABLE`+`FORCE`, e índice parcial composto em `travel_document_ingestions`); expandido `copilot-execution-persistence.ts`; criado `src/lib/tourism/unit-policy-and-approvals.ts`; adicionado `computeTripOperationalPendings` em `travel-document-conflicts.ts`; atualizado `travel-canonical-pipeline.functions.ts` com dedupe composto; registrada ferramenta `READ` `tourism_get_trip_reconciliation_brief` em `mcp-tool-registry.ts` e `mcp-tools-db.server.ts`.
+  3. **Onda 4 & 5:** Criados `src/lib/tourism/traveler-pack-and-trello.ts` e `src/lib/tourism/checkin-window-policy.ts`; ligada invalidação automática de monitores de check-in em `travel-reaccommodation.functions.ts`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.1, B.5, B.7, B.9, B.11, B.31), `docs/specs/SPEC-PILOTO-CHAPECO-INGESTAO-RECONCILIACAO-EARS.md`.
+- **Consequências:** Cobertura determinística e testada com fixtures sintéticas Tenant A (Chapecó) × Tenant B sem efeitos externos nem alterações em ambientes remotos.
+
 ## DEC-640: Auditoria e Alinhamento End-to-End de Todas as Verticais e 21 Nichos (Navegação, Registro de Módulos, AllTools e Dashboards Polimórficos)
 - **Data (ISO):** 2026-12-11
 - **ID da Decisão:** DEC-640
