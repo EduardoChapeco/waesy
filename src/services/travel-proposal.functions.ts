@@ -15,6 +15,7 @@ import {
   normalizeToursList,
   normalizeTransfersList,
   sanitizeRichTextToPlain,
+  type ProposalAgencyPromoBannerItem,
   type ProposalMediaAspectPreset,
   type ProposalMediaItem,
   type ProposalWebAvailabilityConfig,
@@ -400,6 +401,8 @@ export interface TravelProposalDTO {
   agency_email?: string | null;
   agent_name?: string | null;
   agent_whatsapp?: string | null;
+  agency_default_policies?: ProposalWebPolicyConfig | null;
+  agency_promo_banners?: ProposalAgencyPromoBannerItem[] | null;
   quote_id: string;
   lead_id?: string | null;
   customer_id?: string | null;
@@ -694,6 +697,27 @@ function rowToProposalDTO(
   const normalizedTransfers = normalizeTransfersList(rawTransfers);
   const normalizedTours = normalizeToursList(rawTours);
 
+  const rawStorePolicies =
+    storeSettings.policies && typeof storeSettings.policies === "object"
+      ? (storeSettings.policies as Record<string, any>)
+      : null;
+  const agencyDefaultPolicies: ProposalWebPolicyConfig | null = rawStorePolicies
+    ? {
+        agency_policies: rawStorePolicies.agency_policies || null,
+        general_policies: rawStorePolicies.general_policies || null,
+        cancellation_rules: rawStorePolicies.cancellation_policy || rawStorePolicies.return_policy || null,
+        baggage_rules: rawStorePolicies.baggage_rules || null,
+        documentation_rules: rawStorePolicies.boarding_rules || null,
+        hotel_policies: rawStorePolicies.hotel_policies || null,
+        air_policies: rawStorePolicies.air_policies || null,
+        transfer_tour_policies: rawStorePolicies.transfer_tour_policies || null,
+        agency_penalty_pct:
+          typeof rawStorePolicies.agency_penalty_pct === "number"
+            ? rawStorePolicies.agency_penalty_pct
+            : null,
+      }
+    : null;
+
   return {
     id: row.id,
     store_id: row.store_id || null,
@@ -704,6 +728,8 @@ function rowToProposalDTO(
     agency_email: resolvedAgencyEmail,
     agent_name: customAgentName || sig?.agent_name || null,
     agent_whatsapp: customAgentWhatsapp || sig?.agent_whatsapp || resolvedAgencyWhatsapp || null,
+    agency_default_policies: agencyDefaultPolicies,
+    agency_promo_banners: sanitizeAgencyPromoBanners(storeSettings.agency_promo_banners),
     quote_id: row.quote_id || row.id,
     lead_id: resolvedLeadId,
     customer_id: resolvedCustomerId,
@@ -874,6 +900,9 @@ function publicText(value: unknown, maxLength = 500): string | undefined {
 }
 
 function publicNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "" || typeof value === "boolean") {
+    return undefined;
+  }
   const number = typeof value === "number" ? value : Number(value);
   return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
 }
@@ -1451,7 +1480,9 @@ function sanitizeWebCountdownConfig(raw: unknown): ProposalWebCountdownConfig | 
     "modal_popup",
     "inline_badge",
   ]);
+  const allowedFormats = new Set(["standard", "scoreboard_cards", "compact_pill", "banner_split"]);
   const rawPlacement = publicText(obj.placement, 32);
+  const rawFormat = publicText(obj.display_format, 32);
   const bgColor = publicText(obj.bg_color, 24);
   const textColor = publicText(obj.text_color, 24);
   return {
@@ -1464,6 +1495,10 @@ function sanitizeWebCountdownConfig(raw: unknown): ProposalWebCountdownConfig | 
       ? (rawPlacement as ProposalWebCountdownConfig["placement"])
       : "inside_price_card",
     corner_position: obj.corner_position === "bottom_right" ? "bottom_right" : "bottom_left",
+    style_preset: publicText(obj.style_preset, 48) || "amber_urgency",
+    display_format: rawFormat && allowedFormats.has(rawFormat)
+      ? (rawFormat as ProposalWebCountdownConfig["display_format"])
+      : "standard",
     bg_color: bgColor && /^#[0-9a-fA-F]{3,8}$/.test(bgColor) ? bgColor : null,
     text_color: textColor && /^#[0-9a-fA-F]{3,8}$/.test(textColor) ? textColor : null,
     image_url: publicUrl(obj.image_url) || null,
@@ -1539,6 +1574,33 @@ function sanitizeAdvisorKnowledgeDocs(raw: unknown) {
   return docs.length > 0 ? docs : undefined;
 }
 
+function sanitizeAgencyPromoBanners(raw: unknown): ProposalAgencyPromoBannerItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const allowedPlacements = new Set(["footer_banner", "mid_itinerary", "sidebar_ad"]);
+  const allowedLayouts = new Set(["full_banner", "card_split", "carousel_grid", "minimal_strip"]);
+  const items = raw.slice(0, 16).flatMap((item, idx): ProposalAgencyPromoBannerItem[] => {
+    if (!item || typeof item !== "object") return [];
+    const obj = item as Record<string, unknown>;
+    const imageUrl = publicUrl(obj.image_url);
+    if (!imageUrl) return [];
+    const rawPlacement = publicText(obj.placement, 32) || "footer_banner";
+    const rawLayout = publicText(obj.layout_style, 32) || "card_split";
+    return [{
+      id: publicText(obj.id, 64) || `ad-${idx + 1}`,
+      title: publicText(obj.title, 160) || `Campanha ${idx + 1}`,
+      subtitle: publicText(obj.subtitle, 300) || null,
+      image_url: imageUrl,
+      link_url: publicUrl(obj.link_url) || null,
+      cta_label: publicText(obj.cta_label, 60) || null,
+      badge_text: publicText(obj.badge_text, 40) || null,
+      placement: (allowedPlacements.has(rawPlacement) ? rawPlacement : "footer_banner") as ProposalAgencyPromoBannerItem["placement"],
+      layout_style: (allowedLayouts.has(rawLayout) ? rawLayout : "card_split") as ProposalAgencyPromoBannerItem["layout_style"],
+      active: typeof obj.active === "boolean" ? obj.active : true,
+    }];
+  });
+  return items.length > 0 ? items : undefined;
+}
+
 function sanitizeWebAvailabilityConfig(raw: unknown): ProposalWebAvailabilityConfig | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
@@ -1556,18 +1618,36 @@ function sanitizeWebPaymentDisplayConfig(raw: unknown): ProposalWebPaymentDispla
   const pixDiscount = publicNumber(obj.pix_discount_percent);
   const maxInst = publicNumber(obj.max_installments);
   const boletoDays = publicNumber(obj.boleto_due_days);
+  const boletoMaxInst = publicNumber(obj.boleto_max_installments);
+  const pricingLayoutRaw = publicText(obj.pricing_card_layout, 32);
+  const methodsLayoutRaw = publicText(obj.payment_methods_layout, 32);
+  const summaryLayoutRaw = publicText(obj.summary_grid_layout, 32);
   return {
     show_pix: typeof obj.show_pix === "boolean" ? obj.show_pix : true,
     pix_discount_percent: pixDiscount !== undefined ? Math.min(50, Math.max(0, Math.round(pixDiscount))) : null,
     show_card: typeof obj.show_card === "boolean" ? obj.show_card : true,
-    max_installments: maxInst !== undefined ? Math.min(36, Math.max(1, Math.round(maxInst))) : null,
+    max_installments: maxInst !== undefined && maxInst > 0 ? Math.min(36, Math.max(1, Math.round(maxInst))) : null,
     interest_free: typeof obj.interest_free === "boolean" ? obj.interest_free : true,
     show_boleto: Boolean(obj.show_boleto),
-    boleto_due_days: boletoDays !== undefined ? Math.min(90, Math.max(1, Math.round(boletoDays))) : null,
+    boleto_due_days: boletoDays !== undefined && boletoDays > 0 ? Math.min(90, Math.max(1, Math.round(boletoDays))) : null,
+    boleto_max_installments:
+      boletoMaxInst !== undefined && boletoMaxInst > 0 ? Math.min(36, Math.max(1, Math.round(boletoMaxInst))) : null,
     show_financing: Boolean(obj.show_financing),
     financing_notes: publicText(obj.financing_notes, 200) || null,
     show_installment_simulator:
       typeof obj.show_installment_simulator === "boolean" ? obj.show_installment_simulator : true,
+    pricing_card_layout:
+      pricingLayoutRaw === "compact" || pricingLayoutRaw === "conversion_top_cta"
+        ? pricingLayoutRaw
+        : "standard",
+    payment_methods_layout:
+      methodsLayoutRaw === "stack" || methodsLayoutRaw === "grid_2"
+        ? methodsLayoutRaw
+        : "auto_tetris",
+    summary_grid_layout:
+      summaryLayoutRaw === "grid_2" || summaryLayoutRaw === "inline_pills"
+        ? summaryLayoutRaw
+        : "auto_tetris",
   };
 }
 
@@ -1575,7 +1655,29 @@ function sanitizeWebTrustBadgesConfig(raw: unknown): ProposalWebTrustBadgesConfi
   if (!raw || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
   const customItems = Array.isArray(obj.custom_items)
-    ? obj.custom_items.map((x) => publicText(x, 80)).filter((x): x is string => Boolean(x)).slice(0, 6)
+    ? obj.custom_items.map((x) => publicText(x, 80)).filter((x): x is string => Boolean(x)).slice(0, 12)
+    : undefined;
+  const customSealImages = Array.isArray(obj.custom_seal_images)
+    ? obj.custom_seal_images.slice(0, 12).flatMap((item, idx) => {
+        if (!item || typeof item !== "object") return [];
+        const s = item as Record<string, unknown>;
+        const imageUrl = publicUrl(s.image_url);
+        if (!imageUrl) return [];
+        return [{
+          id: publicText(s.id, 64) || `seal-${idx + 1}`,
+          title: publicText(s.title, 80) || `Selo ${idx + 1}`,
+          subtitle: publicText(s.subtitle, 120) || null,
+          image_url: imageUrl,
+        }];
+      })
+    : undefined;
+  const badgeLayoutRaw = publicText(obj.badge_layout, 32);
+  const badgeLayout =
+    badgeLayoutRaw === "grid_2" || badgeLayoutRaw === "pills" || badgeLayoutRaw === "cards"
+      ? badgeLayoutRaw
+      : "detailed_list";
+  const highlights = Array.isArray(obj.agency_reputation_highlights)
+    ? obj.agency_reputation_highlights.map((x) => publicText(x, 60)).filter((x): x is string => Boolean(x)).slice(0, 3)
     : undefined;
   return {
     agency_verified: typeof obj.agency_verified === "boolean" ? obj.agency_verified : true,
@@ -1583,7 +1685,16 @@ function sanitizeWebTrustBadgesConfig(raw: unknown): ProposalWebTrustBadgesConfi
     support_24h: Boolean(obj.support_24h),
     secure_payment: Boolean(obj.secure_payment),
     cadastur_badge: Boolean(obj.cadastur_badge),
+    guaranteed_booking: Boolean(obj.guaranteed_booking),
+    digital_contract: Boolean(obj.digital_contract),
+    baggage_protection: Boolean(obj.baggage_protection),
+    price_lock: Boolean(obj.price_lock),
+    verified_suppliers: Boolean(obj.verified_suppliers),
+    badge_layout: badgeLayout,
     ...(customItems ? { custom_items: customItems } : {}),
+    ...(customSealImages && customSealImages.length > 0 ? { custom_seal_images: customSealImages } : {}),
+    show_agency_reputation_card: Boolean(obj.show_agency_reputation_card),
+    ...(highlights && highlights.length > 0 ? { agency_reputation_highlights: highlights } : {}),
   };
 }
 
@@ -1670,6 +1781,18 @@ function publicWebPage(value: unknown): ProposalWebPageDTO | null {
     related_packages_title: publicText(raw.related_packages_title, 160) || null,
     promo_banner_url: publicUrl(raw.promo_banner_url) || null,
     promo_banner_link: publicUrl(raw.promo_banner_link) || null,
+    promo_banner_layout:
+      raw.promo_banner_layout === "full_banner" ||
+      raw.promo_banner_layout === "carousel_grid" ||
+      raw.promo_banner_layout === "minimal_strip"
+        ? raw.promo_banner_layout
+        : "card_split",
+    promo_banner_title: publicText(raw.promo_banner_title, 160) || null,
+    promo_banner_subtitle: publicText(raw.promo_banner_subtitle, 300) || null,
+    promo_banner_cta_label: publicText(raw.promo_banner_cta_label, 60) || null,
+    promo_banner_badge: publicText(raw.promo_banner_badge, 40) || null,
+    show_agency_promo_banners:
+      typeof raw.show_agency_promo_banners === "boolean" ? raw.show_agency_promo_banners : true,
     policies_config: sanitizeWebPoliciesConfig(raw.policies_config),
     advisor_knowledge_docs: sanitizeAdvisorKnowledgeDocs(raw.advisor_knowledge_docs),
   };
@@ -1692,6 +1815,10 @@ function publicOptions(value: unknown): TravelProposalOptionDTO[] {
       transfers: publicTransfersList(option.transfers),
       cruises: Array.isArray(option.cruises) ? option.cruises : [],
       tours: publicToursList(option.tours),
+      ...(Array.isArray((option as any).bus_segments) ? { bus_segments: (option as any).bus_segments.slice(0, 20) } : {}),
+      ...(Array.isArray((option as any).tickets) ? { tickets: (option as any).tickets.slice(0, 20) } : {}),
+      ...(Array.isArray((option as any).insurances) ? { insurances: (option as any).insurances.slice(0, 20) } : {}),
+      ...(Array.isArray((option as any).car_rentals) ? { car_rentals: (option as any).car_rentals.slice(0, 20) } : {}),
       ...(Array.isArray((option as any).rooms) ? { rooms: (option as any).rooms.slice(0, 12) } : {}),
       includes: publicStringList(option.includes),
       excludes: publicStringList(option.excludes),
@@ -2558,24 +2685,69 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             custom_fields: persistedCustomFields,
             options: input.options || [],
           });
+          let storeDefaultStyle: Record<string, any> | null = null;
+          let storePoliciesAsDefault: ProposalWebPolicyConfig | null = null;
+          let storeDefaultWhatsapp: string | null = null;
+          if (effectiveStoreId) {
+            const { data: storeStyleRow } = await supabase
+              .from("stores")
+              .select("settings")
+              .eq("id", effectiveStoreId)
+              .maybeSingle();
+            const sObj = storeStyleRow?.settings as Record<string, any> | null | undefined;
+            if (sObj?.proposal_web_default_style && typeof sObj.proposal_web_default_style === "object") {
+              storeDefaultStyle = sObj.proposal_web_default_style as Record<string, any>;
+            }
+            if (sObj?.policies && typeof sObj.policies === "object") {
+              const p = sObj.policies as Record<string, any>;
+              storePoliciesAsDefault = {
+                agency_policies: p.agency_policies || null,
+                general_policies: p.general_policies || null,
+                cancellation_rules: p.cancellation_policy || p.return_policy || null,
+                baggage_rules: p.baggage_rules || null,
+                documentation_rules: p.boarding_rules || null,
+                hotel_policies: p.hotel_policies || null,
+                air_policies: p.air_policies || null,
+                transfer_tour_policies: p.transfer_tour_policies || null,
+                agency_penalty_pct:
+                  typeof p.agency_penalty_pct === "number" ? p.agency_penalty_pct : null,
+              };
+            }
+            storeDefaultWhatsapp =
+              sObj?.whatsapp_phone || sObj?.whatsapp || sObj?.contactWhatsapp || sObj?.contact_whatsapp || sObj?.phone || null;
+          }
           const importedCfg = input.webPageConfig && typeof input.webPageConfig === "object"
             ? (input.webPageConfig as Record<string, any>)
             : null;
+          const mergedStyleBase = {
+            ...baseWebPage,
+            ...(storeDefaultStyle || {}),
+            whatsapp_phone:
+              storeDefaultStyle?.whatsapp_phone ||
+              baseWebPage.whatsapp_phone ||
+              storeDefaultWhatsapp ||
+              null,
+            policies_config: {
+              ...(storePoliciesAsDefault || {}),
+              ...(baseWebPage.policies_config || {}),
+              ...(storeDefaultStyle?.policies_config || {}),
+            },
+          };
           const initialWebPage = importedCfg
             ? {
-                ...baseWebPage,
+                ...mergedStyleBase,
                 ...importedCfg,
-                policies_config: importedCfg.policies_config || baseWebPage.policies_config || null,
+                policies_config: importedCfg.policies_config || mergedStyleBase.policies_config || null,
                 hero_media:
                   Array.isArray(importedCfg.hero_media) && importedCfg.hero_media.length > 0
                     ? importedCfg.hero_media
-                    : baseWebPage.hero_media,
+                    : mergedStyleBase.hero_media,
                 blocks:
                   Array.isArray(importedCfg.blocks) && importedCfg.blocks.length > 0
                     ? importedCfg.blocks
-                    : baseWebPage.blocks,
+                    : mergedStyleBase.blocks,
               }
-            : baseWebPage;
+            : mergedStyleBase;
           const webPageUpsertPayload: Record<string, any> = {
             proposal_id: insertedId,
             store_id: effectiveStoreId,
@@ -2602,6 +2774,8 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             },
             trust_badges_config: initialWebPage.trust_badges_config || { agency_verified: true },
             show_flight_route_map: initialWebPage.show_flight_route_map !== false,
+            whatsapp_button_enabled: initialWebPage.whatsapp_button_enabled !== false,
+            whatsapp_phone: initialWebPage.whatsapp_phone || null,
             ...(initialWebPage.policies_config ? { policies_config: initialWebPage.policies_config } : {}),
             updated_by: identity?.id || null,
           };
@@ -4948,6 +5122,10 @@ export const UpsertProposalWebPageSchema = z.object({
         .enum(["inside_price_card", "top_header_bar", "floating_corner", "modal_popup", "inline_badge"])
         .optional(),
       corner_position: z.enum(["bottom_left", "bottom_right"]).optional(),
+      style_preset: z.string().trim().max(48).optional().nullable(),
+      display_format: z
+        .enum(["standard", "scoreboard_cards", "compact_pill", "banner_split"])
+        .optional(),
       bg_color: z.string().trim().max(24).optional().nullable(),
       text_color: z.string().trim().max(24).optional().nullable(),
       image_url: z.string().trim().max(2048).optional().nullable(),
@@ -4973,9 +5151,13 @@ export const UpsertProposalWebPageSchema = z.object({
       interest_free: z.boolean().optional(),
       show_boleto: z.boolean().optional(),
       boleto_due_days: z.number().int().min(1).max(90).optional().nullable(),
+      boleto_max_installments: z.number().int().min(1).max(36).optional().nullable(),
       show_financing: z.boolean().optional(),
       financing_notes: z.string().trim().max(500).optional().nullable(),
       show_installment_simulator: z.boolean().optional(),
+      pricing_card_layout: z.enum(["standard", "compact", "conversion_top_cta"]).optional(),
+      payment_methods_layout: z.enum(["auto_tetris", "stack", "grid_2"]).optional(),
+      summary_grid_layout: z.enum(["auto_tetris", "grid_2", "inline_pills"]).optional(),
     })
     .nullable()
     .optional(),
@@ -4986,7 +5168,26 @@ export const UpsertProposalWebPageSchema = z.object({
       support_24h: z.boolean().optional(),
       secure_payment: z.boolean().optional(),
       cadastur_badge: z.boolean().optional(),
+      guaranteed_booking: z.boolean().optional(),
+      digital_contract: z.boolean().optional(),
+      baggage_protection: z.boolean().optional(),
+      price_lock: z.boolean().optional(),
+      verified_suppliers: z.boolean().optional(),
+      badge_layout: z.enum(["detailed_list", "grid_2", "pills", "cards"]).optional(),
       custom_items: z.array(z.string().trim().max(200)).max(12).optional(),
+      custom_seal_images: z
+        .array(
+          z.object({
+            id: z.string().trim().max(64),
+            title: z.string().trim().max(80),
+            subtitle: z.string().trim().max(120).optional().nullable(),
+            image_url: z.string().trim().max(2048),
+          }),
+        )
+        .max(12)
+        .optional(),
+      show_agency_reputation_card: z.boolean().optional(),
+      agency_reputation_highlights: z.array(z.string().trim().max(60)).max(3).optional(),
     })
     .nullable()
     .optional(),
@@ -5004,6 +5205,12 @@ export const UpsertProposalWebPageSchema = z.object({
   related_packages_title: z.string().trim().max(300).optional().nullable(),
   promo_banner_url: z.string().trim().max(2048).optional().nullable(),
   promo_banner_link: z.string().trim().max(2048).optional().nullable(),
+  promo_banner_layout: z.enum(["full_banner", "card_split", "carousel_grid", "minimal_strip"]).optional(),
+  promo_banner_title: z.string().trim().max(160).optional().nullable(),
+  promo_banner_subtitle: z.string().trim().max(300).optional().nullable(),
+  promo_banner_cta_label: z.string().trim().max(60).optional().nullable(),
+  promo_banner_badge: z.string().trim().max(40).optional().nullable(),
+  show_agency_promo_banners: z.boolean().optional(),
   policies_config: z
     .object({
       agency_policies: z.string().trim().max(4000).optional().nullable(),
@@ -5104,6 +5311,12 @@ export const upsertProposalWebPage = createServerFn({ method: "POST" })
       related_packages_title,
       promo_banner_url,
       promo_banner_link,
+      promo_banner_layout,
+      promo_banner_title,
+      promo_banner_subtitle,
+      promo_banner_cta_label,
+      promo_banner_badge,
+      show_agency_promo_banners,
       policies_config,
       advisor_knowledge_docs,
     } = data;
@@ -5193,6 +5406,20 @@ export const upsertProposalWebPage = createServerFn({ method: "POST" })
         promo_banner_url !== undefined ? promo_banner_url : fallback.promo_banner_url ?? null,
       promo_banner_link:
         promo_banner_link !== undefined ? promo_banner_link : fallback.promo_banner_link ?? null,
+      promo_banner_layout:
+        promo_banner_layout !== undefined ? promo_banner_layout : fallback.promo_banner_layout ?? "card_split",
+      promo_banner_title:
+        promo_banner_title !== undefined ? promo_banner_title : fallback.promo_banner_title ?? null,
+      promo_banner_subtitle:
+        promo_banner_subtitle !== undefined ? promo_banner_subtitle : fallback.promo_banner_subtitle ?? null,
+      promo_banner_cta_label:
+        promo_banner_cta_label !== undefined ? promo_banner_cta_label : fallback.promo_banner_cta_label ?? null,
+      promo_banner_badge:
+        promo_banner_badge !== undefined ? promo_banner_badge : fallback.promo_banner_badge ?? null,
+      show_agency_promo_banners:
+        show_agency_promo_banners !== undefined
+          ? show_agency_promo_banners
+          : fallback.show_agency_promo_banners ?? true,
       policies_config:
         policies_config !== undefined && policies_config !== null
           ? sanitizeWebPoliciesConfig(policies_config)
@@ -5532,21 +5759,259 @@ export const extractProposalKnowledgePdfText = createServerFn({ method: "POST" }
       return { extractedText: decoded, fileName: data.fileName, category: data.category };
     }
 
-    const res = await executeUnifiedAiCall({
-      preferredProvider: "gemini",
-      taskType: "ocr",
-      systemPrompt:
-        "Você é um extrator técnico de documentos de turismo (PDFs de tarifas, políticas de agência, regras de bagagem/cancelamento e roteiros). Extraia TODO o conteúdo factual relevante em texto limpo e estruturado em português, preservando valores, datas, percentuais, prazos, multas e condições exatamente como constam no documento. Sem comentários extras.",
-      prompt: `Extraia integralmente as informações, tarifas, políticas e regras do documento "${data.fileName}" (categoria: ${data.category}).`,
-      fileBase64: cleanB64,
-      fileMime: "application/pdf",
-      temperature: 0.1,
-      maxTokens: 3000,
-    });
+    // Camada Híbrida 1: extração mecânica local rápida para PDFs pesquisáveis densos
+    const { prepareHybridDocument } = await import("./hybrid-document-ocr.server");
+    const prepared = await prepareHybridDocument(
+      {
+        base64: cleanB64,
+        mimeType: "application/pdf",
+        fileName: data.fileName,
+      },
+      { minCharsSinglePage: 80 },
+    );
+    if (prepared.hasReliableMechanicalText) {
+      return {
+        extractedText: prepared.mechanicalText.trim().slice(0, 11500),
+        fileName: data.fileName,
+        category: data.category,
+      };
+    }
 
-    const extractedText = String(res?.text || "").trim().slice(0, 11500);
+    // Camada Híbrida 3: Visão Computacional IA Multimodal (Gemini → Claude → OpenAI → OpenRouter)
+    const runKnowledgeVision = async (payloads: Array<{ mimeType: string; base64: string }>) =>
+      executeUnifiedAiCall({
+        preferredProvider: "gemini",
+        taskType: "ocr",
+        feature: "proposal_knowledge_pdf_ocr",
+        storeId,
+        ownerId: identity.id,
+        systemPrompt:
+          "Você é um extrator técnico de documentos de turismo (PDFs de tarifas, políticas de agência, regras de bagagem/cancelamento e roteiros). Extraia TODO o conteúdo factual relevante em texto limpo e estruturado em português, preservando valores, datas, percentuais, prazos, multas e condições exatamente como constam no documento. Sem comentários extras.",
+        userPrompt: `Extraia integralmente as informações, tarifas, políticas e regras do documento "${data.fileName}" (categoria: ${data.category}).`,
+        images: payloads,
+        temperature: 0.1,
+        maxTokens: 3000,
+      });
+
+    let res: Awaited<ReturnType<typeof executeUnifiedAiCall>>;
+    try {
+      res = await runKnowledgeVision(prepared.primaryVisionPayloads);
+    } catch (primaryErr) {
+      if (prepared.fallbackImagePages.length > 0) {
+        res = await runKnowledgeVision(prepared.fallbackImagePages.slice(0, 8));
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    const extractedText = String(res?.text || res?.content || "").trim().slice(0, 11500);
     if (!extractedText) {
       throw new Error("Não foi possível extrair texto deste PDF. Verifique se o arquivo está legível.");
     }
     return { extractedText, fileName: data.fileName, category: data.category };
+  });
+
+const agencyWebDefaultSchema = z.object({
+  theme_preset: z.enum(["editorial", "modern", "dark", "boutique"]).optional(),
+  card_surface_style: z.enum(["borderless", "tinted_border", "hairline"]).optional(),
+  accent_color: z.string().trim().max(32).optional().nullable(),
+  hero_layout: z
+    .enum(["split", "immersive", "minimal", "gallery", "gallery_mosaic_3", "gallery_bento_4"])
+    .optional(),
+  cta_label: z.string().trim().max(160).optional().nullable(),
+  countdown_config: UpsertProposalWebPageSchema.shape.countdown_config,
+  availability_config: UpsertProposalWebPageSchema.shape.availability_config,
+  payment_display_config: UpsertProposalWebPageSchema.shape.payment_display_config,
+  trust_badges_config: UpsertProposalWebPageSchema.shape.trust_badges_config,
+  show_flight_route_map: z.boolean().optional(),
+  sticky_card_enabled: z.boolean().optional(),
+  ai_advisor_enabled: z.boolean().optional(),
+  ai_advisor_prompt: z.string().trim().max(8000).optional().nullable(),
+  whatsapp_button_enabled: z.boolean().optional(),
+  whatsapp_phone: z.string().trim().max(32).optional().nullable(),
+  show_simulation_disclaimer: z.boolean().optional(),
+  simulation_disclaimer_text: z.string().trim().max(4000).optional().nullable(),
+  promo_banner_url: z.string().trim().max(2048).optional().nullable(),
+  promo_banner_link: z.string().trim().max(2048).optional().nullable(),
+  promo_banner_layout: z.enum(["full_banner", "card_split", "carousel_grid", "minimal_strip"]).optional(),
+  promo_banner_title: z.string().trim().max(160).optional().nullable(),
+  promo_banner_subtitle: z.string().trim().max(300).optional().nullable(),
+  promo_banner_cta_label: z.string().trim().max(60).optional().nullable(),
+  promo_banner_badge: z.string().trim().max(40).optional().nullable(),
+  show_agency_promo_banners: z.boolean().optional(),
+  policies_config: UpsertProposalWebPageSchema.shape.policies_config,
+});
+
+export const getAgencyWebPageDefault = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const identity = await requireStaff();
+    const storeId = identity.store_id;
+    if (!storeId) return { defaultStyle: null };
+    const supabase = getServerClient();
+    const { data, error } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    const settings = (data?.settings && typeof data.settings === "object" ? data.settings : {}) as Record<string, any>;
+    return {
+      defaultStyle:
+        settings.proposal_web_default_style && typeof settings.proposal_web_default_style === "object"
+          ? settings.proposal_web_default_style
+          : null,
+    };
+  });
+
+export const saveAgencyWebPageDefault = createServerFn({ method: "POST" })
+  .validator(agencyWebDefaultSchema)
+  .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    const storeId = identity.store_id;
+    if (!storeId) {
+      throw new Error("Loja não vinculada à sessão atual para salvar o padrão da agência.");
+    }
+    const supabase = getServerClient();
+    const { data: storeRow, error: readErr } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+
+    const prevSettings =
+      storeRow?.settings && typeof storeRow.settings === "object"
+        ? (storeRow.settings as Record<string, any>)
+        : {};
+
+    const cleanCountdown = data.countdown_config
+      ? sanitizeWebCountdownConfig({
+          ...data.countdown_config,
+          // Não salva data fixa expirada no template padrão da agência; mantém o modo/estilo/formato.
+          custom_ends_at:
+            data.countdown_config.mode === "custom" ? null : data.countdown_config.custom_ends_at || null,
+        })
+      : undefined;
+
+    const defaultStylePayload = {
+      theme_preset: data.theme_preset || "editorial",
+      card_surface_style: data.card_surface_style || "borderless",
+      accent_color: data.accent_color || null,
+      hero_layout: data.hero_layout || "split",
+      cta_label: data.cta_label || "Aprovar Proposta",
+      countdown_config: cleanCountdown,
+      availability_config: data.availability_config
+        ? sanitizeWebAvailabilityConfig(data.availability_config)
+        : undefined,
+      payment_display_config: data.payment_display_config
+        ? sanitizeWebPaymentDisplayConfig(data.payment_display_config)
+        : undefined,
+      trust_badges_config: data.trust_badges_config
+        ? sanitizeWebTrustBadgesConfig(data.trust_badges_config)
+        : undefined,
+      show_flight_route_map: data.show_flight_route_map !== false,
+      sticky_card_enabled: data.sticky_card_enabled !== false,
+      ai_advisor_enabled: data.ai_advisor_enabled !== false,
+      ai_advisor_prompt: publicText(data.ai_advisor_prompt, 8000) || null,
+      whatsapp_button_enabled: data.whatsapp_button_enabled !== false,
+      whatsapp_phone: publicText(data.whatsapp_phone, 32) || null,
+      show_simulation_disclaimer: data.show_simulation_disclaimer !== false,
+      simulation_disclaimer_text: publicText(data.simulation_disclaimer_text, 4000) || null,
+      promo_banner_url: publicUrl(data.promo_banner_url) || null,
+      promo_banner_link: publicUrl(data.promo_banner_link) || null,
+      promo_banner_layout: data.promo_banner_layout || "card_split",
+      promo_banner_title: publicText(data.promo_banner_title, 160) || null,
+      promo_banner_subtitle: publicText(data.promo_banner_subtitle, 300) || null,
+      promo_banner_cta_label: publicText(data.promo_banner_cta_label, 60) || null,
+      promo_banner_badge: publicText(data.promo_banner_badge, 40) || null,
+      show_agency_promo_banners: data.show_agency_promo_banners !== false,
+      policies_config: data.policies_config
+        ? sanitizeWebPoliciesConfig(data.policies_config)
+        : undefined,
+      updated_at: new Date().toISOString(),
+    };
+
+    const nextSettings = {
+      ...prevSettings,
+      proposal_web_default_style: defaultStylePayload,
+    };
+
+    const { error: updErr } = await supabase
+      .from("stores")
+      .update({ settings: nextSettings })
+      .eq("id", storeId);
+    if (updErr) throw new Error(updErr.message);
+
+    return { defaultStyle: defaultStylePayload };
+  });
+
+const agencyPromoBannersSchema = z.object({
+  banners: z
+    .array(
+      z.object({
+        id: z.string().trim().max(64),
+        title: z.string().trim().max(160),
+        subtitle: z.string().trim().max(300).optional().nullable(),
+        image_url: z.string().trim().max(2048),
+        link_url: z.string().trim().max(2048).optional().nullable(),
+        cta_label: z.string().trim().max(60).optional().nullable(),
+        badge_text: z.string().trim().max(40).optional().nullable(),
+        placement: z.enum(["footer_banner", "mid_itinerary", "sidebar_ad"]).optional(),
+        layout_style: z.enum(["full_banner", "card_split", "carousel_grid", "minimal_strip"]).optional(),
+        active: z.boolean().optional(),
+      }),
+    )
+    .max(16),
+});
+
+export const getAgencyPromoBanners = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const identity = await requireStaff();
+    const storeId = identity.store_id;
+    if (!storeId) return { banners: [] as ProposalAgencyPromoBannerItem[] };
+    const supabase = getServerClient();
+    const { data, error } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    const settings = (data?.settings && typeof data.settings === "object" ? data.settings : {}) as Record<string, any>;
+    return {
+      banners: sanitizeAgencyPromoBanners(settings.agency_promo_banners) || [],
+    };
+  });
+
+export const saveAgencyPromoBanners = createServerFn({ method: "POST" })
+  .validator(agencyPromoBannersSchema)
+  .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    const storeId = identity.store_id;
+    if (!storeId) {
+      throw new Error("Loja não vinculada à sessão atual para salvar banners da agência.");
+    }
+    const supabase = getServerClient();
+    const { data: storeRow, error: readErr } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+
+    const prevSettings =
+      storeRow?.settings && typeof storeRow.settings === "object"
+        ? (storeRow.settings as Record<string, any>)
+        : {};
+    const sanitized = sanitizeAgencyPromoBanners(data.banners) || [];
+    const nextSettings = {
+      ...prevSettings,
+      agency_promo_banners: sanitized,
+    };
+    const { error: updErr } = await supabase
+      .from("stores")
+      .update({ settings: nextSettings })
+      .eq("id", storeId);
+    if (updErr) throw new Error(updErr.message);
+
+    return { banners: sanitized };
   });

@@ -30,6 +30,7 @@ export function useProductEdit(
   const liveAttributesRef = useRef<Record<string, any>>({ ...(product?.attributes || {}) });
   const [latestAttributes, setLatestAttributes] = useState<Record<string, any>>({ ...(product?.attributes || {}) });
   const travelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const travelPriceSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mergeLiveAttributes = (patch: Record<string, any>) => {
     const next = { ...liveAttributesRef.current, ...patch };
@@ -329,6 +330,34 @@ export function useProductEdit(
     }, 500);
   };
 
+  const handleTravelPriceChange = (cents: number) => {
+    setLivePriceCents(cents);
+    if (!product?.id) return;
+    if (travelPriceSaveTimerRef.current) clearTimeout(travelPriceSaveTimerRef.current);
+    travelPriceSaveTimerRef.current = setTimeout(async () => {
+      try {
+        await updateProduct({ data: { id: product.id, price_cents: cents } });
+      } catch (e) {
+        console.warn("[EditProductPage] Falha ao salvar preço do pacote:", e);
+        toast.error("Falha ao sincronizar preço do pacote.");
+      }
+    }, 600);
+  };
+
+  const handleTravelComparePriceChange = (cents: number) => {
+    const normalized = cents > 0 ? cents : null;
+    setLiveCompareCents(normalized);
+    if (!product?.id) return;
+    if (travelPriceSaveTimerRef.current) clearTimeout(travelPriceSaveTimerRef.current);
+    travelPriceSaveTimerRef.current = setTimeout(async () => {
+      try {
+        await updateProduct({ data: { id: product.id, compare_at_cents: normalized } });
+      } catch (e) {
+        console.warn("[EditProductPage] Falha ao salvar preço comparativo:", e);
+      }
+    }, 600);
+  };
+
   useEffect(() => {
     if (!product?.id) return;
     setLiveTitle(product.title || "");
@@ -345,8 +374,9 @@ export function useProductEdit(
     }
     return () => {
       if (travelSaveTimerRef.current) clearTimeout(travelSaveTimerRef.current);
+      if (travelPriceSaveTimerRef.current) clearTimeout(travelPriceSaveTimerRef.current);
     };
-  }, [product?.id]);
+  }, [product?.id, product?.updated_at]);
 
   const handleApplyCostToProduct = async (calculatedCostCents: number) => {
     setLiveCostCents(calculatedCostCents);
@@ -486,6 +516,8 @@ export function useProductEdit(
     isGroceryMode,
     travelData,
     handleTravelDataChange,
+    handleTravelPriceChange,
+    handleTravelComparePriceChange,
     mediaUrls,
     isWholesaleEnabled: Boolean(
       store?.wholesale_enabled ||

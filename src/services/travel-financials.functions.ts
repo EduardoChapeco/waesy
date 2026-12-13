@@ -48,6 +48,7 @@ export const UpsertTravelSaleFinancialSheetSchema = z.object({
   primary_operator: z.string().min(1),
   locator_code: z.string().min(1),
   destination: z.string().min(1),
+  lead_origin_channel: z.string().max(80).nullable().optional(),
   sale_date: z.string().min(1),
   departure_date: z.string().optional(),
   return_date: z.string().optional(),
@@ -344,7 +345,7 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
     const canApplyOverrides = isManagerialRole(identity.role);
     const competenceMonth = sale_date.slice(0, 7);
 
-    // Buscar perfil de regras do agente + acumulado mensal REAL no servidor
+    // Buscar perfil de regras do agente + acumulado mensal REAL do vendedor no servidor
     const [agentProfileRes, monthRowsRes] = await Promise.all([
       seller_profile_id
         ? supabase
@@ -353,19 +354,16 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
             .eq("store_id", resolvedStoreId)
             .eq("profile_id", seller_profile_id)
             .maybeSingle()
-        : supabase
-            .from("agency_agent_commission_profiles")
-            .select("*")
+        : Promise.resolve({ data: null as any }),
+      seller_profile_id
+        ? supabase
+            .from("travel_sale_financial_sheets")
+            .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
             .eq("store_id", resolvedStoreId)
-            .order("created_at", { ascending: true })
-            .limit(1)
-            .maybeSingle(),
-      supabase
-        .from("travel_sale_financial_sheets")
-        .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
-        .eq("store_id", resolvedStoreId)
-        .eq("competence_month", competenceMonth)
-        .neq("booking_status", "cancelada"),
+            .eq("competence_month", competenceMonth)
+            .eq("seller_profile_id", seller_profile_id)
+            .neq("booking_status", "cancelada")
+        : Promise.resolve({ data: [] as any[] }),
     ]);
 
     const profileRow = agentProfileRes?.data;
@@ -674,7 +672,7 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
     // Registrar Log de Auditoria
     const { error: auditErr } = await supabase.from("travel_financial_audit_logs").insert({
       sheet_id: sheetId,
-      actor_profile_id: identity?.userId || null,
+      actor_profile_id: identity?.id || null,
       actor_name: seller_name || "Operador Financeiro",
       action_type: id ? "ATUALIZACAO_FINANCEIRA" : "CRIACAO_FICHA_FINANCEIRA",
       field_changed: calc.is_commission_overridden || calc.is_over_overridden ? "ajuste_manual" : "composicao_completa",

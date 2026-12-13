@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Printer, Download, Share2, Loader2, Check, Compass, Globe, FileText } from "lucide-react";
+import { Printer, Download, Share2, Loader2, Check, Compass, Globe, FileText, Smartphone } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
@@ -141,6 +141,20 @@ function PublicTravelVoucherPage() {
           />
 
           <div className="flex flex-wrap items-center gap-2">
+            {(voucher?.trip_id || trip?.id) && (
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9 bg-primary/10 text-primary border-primary/25 hover:bg-primary/20"
+              >
+                <Link to="/viajante/viagem/$id" params={{ id: String(voucher?.trip_id || trip?.id) }}>
+                  <Smartphone className="size-3.5" />
+                  <span>Minha Viagem</span>
+                </Link>
+              </Button>
+            )}
+
             <Button
               type="button"
               size="sm"

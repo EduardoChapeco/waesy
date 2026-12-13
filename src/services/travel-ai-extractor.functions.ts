@@ -119,16 +119,30 @@ export const ExtractedTravelAdSchema = z.object({
 export type ExtractedTravelAdDTO = z.infer<typeof ExtractedTravelAdSchema>;
 export type TravelParsedData = ExtractedTravelAdDTO;
 
+const TravelMediaBatchFileSchema = z.object({
+  fileBase64: z.string().max(12_000_000, "Arquivo de mídia excede o limite de 9 MB.").optional(),
+  fileMime: z.string().trim().max(120).optional(),
+  fileName: z.string().max(240).optional(),
+  rawText: z.string().max(100_000, "Texto de extração excede o limite permitido.").optional(),
+});
+
 export const ParseTravelMediaInputSchema = z.object({
   fileBase64: z.string().max(12_000_000, "Arquivo de mídia excede o limite de 9 MB.").optional(),
   fileMime: z.string().trim().max(120).optional(),
   fileName: z.string().max(240).optional(),
   rawText: z.string().max(100_000, "Texto de extração excede o limite permitido.").optional(),
+  files: z.array(TravelMediaBatchFileSchema).max(12).optional(),
   destinationHint: z.string().trim().max(160).optional(),
   packageId: z.string().uuid().optional().nullable(),
   visibility: z.enum(["public", "unlisted"]).optional().default("public"),
 }).refine(
-  (value) => Boolean(value.rawText?.trim() || (value.fileBase64 && value.fileMime)),
+  (value) =>
+    Boolean(
+      value.rawText?.trim() ||
+        (value.fileBase64 && value.fileMime) ||
+        (Array.isArray(value.files) &&
+          value.files.some((f) => Boolean(f.rawText?.trim() || f.fileBase64))),
+    ),
   { message: "Informe uma imagem com MIME ou um texto para extração." },
 );
 
@@ -219,50 +233,50 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
   "raw_notes": "Notas ou resumo"
 }`;
 
-    let extracted: any = null;
-    let resolvedRawText = data.rawText?.trim() || "";
-    const normalizedFlyerMedia = data.fileBase64
-      ? normalizeMultimodalMedia({
-          base64: data.fileBase64,
-          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "image/jpeg"),
-          filename: data.fileName,
-        })
-      : null;
-    let visionPayloads: Array<{ mimeType: string; base64: string }> = normalizedFlyerMedia
-      ? [{ mimeType: normalizedFlyerMedia.mimeType, base64: normalizedFlyerMedia.base64 }]
-      : [];
+    const { prepareHybridDocumentBatch } = await import("./hybrid-document-ocr.server");
+    const { mergeHybridOcrPayloads, sanitizeOcrPayloadDeep } = await import(
+      "@/lib/ai/ocr-payload-sanitizer"
+    );
 
-    if (normalizedFlyerMedia?.isPdf && !resolvedRawText) {
-      try {
-        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-        const mech = await extractDocumentMechanically({
-          base64: normalizedFlyerMedia.base64,
-          mimeType: "application/pdf",
-          name: data.fileName,
-        });
-        if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
-          resolvedRawText = mech.text.trim();
-          visionPayloads = [];
-        } else if (mech?.imagePages && mech.imagePages.length > 0) {
-          visionPayloads = mech.imagePages;
-        } else if (mech?.imageBase64) {
-          visionPayloads = [
-            {
-              mimeType: mech.imageMime || "image/jpeg",
-              base64: mech.imageBase64,
-            },
-          ];
+    const batchInputs: Array<{ base64?: string; mimeType?: string; fileName?: string; rawText?: string }> = [];
+    if (Array.isArray(data.files) && data.files.length > 0) {
+      for (const f of data.files.slice(0, 12)) {
+        if (f.fileBase64 || f.rawText?.trim()) {
+          batchInputs.push({
+            base64: f.fileBase64,
+            mimeType: f.fileMime,
+            fileName: f.fileName,
+            rawText: f.rawText,
+          });
         }
-      } catch (mechErr) {
-        console.warn("[parseTravelMediaAI] Extração mecânica de PDF indisponível:", mechErr);
       }
+    } else if (data.fileBase64 || data.rawText?.trim()) {
+      batchInputs.push({
+        base64: data.fileBase64,
+        mimeType: data.fileMime,
+        fileName: data.fileName,
+        rawText: data.rawText,
+      });
     }
 
-    if (resolvedRawText) {
+    const batch = await prepareHybridDocumentBatch(batchInputs, {
+      minCharsSinglePage: 40,
+      maxFiles: 12,
+    });
+
+    let extracted: any = null;
+    const resolvedRawText = [data.rawText?.trim(), batch.combinedMechanicalText]
+      .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+      .join("\n\n")
+      .trim();
+    const originalVisionPayloads = batch.allOriginalVisualPayloads;
+    const canUseFastText = Boolean(resolvedRawText) && !batch.preferVisionDirectly;
+
+    if (canUseFastText) {
       try {
         const aiRes = await executeUnifiedAiCall({
           systemPrompt,
-          userPrompt: `Analise o seguinte texto de promoção/cotação turística:\n\n${resolvedRawText.slice(0, 30000)}${data.destinationHint ? `\nDica de destino: ${data.destinationHint}` : ""}`,
+          userPrompt: `Analise o seguinte texto de promoção/cotação turística:\n\n${resolvedRawText.slice(0, 20000)}${data.destinationHint ? `\nDica de destino: ${data.destinationHint}` : ""}`,
           taskType: "fast_json",
           feature: "travel_text_extractor",
           storeId: identity.store_id || undefined,
@@ -277,19 +291,25 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
           aiRes?.parsedJson ??
           extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
         if (parsedText && typeof parsedText === "object") {
-          extracted = parsedText;
+          extracted = sanitizeOcrPayloadDeep(parsedText);
         }
       } catch (err: any) {
         console.warn("[parseTravelMediaAI] Falha no texto:", err?.message);
       }
     }
 
-    if (!extracted && visionPayloads.length > 0) {
-      try {
+    const flyerTextIncomplete =
+      !extracted ||
+      (!extracted.destination_city && !extracted.hotel_name && !extracted.price_cents);
+
+    if (flyerTextIncomplete && originalVisionPayloads.length > 0) {
+      const runFlyerVision = async (payloads: Array<{ mimeType: string; base64: string }>) => {
         const aiRes = await executeUnifiedAiCall({
           systemPrompt,
-          userPrompt: `Analise cuidadosamente esta imagem/print/PDF de viagem e extraia os dados com fidelidade absoluta.${data.destinationHint ? ` Dica de destino: ${data.destinationHint}` : ""}`,
-          images: visionPayloads,
+          userPrompt: `Analise cuidadosamente os arquivos/prints/PDFs de viagem anexados (${batch.fileNames.join(", ") || "mídia"}) e extraia os dados com fidelidade absoluta.${
+            data.destinationHint ? ` Dica de destino: ${data.destinationHint}` : ""
+          }${resolvedRawText ? `\n\nTexto auxiliar:\n${resolvedRawText.slice(0, 12000)}` : ""}`,
+          images: payloads.slice(0, 12),
           taskType: "ocr",
           feature: "travel_ocr_extractor",
           storeId: identity.store_id || undefined,
@@ -303,8 +323,24 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
         const parsedVision =
           aiRes?.parsedJson ??
           extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
-        if (parsedVision && typeof parsedVision === "object") {
-          extracted = parsedVision;
+        return parsedVision && typeof parsedVision === "object"
+          ? (sanitizeOcrPayloadDeep(parsedVision) as Record<string, any>)
+          : null;
+      };
+
+      try {
+        let parsedVision: Record<string, any> | null = null;
+        try {
+          parsedVision = await runFlyerVision(originalVisionPayloads);
+        } catch (primaryErr) {
+          if (batch.fallbackImagePages.length > 0) {
+            parsedVision = await runFlyerVision(batch.fallbackImagePages.slice(0, 8));
+          } else {
+            throw primaryErr;
+          }
+        }
+        if (parsedVision) {
+          extracted = mergeHybridOcrPayloads(extracted, parsedVision);
         }
       } catch (err: any) {
         console.warn("[parseTravelMediaAI] Falha na chamada de visão:", err?.message);

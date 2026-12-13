@@ -1,22 +1,63 @@
 import React, { useEffect, useState } from "react";
 import {
+  Award,
+  BadgeCheck,
+  Building2,
   CheckCircle2,
   Clock,
   CreditCard,
+  FileCheck2,
+  Headphones,
   Landmark,
+  Lock,
+  Luggage,
   MessageCircle,
   QrCode,
   Receipt,
+  RefreshCw,
   ShieldCheck,
+  Sparkles,
   Star,
   Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
-import { computeRealCountdownState, type ResolvedCommercialOffer } from "@/lib/tourism/proposal-payment-calc";
+import {
+  computeRealCountdownState,
+  resolveCountdownStylePreset,
+  type ResolvedCommercialOffer,
+} from "@/lib/tourism/proposal-payment-calc";
 import { sanitizeRichTextToPlain, type ProposalWebCountdownConfig } from "@/lib/tourism/proposal-normalization";
 import { cn } from "@/lib/utils";
+
+function renderTrustBadgeIcon(iconKey?: string) {
+  const cls = "size-4 text-primary shrink-0 mt-1";
+  switch (iconKey) {
+    case "shield_check":
+      return <ShieldCheck className={cls} />;
+    case "award":
+      return <Award className={cls} />;
+    case "file_check":
+      return <FileCheck2 className={cls} />;
+    case "refresh_cw":
+      return <RefreshCw className={cls} />;
+    case "headphones":
+      return <Headphones className={cls} />;
+    case "lock":
+      return <Lock className={cls} />;
+    case "luggage":
+      return <Luggage className={cls} />;
+    case "sparkles":
+      return <Sparkles className={cls} />;
+    case "building":
+      return <Building2 className={cls} />;
+    case "badge_check":
+      return <BadgeCheck className={cls} />;
+    default:
+      return <CheckCircle2 className="size-4 text-success shrink-0 mt-1" />;
+  }
+}
 
 export type CommercialPaymentPreference =
   | "pix"
@@ -51,6 +92,8 @@ export interface ProposalCommercialPanelProps {
   accentStyle?: React.CSSProperties;
   cardSurfaceClassName?: string;
   cardSurfaceStyle?: React.CSSProperties;
+  agencyName?: string | null;
+  agencyLogoUrl?: string | null;
   dilutedItems?: {
     flights_cents: number;
     hotels_cents: number;
@@ -86,6 +129,8 @@ export function ProposalCommercialPanel({
   accentStyle,
   cardSurfaceClassName,
   cardSurfaceStyle,
+  agencyName,
+  agencyLogoUrl,
   dilutedItems = null,
 }: ProposalCommercialPanelProps) {
   const [simInstallments, setSimInstallments] = useState<number>(
@@ -113,14 +158,73 @@ export function ProposalCommercialPanel({
     }
   }, [selectedInstallments, offer.maxInstallments]);
 
-  const maxInst = Math.max(1, offer.maxInstallments);
+  const activeMethodMaxInst =
+    activePref === "faturado_agencia" && offer.boletoMaxInstallments && offer.boletoMaxInstallments > 1
+      ? offer.boletoMaxInstallments
+      : Math.max(1, offer.maxInstallments);
+  const maxInst = Math.max(1, activeMethodMaxInst);
   const boundedInst = Math.min(maxInst, Math.max(1, simInstallments));
   const activeInstallmentRow =
-    offer.installmentTable.find((r) => r.count === boundedInst) ||
-    offer.installmentTable[offer.installmentTable.length - 1];
+    activePref === "faturado_agencia"
+      ? undefined
+      : offer.installmentTable.find((r) => r.count === boundedInst) ||
+        offer.installmentTable[offer.installmentTable.length - 1];
   const simulatedInstallmentCents =
-    activeInstallmentRow?.installmentCents ?? Math.round(offer.totalCents / boundedInst);
-  const cleanPaymentTerms = sanitizeRichTextToPlain(paymentTerms);
+    activePref === "faturado_agencia" && offer.boletoInstallmentCents && boundedInst === offer.boletoMaxInstallments
+      ? offer.boletoInstallmentCents
+      : activeInstallmentRow?.installmentCents ?? Math.round(offer.totalCents / boundedInst);
+  const rawPaymentTerms = sanitizeRichTextToPlain(paymentTerms);
+  // Suprime o texto legado auto-gerado redundante ("Boleto: Até Xx... | Cartão: Até Xx... | À Vista no Pix:...")
+  // para exibir somente observações reais escritas livremente pelo consultor.
+  const isLegacyAutoTerms = Boolean(
+    rawPaymentTerms &&
+      /(?:^|\|\s*)(?:Boleto|Cartão):\s*Até\s+\d+x\s+de\s+R\$/i.test(rawPaymentTerms) &&
+      /\|\s*(?:Cartão|À\s*Vista\s+no\s+Pix):/i.test(rawPaymentTerms),
+  );
+  const cleanPaymentTerms = isLegacyAutoTerms ? "" : rawPaymentTerms;
+
+  const summaryItems = [
+    hotelsCount > 0
+      ? {
+          key: "hotels",
+          label: "Hospedagens",
+          value: `${hotelsCount} incluída(s)${
+            dilutedItems && dilutedItems.hotels_cents > 0
+              ? ` · ${formatMoney(dilutedItems.hotels_cents, currency)}`
+              : ""
+          }`,
+        }
+      : null,
+    flightsCount > 0
+      ? {
+          key: "flights",
+          label: "Voos",
+          value: `${flightsCount} trecho(s)${
+            dilutedItems && dilutedItems.flights_cents > 0
+              ? ` · ${formatMoney(dilutedItems.flights_cents, currency)}`
+              : ""
+          }`,
+        }
+      : null,
+    transfersCount > 0
+      ? {
+          key: "transfers",
+          label: "Traslados",
+          value: `${transfersCount} serviço(s)`,
+        }
+      : null,
+    toursCount > 0
+      ? {
+          key: "tours",
+          label: "Passeios",
+          value: `${toursCount} atividade(s)${
+            dilutedItems && dilutedItems.ground_cents > 0
+              ? ` · ${formatMoney(dilutedItems.ground_cents, currency)}`
+              : ""
+          }`,
+        }
+      : null,
+  ].filter((item): item is { key: string; label: string; value: string } => Boolean(item));
 
   const handleChoosePref = (pref: CommercialPaymentPreference, inst = boundedInst) => {
     setActivePref(pref);
@@ -157,29 +261,62 @@ export function ProposalCommercialPanel({
       </div>
 
       {/* 2. Cronometro regressivo real (vinculado a valid_until / prazo customizado) */}
-      {liveCountdown.isActive && (!countdownConfig?.placement || countdownConfig.placement === "inside_price_card") && (
-        <div
-          style={{
-            ...(countdownConfig?.bg_color ? { backgroundColor: countdownConfig.bg_color } : {}),
-            ...(countdownConfig?.text_color ? { color: countdownConfig.text_color } : {}),
-          }}
-          className={cn(
-            "p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2",
-            !countdownConfig?.bg_color && "border-warning/40 bg-warning/10",
-          )}
-        >
-          <span className={cn("text-xs font-bold flex items-center gap-2", !countdownConfig?.text_color && "text-warning-strong")}>
-            <Clock className="size-4 shrink-0" />
-            <span>{liveCountdown.label}</span>
-          </span>
-          <span className="text-xs font-mono font-bold tabular-nums">
-            {liveCountdown.days > 0 ? `${liveCountdown.days}d ` : ""}
-            {String(liveCountdown.hours).padStart(2, "0")}h :{" "}
-            {String(liveCountdown.minutes).padStart(2, "0")}m :{" "}
-            {String(liveCountdown.seconds).padStart(2, "0")}s
-          </span>
-        </div>
-      )}
+      {liveCountdown.isActive && (!countdownConfig?.placement || countdownConfig.placement === "inside_price_card") && (() => {
+        const preset = resolveCountdownStylePreset(
+          countdownConfig?.style_preset,
+          countdownConfig?.bg_color,
+          countdownConfig?.text_color,
+        );
+        const fmt = countdownConfig?.display_format || "standard";
+        const pad = (n: number) => String(Math.max(0, n)).padStart(2, "0");
+        const customCountdownStyle: React.CSSProperties | undefined =
+          countdownConfig?.bg_color || countdownConfig?.text_color
+            ? {
+                ...(countdownConfig?.bg_color ? { backgroundColor: countdownConfig.bg_color } : {}),
+                ...(countdownConfig?.text_color ? { color: countdownConfig.text_color } : {}),
+              }
+            : undefined;
+        return (
+          <div
+            style={customCountdownStyle}
+            className={cn(
+              "p-3 border flex flex-wrap items-center justify-between gap-2",
+              !countdownConfig?.bg_color && preset.containerClass,
+              fmt === "compact_pill" ? "rounded-full px-4" : "rounded-xl",
+            )}
+          >
+            <span className="text-xs font-bold flex items-center gap-2">
+              <Clock className="size-4 shrink-0" />
+              <span>{liveCountdown.label}</span>
+            </span>
+            {fmt === "scoreboard_cards" ? (
+              <div className="inline-flex items-center gap-2">
+                {[
+                  ...(liveCountdown.days > 0 ? [{ v: String(liveCountdown.days), u: "D" }] : []),
+                  { v: pad(liveCountdown.hours), u: "H" },
+                  { v: pad(liveCountdown.minutes), u: "M" },
+                  { v: pad(liveCountdown.seconds), u: "S" },
+                ].map((c) => (
+                  <div
+                    key={c.u}
+                    className={cn("min-w-8 px-2 py-1 rounded-lg text-center leading-tight", preset.timerClass)}
+                  >
+                    <span className="block text-xs font-mono font-extrabold tabular-nums">{c.v}</span>
+                    <span className="block text-2xs font-bold opacity-80">{c.u}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <span
+                className={cn("text-xs font-mono font-extrabold tabular-nums px-2 py-1 rounded-lg", preset.timerClass)}
+              >
+                {liveCountdown.days > 0 ? `${liveCountdown.days}d ` : ""}
+                {pad(liveCountdown.hours)}h : {pad(liveCountdown.minutes)}m : {pad(liveCountdown.seconds)}s
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 3. Preco principal & PIX destacado */}
       <div className="space-y-1">
@@ -199,146 +336,176 @@ export function ProposalCommercialPanel({
         {(taxesCents > 0 || feesCents > 0 || exchangeRate) && (
           <p className="text-xs text-muted-foreground pt-1">
             {[
-              taxesCents > 0 ? `Taxas: ${formatMoney(taxesCents, currency)}` : null,
-              feesCents > 0 ? `Impostos: ${formatMoney(feesCents, currency)}` : null,
+              taxesCents > 0 ? `Taxas de embarque inclusas: ${formatMoney(taxesCents, currency)}` : null,
+              feesCents > 0 ? `Impostos inclusos: ${formatMoney(feesCents, currency)}` : null,
               exchangeRate ? `Câmbio: R$ ${Number(exchangeRate).toFixed(2).replace(".", ",")}` : null,
             ].filter(Boolean).join(" · ")}
           </p>
         )}
       </div>
 
-      {/* 4. Resumo de componentes */}
-      <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-border">
-        <div>
-          <span className="text-muted-foreground block">Hospedagens</span>
-          <span className="font-bold text-foreground">
-            {hotelsCount} incluída(s)
-            {dilutedItems && dilutedItems.hotels_cents > 0
-              ? ` · ${formatMoney(dilutedItems.hotels_cents, currency)}`
-              : ""}
-          </span>
-        </div>
-        <div>
-          <span className="text-muted-foreground block">Voos</span>
-          <span className="font-bold text-foreground">
-            {flightsCount > 0 ? `${flightsCount} trecho(s)` : "Terrestre / Próprio"}
-            {dilutedItems && dilutedItems.flights_cents > 0
-              ? ` · ${formatMoney(dilutedItems.flights_cents, currency)}`
-              : ""}
-          </span>
-        </div>
-        <div>
-          <span className="text-muted-foreground block">Traslados</span>
-          <span className="font-bold text-foreground">{transfersCount} serviço(s)</span>
-        </div>
-        <div>
-          <span className="text-muted-foreground block">Passeios</span>
-          <span className="font-bold text-foreground">
-            {toursCount} atividade(s)
-            {dilutedItems && dilutedItems.ground_cents > 0
-              ? ` · ${formatMoney(dilutedItems.ground_cents, currency)}`
-              : ""}
-          </span>
-        </div>
-      </div>
-
-      {/* 5. Formas de pagamento configuradas pela agencia */}
-      {(offer.pixEnabled || offer.cardEnabled || offer.boletoEnabled || offer.financingEnabled) && (
-        <div className="space-y-2 pt-2 border-t border-border">
-          <span className="text-xs font-semibold text-foreground block">Meios Aceitos</span>
-          <div className="grid grid-cols-2 gap-2">
-            {offer.pixEnabled && (
-              <button
-                type="button"
-                aria-pressed={activePref === "pix"}
-                onClick={() => handleChoosePref("pix", 1)}
-                className={cn(
-                  "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activePref === "pix"
-                    ? "border-primary bg-primary/10"
-                    : "border-transparent bg-muted/45 hover:bg-muted/70",
-                )}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-success">
-                  <QrCode className="size-3.5 shrink-0" />
-                  <span>PIX</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {offer.pixDiscountPercent > 0
-                    ? `${offer.pixDiscountPercent}% desc.`
-                    : "À vista imediato"}
-                </p>
-              </button>
-            )}
-
-            {offer.cardEnabled && (
-              <button
-                type="button"
-                aria-pressed={activePref === "cartao_operadora"}
-                onClick={() => handleChoosePref("cartao_operadora", boundedInst)}
-                className={cn(
-                  "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activePref === "cartao_operadora"
-                    ? "border-primary bg-primary/10"
-                    : "border-transparent bg-muted/45 hover:bg-muted/70",
-                )}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                  <CreditCard className="size-3.5 shrink-0 text-primary" />
-                  <span>Cartão</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Até {maxInst}x {offer.interestFree ? "sem juros" : "no cartão"}
-                </p>
-              </button>
-            )}
-
-            {offer.boletoEnabled && (
-              <button
-                type="button"
-                aria-pressed={activePref === "faturado_agencia"}
-                onClick={() => handleChoosePref("faturado_agencia", 1)}
-                className={cn(
-                  "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activePref === "faturado_agencia"
-                    ? "border-primary bg-primary/10"
-                    : "border-border bg-card hover:bg-muted/60",
-                )}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                  <Receipt className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span>Boleto / Faturado</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {offer.boletoDueDays ? `Venc. ${offer.boletoDueDays}d` : "Sob análise"}
-                </p>
-              </button>
-            )}
-
-            {offer.financingEnabled && (
-              <button
-                type="button"
-                aria-pressed={activePref === "financiamento_bancario"}
-                onClick={() => handleChoosePref("financiamento_bancario", boundedInst)}
-                className={cn(
-                  "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activePref === "financiamento_bancario"
-                    ? "border-primary bg-primary/10"
-                    : "border-border bg-card hover:bg-muted/60",
-                )}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                  <Landmark className="size-3.5 shrink-0 text-primary" />
-                  <span>Financiamento</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {offer.financingNotes || "Bancos parceiros"}
-                </p>
-              </button>
-            )}
-          </div>
+      {/* CTA no Topo (Modo Conversão estilo Mercado Livre) */}
+      {offer.pricingCardLayout === "conversion_top_cta" && onAcceptClick && (
+        <div className="space-y-2 pt-1">
+          <Button
+            type="button"
+            disabled={ctaDisabled}
+            onClick={() => onAcceptClick(activePref, boundedInst)}
+            className="w-full h-11 min-h-11 rounded-lg text-sm font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ShieldCheck className="size-4" />
+            <span>{ctaLabel}</span>
+          </Button>
         </div>
       )}
+
+      {/* 4. Resumo de componentes (Respeita layout configurável no builder) */}
+      {summaryItems.length > 0 && (
+        offer.summaryGridLayout === "inline_pills" ? (
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-border">
+            {summaryItems.map((item) => (
+              <span
+                key={item.key}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-muted text-xs text-foreground font-medium"
+              >
+                <span className="text-muted-foreground">{item.label}:</span>
+                <span className="font-bold">{item.value}</span>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "grid gap-3 text-xs pt-2 border-t border-border",
+              summaryItems.length === 1 ? "grid-cols-1" : "grid-cols-2",
+            )}
+          >
+            {summaryItems.map((item, idx) => {
+              const isOddLast =
+                offer.summaryGridLayout !== "grid_2" &&
+                summaryItems.length > 1 &&
+                summaryItems.length % 2 === 1 &&
+                idx === summaryItems.length - 1;
+              return (
+                <div key={item.key} className={cn(isOddLast && "col-span-2")}>
+                  <span className="text-muted-foreground block">{item.label}</span>
+                  <span className="font-bold text-foreground">{item.value}</span>
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
+
+      {/* 5. Formas de pagamento configuradas pela agencia (TetrisGrid: último card ímpar ocupa 100%) */}
+      {(() => {
+        const acceptedMethods = [
+          offer.pixEnabled
+            ? {
+                key: "pix" as const,
+                pressed: activePref === "pix",
+                onClick: () => handleChoosePref("pix", 1),
+                icon: <QrCode className="size-3.5 shrink-0 text-success" />,
+                title: "PIX",
+                titleClass: "text-success",
+                subtitle:
+                  offer.pixDiscountPercent > 0
+                    ? `${offer.pixDiscountPercent}% de desconto à vista`
+                    : "À vista imediato",
+              }
+            : null,
+          offer.cardEnabled
+            ? {
+                key: "card" as const,
+                pressed: activePref === "cartao_operadora",
+                onClick: () => handleChoosePref("cartao_operadora", boundedInst),
+                icon: <CreditCard className="size-3.5 shrink-0 text-primary" />,
+                title: "Cartão",
+                titleClass: "text-foreground",
+                subtitle: `Até ${offer.maxInstallments}x ${offer.interestFree ? "sem juros" : "no cartão"}`,
+              }
+            : null,
+          offer.boletoEnabled
+            ? {
+                key: "boleto" as const,
+                pressed: activePref === "faturado_agencia",
+                onClick: () => {
+                  const targetBoletoInst = offer.boletoMaxInstallments || 1;
+                  setSimInstallments(targetBoletoInst);
+                  handleChoosePref("faturado_agencia", targetBoletoInst);
+                },
+                icon: <Receipt className="size-3.5 shrink-0 text-primary" />,
+                title: "Boleto / Faturado",
+                titleClass: "text-foreground",
+                subtitle:
+                  offer.boletoMaxInstallments && offer.boletoMaxInstallments > 1
+                    ? `Até ${offer.boletoMaxInstallments}x`
+                    : offer.boletoDueDays
+                      ? `Venc. ${offer.boletoDueDays}d`
+                      : "Sob consulta",
+              }
+            : null,
+          offer.financingEnabled
+            ? {
+                key: "financing" as const,
+                pressed: activePref === "financiamento_bancario",
+                onClick: () => handleChoosePref("financiamento_bancario", boundedInst),
+                icon: <Landmark className="size-3.5 shrink-0 text-primary" />,
+                title: "Financiamento",
+                titleClass: "text-foreground",
+                subtitle: offer.financingNotes || "Bancos parceiros",
+              }
+            : null,
+        ].filter((m): m is NonNullable<typeof m> => Boolean(m));
+
+        if (acceptedMethods.length === 0) return null;
+
+        return (
+          <div className="space-y-2 pt-2 border-t border-border">
+            <span className="text-xs font-semibold text-foreground block">Meios Aceitos</span>
+            <div
+              className={cn(
+                "grid gap-2",
+                offer.paymentMethodsLayout === "stack" || acceptedMethods.length === 1
+                  ? "grid-cols-1"
+                  : "grid-cols-2",
+              )}
+            >
+              {acceptedMethods.map((method, idx) => {
+                const isOddLast =
+                  offer.paymentMethodsLayout !== "grid_2" &&
+                  offer.paymentMethodsLayout !== "stack" &&
+                  acceptedMethods.length > 1 &&
+                  acceptedMethods.length % 2 === 1 &&
+                  idx === acceptedMethods.length - 1;
+                return (
+                  <button
+                    key={method.key}
+                    type="button"
+                    aria-pressed={method.pressed}
+                    onClick={method.onClick}
+                    className={cn(
+                      "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isOddLast && "col-span-2 flex items-center justify-between gap-3",
+                      method.pressed
+                        ? "border-primary bg-primary/10"
+                        : "border-transparent bg-muted/45 hover:bg-muted/70",
+                    )}
+                  >
+                    <div className={cn("flex items-center gap-2 text-xs font-bold", method.titleClass)}>
+                      {method.icon}
+                      <span>{method.title}</span>
+                    </div>
+                    <p className={cn("text-xs text-muted-foreground", isOddLast ? "mt-0 shrink-0 font-medium" : "mt-1")}>
+                      {method.subtitle}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 6. Simulador interativo de parcelas (paridade com classificados) */}
       {offer.showSimulator && maxInst > 1 && (
@@ -380,21 +547,136 @@ export function ProposalCommercialPanel({
         </div>
       )}
 
-      {/* 7. Selos de confianca marcados pela agencia */}
-      {offer.trustBadges.length > 0 && (
-        <ul className="space-y-2 pt-2 border-t border-border text-xs text-muted-foreground">
-          {offer.trustBadges.map((tb) => (
-            <li key={tb.id} className="flex items-center gap-2">
-              <CheckCircle2 className="size-3.5 text-success shrink-0" />
-              <span className="text-foreground font-medium">{tb.label}</span>
-            </li>
-          ))}
-        </ul>
+      {/* 7. Selos de confianca e selos visuais enviados pela agencia */}
+      {(offer.trustBadges.length > 0 || offer.customSealImages.length > 0) && (
+        <div className="space-y-3 pt-3 border-t border-border">
+          {offer.trustBadges.length > 0 && (
+            offer.badgeLayout === "pills" ? (
+              <div className="flex flex-wrap gap-2">
+                {offer.trustBadges.map((tb) => (
+                  <span
+                    key={tb.id}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-muted/60 text-xs font-medium text-foreground"
+                  >
+                    <CheckCircle2 className="size-3.5 text-success shrink-0" />
+                    <span>{tb.label}</span>
+                  </span>
+                ))}
+              </div>
+            ) : offer.badgeLayout === "grid_2" || offer.badgeLayout === "cards" ? (
+              <div
+                className={cn(
+                  "grid gap-2",
+                  offer.trustBadges.length === 1 ? "grid-cols-1" : "grid-cols-2",
+                )}
+              >
+                {offer.trustBadges.map((tb, idx) => {
+                  const isOddLast =
+                    offer.trustBadges.length > 1 &&
+                    offer.trustBadges.length % 2 === 1 &&
+                    idx === offer.trustBadges.length - 1;
+                  return (
+                    <div
+                      key={tb.id}
+                      className={cn(
+                        "p-2 rounded-lg bg-muted/30 flex items-start gap-2 text-xs",
+                        offer.badgeLayout === "cards" && "p-3 bg-muted/50",
+                        isOddLast && "col-span-2",
+                      )}
+                    >
+                      {renderTrustBadgeIcon(tb.iconKey)}
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground block leading-snug">{tb.label}</span>
+                        {offer.badgeLayout === "cards" && tb.description && (
+                          <span className="text-2xs text-muted-foreground block leading-snug">{tb.description}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <ul className="space-y-2 text-xs text-muted-foreground">
+                {offer.trustBadges.map((tb) => (
+                  <li key={tb.id} className="flex items-start gap-2">
+                    {renderTrustBadgeIcon(tb.iconKey)}
+                    <div className="min-w-0 leading-snug">
+                      <span className="text-foreground font-semibold">{tb.label}</span>
+                      {tb.description && offer.pricingCardLayout !== "compact" && (
+                        <span className="block text-muted-foreground">{tb.description}</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+
+          {offer.customSealImages.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {offer.customSealImages.map((seal) => (
+                <div
+                  key={seal.id}
+                  className="flex items-center gap-2 rounded-lg bg-muted/30 px-2 py-1"
+                  title={seal.subtitle || seal.title}
+                >
+                  <img
+                    src={seal.image_url}
+                    alt={seal.title}
+                    className="h-8 w-auto max-w-20 object-contain shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <span className="text-2xs font-bold text-foreground block leading-tight">{seal.title}</span>
+                    {seal.subtitle && (
+                      <span className="text-2xs text-muted-foreground block leading-tight">{seal.subtitle}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Card de Reputação Oficial da Agência (Estilo Mercado Livre) */}
+      {offer.showAgencyReputationCard && (
+        <div className="pt-3 border-t border-border space-y-3">
+          <div className="flex items-center gap-3">
+            {agencyLogoUrl ? (
+              <img
+                src={agencyLogoUrl}
+                alt={agencyName || "Agência"}
+                className="h-10 w-auto max-w-20 object-contain shrink-0"
+              />
+            ) : (
+              <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Building2 className="size-5" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-foreground flex items-center gap-1">
+                <span className="truncate">{agencyName || "Agência Oficial"}</span>
+                <BadgeCheck className="size-4 text-primary shrink-0" />
+              </p>
+              <p className="text-2xs text-muted-foreground">Atendimento verificado Waesy Turismo</p>
+            </div>
+          </div>
+          {offer.agencyReputationHighlights.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center bg-muted/30 rounded-xl p-2">
+              {offer.agencyReputationHighlights.map((hl, idx) => (
+                <div key={`${hl}-${idx}`} className="px-1">
+                  <CheckCircle2 className="size-3.5 text-success mx-auto mb-1" />
+                  <span className="text-2xs font-semibold text-foreground block leading-tight">{hl}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* 8. Acoes principais */}
       <div className="space-y-2 pt-2">
-        {onAcceptClick && (
+        {offer.pricingCardLayout !== "conversion_top_cta" && onAcceptClick && (
           <Button
             type="button"
             disabled={ctaDisabled}
@@ -407,7 +689,12 @@ export function ProposalCommercialPanel({
         )}
 
         {(onAskAdvisorClick || whatsappHref) && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div
+            className={cn(
+              "grid gap-2",
+              onAskAdvisorClick && whatsappHref ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
+            )}
+          >
             {onAskAdvisorClick && (
               <Button
                 type="button"

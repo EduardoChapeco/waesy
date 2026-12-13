@@ -11,6 +11,9 @@ import { Plane, Hotel, Calendar, Users, MapPin, DollarSign, CheckCircle2, FileTe
 import { toast } from "sonner";
 import { createManualTrip } from "@/services/travel-lifecycle.functions";
 import { processOperatorQuoteOcr } from "@/services/travel-operator-ocr.functions";
+import { formatUserFacingOcrError } from "@/lib/ai/ocr-payload-sanitizer";
+import { reconcileVoucherParties } from "@/lib/travel/voucher-parties-reconciler";
+import { deriveTripDatesAndCities } from "@/lib/travel/trip-dates";
 
 export interface NewTripSheetProps {
   open: boolean;
@@ -76,15 +79,21 @@ export function NewTripSheet({
 
   const applyExtractedTripData = (q: any) => {
     setExtractedOcrPayload(q);
-    const dest = q.destination && q.destination !== "Destino a definir"
-      ? q.destination
-      : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || "");
+    const derived = deriveTripDatesAndCities({
+      travelStart: q.travel_start,
+      travelEnd: q.travel_end,
+      origin: q.origin,
+      destination: q.destination,
+      flights: q.flights,
+      hotels: q.hotels,
+    });
+    const dest = derived.destination || "";
     if (dest) {
       setDestinationCity(dest);
       setTitle((prev) => prev || `Viagem ${dest}`);
     }
-    if (q.travel_start) setTravelStartDate(String(q.travel_start).slice(0, 10));
-    if (q.travel_end) setTravelEndDate(String(q.travel_end).slice(0, 10));
+    if (derived.departureDate) setTravelStartDate(derived.departureDate);
+    if (derived.returnDate) setTravelEndDate(derived.returnDate);
     if (typeof q.adults_count === "number" && q.adults_count > 0) setAdultsCount(q.adults_count);
     if (typeof q.children_count === "number") setChildrenCount(q.children_count);
     if (q.gross_price_cents && q.gross_price_cents > 0) {
@@ -99,36 +108,59 @@ export function NewTripSheet({
     if (q.flights?.[0]?.airline || q.flights?.[0]?.airline_name) {
       setAirlineName(q.flights[0].airline || q.flights[0].airline_name);
     }
+    const locator = q.flights?.[0]?.locator || q.quote_reference_number || "";
+    if (locator) setFlightLocator(String(locator));
+    const notesParts = [q.notes, q.cancellation_rules].filter(Boolean);
+    if (notesParts.length > 0) setNotes((prev) => prev || notesParts.join("\n\n"));
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFiles = Array.from(e.target.files || []).slice(0, 12);
+    if (selectedFiles.length === 0) return;
     setIsImportingDoc(true);
-    const toastId = toast.loading(`Extraindo dados de ${file.name}...`);
+    const toastId = toast.loading(
+      selectedFiles.length === 1
+        ? `Extraindo dados de ${selectedFiles[0].name}...`
+        : `Consolidando ${selectedFiles.length} documentos...`,
+    );
     try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
-        reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
-        reader.readAsDataURL(file);
-      });
+      const batchFiles = await Promise.all(
+        selectedFiles.map(
+          (file) =>
+            new Promise<{ fileBase64: string; fileMime: string; fileName: string }>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve({
+                  fileBase64: String(reader.result || "").split(",")[1] || "",
+                  fileMime:
+                    file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg"),
+                  fileName: file.name,
+                });
+              reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}.`));
+              reader.readAsDataURL(file);
+            }),
+        ),
+      );
       const res = await processOperatorQuoteOcr({
         data: {
-          fileBase64: base64,
-          fileMime: file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg"),
-          fileName: file.name,
+          files: batchFiles,
+          ...(batchFiles.length === 1 ? batchFiles[0] : {}),
           storeId,
         },
       });
       if (res?.data) {
         applyExtractedTripData(res.data);
-        toast.success("Dados da venda extraídos! Confira e salve.", { id: toastId });
+        toast.success(
+          selectedFiles.length > 1
+            ? `${selectedFiles.length} documentos consolidados! Confira e salve.`
+            : "Dados da venda extraídos! Confira e salve.",
+          { id: toastId },
+        );
       } else {
-        toast.error("Não foi possível extrair dados deste arquivo.", { id: toastId });
+        toast.error("Não foi possível extrair dados deste(s) arquivo(s).", { id: toastId });
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao ler documento.", { id: toastId });
+      toast.error(formatUserFacingOcrError(err, "Erro ao ler documento."), { id: toastId });
     } finally {
       setIsImportingDoc(false);
       e.target.value = "";
@@ -152,7 +184,7 @@ export function NewTripSheet({
         toast.error("Não foi possível extrair dados do texto.", { id: toastId });
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao analisar texto.", { id: toastId });
+      toast.error(formatUserFacingOcrError(err, "Erro ao analisar texto."), { id: toastId });
     } finally {
       setIsImportingDoc(false);
     }
@@ -164,11 +196,43 @@ export function NewTripSheet({
       if (!destinationCity.trim()) throw new Error("Destino é obrigatório.");
       if (!clientName.trim()) throw new Error("Nome do passageiro/cliente é obrigatório.");
 
-      // Parse BRL currency to integer cents
-      const cleanedNum = parseFloat(totalBrl.replace(/[^\d,.-]/g, "").replace(",", ".")) || 0;
+      // Parse BRL currency to integer cents (supports "12.450,80" and "12450.80")
+      const normalizedMoney = totalBrl.includes(",")
+        ? totalBrl.replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "")
+        : totalBrl.replace(/[^\d.-]/g, "");
+      const cleanedNum = parseFloat(normalizedMoney) || 0;
       const totalCents = Math.round(cleanedNum * 100);
 
       const ocr = extractedOcrPayload;
+      const ocrPassengers = Array.isArray(ocr?.passengers)
+        ? ocr.passengers.map((p: any) => ({
+            name: String(p?.name || p?.full_name || "").trim(),
+            document: p?.document || p?.cpf || null,
+            birth_date: p?.birth_date || null,
+            email: p?.email || null,
+            phone: p?.phone || null,
+          }))
+        : [];
+      const ocrContractors = Array.isArray(ocr?.contractors)
+        ? ocr.contractors.map((c: any) => ({
+            name: String(c?.name || "").trim(),
+            cpf: c?.cpf || null,
+            rg: c?.rg || null,
+            birth_date: c?.birth_date || null,
+            phone: c?.phone || null,
+            email: c?.email || null,
+            address: c?.address || null,
+          }))
+        : [];
+      const { reconciled: reconciledManual } = reconcileVoucherParties({
+        client_name: clientName.trim(),
+        client_whatsapp: clientWhatsapp.trim() || null,
+        client_email: clientEmail.trim() || null,
+        client_document: clientDocument.trim() || null,
+        contractors: ocrContractors,
+        passengers: ocrPassengers,
+      });
+
       const tariffRules = ocr ? {
         cancellation_penalty: ocr.cancellation_rules || null,
         hotel_policies: ocr.hotel_policies || null,
@@ -215,6 +279,28 @@ export function NewTripSheet({
           itinerary: Array.isArray(ocr?.itinerary_days) ? ocr.itinerary_days : null,
           inclusions: Array.isArray(ocr?.inclusions) ? ocr.inclusions : null,
           exclusions: Array.isArray(ocr?.exclusions) ? ocr.exclusions : null,
+          contractors:
+            Array.isArray(reconciledManual.contractors) && reconciledManual.contractors.length > 0
+              ? reconciledManual.contractors.map((c) => ({
+                  name: c.name,
+                  cpf: c.cpf || null,
+                  rg: c.rg || null,
+                  birth_date: c.birth_date || null,
+                  phone: c.phone || null,
+                  email: c.email || null,
+                  address: c.address || null,
+                }))
+              : null,
+          passengers:
+            Array.isArray(reconciledManual.passengers) && reconciledManual.passengers.length > 0
+              ? reconciledManual.passengers.map((p) => ({
+                  name: p.name,
+                  document: p.document || p.cpf || null,
+                  birth_date: p.birth_date || null,
+                  email: p.email || null,
+                  phone: p.phone || null,
+                }))
+              : null,
           financialDetails: ocr ? {
             total_amount_cents: totalCents || ocr.gross_price_cents || 0,
             fare_cents: ocr.products_subtotal_cents || null,
@@ -476,6 +562,7 @@ export function NewTripSheet({
                   <input
                     ref={fileInputRef}
                     type="file"
+                    multiple
                     accept="application/pdf,image/*"
                     onChange={handleImportFile}
                     className="hidden"

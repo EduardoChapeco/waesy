@@ -397,10 +397,16 @@ export function useProductEditor(
 
       const commercialRules = {
         payment_mode: data.payment_mode || "inherit",
-        allow_pix: data.allow_pix ?? true,
-        allow_credit_card: data.allow_credit_card ?? true,
+        allow_pix: isTravelPackageMode && travelData.payment_conditions?.accepts_pix !== undefined
+          ? travelData.payment_conditions.accepts_pix
+          : (data.allow_pix ?? true),
+        allow_credit_card: isTravelPackageMode && travelData.payment_conditions?.accepts_credit_card !== undefined
+          ? travelData.payment_conditions.accepts_credit_card
+          : (data.allow_credit_card ?? true),
         allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
-        max_installments: Number(data.max_installments || 12),
+        max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
+          ? Number(travelData.payment_conditions.installments_max)
+          : Number(data.max_installments || 12),
         allow_delivery: data.allow_delivery ?? true,
         allow_takeaway: data.allow_takeaway ?? true,
         allow_dine_in: data.allow_dine_in ?? false,
@@ -514,10 +520,16 @@ export function useProductEditor(
 
       const commercialRules = {
         payment_mode: data.payment_mode || "inherit",
-        allow_pix: data.allow_pix ?? true,
-        allow_credit_card: data.allow_credit_card ?? true,
+        allow_pix: isTravelPackageMode && travelData.payment_conditions?.accepts_pix !== undefined
+          ? travelData.payment_conditions.accepts_pix
+          : (data.allow_pix ?? true),
+        allow_credit_card: isTravelPackageMode && travelData.payment_conditions?.accepts_credit_card !== undefined
+          ? travelData.payment_conditions.accepts_credit_card
+          : (data.allow_credit_card ?? true),
         allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
-        max_installments: Number(data.max_installments || 12),
+        max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
+          ? Number(travelData.payment_conditions.installments_max)
+          : Number(data.max_installments || 12),
         allow_delivery: data.allow_delivery ?? true,
         allow_takeaway: data.allow_takeaway ?? true,
         allow_dine_in: data.allow_dine_in ?? false,
@@ -569,6 +581,7 @@ export function useProductEditor(
           variants: variantsPayload,
           attributes: {
             template_style: isGroceryMode ? "conveniencia" : isTravelPackageMode ? "editorial" : "standard",
+            showcase_mode: showcaseMode,
             ...(isTravelPackageMode ? { travel: travelData } : {}),
             bill_of_materials: bomItems,
             is_published_to_marketplace: (data as any).is_published_to_marketplace !== false,

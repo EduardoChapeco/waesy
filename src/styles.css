@@ -2595,6 +2595,8 @@ u.copilot-underline {
 
 .waesy-doc-editor table {
   width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   margin-block: 1rem;
 }
@@ -2605,11 +2607,14 @@ u.copilot-underline {
   padding: 0.5rem;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .waesy-doc-editor th {
   background-color: color-mix(in oklab, var(--color-muted) 50%, transparent);
   font-weight: 600;
+  white-space: normal;
 }
 
 .waesy-doc-editor img {
@@ -2692,6 +2697,27 @@ u.copilot-underline {
 
 .waesy-doc-margin-wide {
   padding: 2.5rem 3rem;
+}
+
+/* ── Certificado Digital Holográfico de Auditoria (ContractAuditManifest) ── */
+.waesy-cert-frame {
+  position: relative;
+  border: 2px solid color-mix(in oklab, var(--color-primary) 30%, var(--color-border));
+  box-shadow: inset 0 0 0 4px var(--color-card), inset 0 0 0 5px color-mix(in oklab, var(--color-primary) 18%, transparent);
+}
+
+.waesy-holo-seal {
+  position: relative;
+  background: conic-gradient(
+    from 45deg,
+    color-mix(in oklab, var(--color-primary) 28%, transparent),
+    color-mix(in oklab, var(--color-accent) 32%, transparent),
+    color-mix(in oklab, var(--color-primary) 18%, transparent),
+    color-mix(in oklab, var(--color-accent) 26%, transparent),
+    color-mix(in oklab, var(--color-primary) 28%, transparent)
+  );
+  border: 1.5px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
+  box-shadow: inset 0 1px 4px color-mix(in oklab, var(--color-background) 60%, transparent);
 }
 
 @media print {

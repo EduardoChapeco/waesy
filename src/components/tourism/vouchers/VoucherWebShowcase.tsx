@@ -6,15 +6,20 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  ExternalLink,
   FileText,
   Info,
   Luggage,
   MapPin,
   MessageCircle,
   Phone,
+  PhoneCall,
   Plane,
   QrCode,
+  ShieldAlert,
   ShieldCheck,
+  Smartphone,
+  Sparkles,
   Ticket,
   Users,
   X,
@@ -25,6 +30,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { resolveVoucherThemeTokens } from "@/lib/tourism/proposal-theme-palettes";
 import { FlightRouteMap } from "@/components/tourism/shared/FlightRouteMap";
+import {
+  buildUnifiedEmergencyGroups,
+  classifyVoucherFlights,
+} from "@/lib/tourism/voucher-emergency-defaults";
 import type {
   VoucherEmergencyContact,
   VoucherMediaItem,
@@ -78,6 +87,7 @@ export function VoucherWebShowcase({
 }: VoucherWebShowcaseProps) {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"embarque" | "destino" | "emergencia">("embarque");
 
   const studioConfig: VoucherStudioConfig = useMemo(() => {
     const fromDirect = voucher?.studio_config;
@@ -145,31 +155,53 @@ export function VoucherWebShowcase({
       ? studioConfig.rules
       : DEFAULT_TRAVELER_RULES;
 
-  const emergencyContacts: VoucherEmergencyContact[] = [
-    ...(Array.isArray(voucher?.emergency_contacts) ? voucher.emergency_contacts : []),
-    ...(store?.whatsapp_phone
-      ? [
-          {
-            name: agencyName,
-            category: "Atendimento da Agência",
-            phone: store.whatsapp_phone,
-            whatsapp: true,
-            is24h: false,
-          },
-        ]
-      : []),
-    ...(voucher?.insurance?.emergency_phone
-      ? [
-          {
-            name: voucher.insurance.provider || "Seguro Viagem",
-            category: "Assistência 24h",
-            phone: voucher.insurance.emergency_phone,
-            whatsapp: false,
-            is24h: true,
-          },
-        ]
-      : []),
-  ].filter((c) => Boolean(c?.phone || c?.name));
+  const emergencyGroups = useMemo(
+    () =>
+      buildUnifiedEmergencyGroups({
+        agencyName,
+        agencyPhone: store?.whatsapp_phone || null,
+        insuranceProvider: voucher?.insurance?.provider || null,
+        insurancePhone: voucher?.insurance?.emergency_phone || null,
+        voucherEmergencyContacts: Array.isArray(voucher?.emergency_contacts)
+          ? voucher.emergency_contacts
+          : [],
+        studioLocalContacts: Array.isArray(studioConfig.local_emergency_contacts)
+          ? studioConfig.local_emergency_contacts
+          : [],
+        portalLocalContacts: Array.isArray(trip?.portal_content?.local_contacts)
+          ? trip.portal_content.local_contacts
+          : [],
+      }),
+    [
+      agencyName,
+      store?.whatsapp_phone,
+      voucher?.insurance?.provider,
+      voucher?.insurance?.emergency_phone,
+      voucher?.emergency_contacts,
+      studioConfig.local_emergency_contacts,
+      trip?.portal_content?.local_contacts,
+    ],
+  );
+
+  const classifiedFlights = useMemo(() => classifyVoucherFlights(flights), [flights]);
+
+  const destinationTips: string[] = useMemo(() => {
+    const fromStudio = Array.isArray(studioConfig.destination_tips)
+      ? studioConfig.destination_tips.filter(Boolean)
+      : [];
+    const fromPortal = Array.isArray(trip?.portal_content?.portal_tips)
+      ? trip.portal_content.portal_tips.filter(Boolean)
+      : [];
+    return Array.from(new Set([...fromStudio, ...fromPortal]));
+  }, [studioConfig.destination_tips, trip?.portal_content?.portal_tips]);
+
+  const curatedTours: any[] = Array.isArray(trip?.portal_content?.curated_tours)
+    ? trip.portal_content.curated_tours
+    : [];
+  const curatedPlaces: any[] = Array.isArray(trip?.portal_content?.curated_places)
+    ? trip.portal_content.curated_places
+    : [];
+  const linkedTripId = voucher?.trip_id || trip?.id || null;
 
   const qrValue =
     publicUrl ||
@@ -397,6 +429,23 @@ export function VoucherWebShowcase({
                       </a>
                     </Button>
                   )}
+                  {linkedTripId && (
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="h-11 min-h-11 rounded-xl font-bold text-xs gap-2"
+                      style={{
+                        borderColor: theme.accentHex,
+                        backgroundColor: theme.softAccentBg,
+                        color: theme.accentHex,
+                      }}
+                    >
+                      <a href={`/viajante/viagem/${linkedTripId}`}>
+                        <Smartphone className="size-4" />
+                        <span>Minha Viagem (App)</span>
+                      </a>
+                    </Button>
+                  )}
                   {studioConfig.show_qr_code !== false && (
                     <Button
                       type="button"
@@ -428,13 +477,53 @@ export function VoucherWebShowcase({
         </div>
       </section>
 
-      {/* ── 2. CORPO MODULAR DO VOUCHER DIGITAL ── */}
+      {/* ── 2. RÉGUA DE ABAS DO VOUCHER DIGITAL ── */}
+      <div
+        className="border-b sticky top-0 z-20"
+        style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+      >
+        <div
+          className={cn(
+            "mx-auto px-4 sm:px-8 py-3 flex flex-wrap items-center gap-2",
+            compactPreview ? "max-w-md" : "max-w-5xl",
+          )}
+        >
+          {[
+            { id: "embarque" as const, label: "Embarque & Serviços", icon: Plane },
+            { id: "destino" as const, label: "O que fazer no destino", icon: Compass },
+            { id: "emergencia" as const, label: "Emergência", icon: PhoneCall },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+                style={
+                  isActive
+                    ? { backgroundColor: theme.accentHex, color: theme.accentTextOn }
+                    : { backgroundColor: theme.cardAltBg, color: theme.textMuted }
+                }
+              >
+                <Icon className="size-4 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── 3. CORPO MODULAR DO VOUCHER DIGITAL ── */}
       <div
         className={cn(
           "mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6",
           compactPreview ? "max-w-md" : "max-w-5xl",
         )}
       >
+        {activeTab === "embarque" && (
+        <>
         {/* Passageiros */}
         {passengers.length > 0 && (
           <section
@@ -471,74 +560,119 @@ export function VoucherWebShowcase({
           </section>
         )}
 
-        {/* Voos */}
+        {/* Voos (Separados com clareza em Ida / Volta / Trechos) */}
         {flights.length > 0 && (
           <section
             className={cardSurfaceClass}
             style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
           >
-            <div className="flex items-center gap-2 mb-4">
-              <Plane className="size-4" style={{ color: theme.accentHex }} />
-              <h2 className="text-sm font-bold uppercase tracking-wider">Voos e Embarque Aéreo</h2>
-            </div>
-            <div className="space-y-3">
-              {flights.map((f: any, idx: number) => (
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="flex items-center gap-2">
                 <div
-                  key={idx}
-                  className="p-4 rounded-xl space-y-3"
-                  style={{ backgroundColor: theme.cardAltBg }}
+                  className="size-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base font-black">
-                        {f.origin || "Origem"} → {f.destination || "Destino"}
-                      </span>
-                      <span className="text-xs font-semibold" style={{ color: theme.textMuted }}>
-                        {f.airline || ""} {f.flight_number || f.flightNumber || ""}
-                      </span>
-                    </div>
-                    {(f.locator || f.pnr) && (
-                      <Badge
-                        className="font-mono text-xs font-bold"
-                        style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                      >
-                        LOC: {f.locator || f.pnr}
-                      </Badge>
-                    )}
-                  </div>
-
-                  <div className={cn("grid gap-3 text-xs", compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
-                    <div>
-                      <span className="block" style={{ color: theme.textMuted }}>Data</span>
-                      <span className="font-semibold">{formatDateBr(f.date || f.departureDate) || "—"}</span>
-                    </div>
-                    <div>
-                      <span className="block" style={{ color: theme.textMuted }}>Horário</span>
-                      <span className="font-semibold font-mono">
-                        {f.departure_time || f.departureTime || "—"}
-                        {(f.arrival_time || f.arrivalTime) ? ` → ${f.arrival_time || f.arrivalTime}` : ""}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block" style={{ color: theme.textMuted }}>Bagagem</span>
-                      <span className="font-semibold">{f.baggage || "1x 10kg mão"}</span>
-                    </div>
-                    <div>
-                      <span className="block" style={{ color: theme.textMuted }}>Classe / Assento</span>
-                      <span className="font-semibold">
-                        {[
-                          f.class || f.cabinClass || "Econômica",
-                          f.seat ? `Assento ${f.seat}` : "",
-                          f.terminal ? `T${f.terminal}` : "",
-                          f.gate ? `Portão ${f.gate}` : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </div>
-                  </div>
+                  <Plane className="size-4" />
                 </div>
-              ))}
+                <div>
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Voos e Embarque Aéreo</h2>
+                  <p className="text-xs" style={{ color: theme.textMuted }}>
+                    {classifiedFlights.outbound.length > 0 && classifiedFlights.inbound.length > 0
+                      ? "Trechos de ida e volta organizados por etapa"
+                      : `${flights.length} trecho(s) aéreo(s) confirmado(s)`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {classifiedFlights.outbound.length > 0 && (
+                  <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-bold text-xs">
+                    Ida ({classifiedFlights.outbound.length})
+                  </Badge>
+                )}
+                {classifiedFlights.inbound.length > 0 && (
+                  <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-bold text-xs">
+                    Volta ({classifiedFlights.inbound.length})
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {classifiedFlights.items.map(({ flight: f, index: idx, direction, directionLabel }) => {
+                const isOutbound = direction === "ida";
+                const isInbound = direction === "volta";
+                const dirBadgeClass = isOutbound
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                  : isInbound
+                    ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30"
+                    : "bg-warning/15 text-warning-strong border border-warning/30";
+                const dirAccentBorder = isOutbound
+                  ? "border-l-4 border-l-emerald-500"
+                  : isInbound
+                    ? "border-l-4 border-l-sky-500"
+                    : "border-l-4 border-l-warning";
+
+                return (
+                  <div
+                    key={idx}
+                    className={cn("p-4 rounded-xl space-y-3 border", dirAccentBorder)}
+                    style={{ backgroundColor: theme.cardAltBg, borderColor: theme.cardBorder }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge className={cn("text-xs font-bold uppercase tracking-wide", dirBadgeClass)}>
+                          {directionLabel}
+                        </Badge>
+                        <span className="text-base font-black">
+                          {f.origin || "Origem"} → {f.destination || "Destino"}
+                        </span>
+                        <span className="text-xs font-semibold" style={{ color: theme.textMuted }}>
+                          {f.airline || ""} {f.flight_number || f.flightNumber || ""}
+                        </span>
+                      </div>
+                      {(f.locator || f.pnr) && (
+                        <Badge
+                          className="font-mono text-xs font-bold"
+                          style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                        >
+                          LOC: {f.locator || f.pnr}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className={cn("grid gap-3 text-xs", compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
+                      <div>
+                        <span className="block" style={{ color: theme.textMuted }}>Data</span>
+                        <span className="font-semibold">{formatDateBr(f.date || f.departureDate) || "—"}</span>
+                      </div>
+                      <div>
+                        <span className="block" style={{ color: theme.textMuted }}>Horário</span>
+                        <span className="font-semibold font-mono">
+                          {f.departure_time || f.departureTime || "—"}
+                          {(f.arrival_time || f.arrivalTime) ? ` → ${f.arrival_time || f.arrivalTime}` : ""}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block" style={{ color: theme.textMuted }}>Bagagem</span>
+                        <span className="font-semibold">{f.baggage || "1x 10kg mão"}</span>
+                      </div>
+                      <div>
+                        <span className="block" style={{ color: theme.textMuted }}>Classe / Assento</span>
+                        <span className="font-semibold">
+                          {[
+                            f.class || f.cabinClass || "Econômica",
+                            f.seat ? `Assento ${f.seat}` : "",
+                            f.terminal ? `T${f.terminal}` : "",
+                            f.gate ? `Portão ${f.gate}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             {!hiddenSections.has("flight_route_map") &&
               flights.some((f: any) => Boolean(f.origin && f.destination)) && (
@@ -709,44 +843,6 @@ export function VoucherWebShowcase({
           </div>
         )}
 
-        {/* Roteiro Dia a Dia */}
-        {!hiddenSections.has("itinerary") && itinerary.length > 0 && (
-          <section
-            className={cardSurfaceClass}
-            style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
-          >
-            <div className="flex items-center gap-2 mb-4">
-              <Calendar className="size-4" style={{ color: theme.accentHex }} />
-              <h2 className="text-sm font-bold uppercase tracking-wider">Roteiro Dia a Dia</h2>
-            </div>
-            <div className="space-y-3">
-              {itinerary.map((day: any, idx: number) => (
-                <div key={idx} className="p-4 rounded-xl space-y-2" style={{ backgroundColor: theme.cardAltBg }}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      className="font-mono text-xs font-bold"
-                      style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                    >
-                      Dia {day.day_number || day.day || idx + 1}
-                    </Badge>
-                    <h3 className="text-sm font-bold">{day.title || `Dia ${idx + 1}`}</h3>
-                    {(day.city || day.date) && (
-                      <span className="text-xs" style={{ color: theme.textMuted }}>
-                        {[day.city, formatDateBr(day.date)].filter(Boolean).join(" · ")}
-                      </span>
-                    )}
-                  </div>
-                  {day.description && (
-                    <p className="text-xs leading-relaxed whitespace-pre-line" style={{ color: theme.textMuted }}>
-                      {day.description}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* Galeria de Fotos & Mídias */}
         {!hiddenSections.has("gallery") && mediaGallery.length > 0 && (
           <section
@@ -849,57 +945,368 @@ export function VoucherWebShowcase({
           </div>
         </section>
         )}
+        </>
+        )}
 
-        {/* Contatos de Emergência */}
-        {!hiddenSections.has("emergency") && emergencyContacts.length > 0 && (
-          <section
-            className={cardSurfaceClass}
-            style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
-          >
-            <div className="flex items-center gap-2 mb-4">
-              <Phone className="size-4" style={{ color: theme.accentHex }} />
-              <h2 className="text-sm font-bold uppercase tracking-wider">Contatos e Apoio</h2>
-            </div>
-            <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
-              {emergencyContacts.map((c, idx) => {
-                const digits = String(c.phone || "").replace(/\D/g, "");
-                return (
+        {/* ── ABA 2: O QUE FAZER NO DESTINO ── */}
+        {activeTab === "destino" && (
+          <div className="space-y-6">
+            {/* Dicas Práticas do Destino */}
+            <section
+              className={cardSurfaceClass}
+              style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2">
                   <div
-                    key={idx}
-                    className="p-4 rounded-xl flex items-center justify-between gap-3"
+                    className="size-8 rounded-lg flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                  >
+                    <Sparkles className="size-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold uppercase tracking-wider">O que fazer em {destination}</h2>
+                    <p className="text-xs" style={{ color: theme.textMuted }}>
+                      Roteiro, passeios confirmados e recomendações da agência
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2"
+                  style={{ borderColor: theme.cardBorder, color: theme.textPrimary }}
+                >
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`O que fazer em ${destination}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>Explorar no Mapa</span>
+                  </a>
+                </Button>
+              </div>
+
+              {destinationTips.length > 0 ? (
+                <div className="space-y-3">
+                  {destinationTips.map((tip, idx) => (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl flex items-start gap-3 text-xs"
+                      style={{ backgroundColor: theme.cardAltBg }}
+                    >
+                      <CheckCircle2 className="size-4 shrink-0 mt-1" style={{ color: theme.accentHex }} />
+                      <p className="leading-relaxed whitespace-pre-line">{tip}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                tours.length === 0 &&
+                curatedTours.length === 0 &&
+                curatedPlaces.length === 0 &&
+                itinerary.length === 0 && (
+                  <div
+                    className="p-5 rounded-xl text-center space-y-3"
                     style={{ backgroundColor: theme.cardAltBg }}
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase" style={{ color: theme.textMuted }}>
-                        {c.category || "Plantão"}
-                      </p>
-                      <p className="text-sm font-bold truncate">{c.name}</p>
-                      <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
-                        {c.phone}
-                      </p>
-                    </div>
-                    {digits && (
+                    <p className="text-xs font-semibold">
+                      Ainda não há roteiro ou dicas personalizadas cadastradas para este voucher.
+                    </p>
+                    {cleanPhone && (
                       <Button
                         asChild
                         size="sm"
-                        className="h-11 min-h-11 rounded-xl font-bold text-xs gap-2 shrink-0"
+                        className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2"
                         style={{ backgroundColor: theme.accentHex, color: theme.accentTextOn }}
                       >
                         <a
-                          href={c.whatsapp ? `https://wa.me/55${digits}` : `tel:${digits}`}
-                          target={c.whatsapp ? "_blank" : undefined}
-                          rel={c.whatsapp ? "noopener noreferrer" : undefined}
+                          href={`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(`Olá! Gostaria de dicas de passeios e o que fazer em ${destination}.`)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
                         >
-                          {c.whatsapp ? <MessageCircle className="size-4" /> : <Phone className="size-4" />}
-                          <span>{c.whatsapp ? "WhatsApp" : "Ligar"}</span>
+                          <MessageCircle className="size-4" />
+                          <span>Pedir Dicas à Agência</span>
                         </a>
                       </Button>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                )
+              )}
+            </section>
+
+            {/* Passeios Inclusos e Indicados */}
+            {(tours.length > 0 || curatedTours.length > 0) && (
+              <section
+                className={cardSurfaceClass}
+                style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+              >
+                <div className="flex items-center gap-2 mb-4">
+                  <Ticket className="size-4" style={{ color: theme.accentHex }} />
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Passeios & Experiências</h2>
+                </div>
+                <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
+                  {tours.map((tour: any, idx: number) => (
+                    <div
+                      key={`vt-${idx}`}
+                      className="p-4 rounded-xl space-y-2 border-l-4 border-l-emerald-500"
+                      style={{ backgroundColor: theme.cardAltBg }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-2xs font-bold">
+                          Incluso no Voucher
+                        </Badge>
+                        {tour.date && (
+                          <span className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                            {formatDateBr(tour.date)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold">{tour.title || "Passeio"}</p>
+                      {(tour.duration || tour.location || tour.meeting_point) && (
+                        <p className="text-xs" style={{ color: theme.textMuted }}>
+                          {[tour.duration, tour.location || tour.meeting_point].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                      {tour.notes && <p className="text-xs leading-relaxed">{tour.notes}</p>}
+                    </div>
+                  ))}
+                  {curatedTours.map((ct: any, idx: number) => (
+                    <div
+                      key={`ct-${idx}`}
+                      className="p-4 rounded-xl space-y-2"
+                      style={{ backgroundColor: theme.cardAltBg }}
+                    >
+                      <Badge
+                        className="text-2xs font-bold"
+                        style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                      >
+                        Indicado pela Agência
+                      </Badge>
+                      <p className="text-sm font-bold">{ct.title}</p>
+                      {ct.description && (
+                        <p className="text-xs leading-relaxed" style={{ color: theme.textMuted }}>
+                          {ct.description}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Lugares & Gastronomia */}
+            {curatedPlaces.length > 0 && (
+              <section
+                className={cardSurfaceClass}
+                style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+              >
+                <div className="flex items-center gap-2 mb-4">
+                  <MapPin className="size-4" style={{ color: theme.accentHex }} />
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Lugares & Gastronomia</h2>
+                </div>
+                <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
+                  {curatedPlaces.map((cp: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl flex items-center justify-between gap-3"
+                      style={{ backgroundColor: theme.cardAltBg }}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-bold truncate">{cp.name}</p>
+                        {cp.category && (
+                          <Badge variant="outline" className="text-2xs" style={{ borderColor: theme.cardBorder }}>
+                            {cp.category}
+                          </Badge>
+                        )}
+                        {cp.agency_tip && (
+                          <p className="text-xs" style={{ color: theme.textMuted }}>{cp.agency_tip}</p>
+                        )}
+                      </div>
+                      <Button asChild size="sm" variant="outline" className="h-11 min-h-11 rounded-xl text-xs font-bold shrink-0">
+                        <a
+                          href={
+                            cp.maps_url ||
+                            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${cp.name} ${destination}`)}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Mapa
+                        </a>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Roteiro Dia a Dia */}
+            {itinerary.length > 0 && (
+              <section
+                className={cardSurfaceClass}
+                style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+              >
+                <div className="flex items-center gap-2 mb-4">
+                  <Calendar className="size-4" style={{ color: theme.accentHex }} />
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Roteiro Dia a Dia</h2>
+                </div>
+                <div className="space-y-3">
+                  {itinerary.map((day: any, idx: number) => (
+                    <div key={idx} className="p-4 rounded-xl space-y-2" style={{ backgroundColor: theme.cardAltBg }}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          className="font-mono text-xs font-bold"
+                          style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                        >
+                          Dia {day.day_number || day.day || idx + 1}
+                        </Badge>
+                        <h3 className="text-sm font-bold">{day.title || `Dia ${idx + 1}`}</h3>
+                      </div>
+                      {day.description && (
+                        <p className="text-xs leading-relaxed whitespace-pre-line" style={{ color: theme.textMuted }}>
+                          {day.description}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* ── ABA 3: EMERGÊNCIA (NOSSOS CONTATOS + NÚMEROS LOCAIS) ── */}
+        {activeTab === "emergencia" && (
+          <div className="space-y-6">
+            {/* Nossos Números / Agência & Seguro */}
+            <section
+              className={cardSurfaceClass}
+              style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+            >
+              <div className="flex items-center gap-2 mb-4">
+                <div
+                  className="size-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                >
+                  <Phone className="size-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Nossos Contatos & Plantão 24h</h2>
+                  <p className="text-xs" style={{ color: theme.textMuted }}>
+                    Atendimento direto da agência e assistência do seguro viagem
+                  </p>
+                </div>
+              </div>
+
+              {emergencyGroups.agencyContacts.length > 0 ? (
+                <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
+                  {emergencyGroups.agencyContacts.map((c, idx) => {
+                    const digits = String(c.phone || "").replace(/\D/g, "");
+                    return (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-xl flex items-center justify-between gap-3 border-l-4"
+                        style={{ backgroundColor: theme.cardAltBg, borderLeftColor: theme.accentHex }}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold uppercase" style={{ color: theme.textMuted }}>
+                            {c.category || "Plantão"}
+                          </p>
+                          <p className="text-sm font-bold truncate">{c.name}</p>
+                          <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                            {c.phone}
+                          </p>
+                        </div>
+                        {digits && (
+                          <Button
+                            asChild
+                            size="sm"
+                            className="h-11 min-h-11 rounded-xl font-bold text-xs gap-2 shrink-0"
+                            style={{ backgroundColor: theme.accentHex, color: theme.accentTextOn }}
+                          >
+                            <a
+                              href={c.whatsapp ? `https://wa.me/55${digits}` : `tel:${digits}`}
+                              target={c.whatsapp ? "_blank" : undefined}
+                              rel={c.whatsapp ? "noopener noreferrer" : undefined}
+                            >
+                              {c.whatsapp ? <MessageCircle className="size-4" /> : <Phone className="size-4" />}
+                              <span>{c.whatsapp ? "WhatsApp" : "Ligar"}</span>
+                            </a>
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs" style={{ color: theme.textMuted }}>
+                  Consulte o contato do seu consultor na confirmação da viagem.
+                </p>
+              )}
+            </section>
+
+            {/* Números Locais de Emergência */}
+            <section
+              className={cardSurfaceClass}
+              style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
+            >
+              <div className="flex items-center gap-2 mb-4">
+                <div className="size-8 rounded-lg flex items-center justify-center shrink-0 bg-destructive/10 text-destructive">
+                  <ShieldAlert className="size-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Números Locais de Emergência</h2>
+                  <p className="text-xs" style={{ color: theme.textMuted }}>
+                    Serviços públicos de urgência e contatos locais no destino
+                  </p>
+                </div>
+              </div>
+              <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
+                {emergencyGroups.localContacts.map((c, idx) => {
+                  const digits = String(c.phone || "").replace(/\D/g, "");
+                  return (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl flex items-center justify-between gap-3 border"
+                      style={{ backgroundColor: theme.cardAltBg, borderColor: theme.cardBorder }}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase text-destructive">
+                          {c.category || "Emergência Local"}
+                        </p>
+                        <p className="text-sm font-bold truncate">{c.name}</p>
+                        {c.description && (
+                          <p className="text-xs truncate" style={{ color: theme.textMuted }}>
+                            {c.description}
+                          </p>
+                        )}
+                        <p className="text-sm font-mono font-bold mt-1">{c.phone}</p>
+                      </div>
+                      {digits && (
+                        <Button
+                          asChild
+                          size="sm"
+                          variant="outline"
+                          className="h-11 min-h-11 rounded-xl font-bold text-xs gap-2 shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
+                        >
+                          <a
+                            href={c.whatsapp ? `https://wa.me/55${digits}` : `tel:${digits}`}
+                            target={c.whatsapp ? "_blank" : undefined}
+                            rel={c.whatsapp ? "noopener noreferrer" : undefined}
+                          >
+                            {c.whatsapp ? <MessageCircle className="size-4" /> : <Phone className="size-4" />}
+                            <span>{c.whatsapp ? "WhatsApp" : "Ligar"}</span>
+                          </a>
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
         )}
       </div>
 

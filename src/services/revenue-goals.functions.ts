@@ -22,6 +22,14 @@ export interface ChannelGoalProgressDTO {
   agency_revenue_cents?: number;
   percent_achieved: number;
   order_count: number;
+  leads_goal?: number;
+  leads_count?: number;
+  conversion_rate_pct?: number;
+  benchmark_conversion_pct?: number;
+  ad_spend_budget_cents?: number;
+  ad_spend_cents?: number;
+  benchmark_cpl_cents?: number;
+  cpl_cents?: number;
 }
 
 export interface AgentGoalBreakdownDTO {
@@ -31,6 +39,7 @@ export interface AgentGoalBreakdownDTO {
   gross_realized_cents: number;
   agency_revenue_cents: number;
   gross_goal_cents: number;
+  agency_revenue_goal_cents?: number;
   percent_achieved: number;
 }
 
@@ -64,15 +73,38 @@ export interface RevenueGoalsAndForecastDTO {
   statistical: StatisticalForecastResult;
 }
 
-const CHANNEL_LABELS: Record<string, string> = {
-  balcao_pos: "Balcão / PDV",
-  vitrine_online: "Loja Virtual / Link",
-  ifood: "iFood",
-  mercadolivre: "Mercado Livre",
-  amazon: "Amazon",
+const TOURISM_CHANNEL_LABELS: Record<string, string> = {
+  meta_ads: "Meta Ads (Instagram / Facebook)",
+  google_ads: "Google Ads / Pesquisa",
+  whatsapp: "WhatsApp / Atendimento Direto",
+  balcao_presencial: "Balcão / Loja Física",
+  indicacao: "Indicação / Recorrência",
+  vitrine_online: "Vitrine Online / Site",
+  corporativo: "Corporativo / B2B",
+};
+
+const GASTRONOMY_CHANNEL_LABELS: Record<string, string> = {
+  balcao_pos: "Balcão / Salão",
+  vitrine_online: "Cardápio Digital / Link",
   whatsapp: "WhatsApp",
+  ifood: "iFood",
   outros: "Outros Canais",
 };
+
+const RETAIL_CHANNEL_LABELS: Record<string, string> = {
+  balcao_pos: "Balcão / PDV",
+  vitrine_online: "Loja Virtual / Link",
+  whatsapp: "WhatsApp",
+  mercadolivre: "Mercado Livre",
+  amazon: "Amazon",
+  outros: "Outros Canais",
+};
+
+function getNicheChannelLabels(nicheId: string): Record<string, string> {
+  if (nicheId === "tourism") return TOURISM_CHANNEL_LABELS;
+  if (nicheId === "gastronomy") return GASTRONOMY_CHANNEL_LABELS;
+  return RETAIL_CHANNEL_LABELS;
+}
 
 export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
   .validator(
@@ -181,7 +213,7 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
     if (isTourism) {
       let sheetsQuery = supabase
         .from("travel_sale_financial_sheets")
-        .select("id, sale_date, competence_month, gross_sale_cents, agency_revenue_cents, net_result_cents, primary_operator, seller_profile_id, seller_name, booking_status")
+        .select("id, trip_id, sale_date, competence_month, gross_sale_cents, agency_revenue_cents, net_result_cents, primary_operator, seller_profile_id, seller_name, booking_status")
         .eq("store_id", targetStoreId)
         .neq("booking_status", "cancelada")
         .gte("sale_date", histStartDate);
@@ -192,12 +224,23 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
 
       let leadsQuery = supabase
         .from("leads_crm")
+        .select("id, full_name, destination, status, pipeline_stage, estimated_value_cents, assigned_to, source, lead_source_detail, custom_fields, created_at")
+        .eq("store_id", targetStoreId)
+        .gte("created_at", `${competenceMonth}-01T00:00:00Z`)
+        .lte("created_at", monthEndStr);
+
+      if (scopedAgentId) {
+        leadsQuery = leadsQuery.eq("assigned_to", scopedAgentId);
+      }
+
+      let openLeadsQuery = supabase
+        .from("leads_crm")
         .select("id, full_name, destination, status, pipeline_stage, estimated_value_cents, assigned_to, created_at")
         .eq("store_id", targetStoreId)
         .not("status", "in", "(won,lost,cancelled)");
 
       if (scopedAgentId) {
-        leadsQuery = leadsQuery.eq("assigned_to", scopedAgentId);
+        openLeadsQuery = openLeadsQuery.eq("assigned_to", scopedAgentId);
       }
 
       let propsQuery = supabase
@@ -210,14 +253,111 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
         propsQuery = propsQuery.eq("seller_profile_id", scopedAgentId);
       }
 
-      const [{ data: sheets }, { data: leads }, { data: proposals }] = await Promise.all([
+      const [
+        { data: sheets },
+        { data: monthLeads },
+        { data: leads },
+        { data: proposals },
+        { data: members },
+        { data: employees },
+        { data: tripsOrigin },
+        { data: adMetrics },
+      ] = await Promise.all([
         sheetsQuery,
         leadsQuery,
+        openLeadsQuery,
         propsQuery,
+        supabase
+          .from("workspace_members")
+          .select("profile_id, role, profiles(id, full_name, email)")
+          .eq("store_id", targetStoreId)
+          .eq("is_active", true),
+        supabase
+          .from("employees")
+          .select("id, profile_id, full_name")
+          .eq("store_id", targetStoreId),
+        supabase
+          .from("tourism_trips")
+          .select("id, financial_details")
+          .eq("store_id", targetStoreId)
+          .gte("created_at", `${histStartDate}T00:00:00Z`),
+        supabase
+          .from("store_ad_daily_metrics")
+          .select("platform, spend_cents, leads_count, date")
+          .eq("store_id", targetStoreId)
+          .gte("date", `${competenceMonth}-01`)
+          .lte("date", monthEndStr.slice(0, 10))
+          .then((r) => r, () => ({ data: [] as any[] })),
       ]);
 
-      const operatorTotals = new Map<string, { gross: number; rev: number; count: number }>();
+      const normalizeLeadChannel = (rawSource?: string | null, customFields?: any): string => {
+        const utm = String(customFields?.utm_source || "").toLowerCase();
+        const src = String(rawSource || "").toLowerCase();
+        if (utm.includes("facebook") || utm.includes("instagram") || utm.includes("meta") || src.includes("meta") || src.includes("instagram") || src.includes("facebook")) {
+          return "meta_ads";
+        }
+        if (utm.includes("google") || src.includes("google")) return "google_ads";
+        if (src.includes("balcao") || src.includes("presencial") || src.includes("loja")) return "balcao_presencial";
+        if (src.includes("indicacao")) return "indicacao";
+        if (src.includes("site") || src.includes("vitrine")) return "vitrine_online";
+        if (src.includes("corp")) return "corporativo";
+        return "whatsapp";
+      };
+
+      const leadsCountByChannel = new Map<string, number>();
+      for (const ml of monthLeads || []) {
+        const ch = normalizeLeadChannel((ml as any).source || (ml as any).lead_source_detail, (ml as any).custom_fields);
+        leadsCountByChannel.set(ch, (leadsCountByChannel.get(ch) || 0) + 1);
+      }
+
+      const adSpendByChannel = new Map<string, number>();
+      for (const m of (adMetrics as any[]) || []) {
+        const plat = String(m.platform || "").toLowerCase();
+        const ch = plat.includes("google") ? "google_ads" : "meta_ads";
+        adSpendByChannel.set(ch, (adSpendByChannel.get(ch) || 0) + Number(m.spend_cents || 0));
+      }
+
+      const tripOriginMap = new Map<string, string>();
+      for (const tr of tripsOrigin || []) {
+        const origin = (tr.financial_details as any)?.lead_origin_channel;
+        if (tr.id && typeof origin === "string" && origin.trim()) {
+          tripOriginMap.set(tr.id, origin.trim());
+        }
+      }
+
+      const empNameByProfile = new Map<string, string>();
+      for (const emp of employees || []) {
+        if (emp.profile_id && emp.full_name) {
+          empNameByProfile.set(emp.profile_id, emp.full_name);
+        }
+      }
+
+      const channelTotals = new Map<string, { gross: number; rev: number; count: number }>();
       const agentTotals = new Map<string, AgentGoalBreakdownDTO>();
+
+      if (!isPersonalScope) {
+        for (const m of members || []) {
+          const pid = String(m.profile_id);
+          const prof = (m.profiles as any) || {};
+          const targetRow = (targetRows || []).find(
+            (t: any) => t.target_scope === "agent" && t.agent_profile_id === pid,
+          );
+          const agName =
+            empNameByProfile.get(pid) ||
+            prof.full_name ||
+            (prof.email ? String(prof.email).split("@")[0] : "Consultor");
+          agentTotals.set(pid, {
+            profile_id: pid,
+            agent_name: agName,
+            sales_count: 0,
+            gross_realized_cents: 0,
+            agency_revenue_cents: 0,
+            gross_goal_cents: Number(targetRow?.gross_goal_cents || 0),
+            agency_revenue_goal_cents: Number(targetRow?.agency_revenue_goal_cents || 0),
+            percent_achieved: 0,
+          });
+        }
+      }
 
       for (const s of sheets || []) {
         const comp = String(s.competence_month || String(s.sale_date || "").slice(0, 7));
@@ -245,12 +385,15 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
             count: 1,
           });
 
-          const opKey = String(s.primary_operator || "Outras");
-          const curOp = operatorTotals.get(opKey) || { gross: 0, rev: 0, count: 0 };
-          curOp.gross += gross;
-          curOp.rev += rev;
-          curOp.count += 1;
-          operatorTotals.set(opKey, curOp);
+          const chKey =
+            (s as any).lead_origin_channel ||
+            (s.trip_id ? tripOriginMap.get(s.trip_id) : null) ||
+            "whatsapp";
+          const curCh = channelTotals.get(chKey) || { gross: 0, rev: 0, count: 0 };
+          curCh.gross += gross;
+          curCh.rev += rev;
+          curCh.count += 1;
+          channelTotals.set(chKey, curCh);
 
           if (!isPersonalScope) {
             const agKey = s.seller_profile_id || `name:${s.seller_name || "Consultor"}`;
@@ -260,11 +403,15 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
             const agGoal = Number(targetRow?.gross_goal_cents || 0);
             const curAg = agentTotals.get(agKey) || {
               profile_id: s.seller_profile_id || null,
-              agent_name: s.seller_name || "Consultor",
+              agent_name:
+                (s.seller_profile_id ? empNameByProfile.get(s.seller_profile_id) : null) ||
+                s.seller_name ||
+                "Consultor",
               sales_count: 0,
               gross_realized_cents: 0,
               agency_revenue_cents: 0,
               gross_goal_cents: agGoal,
+              agency_revenue_goal_cents: Number(targetRow?.agency_revenue_goal_cents || 0),
               percent_achieved: 0,
             };
             curAg.sales_count += 1;
@@ -275,16 +422,43 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
         }
       }
 
-      for (const [opKey, st] of operatorTotals.entries()) {
-        const tCents = configuredChannelGoals[opKey] || 0;
+      const tourismLabels = getNicheChannelLabels("tourism");
+      const allTourismChannelKeys = new Set<string>([
+        ...Object.keys(tourismLabels),
+        ...Object.keys(configuredChannelGoals),
+        ...channelTotals.keys(),
+        ...leadsCountByChannel.keys(),
+      ]);
+
+      for (const chKey of allTourismChannelKeys) {
+        if (chKey === "ifood" || chKey === "mercadolivre" || chKey === "amazon") continue;
+        const st = channelTotals.get(chKey) || { gross: 0, rev: 0, count: 0 };
+        const tCents = configuredChannelGoals[chKey] || 0;
+        const targetChannelRow = (targetRows || []).find(
+          (t: any) => t.target_scope === "channel" && t.channel_key === chKey,
+        );
+        const leadsCount = leadsCountByChannel.get(chKey) || 0;
+        const adSpendCents = adSpendByChannel.get(chKey) || 0;
+        const conversionRatePct =
+          leadsCount > 0 ? Number(((st.count / leadsCount) * 100).toFixed(1)) : 0;
+        const cplCents = leadsCount > 0 && adSpendCents > 0 ? Math.round(adSpendCents / leadsCount) : 0;
+
         channelsList.push({
-          channel: opKey,
-          channel_label: opKey,
+          channel: chKey,
+          channel_label: tourismLabels[chKey] || chKey,
           target_cents: tCents,
           realized_cents: st.gross,
           agency_revenue_cents: st.rev,
           percent_achieved: tCents > 0 ? Math.round((st.gross / tCents) * 100) : 0,
           order_count: st.count,
+          leads_goal: Number((targetChannelRow as any)?.leads_goal || 0),
+          leads_count: leadsCount,
+          conversion_rate_pct: conversionRatePct,
+          benchmark_conversion_pct: Number((targetChannelRow as any)?.benchmark_conversion_pct || 0),
+          ad_spend_budget_cents: Number((targetChannelRow as any)?.ad_spend_budget_cents || 0),
+          ad_spend_cents: adSpendCents,
+          benchmark_cpl_cents: Number((targetChannelRow as any)?.benchmark_cpl_cents || 0),
+          cpl_cents: cplCents,
         });
       }
 
@@ -370,20 +544,22 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
             count: 1,
           });
 
+          const nicheChannelMap = getNicheChannelLabels(semantics.nicheId);
           const rawChannel = ord.channel_origin || ord.origin_channel || "balcao_pos";
-          const chKey = Object.keys(CHANNEL_LABELS).includes(rawChannel) ? rawChannel : "outros";
+          const chKey = Object.keys(nicheChannelMap).includes(rawChannel) ? rawChannel : "outros";
           if (!channelSales[chKey]) channelSales[chKey] = { cents: 0, count: 0 };
           channelSales[chKey].cents += cents;
           channelSales[chKey].count += 1;
         }
       }
 
-      for (const channelKey of Object.keys(CHANNEL_LABELS)) {
+      const nicheChannelMap = getNicheChannelLabels(semantics.nicheId);
+      for (const channelKey of Object.keys(nicheChannelMap)) {
         const sales = channelSales[channelKey] || { cents: 0, count: 0 };
         const targetCents = configuredChannelGoals[channelKey] || 0;
         channelsList.push({
           channel: channelKey,
-          channel_label: CHANNEL_LABELS[channelKey],
+          channel_label: nicheChannelMap[channelKey],
           target_cents: targetCents,
           realized_cents: sales.cents,
           percent_achieved: targetCents > 0 ? Math.round((sales.cents / targetCents) * 100) : 0,
@@ -454,6 +630,17 @@ export const saveRevenueGoals = createServerFn({ method: "POST" })
       ordersGoal: z.number().int().min(0),
       averageTicketGoalCents: z.number().int().min(0),
       channelGoals: z.record(z.string(), z.number().int().min(0)).optional(),
+      channelBenchmarks: z
+        .record(
+          z.string(),
+          z.object({
+            leadsGoal: z.number().int().min(0).optional(),
+            adSpendBudgetCents: z.number().int().min(0).optional(),
+            benchmarkCplCents: z.number().int().min(0).optional(),
+            benchmarkConversionPct: z.number().min(0).max(100).optional(),
+          }),
+        )
+        .optional(),
       agentGoals: z
         .array(
           z.object({
@@ -501,7 +688,50 @@ export const saveRevenueGoals = createServerFn({ method: "POST" })
       throw new Error(`Erro ao salvar meta mensal: ${insertAgencyErr.message}`);
     }
 
-    // 2. Gravar metas individuais por consultor quando fornecidas
+    // 2. Gravar metas por canal/origem na tabela histórica `agency_goal_targets`
+    if (data.channelGoals && typeof data.channelGoals === "object") {
+      await supabase
+        .from("agency_goal_targets")
+        .delete()
+        .eq("store_id", targetStoreId)
+        .eq("competence_month", competenceMonth)
+        .eq("target_scope", "channel");
+
+      const channelRows = Object.entries(data.channelGoals).map(([chKey, val]) => {
+        const bm = data.channelBenchmarks?.[chKey];
+        return {
+          store_id: targetStoreId,
+          competence_month: competenceMonth,
+          target_scope: "channel",
+          channel_key: chKey,
+          gross_goal_cents: Math.max(0, Math.round(Number(val) || 0)),
+          leads_goal: Math.max(0, Math.round(Number(bm?.leadsGoal || 0))),
+          ad_spend_budget_cents: Math.max(0, Math.round(Number(bm?.adSpendBudgetCents || 0))),
+          benchmark_cpl_cents: Math.max(0, Math.round(Number(bm?.benchmarkCplCents || 0))),
+          benchmark_conversion_pct: Math.max(0, Number(bm?.benchmarkConversionPct || 0)),
+          created_by: identity.id,
+          updated_at: now.toISOString(),
+        };
+      });
+      if (channelRows.length > 0) {
+        const { error: chErr } = await supabase.from("agency_goal_targets").insert(channelRows);
+        if (chErr && /leads_goal|ad_spend_budget_cents|benchmark_cpl_cents|benchmark_conversion_pct/i.test(chErr.message)) {
+          await supabase.from("agency_goal_targets").insert(
+            channelRows.map((r) => ({
+              store_id: r.store_id,
+              competence_month: r.competence_month,
+              target_scope: r.target_scope,
+              channel_key: r.channel_key,
+              gross_goal_cents: r.gross_goal_cents,
+              created_by: r.created_by,
+              updated_at: r.updated_at,
+            })),
+          );
+        }
+      }
+    }
+
+    // 3. Gravar metas individuais por consultor quando fornecidas
     if (Array.isArray(data.agentGoals) && data.agentGoals.length > 0) {
       for (const ag of data.agentGoals) {
         await supabase

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { logSystemError } from "@/lib/logger";
 
 export type ChannelOrigin =
@@ -90,6 +91,13 @@ export const getChannelDRE = createServerFn({ method: "GET" })
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
 
+    const { data: storeRow } = await supabase
+      .from("stores")
+      .select("id, segment, primary_niche_id, vertical_sku")
+      .eq("id", targetStoreId)
+      .maybeSingle();
+    const isTourism = getNicheSemantics(storeRow || {}).nicheId === "tourism";
+
     // Busca vendas de turismo (GMV vs Receita Real da Agência e Premiações Comerciais)
     let travelQuery = supabase
       .from("travel_sale_financial_sheets")
@@ -101,22 +109,26 @@ export const getChannelDRE = createServerFn({ method: "GET" })
     if (data?.endDate) travelQuery = travelQuery.lte("sale_date", data.endDate);
     const { data: travelSheets } = await travelQuery;
 
-    // Busca pedidos externos com dados financeiros por canal
-    let externalQuery = supabase
-      .from("marketplace_external_orders")
-      .select(
-        "platform, total_amount_cents, marketplace_fee_cents, net_payout_cents, shipping_cost_cents"
-      )
-      .eq("store_id", targetStoreId);
+    // Busca pedidos externos com dados financeiros por canal (somente fora do nicho Turismo)
+    let externalOrders: any[] = [];
+    if (!isTourism) {
+      let externalQuery = supabase
+        .from("marketplace_external_orders")
+        .select(
+          "platform, total_amount_cents, marketplace_fee_cents, net_payout_cents, shipping_cost_cents"
+        )
+        .eq("store_id", targetStoreId);
 
-    if (data?.startDate) {
-      externalQuery = externalQuery.gte("imported_at", data.startDate);
-    }
-    if (data?.endDate) {
-      externalQuery = externalQuery.lte("imported_at", data.endDate + "T23:59:59Z");
-    }
+      if (data?.startDate) {
+        externalQuery = externalQuery.gte("imported_at", data.startDate);
+      }
+      if (data?.endDate) {
+        externalQuery = externalQuery.lte("imported_at", data.endDate + "T23:59:59Z");
+      }
 
-    const { data: externalOrders } = await externalQuery;
+      const { data: extRows } = await externalQuery;
+      externalOrders = extRows || [];
+    }
 
     // Busca pedidos da loja com origin_channel e cost_breakdown
     let ownQuery = supabase

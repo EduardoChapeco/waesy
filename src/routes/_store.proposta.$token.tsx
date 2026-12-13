@@ -510,26 +510,24 @@ function PublicTravelProposalPage() {
         </div>
       )}
 
-      {/* ── 2. HEADER MINIMALISTA (DESKTOP E TABLET) ── */}
-      <header className="sticky top-0 z-30 -mx-3 sm:-mx-4 px-3 sm:px-4 py-3 bg-background/85 backdrop-blur-md border-b border-border/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`size-2 rounded-full shrink-0 ${
-                isAccepted
-                  ? "bg-success"
-                  : isProposalExpired || currentStatus !== "sent" || !proposal.snapshot_hash
-                    ? "bg-warning"
-                    : "bg-primary"
-              }`}
-              aria-hidden="true"
-            />
-            <span className="text-sm font-semibold text-foreground truncate">
-              {activeOption ? `${activeOption.name} · ${proposal.destination_city}` : proposal.title}
-            </span>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {proposal.agency_name} ·{" "}
+      {/* ── 2. HEADER MINIMALISTA (LINHA ÚNICA ALINHADA) ── */}
+      <header className="sticky top-0 z-30 -mx-3 sm:-mx-4 px-3 sm:px-4 py-2 bg-background/85 backdrop-blur-md border-b border-border/50 flex flex-col lg:flex-row lg:items-center lg:flex-nowrap justify-between gap-2">
+        <div className="min-w-0 flex-1 flex items-center gap-2 overflow-hidden">
+          <span
+            className={`size-2 rounded-full shrink-0 ${
+              isAccepted
+                ? "bg-success"
+                : isProposalExpired || currentStatus !== "sent" || !proposal.snapshot_hash
+                  ? "bg-warning"
+                  : "bg-primary"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="text-sm font-semibold text-foreground truncate">
+            {activeOption ? `${activeOption.name} · ${proposal.destination_city}` : proposal.title}
+          </span>
+          <span className="hidden xl:inline text-xs text-muted-foreground shrink-0 whitespace-nowrap">
+            · {proposal.agency_name} ·{" "}
             {isAccepted
               ? "Aceite registrado"
               : isProposalExpired
@@ -542,28 +540,28 @@ function PublicTravelProposalPage() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Alternador Página Web vs Lâmina PDF */}
-          <div className="inline-flex items-center rounded-full bg-muted/60 p-1 gap-1">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+          {/* Alternador Página Web vs Lâmina (visualização) */}
+          <div className="inline-flex items-center rounded-full bg-muted/60 p-1 gap-1 shrink-0">
             <Button
               type="button"
               size="sm"
               variant={viewMode === "web" ? "secondary" : "ghost"}
               onClick={() => setViewMode("web")}
-              className="h-11 min-h-11 px-4 rounded-full text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-full text-xs font-semibold gap-1 whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Globe className="size-3.5" />
-              <span>Página Web</span>
+              <Globe className="size-3.5 shrink-0" />
+              <span>Web</span>
             </Button>
             <Button
               type="button"
               size="sm"
               variant={viewMode === "studio" ? "secondary" : "ghost"}
               onClick={() => setViewMode("studio")}
-              className="h-11 min-h-11 px-4 rounded-full text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-full text-xs font-semibold gap-1 whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <FileText className="size-3.5" />
-              <span>Lâmina PDF</span>
+              <FileText className="size-3.5 shrink-0" />
+              <span>Lâmina</span>
             </Button>
           </div>
 
@@ -572,9 +570,9 @@ function PublicTravelProposalPage() {
             size="sm"
             variant="ghost"
             onClick={() => setIsAdvisorOpen(true)}
-            className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-warning-strong hover:bg-warning/15 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-semibold gap-1 h-11 min-h-11 px-3 text-warning-strong hover:bg-warning/15 whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Star className="size-3.5 text-warning-strong" />
+            <Star className="size-3.5 text-warning-strong shrink-0" />
             <span>Consultor IA</span>
           </Button>
 
@@ -584,9 +582,9 @@ function PublicTravelProposalPage() {
             variant="ghost"
             disabled={isExportingPdf}
             onClick={handleExportPdf}
-            className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-semibold gap-1 h-11 min-h-11 px-3 text-muted-foreground hover:text-foreground whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Download className="size-3.5" />
+            <Download className="size-3.5 shrink-0" />
             <span>{isExportingPdf ? "Gerando..." : "Baixar PDF"}</span>
           </Button>
 
@@ -595,14 +593,14 @@ function PublicTravelProposalPage() {
               asChild
               size="sm"
               variant="ghost"
-              className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-full text-xs font-semibold gap-1 h-11 min-h-11 px-3 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <a
                 href={`https://wa.me/${cleanWhatsapp}?text=${waConfirmMessage}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <MessageCircle className="size-4 text-emerald-600" />
+                <MessageCircle className="size-4 text-emerald-600 shrink-0" />
                 <span>WhatsApp</span>
               </a>
             </Button>
@@ -613,9 +611,9 @@ function PublicTravelProposalPage() {
             size="sm"
             onClick={() => setIsCheckoutModalOpen(true)}
             disabled={cannotAccept}
-            className="rounded-full text-xs font-bold gap-2 min-h-11 h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-bold gap-2 min-h-11 h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ShieldCheck className="size-4" />
+            <ShieldCheck className="size-4 shrink-0" />
             <span>{isAccepted ? "Aceite registrado" : "Registrar aceite"}</span>
           </Button>
         </div>

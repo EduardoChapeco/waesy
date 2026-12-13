@@ -266,6 +266,9 @@ export function UnifiedNewProductPage() {
                       <TabsTrigger value="reserva" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
                         Reserva & IA
                       </TabsTrigger>
+                      <TabsTrigger value="pagina_web" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                        Página Web & PDF
+                      </TabsTrigger>
                     </>
                   ) : (nicheCtx.isFoodBusiness || editor.isRestaurantMode) ? (
                     <>
@@ -452,6 +455,24 @@ export function UnifiedNewProductPage() {
                       onChange={editor.setTravelData}
                       priceCents={editor.formValues.price_cents || 0}
                       activeSection="reserva"
+                      formValues={editor.formValues}
+                      onTitleChange={editor.handleTitleChange}
+                      categoriesList={editor.categoriesList}
+                      onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
+                      onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
+                      storeName={store?.name}
+                      storePhone={store?.phone || store?.settings?.whatsapp}
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="pagina_web" className="space-y-4 m-0">
+                    <TravelPackageForm
+                      value={editor.travelData}
+                      onChange={editor.setTravelData}
+                      priceCents={editor.formValues.price_cents || 0}
+                      activeSection="pagina_web"
                       formValues={editor.formValues}
                       onTitleChange={editor.handleTitleChange}
                       categoriesList={editor.categoriesList}

@@ -1840,6 +1840,169 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         durationMinutes,
       };
     },
+  tourism_get_trip_reconciliation_brief: async (ctx, args) => {
+    const { computeTripOperationalPendings } = await import("@/lib/travel-document-conflicts");
+    const [{ data: trip, error: tripErr }, { data: ingestions }, { data: conflicts }, { data: contracts }, { data: vouchers }] =
+      await Promise.all([
+        ctx.supabase
+          .from("tourism_trips")
+          .select("id, title, destination_city, travel_start_date, travel_end_date, status")
+          .eq("id", args.tripId)
+          .eq("store_id", args.storeId)
+          .maybeSingle(),
+        ctx.supabase
+          .from("travel_document_ingestions")
+          .select("id, source_kind, operator_code, stable_external_id, extraction_status, created_at")
+          .eq("store_id", args.storeId)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        ctx.supabase
+          .from("travel_document_conflicts")
+          .select("id, field_path, status, severity")
+          .eq("store_id", args.storeId)
+          .eq("status", "open"),
+        ctx.supabase
+          .from("travel_contracts")
+          .select("id, status, signed_at, updated_at")
+          .eq("store_id", args.storeId)
+          .eq("trip_id", args.tripId)
+          .order("updated_at", { ascending: false })
+          .limit(1),
+        ctx.supabase
+          .from("travel_vouchers")
+          .select("id, status, created_at")
+          .eq("store_id", args.storeId)
+          .eq("trip_id", args.tripId),
+      ]);
+
+    if (tripErr) throw new Error(tripErr.message);
+    if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência autorizada.`);
+
+    const latestContract = Array.isArray(contracts) && contracts[0] ? contracts[0] : null;
+    const contractStatus = (latestContract?.status as "missing" | "draft" | "sent" | "signed" | "cancelled") || "missing";
+    const openConflictsList = Array.isArray(conflicts) ? conflicts : [];
+    const ingestionList = Array.isArray(ingestions) ? ingestions : [];
+    const voucherList = Array.isArray(vouchers) ? vouchers : [];
+
+    const hasConfirmedPaymentReceipt = ingestionList.some(
+      (i: any) => i.source_kind === "payment_receipt" && i.extraction_status !== "failed",
+    );
+    const hasIssuedVoucherOrTicket =
+      voucherList.some((v: any) => v.status === "issued" || v.status === "active") ||
+      ingestionList.some((i: any) => i.source_kind === "voucher" && i.extraction_status !== "failed");
+
+    const evaluation = computeTripOperationalPendings({
+      contractStatus,
+      requireSignedContractBeforeIssuance: true,
+      openConflictsCount: openConflictsList.length,
+      hasConfirmedPaymentReceipt,
+      hasIssuedVoucherOrTicket,
+      departureDateIso: (trip as any).travel_start_date || null,
+    });
+
+    return {
+      mode: "read_only_no_external_effects",
+      tripId: trip.id,
+      storeId: args.storeId,
+      unitId: args.unitId || null,
+      title: trip.title,
+      destination: trip.destination_city,
+      departureDate: trip.travel_start_date,
+      contractStatus,
+      openConflictsCount: openConflictsList.length,
+      readyForIssuance: evaluation.readyForIssuance,
+      readyForBoarding: evaluation.readyForBoarding,
+      pendings: evaluation.pendings,
+      sources: ingestionList.slice(0, 10).map((i: any) => ({
+        ingestionId: i.id,
+        sourceKind: i.source_kind,
+        operatorCode: i.operator_code,
+        stableExternalId: i.stable_external_id,
+        createdAt: i.created_at,
+      })),
+    };
+  },
+  tourism_prepare_traveler_pack_art: async (ctx, args) => {
+    const { buildSanitizedTravelShareArt } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const [{ data: trip, error: tripErr }, { data: confirmations }] = await Promise.all([
+      ctx.supabase
+        .from("tourism_trips")
+        .select("id, title, destination_city, travel_start_date, travel_end_date, notes")
+        .eq("id", args.tripId)
+        .eq("store_id", args.storeId)
+        .maybeSingle(),
+      ctx.supabase
+        .from("trip_confirmation_items")
+        .select("locator_code, provider_name")
+        .eq("trip_id", args.tripId)
+        .eq("store_id", args.storeId),
+    ]);
+    if (tripErr) throw new Error(tripErr.message);
+    if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência autorizada.`);
+
+    const knownLocators = ((confirmations as any[]) || [])
+      .map((c) => String(c.locator_code || "").trim())
+      .filter(Boolean);
+
+    return {
+      mode: "draft_sanitized_no_external_effects",
+      tripId: trip.id,
+      art: buildSanitizedTravelShareArt({
+        destination: trip.destination_city || trip.title || "Destino",
+        dateRangeLabel: [trip.travel_start_date, trip.travel_end_date].filter(Boolean).join(" a "),
+        rawHighlights: [trip.title || "", (trip as any).notes || ""].filter(Boolean),
+        knownLocators,
+      }),
+    };
+  },
+  tourism_project_trello_boarding_card: async (ctx, args) => {
+    const { buildTrelloBoardingProjection } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const [{ data: trip, error: tripErr }, { data: openConflicts }] = await Promise.all([
+      ctx.supabase
+        .from("tourism_trips")
+        .select("id, title, destination_city, travel_start_date, status")
+        .eq("id", args.tripId)
+        .eq("store_id", args.storeId)
+        .maybeSingle(),
+      ctx.supabase
+        .from("travel_document_conflicts")
+        .select("id")
+        .eq("store_id", args.storeId)
+        .eq("status", "open"),
+    ]);
+    if (tripErr) throw new Error(tripErr.message);
+    if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência autorizada.`);
+
+    const projection = buildTrelloBoardingProjection({
+      storeId: args.storeId,
+      tripId: trip.id,
+      travelerDisplayName: trip.title || "Viajante",
+      destination: trip.destination_city || "Destino",
+      departureDateIso: trip.travel_start_date || new Date().toISOString().slice(0, 10),
+      operationalStage: trip.status === "completed" ? "completed" : "pre_boarding",
+      pendingsCount: Array.isArray(openConflicts) ? openConflicts.length : 0,
+      existingCardsByProjectionKey: {},
+    });
+
+    return {
+      mode: "dry_run_projection_no_external_write",
+      projection,
+    };
+  },
+  tourism_evaluate_flight_checkin: async (_ctx, args) => {
+    const { evaluateCheckinWindowPolicy } = await import("@/lib/tourism/checkin-window-policy");
+    return {
+      mode: "read_only_policy_evaluation",
+      storeId: args.storeId,
+      evaluation: evaluateCheckinWindowPolicy({
+        airlineCode: args.airlineCode,
+        isInternational: Boolean(args.isInternational),
+        departureAtUtc: args.departureAtUtc,
+        alreadyCheckedInByAirline: Boolean(args.alreadyCheckedInByAirline),
+        passengerDataConfirmedForLatamAuto: Boolean(args.passengerDataConfirmedForLatamAuto),
+      }),
+    };
+  },
   tourism_get_trip_manifest: async (ctx, args) => {
       const [{ data: trip, error: tripErr }, { data: paxRows }, { data: confirmationItems }] = await Promise.all([
         ctx.supabase

@@ -121,7 +121,7 @@ export function ContractSignersListCard({
                   className="h-11 sm:h-9 text-xs bg-background"
                 />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <Input
                   disabled={isLocked}
                   placeholder="CPF (opc.)"
@@ -143,6 +143,8 @@ export function ContractSignersListCard({
                     <SelectItem value="direct_link">Link Direto</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="grid grid-cols-1 gap-2">
                 <Select
                   disabled={isLocked}
                   value={signer.role}
@@ -164,6 +166,44 @@ export function ContractSignersListCard({
                         ))}
                       </SelectGroup>
                     ))}
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  disabled={isLocked}
+                  value={
+                    signer.requireFacialBiometrics
+                      ? "biometric_3d"
+                      : signer.authLevel === "advanced"
+                        ? "advanced"
+                        : "basic"
+                  }
+                  onValueChange={(v: "basic" | "advanced" | "biometric_3d") => {
+                    if (v === "biometric_3d") {
+                      onUpdateSigner(idx, {
+                        authLevel: "advanced",
+                        requireFacialBiometrics: true,
+                      });
+                    } else if (v === "advanced") {
+                      onUpdateSigner(idx, {
+                        authLevel: "advanced",
+                        requireFacialBiometrics: false,
+                      });
+                    } else {
+                      onUpdateSigner(idx, {
+                        authLevel: "basic",
+                        requireFacialBiometrics: false,
+                      });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs bg-background">
+                    <SelectValue placeholder="Metodologia de Verificação" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="basic">Verificação Simples (Link + IP + GPS)</SelectItem>
+                    <SelectItem value="advanced">Avançada (OTP WhatsApp/E-mail + GPS)</SelectItem>
+                    <SelectItem value="biometric_3d">Facial 3D + Mini-Vídeo Selado + OTP</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

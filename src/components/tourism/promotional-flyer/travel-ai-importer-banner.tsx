@@ -25,46 +25,64 @@ export function TravelAiImporterBanner({ onExtracted, className = "" }: TravelAi
   const [pendingExtracted, setPendingExtracted] = useState<ExtractedTravelAdDTO | null>(null);
   const [lastExtractedTitle, setLastExtractedTitle] = useState<string | null>(null);
 
-  const processFile = async (file: File) => {
-    if (file.size > 9 * 1024 * 1024) {
-      toast.error("O arquivo deve ter no máximo 9MB.");
-      return;
-    }
+  const processFiles = async (incomingFiles: File[]) => {
+    const validFiles = incomingFiles.slice(0, 12).filter((file) => {
+      if (file.size > 9 * 1024 * 1024) {
+        toast.error(`O arquivo "${file.name}" excede o limite de 9MB.`);
+        return false;
+      }
+      return true;
+    });
+    if (validFiles.length === 0) return;
 
     setIsAnalyzing(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        try {
-          const dataUrl = e.target?.result as string;
-          const base64 = dataUrl.split(",")[1];
-          const mime = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+      toast.loading(
+        validFiles.length > 1
+          ? `Analisando ${validFiles.length} arquivos com IA...`
+          : "Analisando folder/print com IA...",
+        { id: "ai-parse" },
+      );
 
-          toast.loading("Analisando folder/print com IA...", { id: "ai-parse" });
-          const res = await parseTravelMediaAI({
-            data: {
-              fileBase64: base64,
-              fileMime: mime,
-              fileName: file.name,
-            },
-          });
+      const batchFiles = await Promise.all(
+        validFiles.map(
+          (file) =>
+            new Promise<{ fileBase64: string; fileMime: string; fileName: string }>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const dataUrl = String(reader.result || "");
+                const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+                const mime =
+                  file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+                resolve({ fileBase64: base64, fileMime: mime, fileName: file.name });
+              };
+              reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}.`));
+              reader.readAsDataURL(file);
+            }),
+        ),
+      );
 
-          if (res.success && res.data) {
-            toast.success(`Dados extraídos: ${res.data.destination_city || res.data.title}! Revise e aplique.`, { id: "ai-parse" });
-            setPendingExtracted(res.data);
-          } else {
-            toast.error("Não foi possível identificar informações no material.", { id: "ai-parse" });
-          }
-        } catch (innerErr: any) {
-          toast.error(innerErr?.message || "Erro na leitura inteligente do documento.", { id: "ai-parse" });
-        } finally {
-          setIsAnalyzing(false);
-        }
-      };
-      reader.readAsDataURL(file);
+      const res = await parseTravelMediaAI({
+        data:
+          batchFiles.length === 1
+            ? {
+                fileBase64: batchFiles[0].fileBase64,
+                fileMime: batchFiles[0].fileMime,
+                fileName: batchFiles[0].fileName,
+              }
+            : { files: batchFiles },
+      });
+
+      if (res.success && res.data) {
+        toast.success(`Dados extraídos: ${res.data.destination_city || res.data.title}! Revise e aplique.`, { id: "ai-parse" });
+        setPendingExtracted(res.data);
+      } else {
+        toast.error("Não foi possível identificar informações no material.", { id: "ai-parse" });
+      }
     } catch (err: any) {
       console.error("[TravelAiImporterBanner] Erro ao processar:", err);
       toast.error(err?.message || "Erro na leitura inteligente do documento.", { id: "ai-parse" });
+    } finally {
       setIsAnalyzing(false);
     }
   };
@@ -106,10 +124,10 @@ export function TravelAiImporterBanner({ onExtracted, className = "" }: TravelAi
       if (inputMode === "text") return;
       const media = await extractMediaFromClipboard(e);
       if (media && media.length > 0) {
-        const file = media[0].file;
-        if (file) {
+        const pastedFiles = media.map((m) => m.file).filter((f): f is File => Boolean(f));
+        if (pastedFiles.length > 0) {
           toast.info("Print colado da área de transferência! Processando...");
-          processFile(file);
+          processFiles(pastedFiles);
         }
       }
     };
@@ -162,11 +180,13 @@ export function TravelAiImporterBanner({ onExtracted, className = "" }: TravelAi
             <label className="cursor-pointer">
               <input
                 type="file"
+                multiple
                 accept="image/*,application/pdf"
                 disabled={isAnalyzing}
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) processFile(file);
+                  const files = Array.from(e.target.files || []);
+                  e.currentTarget.value = "";
+                  if (files.length > 0) processFiles(files);
                 }}
                 className="hidden"
               />

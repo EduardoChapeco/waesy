@@ -1087,6 +1087,8 @@ export function TravelerMemoriesLibrary({
 /* ── 6. SUBSISTEMA 13: PARIDADE TOTAL 7 ABAS NO APP PERSONALIZADO DA AGÊNCIA ── */
 type PwaTripTab =
   | "resumo"
+  | "vouchers"
+  | "vistos"
   | "documentos"
   | "pre_embarque"
   | "roteiro_mapa"
@@ -1135,12 +1137,14 @@ export function AppTravelerFullTripDialog({
 
   const tabs: Array<{ id: PwaTripTab; label: string }> = [
     { id: "resumo", label: "Resumo e Políticas" },
+    ...(!visibility.hide_vouchers ? [{ id: "vouchers" as const, label: "Voucher Rápido" }] : []),
+    ...(!visibility.hide_visas ? [{ id: "vistos" as const, label: "Vistos & Embarque" }] : []),
     { id: "documentos", label: "Documentos" },
     ...(!visibility.hide_pre_boarding ? [{ id: "pre_embarque" as const, label: "Pré-Embarque" }] : []),
     ...(!visibility.hide_itinerary ? [{ id: "roteiro_mapa" as const, label: "Roteiro e Mapa" }] : []),
     ...(!visibility.hide_financial ? [{ id: "financeiro" as const, label: "Financeiro e Recibo" }] : []),
     ...(!visibility.hide_group_album ? [{ id: "memorias" as const, label: "Minhas Memórias" }] : []),
-    ...(!visibility.hide_support ? [{ id: "ajuda" as const, label: "Ajuda 24h" }] : []),
+    ...(!visibility.hide_support ? [{ id: "ajuda" as const, label: "Tickets & Ajuda 24h" }] : []),
   ];
 
   return (
@@ -1157,6 +1161,12 @@ export function AppTravelerFullTripDialog({
                 .join(" · ")}
             </DialogDescription>
           </DialogHeader>
+
+          {trip.cover_image_url && (
+            <div className="w-full h-32 sm:h-40 rounded-xl overflow-hidden bg-muted">
+              <img src={trip.cover_image_url} alt={trip.title || "Capa da Viagem"} className="size-full object-cover" />
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-border">
             {tabs.map((t) => (
@@ -1180,6 +1190,122 @@ export function AppTravelerFullTripDialog({
             departureDate={trip.departure_date}
             agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
           />
+
+          {tab === "vouchers" && (
+            <div className="space-y-3 text-xs">
+              {Array.isArray(trip.vouchers) && trip.vouchers.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {trip.vouchers.map((v: any, idx: number) => {
+                    const code = v.voucher_code || trip.locator_code || trip.id;
+                    const vHref = v.public_token ? `/voucher/${v.public_token}` : trip.voucher_url;
+                    return (
+                      <div key={v.id || idx} className="p-4 rounded-xl border border-border bg-card space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-foreground truncate">{v.title || `Voucher #${code}`}</span>
+                          <Badge variant="outline" className="text-2xs">{v.status || "Emitido"}</Badge>
+                        </div>
+                        <p className="font-mono text-muted-foreground">Código: <strong className="text-foreground">{code}</strong></p>
+                        {vHref && (
+                          <Button asChild size="sm" className="h-11 min-h-11 w-full rounded-lg text-xs font-bold">
+                            <a href={vHref} target="_blank" rel="noopener noreferrer">
+                              Abrir Voucher Digital
+                            </a>
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : trip.voucher_url ? (
+                <Button asChild className="h-11 min-h-11 w-full rounded-lg text-xs font-bold">
+                  <a href={trip.voucher_url} target="_blank" rel="noopener noreferrer">
+                    Abrir Voucher Digital Consolidado
+                  </a>
+                </Button>
+              ) : (
+                <p className="text-muted-foreground p-4 rounded-xl border border-dashed border-border text-center">
+                  Voucher em processamento pela agência.
+                </p>
+              )}
+              {trip.portal_url && (
+                <Button asChild variant="outline" className="h-11 min-h-11 w-full rounded-lg text-xs font-bold">
+                  <a href={trip.portal_url} target="_blank" rel="noopener noreferrer">
+                    Abrir Portal Completo Minha Viagem
+                  </a>
+                </Button>
+              )}
+            </div>
+          )}
+
+          {tab === "vistos" && (
+            <div className="space-y-4 text-xs">
+              <div className="p-4 rounded-xl border border-border bg-card space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">Status em Embarques</span>
+                  <Badge variant="secondary">{trip.boarding_card?.stage || "Reserva Confirmada"}</Badge>
+                </div>
+                {Array.isArray(trip.boarding_checklist) && trip.boarding_checklist.length > 0 && (
+                  <ul className="space-y-2 pt-2">
+                    {trip.boarding_checklist.map((chk: any) => (
+                      <li key={chk.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-muted/30">
+                        <span className={chk.is_completed ? "line-through text-muted-foreground" : "text-foreground"}>
+                          {chk.label}
+                        </span>
+                        <Badge variant="outline" className="text-2xs shrink-0">
+                          {chk.is_completed ? "Concluído" : "Pendente"}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {Array.isArray(trip.visas) && trip.visas.length > 0 && (
+                <div className="p-4 rounded-xl border border-border bg-card space-y-2">
+                  <span className="font-bold text-foreground block">Vistos Consulares ({trip.visas.length})</span>
+                  {trip.visas.map((v: any) => (
+                    <div key={v.id} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-foreground block">{v.country} · {v.visa_category}</span>
+                        <span className="text-muted-foreground">{v.client_name}</span>
+                      </div>
+                      <Badge variant="outline">
+                        {v.status === "aprovado" || v.status === "entregue" ? "Visto Emitido" : v.status}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {Array.isArray(portalContent.required_procedures) &&
+                portalContent.required_procedures.filter((p: any) => p.enabled !== false).length > 0 && (
+                  <div className="p-4 rounded-xl border border-border bg-card space-y-2">
+                    <span className="font-bold text-foreground block">Requisitos & Documentos da Viagem</span>
+                    {portalContent.required_procedures
+                      .filter((p: any) => p.enabled !== false)
+                      .map((proc: any) => (
+                        <div key={proc.id} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-semibold text-foreground block truncate">{proc.title}</span>
+                            {proc.instructions && (
+                              <span className="text-muted-foreground block truncate">{proc.instructions}</span>
+                            )}
+                          </div>
+                          <Badge variant="outline" className="shrink-0">
+                            {proc.status === "visto_emitido"
+                              ? "Visto Emitido"
+                              : proc.status === "concluido"
+                                ? "Concluído"
+                                : proc.status === "em_analise"
+                                  ? "Em Análise"
+                                  : "Pendente"}
+                          </Badge>
+                        </div>
+                      ))}
+                  </div>
+                )}
+            </div>
+          )}
 
           {tab === "resumo" && (
             <div className="space-y-4 text-xs">

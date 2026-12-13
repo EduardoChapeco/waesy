@@ -260,6 +260,17 @@ function QuoteDetailContent() {
  )}
 
  <Button
+ asChild
+ variant="outline"
+ className="h-10 rounded-lg text-xs font-bold gap-2 cursor-pointer min-h-11 sm:min-h-0"
+ >
+ <Link to="/workspace/contratos/novo" search={{ source: "quote", quoteId: quote.id }}>
+ <FileCheck2 className="size-3.5 text-primary" />
+ <span>Abrir no Studio de Contratos</span>
+ </Link>
+ </Button>
+
+ <Button
  onClick={() => setIsContractDialogOpen(true)}
  disabled={isCreatingContract}
  className="h-10 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground cursor-pointer min-h-11 sm:min-h-0"

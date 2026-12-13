@@ -5080,7 +5080,13 @@ export const issueLeadContract = createServerFn({ method: "POST" })
 
     const publicToken = `CTR-${Math.random().toString(36).substring(2, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
     const clientName = lead.full_name || lead.title || "Cliente";
-    const clientDoc = String(lead.document || (customerRow as any)?.document || lead.custom_fields?.document || "Não informado");
+    const rawClientDoc = String(
+      lead.document || (customerRow as any)?.document || lead.custom_fields?.document || "",
+    ).trim();
+    const clientDoc =
+      rawClientDoc && rawClientDoc.toLowerCase() !== "não informado" && rawClientDoc.toLowerCase() !== "nao informado"
+        ? rawClientDoc
+        : "";
     const destination = targetOption?.destination || lead.destination || (travelProp as any)?.destination_city || "Não informado";
     const resolvedPaymentConditions =
       input.paymentConditions && input.paymentConditions !== "À vista ou parcelado"
@@ -5184,7 +5190,29 @@ export const issueLeadContract = createServerFn({ method: "POST" })
     const versionHashHex = Array.from(new Uint8Array(hashBuffer))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
-    const signatureFields = autoPositionSignatureFieldsFromContent(contentMarkdown, 2, 2);
+    const signaturePageCount = Math.max(
+      1,
+      Math.min(24, Math.ceil(String(contentMarkdown || "").split(/\r?\n/).length / 42)),
+    );
+    const signatureFields = autoPositionSignatureFieldsFromContent(
+      contentMarkdown,
+      signaturePageCount,
+      2,
+    );
+    const cleanLeadDocDigits = clientDoc.replace(/\D/g, "");
+    const leadPayers = [
+      {
+        id: "payer_primary",
+        personType: cleanLeadDocDigits.length === 14 ? "pj" : "pf",
+        name: clientName,
+        document: clientDoc,
+        phone: lead.phone || (customerRow as any)?.phone || "",
+        email:
+          sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail((customerRow as any)?.email) || "",
+        address: (customerRow as any)?.address || "",
+        isAlsoTraveler: true,
+      },
+    ];
 
     const { data: contract, error: ctrErr } = await supabase
       .from("contracts")
@@ -5193,6 +5221,8 @@ export const issueLeadContract = createServerFn({ method: "POST" })
         store_id: identity.store_id,
         lead_id: lead.id,
         customer_id: customerId,
+        entity_type: "lead",
+        entity_id: lead.id,
         title: input.contractTitle,
         category: blueprint.isTourism ? "tourism" : blueprint.contractCategory,
         status: "signing",
@@ -5203,8 +5233,9 @@ export const issueLeadContract = createServerFn({ method: "POST" })
           store_id: identity.store_id,
           lead_id: lead.id,
           customer_id: customerId,
+          proposal_id: (travelProp as any)?.id || null,
           client_name: clientName,
-          client_document: clientDoc,
+          client_document: clientDoc || null,
           client_email: sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail(customerRow?.email) || null,
           client_phone: lead.phone || customerRow?.phone || "",
           destination,
@@ -5212,8 +5243,9 @@ export const issueLeadContract = createServerFn({ method: "POST" })
           travel_end_date: lead.travel_end || null,
           package_summary: compiled.summaryText,
           total_value_cents: input.totalValueCents,
-          payment_conditions: input.paymentConditions,
+          payment_conditions: resolvedPaymentConditions,
           passengers: lead.pax_list || [],
+          payers: leadPayers,
           custom_fields: mergedCustomFields,
           template_id: compiled.templateIdUsed,
           niche_id: compiled.nicheId,
@@ -5237,7 +5269,7 @@ export const issueLeadContract = createServerFn({ method: "POST" })
         variables: compiled.variablesApplied,
         hash_sha256: versionHashHex,
         signature_fields: signatureFields,
-        page_count: 2,
+        page_count: signaturePageCount,
         is_sealed: false,
       })
       .select("id")

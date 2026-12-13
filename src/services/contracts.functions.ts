@@ -261,7 +261,7 @@ export const updateContractDraft = createServerFn({ method: "POST" })
 
     const { data: ownedContract, error: ownershipErr } = await supabase
       .from("contracts")
-      .select("id")
+      .select("id, category")
       .eq("id", input.contractId)
       .eq("creator_id", identity.id)
       .maybeSingle();
@@ -281,7 +281,13 @@ export const updateContractDraft = createServerFn({ method: "POST" })
     // 1. Atualiza metadados do contrato se fornecidos
     const contractUpdate: Record<string, any> = { updated_at: new Date().toISOString() };
     if (input.title) contractUpdate.title = input.title;
-    if (input.category) contractUpdate.category = input.category;
+    if (input.category) {
+      // Preserva category='tourism' para manter compatibilidade com RPCs públicas /contrato/$token
+      contractUpdate.category =
+        ownedContract.category === "tourism" && input.category === "tourism_package"
+          ? "tourism"
+          : input.category;
+    }
     if (input.dispatchSettings) contractUpdate.dispatch_settings = input.dispatchSettings;
     if (input.observers !== undefined) contractUpdate.observers = input.observers;
     if (input.folderId !== undefined) contractUpdate.folder_id = input.folderId;
@@ -428,20 +434,24 @@ export const sealAndIssueContract = createServerFn({ method: "POST" })
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
 
-    const rpcSigners = input.signers.map((signer) => ({
-      name: signer.name,
-      email: signer.email,
-      phone: signer.phone || null,
-      cpf: signer.cpf || null,
-      role: signer.role,
-      authLevel: signer.authLevel,
-      dispatchChannel: signer.dispatchChannel,
-      signingOrderIndex: signer.signingOrderIndex,
-      colorCode: signer.colorCode,
-      requireFacialBiometrics: signer.requireFacialBiometrics,
-      requireCpfConfirmation: signer.requireCpfConfirmation,
-      profileId: signer.profileId || null,
-    }));
+    const rpcSigners = input.signers.map((signer) => {
+      const normalizedRole =
+        signer.role === "witness" || signer.role === "guarantor" ? signer.role : "party";
+      return {
+        name: signer.name,
+        email: signer.email,
+        phone: signer.phone || null,
+        cpf: signer.cpf || null,
+        role: normalizedRole,
+        authLevel: signer.authLevel,
+        dispatchChannel: signer.dispatchChannel,
+        signingOrderIndex: signer.signingOrderIndex,
+        colorCode: signer.colorCode,
+        requireFacialBiometrics: signer.requireFacialBiometrics,
+        requireCpfConfirmation: signer.requireCpfConfirmation,
+        profileId: signer.profileId || null,
+      };
+    });
 
     const { data: rpcData, error: rpcError } = await supabase.rpc("seal_and_issue_contract", {
       p_contract_id: contract.id,
@@ -457,8 +467,12 @@ export const sealAndIssueContract = createServerFn({ method: "POST" })
     });
 
     if (rpcError) {
-      console.error("[contracts] Atomic seal RPC failed:", rpcError.code);
-      throw new Error("Não foi possível selar o contrato nem criar os envelopes.");
+      console.error("[contracts] Atomic seal RPC failed:", rpcError.code, rpcError.message);
+      throw new Error(
+        rpcError.message
+          ? `Não foi possível selar o contrato: ${rpcError.message}`
+          : "Não foi possível selar o contrato nem criar os envelopes.",
+      );
     }
 
     if (!rpcData || typeof rpcData !== "object" || Array.isArray(rpcData)) {
@@ -539,23 +553,23 @@ export const extractContractDataFromOcr = createServerFn({ method: "POST" })
   .handler(async ({ data: input }): Promise<OcrContractExtractionResult> => {
     const identity = await requireStaff();
     enforceRateLimit(`${identity.store_id}:${identity.id}`, "ai_generation");
-    const imageBase64 = input.base64;
-    let mimeType = input.mimeType || "image/jpeg";
 
-    let mechanicalText = "";
-    let effectiveImages: Array<{ mimeType: string; base64: string }> = [{ mimeType, base64: imageBase64 }];
-    try {
-      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-      const mech = await extractDocumentMechanically({ base64: imageBase64, mimeType });
-      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 20) {
-        mechanicalText = mech.text.trim();
-        effectiveImages = [];
-      } else if (mech?.imagePages && mech.imagePages.length > 0) {
-        effectiveImages = mech.imagePages;
-      }
-    } catch {
-      // prossegue diretamente com OCR multimodal
-    }
+    const { prepareHybridDocument, LARGE_FAST_TEXT_THRESHOLD_CHARS } = await import(
+      "./hybrid-document-ocr.server"
+    );
+    const { mergeHybridOcrPayloads, sanitizeOcrPayloadDeep } = await import(
+      "@/lib/ai/ocr-payload-sanitizer"
+    );
+
+    const prepared = await prepareHybridDocument(
+      { base64: input.base64, mimeType: input.mimeType || "image/jpeg" },
+      { minCharsSinglePage: 25 },
+    );
+    const mechanicalText = prepared.mechanicalText;
+    const originalVisualImages = prepared.primaryVisionPayloads;
+    const useFastTextFirst =
+      prepared.hasReliableMechanicalText &&
+      mechanicalText.length <= LARGE_FAST_TEXT_THRESHOLD_CHARS;
 
     const systemPrompt = `Você é o Agente Especialista em OCR e Extração de Documentos Oficiais Brasileiros da Waesy Platform (Padrão BigTech).
 Sua missão é extrair com precisão cirúrgica os dados de CNH, RG, Passaporte ou contratos comerciais escaneados.
@@ -573,33 +587,135 @@ Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
   "confidence": "<'high', 'medium' ou 'low'>"
 }`;
 
-    const userPrompt = mechanicalText
+    const userPrompt = useFastTextFirst
       ? `Analise o texto extraído deste documento oficial ou contrato e retorne os dados cadastrais estruturados:\n\n${mechanicalText.slice(0, 20_000)}`
       : `Analise a imagem/documento oficial ou contrato anexado e extraia os dados cadastrais estruturados.`;
 
-    try {
-      const aiRes = await executeUnifiedAiCall({
-        systemPrompt,
-        userPrompt,
-        images: effectiveImages,
-        taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
-        preferredProvider: effectiveImages.length === 0 ? "groq" : "gemini",
-        storeId: identity.store_id || undefined,
-        ownerId: identity.id,
-        responseFormat: "json_object",
-        expectJson: true,
-        temperature: 0.1,
-      });
+    const isContractExtractUseful = (p: Partial<OcrContractExtractionResult> | null | undefined) =>
+      Boolean(p?.name || p?.document || (Array.isArray(p?.suggestedClauses) && p.suggestedClauses.length > 0));
 
-      const rawParsed =
-        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
-      const parsed = (rawParsed && typeof rawParsed === "object"
-        ? rawParsed
-        : {}) as OcrContractExtractionResult;
-      if (!parsed?.name && !parsed?.document && (!parsed?.suggestedClauses || parsed.suggestedClauses.length === 0)) {
+    const normalizeContractOcrResult = (
+      raw: Partial<OcrContractExtractionResult>,
+    ): OcrContractExtractionResult => {
+      const allowedDocTypes = new Set(["cnh", "rg", "passport", "cpf", "other"]);
+      const rawDocType = String(raw.documentType || "").trim().toLowerCase();
+      const documentType = (
+        allowedDocTypes.has(rawDocType) ? rawDocType : "other"
+      ) as OcrContractExtractionResult["documentType"];
+
+      const allowedConf = new Set(["high", "medium", "low"]);
+      const rawConf = String(raw.confidence || "").trim().toLowerCase();
+      const confidence = (
+        allowedConf.has(rawConf) ? rawConf : "medium"
+      ) as OcrContractExtractionResult["confidence"];
+
+      return {
+        name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : null,
+        document:
+          raw.document !== undefined && raw.document !== null && String(raw.document).trim()
+            ? String(raw.document).trim()
+            : null,
+        documentType,
+        birthDate:
+          typeof raw.birthDate === "string" && raw.birthDate.trim() ? raw.birthDate.trim() : null,
+        nationality:
+          typeof raw.nationality === "string" && raw.nationality.trim()
+            ? raw.nationality.trim()
+            : null,
+        documentExpiry:
+          typeof raw.documentExpiry === "string" && raw.documentExpiry.trim()
+            ? raw.documentExpiry.trim()
+            : null,
+        address: typeof raw.address === "string" && raw.address.trim() ? raw.address.trim() : null,
+        suggestedClauses: Array.isArray(raw.suggestedClauses)
+          ? raw.suggestedClauses.map((c) => String(c || "").trim()).filter(Boolean)
+          : [],
+        rawText:
+          typeof raw.rawText === "string"
+            ? raw.rawText.trim().slice(0, 400)
+            : mechanicalText.slice(0, 200),
+        confidence,
+      };
+    };
+
+    try {
+      let parsed: Partial<OcrContractExtractionResult> = {};
+      if (useFastTextFirst) {
+        try {
+          const textRes = await executeUnifiedAiCall({
+            systemPrompt,
+            userPrompt,
+            images: [],
+            taskType: "fast_json",
+            preferredProvider: "groq",
+            storeId: identity.store_id || undefined,
+            ownerId: identity.id,
+            responseFormat: "json_object",
+            expectJson: true,
+            temperature: 0.1,
+          });
+          const rawTextParsed =
+            textRes.parsedJson ?? extractJsonFromAiText(textRes.text || textRes.content || "");
+          if (rawTextParsed && typeof rawTextParsed === "object") {
+            parsed = sanitizeOcrPayloadDeep(rawTextParsed) as Partial<OcrContractExtractionResult>;
+          }
+        } catch (textErr) {
+          console.warn("[extractContractDataFromOcr] Camada texto falhou, escalando para Visão IA:", textErr);
+        }
+      }
+
+      if (!isContractExtractUseful(parsed) && originalVisualImages.length > 0) {
+        const runVisionPass = async (payloads: Array<{ mimeType: string; base64: string }>) => {
+          const aiRes = await executeUnifiedAiCall({
+            systemPrompt,
+            userPrompt: `Analise visualmente a imagem/documento oficial ou contrato anexado e extraia os dados cadastrais estruturados.${
+              mechanicalText ? `\n\nTexto auxiliar:\n${mechanicalText.slice(0, 12_000)}` : ""
+            }`,
+            images: payloads,
+            taskType: "ocr",
+            preferredProvider: "gemini",
+            storeId: identity.store_id || undefined,
+            ownerId: identity.id,
+            responseFormat: "json_object",
+            expectJson: true,
+            temperature: 0.1,
+          });
+          const rawParsed =
+            aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+          return rawParsed && typeof rawParsed === "object"
+            ? (sanitizeOcrPayloadDeep(rawParsed) as Partial<OcrContractExtractionResult>)
+            : null;
+        };
+
+        let visionParsed: Partial<OcrContractExtractionResult> | null = null;
+        try {
+          visionParsed = await runVisionPass(originalVisualImages);
+        } catch (primaryVisionErr) {
+          if (prepared.fallbackImagePages.length > 0) {
+            visionParsed = await runVisionPass(prepared.fallbackImagePages.slice(0, 8));
+          } else {
+            throw primaryVisionErr;
+          }
+        }
+
+        if (!isContractExtractUseful(visionParsed) && prepared.fallbackImagePages.length > 0) {
+          visionParsed =
+            (await runVisionPass(prepared.fallbackImagePages.slice(0, 8)).catch(() => null)) ||
+            visionParsed;
+        }
+
+        if (visionParsed) {
+          parsed = mergeHybridOcrPayloads(
+            parsed as Record<string, any>,
+            visionParsed as Record<string, any>,
+          ) as Partial<OcrContractExtractionResult>;
+        }
+      }
+
+      if (!isContractExtractUseful(parsed)) {
         throw new Error("A imagem não apresentou dados cadastrais ou contratuais legíveis.");
       }
-      return parsed;
+      return normalizeContractOcrResult(parsed);
     } catch (err: any) {
       throw new Error(
         `Falha na leitura OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
@@ -663,7 +779,7 @@ export const extractContractPackageFromOcrBatch = createServerFn({ method: "POST
           }),
         )
         .min(1, "Envie ao menos 1 arquivo para leitura OCR.")
-        .max(10, "Máximo de 10 arquivos por lote."),
+        .max(12, "Máximo de 12 arquivos por lote."),
     }),
   )
   .handler(async ({ data: input }): Promise<OcrBatchContractPackageResult> => {
@@ -680,34 +796,22 @@ export const extractContractPackageFromOcrBatch = createServerFn({ method: "POST
     const excludedName = String(storeRow?.name || "").trim();
     const excludedCnpj = String(storeRow?.cnpj || "").replace(/\D+/g, "");
 
-    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const { prepareHybridDocumentBatch } = await import("./hybrid-document-ocr.server");
+    const { mergeHybridOcrPayloads, sanitizeOcrPayloadDeep } = await import(
+      "@/lib/ai/ocr-payload-sanitizer"
+    );
     const { sanitizeAiExtractionPayload } = await import("@/lib/contracts/contract-parties-model");
 
-    const mechanicalChunks: string[] = [];
-    const visionImages: Array<{ mimeType: string; base64: string }> = [];
-
-    for (const f of input.files) {
-      const cleanB64 = f.base64.includes(",") ? f.base64.split(",", 2)[1].trim() : f.base64.trim();
-      const mimeType = f.mimeType || "image/jpeg";
-      try {
-        const mech = await extractDocumentMechanically({
-          base64: cleanB64,
-          mimeType,
-          name: f.fileName,
-        });
-        if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 20) {
-          mechanicalChunks.push(`--- ARQUIVO: ${f.fileName || "documento"} ---\n${mech.text.trim()}`);
-        } else if (mech?.imagePages && mech.imagePages.length > 0) {
-          for (const page of mech.imagePages.slice(0, 4)) {
-            visionImages.push(page);
-          }
-        } else {
-          visionImages.push({ mimeType, base64: cleanB64 });
-        }
-      } catch {
-        visionImages.push({ mimeType, base64: cleanB64 });
-      }
-    }
+    const batch = await prepareHybridDocumentBatch(
+      input.files.map((f) => ({
+        base64: f.base64,
+        mimeType: f.mimeType || "image/jpeg",
+        fileName: f.fileName,
+      })),
+      { minCharsSinglePage: 25, maxFiles: 12 },
+    );
+    const combinedMechanicalText = batch.combinedMechanicalText;
+    const allOriginalFiles = batch.allOriginalVisualPayloads;
 
     const exclusionNotice = [
       excludedName ? `Nome da empresa contratada (EXCLUIR de clientes/viajantes): "${excludedName}"` : "",
@@ -720,6 +824,12 @@ export const extractContractPackageFromOcrBatch = createServerFn({ method: "POST
     const systemPrompt = `Você é um auditor sênior de contratos e documentos comerciais/turísticos (Motor OCR Supervisionado).
 Analise TODOS os arquivos enviados em conjunto (RG/CNH, Passaportes, Cartão CNPJ, Comprovantes de Pagamento, Cotações/Vouchers).
 ${exclusionNotice ? `\nREGRA CRÍTICA ANTI-COLISÃO (CONTRATADA):\n${exclusionNotice}\nNUNCA classifique a empresa contratada acima ou seus sócios/funcionários citados como emissora como pagador, contratante ou passageiro.\n` : ""}
+REGRAS DE EXTRAÇÃO COMPLETA:
+1. Extraia TODOS os pagadores/contratantes encontrados (incluindo múltiplos titulares, co-pagadores de cartão de crédito ou financiamento distintos), nunca apenas o primeiro.
+2. Extraia TODOS os passageiros/viajantes com CPF/RG/Passaporte e data de nascimento no formato DD/MM/AAAA.
+3. No campo paymentConditions, consolide TODAS as formas de pagamento, parcelas, bandeiras/titulares, financiamentos ou PIX encontrados nos comprovantes.
+4. Se um campo não existir, retorne string vazia "" (ou 0 para totalCents), nunca invente dados.
+
 Retorne ESTRITAMENTE um JSON válido com esta estrutura (sem markdown):
 {
   "payers": [
@@ -763,26 +873,83 @@ Retorne ESTRITAMENTE um JSON válido com esta estrutura (sem markdown):
 Se um campo não existir, retorne string vazia "" (ou 0 para totalCents).`;
 
     const userPrompt =
-      mechanicalChunks.length > 0
-        ? `Extraia os dados estruturados do lote abaixo:\n\n${mechanicalChunks.join("\n\n").slice(0, 28_000)}`
+      combinedMechanicalText.length > 0
+        ? `Extraia os dados estruturados do lote abaixo:\n\n${combinedMechanicalText.slice(0, 28_000)}`
         : "Extraia os dados estruturados de todos os documentos anexados.";
 
     try {
-      const aiRes = await executeUnifiedAiCall({
-        systemPrompt,
-        userPrompt,
-        images: visionImages,
-        taskType: visionImages.length === 0 ? "fast_json" : "ocr",
-        preferredProvider: visionImages.length === 0 ? "groq" : "gemini",
-        storeId: identity.store_id || undefined,
-        ownerId: identity.id,
-        responseFormat: "json_object",
-        expectJson: true,
-        temperature: 0.1,
-      });
+      let rawParsed: Record<string, any> | null = null;
+      const hasVisualOrPdfFiles = allOriginalFiles.some(
+        (f) => f.mimeType.startsWith("image/") || f.mimeType === "application/pdf",
+      );
 
-      const rawParsed =
-        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+      if (!hasVisualOrPdfFiles && !batch.preferVisionDirectly && combinedMechanicalText.length > 0) {
+        try {
+          const textRes = await executeUnifiedAiCall({
+            systemPrompt,
+            userPrompt,
+            images: [],
+            taskType: "fast_json",
+            preferredProvider: "groq",
+            storeId: identity.store_id || undefined,
+            ownerId: identity.id,
+            responseFormat: "json_object",
+            expectJson: true,
+            temperature: 0.1,
+          });
+          const parsedText =
+            textRes.parsedJson ?? extractJsonFromAiText(textRes.text || textRes.content || "");
+          if (parsedText && typeof parsedText === "object") {
+            rawParsed = sanitizeOcrPayloadDeep(parsedText) as Record<string, any>;
+          }
+        } catch (textErr) {
+          console.warn("[extractContractPackageFromOcrBatch] Camada texto falhou, escalando para Visão IA:", textErr);
+        }
+      }
+
+      const batchLooksIncomplete =
+        !rawParsed ||
+        (!Array.isArray(rawParsed.payers) && !Array.isArray(rawParsed.passengers));
+
+      if (batchLooksIncomplete && allOriginalFiles.length > 0) {
+        const runBatchVision = async (payloads: Array<{ mimeType: string; base64: string }>) => {
+          const aiRes = await executeUnifiedAiCall({
+            systemPrompt,
+            userPrompt:
+              combinedMechanicalText.length > 0
+                ? `Analise visualmente TODOS os documentos anexados em conjunto e valide/complemente o texto pré-extraído:\n\n${combinedMechanicalText.slice(0, 20_000)}`
+                : "Extraia os dados estruturados de todos os documentos anexados.",
+            images: payloads.slice(0, 12),
+            taskType: "ocr",
+            preferredProvider: "gemini",
+            storeId: identity.store_id || undefined,
+            ownerId: identity.id,
+            responseFormat: "json_object",
+            expectJson: true,
+            temperature: 0.1,
+          });
+          const parsedVision =
+            aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+          return parsedVision && typeof parsedVision === "object"
+            ? (sanitizeOcrPayloadDeep(parsedVision) as Record<string, any>)
+            : null;
+        };
+
+        let visionParsed: Record<string, any> | null = null;
+        try {
+          visionParsed = await runBatchVision(allOriginalFiles);
+        } catch (primaryErr) {
+          if (batch.fallbackImagePages.length > 0) {
+            visionParsed = await runBatchVision(batch.fallbackImagePages);
+          } else {
+            throw primaryErr;
+          }
+        }
+        if (visionParsed) {
+          rawParsed = mergeHybridOcrPayloads(rawParsed, visionParsed);
+        }
+      }
+
       const sanitized = sanitizeAiExtractionPayload((rawParsed && typeof rawParsed === "object" ? rawParsed : {}) as any);
 
       const isExcludedEntity = (name?: string, doc?: string) => {
@@ -793,7 +960,7 @@ Se um campo não existir, retorne string vazia "" (ou 0 para totalCents).`;
         return false;
       };
 
-      const payers: OcrBatchPayerItem[] = (Array.isArray(sanitized.payers) ? sanitized.payers : [])
+      const rawPayers: OcrBatchPayerItem[] = (Array.isArray(sanitized.payers) ? sanitized.payers : [])
         .filter((p: any) => (p?.name || p?.legalName) && !isExcludedEntity(p.name || p.legalName, p.document))
         .map((p: any) => ({
           personType: p.personType === "pj" ? "pj" : "pf",
@@ -811,7 +978,7 @@ Se um campo não existir, retorne string vazia "" (ou 0 para totalCents).`;
           isAlsoTraveler: Boolean(p.isAlsoTraveler),
         }));
 
-      const passengers: OcrBatchPassengerItem[] = (Array.isArray(sanitized.passengers) ? sanitized.passengers : [])
+      const rawPassengers: OcrBatchPassengerItem[] = (Array.isArray(sanitized.passengers) ? sanitized.passengers : [])
         .filter((p: any) => p?.name && !isExcludedEntity(p.name, p.document))
         .map((p: any) => ({
           name: String(p.name || ""),
@@ -819,6 +986,26 @@ Se um campo não existir, retorne string vazia "" (ou 0 para totalCents).`;
           birthDate: String(p.birthDate || ""),
           boardingPoint: String(p.boardingPoint || ""),
         }));
+
+      const { reconcileContractBatchParties } = await import("@/lib/travel/voucher-parties-reconciler");
+      const { fetchTenantCrmMatchesForParties } = await import("./voucher-parties-crm-enrichment.server");
+      const crmMatches = await fetchTenantCrmMatchesForParties({
+        supabase,
+        storeId: identity.store_id,
+        names: [...rawPayers.map((p) => p.name), ...rawPassengers.map((p) => p.name)],
+        documents: [...rawPayers.map((p) => p.document), ...rawPassengers.map((p) => p.document)],
+      });
+      const { payers, passengers } = reconcileContractBatchParties({
+        payers: rawPayers,
+        passengers: rawPassengers,
+        rawText: combinedMechanicalText,
+        crmMatches,
+        excludedStore: {
+          name: excludedName,
+          cnpj: String(storeRow?.cnpj || ""),
+          email: String(storeRow?.email || ""),
+        },
+      });
 
       const pkg = sanitized.package || {};
       return {
@@ -862,39 +1049,49 @@ export const extractContractDocumentMarkdown = createServerFn({ method: "POST" }
     const identity = await requireStaff();
     enforceRateLimit(`${identity.store_id}:${identity.id}`, "ai_generation");
 
-    const cleanB64 = input.base64.includes(",") ? input.base64.split(",", 2)[1].trim() : input.base64.trim();
-    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-    const mech = await extractDocumentMechanically({
-      base64: cleanB64,
-      mimeType: input.mimeType,
-      name: input.fileName,
-    });
+    const { prepareHybridDocument } = await import("./hybrid-document-ocr.server");
+    const prepared = await prepareHybridDocument(
+      {
+        base64: input.base64,
+        mimeType: input.mimeType,
+        fileName: input.fileName,
+      },
+      { minCharsSinglePage: 40 },
+    );
 
-    if (mech.text && !mech.needsVisionModel && mech.text.trim().length >= 40) {
+    if (prepared.hasReliableMechanicalText) {
       return {
-        markdown: mech.text.trim(),
-        pageCount: mech.pageCount || 1,
-        method: mech.method,
+        markdown: prepared.mechanicalText.trim(),
+        pageCount: prepared.mechanical?.pageCount || 1,
+        method: prepared.mechanical?.method || "mechanical",
       };
     }
 
-    const images = mech.imagePages?.length
-      ? mech.imagePages
-      : [{ mimeType: input.mimeType || "application/pdf", base64: cleanB64 }];
+    const runMarkdownVision = async (payloads: Array<{ mimeType: string; base64: string }>) =>
+      executeUnifiedAiCall({
+        systemPrompt:
+          "Você é um transcritor jurídico de alta precisão. Converta integralmente o contrato/documento anexado para Markdown limpo preservando títulos, cláusulas numeradas, tabelas, datas, valores e qualificação das partes. Nunca invente cláusulas ausentes.",
+        userPrompt: `Transcreva integralmente o documento "${input.fileName || "contrato"}" em Markdown estruturado.`,
+        images: payloads,
+        taskType: "ocr",
+        feature: "contract_document_markdown_ocr",
+        preferredProvider: "gemini",
+        storeId: identity.store_id || undefined,
+        ownerId: identity.id,
+        temperature: 0.1,
+        maxTokens: 8192,
+      });
 
-    const aiRes = await executeUnifiedAiCall({
-      systemPrompt:
-        "Você é um transcritor jurídico de alta precisão. Converta integralmente o contrato/documento anexado para Markdown limpo preservando títulos, cláusulas numeradas, tabelas, datas, valores e qualificação das partes. Nunca invente cláusulas ausentes.",
-      userPrompt: `Transcreva integralmente o documento "${input.fileName || "contrato"}" em Markdown estruturado.`,
-      images,
-      taskType: "ocr",
-      feature: "contract_document_markdown_ocr",
-      preferredProvider: "gemini",
-      storeId: identity.store_id || undefined,
-      ownerId: identity.id,
-      temperature: 0.1,
-      maxTokens: 8192,
-    });
+    let aiRes: Awaited<ReturnType<typeof executeUnifiedAiCall>>;
+    try {
+      aiRes = await runMarkdownVision(prepared.primaryVisionPayloads);
+    } catch (primaryErr) {
+      if (prepared.fallbackImagePages.length > 0) {
+        aiRes = await runMarkdownVision(prepared.fallbackImagePages.slice(0, 8));
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const markdown = (aiRes.text || aiRes.content || "").trim();
     if (!markdown) {
@@ -903,7 +1100,7 @@ export const extractContractDocumentMarkdown = createServerFn({ method: "POST" }
 
     return {
       markdown,
-      pageCount: mech.pageCount || 1,
+      pageCount: prepared.mechanical?.pageCount || 1,
       method: `ocr_${aiRes.provider}`,
     };
   });
@@ -1078,6 +1275,71 @@ export const requestContractEnvelopeOtp = createServerFn({ method: "POST" })
     };
   });
 
+export const uploadPublicSigningEvidenceMedia = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      signingToken: z.string().trim().min(16).max(240),
+      base64Data: z.string().max(16_000_000, "Mídia biométrica excede o limite de 12 MB."),
+      mimeType: z.string().trim().max(120).default("video/webm"),
+      fileName: z.string().trim().max(180).default("liveness-proof.webm"),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const { data: envelope, error: envErr } = await supabase
+      .from("signature_envelopes")
+      .select("id, expires_at")
+      .eq("signing_token", input.signingToken)
+      .single();
+
+    if (envErr || !envelope) {
+      throw new Error("Token de assinatura inválido para envio de evidência.");
+    }
+    if (envelope.expires_at && new Date(envelope.expires_at).getTime() <= Date.now()) {
+      throw new Error("O link de assinatura expirou.");
+    }
+
+    const cleanB64 = input.base64Data.includes(",")
+      ? input.base64Data.split(",", 2)[1].trim()
+      : input.base64Data.trim();
+    const buffer = Buffer.from(cleanB64, "base64");
+    if (!buffer.length) {
+      throw new Error("Arquivo de evidência biométrica vazio.");
+    }
+
+    const { createHash, randomUUID } = await import("node:crypto");
+    const sha256 = createHash("sha256").update(buffer).digest("hex");
+    const safeExt = input.mimeType.includes("mp4")
+      ? "mp4"
+      : input.mimeType.includes("webm")
+        ? "webm"
+        : input.mimeType.includes("png")
+          ? "png"
+          : "jpg";
+    const storagePath = `signing-evidence/${envelope.id}/${Date.now()}-${randomUUID().slice(0, 8)}.${safeExt}`;
+
+    const { error: upErr } = await supabase.storage
+      .from("legal-documents")
+      .upload(storagePath, buffer, {
+        contentType: input.mimeType,
+        upsert: false,
+      });
+
+    if (upErr) {
+      throw new Error(`Falha ao selar mídia biométrica no cofre: ${upErr.message}`);
+    }
+
+    const { data: signed } = await supabase.storage
+      .from("legal-documents")
+      .createSignedUrl(storagePath, 60 * 60 * 24 * 365 * 5);
+
+    return {
+      path: storagePath,
+      url: signed?.signedUrl || storagePath,
+      sha256,
+    };
+  });
+
 export const signContractEnvelope = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -1091,10 +1353,22 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
       timezone: z.string().optional(),
       geoLatitude: z.number().finite().gte(-90).lte(90).optional(),
       geoLongitude: z.number().finite().gte(-180).lte(180).optional(),
+      geoAccuracyMeters: z.number().finite().gte(0).max(100_000).optional(),
       geoCity: z.string().max(120).optional(),
       geoState: z.string().max(80).optional(),
-      faceImageUrl: z.string().url().max(2000).optional(),
+      faceImageUrl: z.string().max(2000).optional(),
       facialBiometricsHash: z.string().optional(),
+      livenessVideoUrl: z.string().max(2000).optional(),
+      livenessVideoHash: z.string().max(128).optional(),
+      clientTimestampIso: z.string().max(64).optional(),
+      devicePlatform: z.string().max(120).optional(),
+      deviceLanguage: z.string().max(40).optional(),
+      confirmedSignerName: z.string().trim().max(180).optional(),
+      confirmedSignerCpf: z.string().trim().max(32).optional(),
+      confirmedSignerPhone: z.string().trim().max(40).optional(),
+      confirmedSignerEmail: z.string().trim().max(180).optional(),
+      confirmedSignerBirthDate: z.string().trim().max(32).optional(),
+      confirmedSignerAddress: z.string().trim().max(300).optional(),
     }),
   )
   .handler(async ({ data: input }) => {
@@ -1183,10 +1457,33 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
     const { randomUUID } = await import("node:crypto");
     const digest = `SIG-${envelope.id}-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 10)}`;
     const honestAuthMethod = otpVerified
-      ? "whatsapp_otp"
-      : input.facialBiometricsHash
-        ? "facial_biometrics"
-        : "electronic_consent";
+      ? input.livenessVideoHash || input.facialBiometricsHash
+        ? "biometric_3d_otp"
+        : "whatsapp_otp"
+      : input.livenessVideoHash
+        ? "facial_3d_video"
+        : input.facialBiometricsHash
+          ? "facial_biometrics"
+          : "electronic_consent";
+
+    // Atualiza dados confirmados pelo signatário no formulário pré-assinatura, se informados
+    if (
+      input.confirmedSignerName ||
+      input.confirmedSignerCpf ||
+      input.confirmedSignerPhone ||
+      input.confirmedSignerEmail
+    ) {
+      await supabase
+        .from("signature_envelopes")
+        .update({
+          ...(input.confirmedSignerName ? { signer_name: input.confirmedSignerName } : {}),
+          ...(input.confirmedSignerCpf ? { signer_cpf: input.confirmedSignerCpf } : {}),
+          ...(input.confirmedSignerPhone ? { signer_phone: input.confirmedSignerPhone } : {}),
+          ...(input.confirmedSignerEmail ? { signer_email: input.confirmedSignerEmail } : {}),
+        })
+        .eq("id", envelope.id);
+    }
+
     const evidencePayload: Json = {
       ip_address: input.ipAddress || "127.0.0.1",
       user_agent: input.userAgent || "Browser",
@@ -1201,13 +1498,22 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
       signature_digest: digest,
       facial_biometrics_hash: input.facialBiometricsHash || null,
       evidence_manifest: {
-        signer_email: envelope.signer_email,
-        signer_phone: envelope.signer_phone,
-        signer_cpf: envelope.signer_cpf,
+        signer_name: input.confirmedSignerName || envelope.signer_name,
+        signer_email: input.confirmedSignerEmail || envelope.signer_email,
+        signer_phone: input.confirmedSignerPhone || envelope.signer_phone,
+        signer_cpf: input.confirmedSignerCpf || envelope.signer_cpf,
+        signer_birth_date: input.confirmedSignerBirthDate || null,
+        signer_address: input.confirmedSignerAddress || null,
         otp_verified: otpVerified,
         document_hash: (envelope.contract_version as any)?.hash_sha256,
         signature_image: input.signatureImageBase64 || null,
         face_image: input.faceImageUrl || null,
+        liveness_video_url: input.livenessVideoUrl || null,
+        liveness_video_hash: input.livenessVideoHash || null,
+        geo_accuracy_meters: input.geoAccuracyMeters ?? null,
+        client_timestamp_iso: input.clientTimestampIso || null,
+        device_platform: input.devicePlatform || null,
+        device_language: input.deviceLanguage || null,
       },
     };
 
@@ -1294,7 +1600,24 @@ export const verifyDocumentPublic = createServerFn({ method: "GET" })
       id, title, category, status, verification_code, created_at, is_settled, discharge_hash_sha256, discharge_issued_at,
       versions:contract_versions (
         version_number, hash_sha256, sealed_at, is_sealed, signature_fields, page_count,
-        envelopes:signature_envelopes (signer_name, signer_role, status, viewed_at, signed_at, auth_level, color_code)
+        envelopes:signature_envelopes (
+          signer_name,
+          signer_role,
+          status,
+          viewed_at,
+          signed_at,
+          auth_level,
+          color_code,
+          evidence:signature_evidence (
+            ip_address,
+            screen_resolution,
+            timezone,
+            geo_latitude,
+            geo_longitude,
+            facial_biometrics_hash,
+            evidence_manifest
+          )
+        )
       )
     `);
 

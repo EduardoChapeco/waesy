@@ -106,6 +106,26 @@ export const createFlightChangeCase = createServerFn({ method: 'POST' })
       .single();
 
     if (error) throw new Error(`Erro ao abrir caso de reacomodação: ${error.message}`);
+
+    // Onda 5 (SPEC-001): reacomodação invalida acompanhamentos de check-in obsoletos do trecho
+    if (data.trip_id) {
+      try {
+        await db
+          .from("travel_flight_checkin_monitors")
+          .update({
+            status: "invalidated_by_reaccommodation",
+            invalidated_reason: `Reacomodação aberta (${data.change_reason})`,
+            invalidated_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("store_id", effectiveStoreId)
+          .eq("trip_id", data.trip_id)
+          .neq("status", "invalidated_by_reaccommodation");
+      } catch (invErr) {
+        console.warn("[travel-reaccommodation] Falha ao invalidar monitores de check-in:", invErr);
+      }
+    }
+
     return row as any;
   });
 

@@ -22,14 +22,28 @@ import {
   Check,
   Trash2,
   KeyRound,
+  MapPin,
+  Video,
+  UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ContractMarkdownRenderer } from "@/components/contracts/contract-markdown-renderer";
 
-import { getEnvelopeByToken, requestContractEnvelopeOtp, signContractEnvelope, getPublicGovBrSigningConfig, getUserSavedSignature, saveUserSignature } from "@/services/contracts.functions";
+import {
+  getEnvelopeByToken,
+  requestContractEnvelopeOtp,
+  signContractEnvelope,
+  uploadPublicSigningEvidenceMedia,
+  getPublicGovBrSigningConfig,
+  getUserSavedSignature,
+  saveUserSignature,
+} from "@/services/contracts.functions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { formatPhone, maskCpfProgressive } from "@/lib/document-validator";
 import { SignatureCanvasPad } from "@/components/contracts/signature-canvas-pad";
 import { ContractAuditManifest } from "@/components/contracts/contract-audit-manifest";
 import { downloadSignedContractPackagePdf } from "@/lib/contracts/contract-pdf-download";
@@ -172,7 +186,45 @@ function SignContractPage() {
     }
   }, [search?.error]);
 
-  // Biometria Facial
+  // Formulário de Confirmação de Dados Pessoais Pré-Assinatura
+  const [confirmedName, setConfirmedName] = useState(envelope?.signer_name || "");
+  const [confirmedCpf, setConfirmedCpf] = useState(envelope?.signer_cpf || "");
+  const [confirmedPhone, setConfirmedPhone] = useState(envelope?.signer_phone || "");
+  const [confirmedEmail, setConfirmedEmail] = useState(envelope?.signer_email || "");
+  const [confirmedBirthDate, setConfirmedBirthDate] = useState("");
+  const [confirmedAddress, setConfirmedAddress] = useState("");
+
+  // Geolocalização GPS & Telemetria Forense
+  const [geoCoords, setGeoCoords] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
+  const [geoStatus, setGeoStatus] = useState<"idle" | "capturing" | "ready" | "denied">("idle");
+
+  const captureGeoLocation = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoStatus("denied");
+      return;
+    }
+    setGeoStatus("capturing");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGeoCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy || 0),
+        });
+        setGeoStatus("ready");
+      },
+      () => {
+        setGeoStatus("denied");
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
+    );
+  }, []);
+
+  useEffect(() => {
+    captureGeoLocation();
+  }, [captureGeoLocation]);
+
+  // Biometria Facial 3D + Mini-Vídeo Selado
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
@@ -182,6 +234,127 @@ function SignContractPage() {
   const [selfieUploaded, setSelfieUploaded] = useState(false);
   const [faceImageUrl, setFaceImageUrl] = useState<string>("");
   const [facialBiometricsHash, setFacialBiometricsHash] = useState<string>("");
+  const [livenessVideoUrl, setLivenessVideoUrl] = useState<string>("");
+  const [livenessVideoHash, setLivenessVideoHash] = useState<string>("");
+  const [livenessPhase, setLivenessPhase] = useState<"idle" | "recording" | "uploading" | "ready">("idle");
+  const [livenessPromptIdx, setLivenessPromptIdx] = useState(0);
+
+  const LIVENESS_PROMPTS = [
+    "1/4 · Olhe diretamente para a câmera",
+    "2/4 · Vire o rosto levemente à esquerda",
+    "3/4 · Vire o rosto levemente à direita",
+    "4/4 · Olhe para frente e sorria",
+  ];
+
+  const startLiveness3dVideo = useCallback(async () => {
+    if (!envelope?.signing_token) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      setCameraStream(stream);
+      setIsCameraOpen(true);
+      setLivenessPhase("recording");
+      setLivenessPromptIdx(0);
+
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 100);
+
+      const mimeType =
+        typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+          ? "video/webm;codecs=vp8"
+          : "video/webm";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      const stepTimers = [
+        setTimeout(() => setLivenessPromptIdx(1), 1100),
+        setTimeout(() => setLivenessPromptIdx(2), 2200),
+        setTimeout(() => setLivenessPromptIdx(3), 3300),
+      ];
+
+      recorder.onstop = async () => {
+        stepTimers.forEach(clearTimeout);
+        // Captura frame final da selfie
+        let frameDataUrl = "";
+        if (videoRef.current && canvasRef.current) {
+          const video = videoRef.current;
+          const canvas = canvasRef.current;
+          canvas.width = video.videoWidth || 640;
+          canvas.height = video.videoHeight || 480;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            frameDataUrl = canvas.toDataURL("image/jpeg", 0.85);
+            setSelfieDataUrl(frameDataUrl);
+          }
+        }
+        stream.getTracks().forEach((t) => t.stop());
+        setCameraStream(null);
+        setIsCameraOpen(false);
+        setLivenessPhase("uploading");
+
+        try {
+          const videoBlob = new Blob(chunks, { type: "video/webm" });
+          const videoBase64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Falha ao ler vídeo gravado."));
+            reader.readAsDataURL(videoBlob);
+          });
+
+          const uploadedVideo = await uploadPublicSigningEvidenceMedia({
+            data: {
+              signingToken: envelope.signing_token,
+              base64Data: videoBase64,
+              mimeType: "video/webm",
+              fileName: "facial-3d-liveness.webm",
+            },
+          });
+          setLivenessVideoUrl(uploadedVideo.url);
+          setLivenessVideoHash(uploadedVideo.sha256);
+
+          if (frameDataUrl) {
+            const uploadedFrame = await uploadPublicSigningEvidenceMedia({
+              data: {
+                signingToken: envelope.signing_token,
+                base64Data: frameDataUrl,
+                mimeType: "image/jpeg",
+                fileName: "facial-selfie.jpg",
+              },
+            });
+            setFaceImageUrl(uploadedFrame.url);
+            setFacialBiometricsHash(uploadedFrame.sha256);
+          } else {
+            setFacialBiometricsHash(uploadedVideo.sha256);
+          }
+
+          setSelfieUploaded(true);
+          setLivenessPhase("ready");
+          toast.success("Prova de vida 3D e mini-vídeo selados com SHA-256 no cofre.");
+        } catch (err: any) {
+          setLivenessPhase("idle");
+          toast.error(err?.message || "Falha ao enviar mini-vídeo biométrico.");
+        }
+      };
+
+      recorder.start();
+      setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop();
+      }, 4400);
+    } catch {
+      setLivenessPhase("idle");
+      toast.error("Não foi possível acessar a câmera para verificação 3D.");
+    }
+  }, [envelope?.signing_token]);
 
   const openCamera = useCallback(async () => {
     try {
@@ -288,6 +461,10 @@ function SignContractPage() {
   const contract = version?.contract;
 
   const handleSign = () => {
+    if (!confirmedName.trim()) {
+      toast.error("Confirme seu nome completo antes de assinar.");
+      return;
+    }
     if (!consent) {
       toast.error("Você deve marcar o consentimento para assinar o documento.");
       return;
@@ -307,7 +484,7 @@ function SignContractPage() {
     const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
 
     if (envelope?.require_facial_biometrics && (!selfieUploaded || !facialBiometricsHash)) {
-      toast.error("Este documento exige validação biométrica facial antes de assinar.");
+      toast.error("Este documento exige validação biométrica facial 3D + mini-vídeo antes de assinar.");
       return;
     }
 
@@ -323,6 +500,20 @@ function SignContractPage() {
         signatureImageBase64: signatureImage || undefined,
         faceImageUrl: faceImageUrl || undefined,
         facialBiometricsHash: facialBiometricsHash || undefined,
+        livenessVideoUrl: livenessVideoUrl || undefined,
+        livenessVideoHash: livenessVideoHash || undefined,
+        geoLatitude: geoCoords?.lat,
+        geoLongitude: geoCoords?.lng,
+        geoAccuracyMeters: geoCoords?.accuracy,
+        clientTimestampIso: new Date().toISOString(),
+        devicePlatform: typeof navigator !== "undefined" ? navigator.platform : undefined,
+        deviceLanguage: typeof navigator !== "undefined" ? navigator.language : undefined,
+        confirmedSignerName: confirmedName.trim() || undefined,
+        confirmedSignerCpf: confirmedCpf.trim() || undefined,
+        confirmedSignerPhone: confirmedPhone.trim() || undefined,
+        confirmedSignerEmail: confirmedEmail.trim() || undefined,
+        confirmedSignerBirthDate: confirmedBirthDate.trim() || undefined,
+        confirmedSignerAddress: confirmedAddress.trim() || undefined,
         userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
         screenResolution: screenRes,
         timezone: tz,
@@ -502,12 +693,18 @@ function SignContractPage() {
                 sealedAt={version?.sealed_at}
                 signers={[
                   {
-                    name: envelope.signer_name,
-                    email: envelope.signer_email,
-                    phone: envelope.signer_phone,
+                    name: confirmedName || envelope.signer_name,
+                    document: confirmedCpf || envelope.signer_cpf || null,
+                    email: confirmedEmail || envelope.signer_email,
+                    phone: confirmedPhone || envelope.signer_phone,
                     role: envelope.signer_role || "party",
                     status: "signed",
-                    signedAt: envelope.signed_at || null,
+                    signedAt: envelope.signed_at || new Date().toISOString(),
+                    geoLatitude: geoCoords?.lat ?? null,
+                    geoLongitude: geoCoords?.lng ?? null,
+                    facialBiometricsHash: facialBiometricsHash || null,
+                    livenessVideoHash: livenessVideoHash || null,
+                    livenessVideoUrl: livenessVideoUrl || null,
                     signatureImageUrl: signatureImage || undefined,
                   },
                 ]}
@@ -515,40 +712,153 @@ function SignContractPage() {
             )}
           </div>
         ) : (
-          /* ÁREA DE ASSINATURA TÁTIL, BIOMETRIA E CONSENTIMENTO */
+          /* ÁREA DE ASSINATURA TÁTIL, CONFIRMAÇÃO DE DADOS, BIOMETRIA 3D E CONSENTIMENTO */
           <div className="space-y-6">
-            {/* Captura de Biometria Facial Opcional */}
+            {/* 1. Formulário de Confirmação de Dados Pessoais & Telemetria Forense */}
+            <div className="border border-border/70 bg-card rounded-lg p-5 space-y-4 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="size-4 text-primary" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    1. Confirmação de Dados do Signatário
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2 text-2xs">
+                  <MapPin className="size-3.5 text-primary" />
+                  {geoStatus === "ready" && geoCoords ? (
+                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                      GPS Verificado ({geoCoords.lat.toFixed(4)}, {geoCoords.lng.toFixed(4)} · ±{geoCoords.accuracy}m)
+                    </span>
+                  ) : geoStatus === "capturing" ? (
+                    <span className="text-muted-foreground">Obtendo localização GPS...</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={captureGeoLocation}
+                      className="text-primary underline cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Autorizar Geolocalização GPS
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 sm:col-span-2">
+                  <Label className="text-xs text-muted-foreground">Nome Completo</Label>
+                  <Input
+                    value={confirmedName}
+                    onChange={(e) => setConfirmedName(e.target.value)}
+                    placeholder="Seu nome completo"
+                    className="h-11 sm:h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">CPF / Documento</Label>
+                  <Input
+                    value={confirmedCpf}
+                    onChange={(e) => setConfirmedCpf(maskCpfProgressive(e.target.value))}
+                    placeholder="000.000.000-00"
+                    className="h-11 sm:h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Data de Nascimento</Label>
+                  <Input
+                    value={confirmedBirthDate}
+                    onChange={(e) => setConfirmedBirthDate(e.target.value)}
+                    placeholder="DD/MM/AAAA"
+                    className="h-11 sm:h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">WhatsApp / Celular</Label>
+                  <Input
+                    value={confirmedPhone}
+                    onChange={(e) => setConfirmedPhone(formatPhone(e.target.value))}
+                    placeholder="(00) 00000-0000"
+                    className="h-11 sm:h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">E-mail</Label>
+                  <Input
+                    value={confirmedEmail}
+                    onChange={(e) => setConfirmedEmail(e.target.value)}
+                    placeholder="seu@email.com"
+                    className="h-11 sm:h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label className="text-xs text-muted-foreground">Endereço Completo</Label>
+                  <Input
+                    value={confirmedAddress}
+                    onChange={(e) => setConfirmedAddress(e.target.value)}
+                    placeholder="Rua, número, bairro, cidade - UF"
+                    className="h-11 sm:h-9 text-xs bg-background"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Verificação Facial 3D + Mini-Vídeo Selado */}
             <div className="border border-border/70 bg-card rounded-lg p-5 space-y-3 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <Camera className="size-4 text-primary" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Video className="size-4 text-primary" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  Identificação Facial (Opcional)
+                  {envelope.require_facial_biometrics
+                    ? "2. Verificação Facial 3D + Mini-Vídeo Selado (Obrigatório)"
+                    : "2. Verificação Facial 3D + Mini-Vídeo (Opcional)"}
                 </h3>
                 {selfieUploaded && (
                   <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="size-4" /> Capturada
+                    <CheckCircle2 className="size-4" /> Selado SHA-256
                   </span>
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                Para maior segurança jurídica e conformidade com a Lei 14.063/2020, capture uma selfie como evidência biométrica da assinatura.
+                Para prova jurídica irrefutável (Lei 14.063/2020), grave um mini-vídeo guiado de 4 segundos com prova de vida 3D ou capture uma selfie selada no cofre.
               </p>
 
               {isCameraOpen && (
                 <div className="relative rounded-lg overflow-hidden border border-border/60 bg-foreground">
                   <video ref={videoRef} autoPlay muted playsInline className="w-full max-h-60 object-cover" />
                   <div className="absolute inset-0 border-4 border-primary/30 rounded-lg pointer-events-none" />
-                  <button
-                    type="button"
-                    onClick={captureSelfie}
-                    className="absolute bottom-3 left-1/2 -translate-x-1/2 h-11 px-6 rounded-full bg-primary text-primary-foreground text-xs font-bold shadow-xs hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Tirar Foto
-                  </button>
+                  {livenessPhase === "recording" ? (
+                    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-xs font-bold shadow-xs">
+                      {LIVENESS_PROMPTS[livenessPromptIdx]}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={captureSelfie}
+                      className="absolute bottom-3 left-1/2 -translate-x-1/2 h-11 px-6 rounded-full bg-primary text-primary-foreground text-xs font-bold shadow-xs hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Tirar Foto
+                    </button>
+                  )}
                 </div>
               )}
 
-              {selfieDataUrl && !isCameraOpen && (
+              {livenessPhase === "uploading" && (
+                <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin text-primary" />
+                  <span>Selando mini-vídeo biométrico no cofre com SHA-256...</span>
+                </div>
+              )}
+
+              {livenessVideoHash && (
+                <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-3 text-2xs space-y-1">
+                  <p className="font-bold text-emerald-700 dark:text-emerald-300">
+                    Mini-Vídeo 3D Selado no Cofre
+                  </p>
+                  <p className="font-mono text-muted-foreground break-all">
+                    Hash SHA-256 Vídeo: {livenessVideoHash}
+                  </p>
+                </div>
+              )}
+
+              {selfieDataUrl && !isCameraOpen && livenessPhase !== "uploading" && (
                 <div className="relative rounded-lg overflow-hidden border border-border/60">
                   <img src={selfieDataUrl} alt="Selfie biométrica" className="w-full max-h-60 object-cover" />
                   <div className="absolute top-2 right-2 flex gap-2">
@@ -574,15 +884,25 @@ function SignContractPage() {
                 </div>
               )}
 
-              {!isCameraOpen && !selfieDataUrl && (
-                <button
-                  type="button"
-                  onClick={openCamera}
-                  className="w-full h-11 rounded-lg border border-dashed border-border/80 flex items-center justify-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Camera className="size-4" />
-                  Abrir câmera e capturar selfie
-                </button>
+              {!isCameraOpen && !selfieDataUrl && livenessPhase !== "uploading" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={startLiveness3dVideo}
+                    className="w-full h-11 rounded-lg border border-primary/40 bg-primary/5 flex items-center justify-center gap-2 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Video className="size-4" />
+                    Gravar Prova de Vida 3D (4s)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openCamera}
+                    className="w-full h-11 rounded-lg border border-dashed border-border/80 flex items-center justify-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Camera className="size-4" />
+                    Capturar Apenas Selfie
+                  </button>
+                </div>
               )}
             </div>
 

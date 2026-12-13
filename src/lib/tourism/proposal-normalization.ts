@@ -7,6 +7,8 @@
  * normaliza galerias multi-mídia sem fallbacks sintéticos (B.33 / D5) e hidrata páginas web editáveis (R5).
  */
 
+import { formatStandardizedAirPoliciesText } from "@/lib/travel/cancellation-penalty-calculator";
+
 export type ProposalMediaAspectPreset =
   | "auto"
   | "16:9"
@@ -94,6 +96,12 @@ export type ProposalWebCountdownPlacement =
   | "modal_popup"
   | "inline_badge";
 
+export type ProposalWebCountdownDisplayFormat =
+  | "standard"
+  | "scoreboard_cards"
+  | "compact_pill"
+  | "banner_split";
+
 export interface ProposalWebCountdownConfig {
   enabled: boolean;
   mode?: "proposal_valid_until" | "custom";
@@ -102,6 +110,8 @@ export interface ProposalWebCountdownConfig {
   subtitle?: string | null;
   placement?: ProposalWebCountdownPlacement;
   corner_position?: "bottom_left" | "bottom_right";
+  style_preset?: string | null;
+  display_format?: ProposalWebCountdownDisplayFormat;
   bg_color?: string | null;
   text_color?: string | null;
   image_url?: string | null;
@@ -151,6 +161,18 @@ export interface ProposalWebAvailabilityConfig {
   label?: string | null;
 }
 
+export type ProposalPricingCardLayout = "standard" | "compact" | "conversion_top_cta";
+export type ProposalPaymentMethodsLayout = "auto_tetris" | "stack" | "grid_2";
+export type ProposalSummaryGridLayout = "auto_tetris" | "grid_2" | "inline_pills";
+export type ProposalTrustBadgeLayout = "detailed_list" | "grid_2" | "pills" | "cards";
+
+export interface ProposalCustomSealImage {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  image_url: string;
+}
+
 export interface ProposalWebPaymentDisplayConfig {
   show_pix?: boolean;
   pix_discount_percent?: number | null;
@@ -159,9 +181,13 @@ export interface ProposalWebPaymentDisplayConfig {
   interest_free?: boolean;
   show_boleto?: boolean;
   boleto_due_days?: number | null;
+  boleto_max_installments?: number | null;
   show_financing?: boolean;
   financing_notes?: string | null;
   show_installment_simulator?: boolean;
+  pricing_card_layout?: ProposalPricingCardLayout;
+  payment_methods_layout?: ProposalPaymentMethodsLayout;
+  summary_grid_layout?: ProposalSummaryGridLayout;
 }
 
 export interface ProposalWebTrustBadgesConfig {
@@ -170,7 +196,16 @@ export interface ProposalWebTrustBadgesConfig {
   support_24h?: boolean;
   secure_payment?: boolean;
   cadastur_badge?: boolean;
+  guaranteed_booking?: boolean;
+  digital_contract?: boolean;
+  baggage_protection?: boolean;
+  price_lock?: boolean;
+  verified_suppliers?: boolean;
+  badge_layout?: ProposalTrustBadgeLayout;
   custom_items?: string[];
+  custom_seal_images?: ProposalCustomSealImage[];
+  show_agency_reputation_card?: boolean;
+  agency_reputation_highlights?: string[];
 }
 
 export type ProposalWebBlockLayout =
@@ -200,6 +235,22 @@ export interface ProposalWebPageBlock {
 }
 
 export type ProposalCardSurfaceStyle = "borderless" | "tinted_border" | "hairline";
+
+export type ProposalPromoBannerLayout = "full_banner" | "card_split" | "carousel_grid" | "minimal_strip";
+export type ProposalPromoBannerPlacement = "footer_banner" | "mid_itinerary" | "sidebar_ad";
+
+export interface ProposalAgencyPromoBannerItem {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  image_url: string;
+  link_url?: string | null;
+  cta_label?: string | null;
+  badge_text?: string | null;
+  placement?: ProposalPromoBannerPlacement;
+  layout_style?: ProposalPromoBannerLayout;
+  active?: boolean;
+}
 
 export interface ProposalWebPageDTO {
   id?: string;
@@ -237,6 +288,12 @@ export interface ProposalWebPageDTO {
   related_packages_title?: string | null;
   promo_banner_url?: string | null;
   promo_banner_link?: string | null;
+  promo_banner_layout?: ProposalPromoBannerLayout;
+  promo_banner_title?: string | null;
+  promo_banner_subtitle?: string | null;
+  promo_banner_cta_label?: string | null;
+  promo_banner_badge?: string | null;
+  show_agency_promo_banners?: boolean;
   policies_config?: ProposalWebPolicyConfig;
   advisor_knowledge_docs?: ProposalAdvisorKnowledgeDoc[];
   updated_at?: string | null;
@@ -1172,11 +1229,32 @@ export function buildDefaultWebPageConfig(proposal: {
       : [],
   });
 
-  const resolvedPolicies: ProposalWebPolicyConfig | null =
+  const rawPolicies: ProposalWebPolicyConfig | null =
     proposal.policies_config ||
     (proposal.custom_fields?.policies_config && typeof proposal.custom_fields.policies_config === "object"
       ? (proposal.custom_fields.policies_config as ProposalWebPolicyConfig)
       : null);
+
+  const hasFlights = Array.isArray(proposal.flights) && proposal.flights.length > 0;
+  const resolvedAgencyPct = rawPolicies?.agency_penalty_pct ?? 30;
+  const standardizedAirText = hasFlights ? formatStandardizedAirPoliciesText(resolvedAgencyPct) : "";
+  const existingAirText = rawPolicies?.air_policies?.trim() || "";
+  const mergedAirPolicies = hasFlights
+    ? existingAirText
+      ? existingAirText.includes("Bilhete Nominal e Intransferível")
+        ? existingAirText
+        : `${existingAirText}\n\n${standardizedAirText}`
+      : standardizedAirText
+    : existingAirText || null;
+
+  const resolvedPolicies: ProposalWebPolicyConfig | null =
+    rawPolicies || hasFlights
+      ? {
+          ...(rawPolicies || {}),
+          agency_penalty_pct: resolvedAgencyPct,
+          ...(mergedAirPolicies ? { air_policies: mergedAirPolicies } : {}),
+        }
+      : null;
 
   const hasAnyPolicy = Boolean(
     resolvedPolicies &&
@@ -1340,19 +1418,39 @@ export function buildDefaultWebPageConfig(proposal: {
       visible: true,
       order: 11,
     },
+    {
+      id: "blk-promo-banner",
+      type: "promo_banner",
+      title: "Destaques e Campanhas da Agência",
+      visible: true,
+      order: 12,
+    },
   ];
 
   const installmentsOpts: any[] = Array.isArray(proposal.pricing?.installments_options)
     ? proposal.pricing.installments_options
     : [];
-  const hasBoletoOpt = installmentsOpts.some((opt) => String(opt?.method || "").toLowerCase().includes("boleto"));
-  const hasCardOpt = installmentsOpts.some((opt) => {
+  const boletoOpt = installmentsOpts.find((opt) => String(opt?.method || "").toLowerCase().includes("boleto"));
+  const cardOpts = installmentsOpts.filter((opt) => {
     const m = String(opt?.method || "").toLowerCase();
     return m.includes("card") || m.includes("cart") || m.includes("credit");
   });
-  const hasPixOpt =
-    Number(proposal.pricing?.pix_discount_percent || 0) > 0 ||
-    installmentsOpts.some((opt) => String(opt?.method || "").toLowerCase().includes("pix"));
+  const pixOpt = installmentsOpts.find((opt) => String(opt?.method || "").toLowerCase().includes("pix"));
+  const hasBoletoOpt = Boolean(boletoOpt);
+  const hasCardOpt = cardOpts.length > 0;
+  const totalPriceCents = Number(proposal.pricing?.total_price_cents || 0);
+  const inferredPixDiscountPct =
+    Number(proposal.pricing?.pix_discount_percent || 0) > 0
+      ? Math.round(Number(proposal.pricing?.pix_discount_percent))
+      : pixOpt?.installment_value_cents && totalPriceCents > 0 && pixOpt.installment_value_cents < totalPriceCents
+        ? Math.round(((totalPriceCents - Number(pixOpt.installment_value_cents)) / totalPriceCents) * 100)
+        : null;
+  const hasPixOpt = Boolean(pixOpt) || Boolean(inferredPixDiscountPct && inferredPixDiscountPct > 0);
+  const inferredCardMaxInst = cardOpts.reduce(
+    (acc, opt) => Math.max(acc, Number(opt?.installments_count || 0)),
+    0,
+  );
+  const inferredBoletoMaxInst = boletoOpt ? Number(boletoOpt.installments_count || 0) : 0;
 
   const cleanSubtitle = sanitizeRichTextToPlain(proposal.subtitle) || null;
   return {
@@ -1373,8 +1471,14 @@ export function buildDefaultWebPageConfig(proposal: {
     availability_config: { enabled: false, spots_remaining: null },
     payment_display_config: {
       show_pix: hasPixOpt || installmentsOpts.length === 0,
+      pix_discount_percent: inferredPixDiscountPct,
       show_card: hasCardOpt || installmentsOpts.length === 0,
+      max_installments: inferredCardMaxInst > 0 ? Math.min(36, Math.round(inferredCardMaxInst)) : null,
+      interest_free: cardOpts.length > 0 ? cardOpts.every((opt) => opt?.has_interest !== true) : true,
       show_boleto: hasBoletoOpt,
+      boleto_max_installments:
+        inferredBoletoMaxInst > 0 ? Math.min(36, Math.round(inferredBoletoMaxInst)) : null,
+      boleto_due_days: null,
       show_financing: false,
       show_installment_simulator: true,
     },
@@ -1386,16 +1490,26 @@ export function buildDefaultWebPageConfig(proposal: {
       cadastur_badge: false,
       custom_items: [],
     },
-    ...(resolvedPolicies ? { policies_config: resolvedPolicies } : {}),
+    ...(resolvedPolicies || (proposal as any).agency_default_policies
+      ? {
+          policies_config: {
+            ...((proposal as any).agency_default_policies || {}),
+            ...(resolvedPolicies || {}),
+          },
+        }
+      : {}),
     show_flight_route_map: true,
     sticky_card_enabled: true,
     ai_advisor_enabled: true,
     whatsapp_button_enabled: true,
+    whatsapp_phone: (proposal as any).agent_whatsapp || (proposal as any).agency_whatsapp || null,
     allow_online_gateway_payment: false,
     show_simulation_disclaimer: true,
     simulation_disclaimer_text: "Esta proposta é uma simulação orçamentária. Valores, tarifas aéreas e disponibilidade hoteleira estão sujeitos a alteração e confirmação formal pela agência e operadoras até o momento do pagamento e emissão dos bilhetes.",
     show_related_packages: true,
     related_packages_title: "Outros Roteiros e Pacotes Recomendados",
+    show_agency_promo_banners: true,
+    promo_banner_layout: "card_split",
   };
 }
 
@@ -1553,9 +1667,10 @@ export function buildWebPageUpsertPayload(
   publishProposal = false,
 ) {
   const safeNum = (val: unknown, min: number, max: number, integer = false): number | null => {
-    if (val === null || val === undefined || val === "") return null;
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return null;
     const n = Number(val);
     if (!Number.isFinite(n)) return null;
+    if (min >= 1 && n <= 0) return null;
     const clamped = Math.max(min, Math.min(max, n));
     return integer ? Math.round(clamped) : clamped;
   };
@@ -1588,6 +1703,8 @@ export function buildWebPageUpsertPayload(
           subtitle: webCfg.countdown_config.subtitle || null,
           placement: webCfg.countdown_config.placement || "inside_price_card",
           corner_position: webCfg.countdown_config.corner_position || "bottom_left",
+          style_preset: webCfg.countdown_config.style_preset || "amber_urgency",
+          display_format: webCfg.countdown_config.display_format || "standard",
           bg_color: webCfg.countdown_config.bg_color || null,
           text_color: webCfg.countdown_config.text_color || null,
           image_url: webCfg.countdown_config.image_url || null,
@@ -1608,6 +1725,7 @@ export function buildWebPageUpsertPayload(
           pix_discount_percent: safeNum(webCfg.payment_display_config.pix_discount_percent, 0, 100),
           max_installments: safeNum(webCfg.payment_display_config.max_installments, 1, 36, true),
           boleto_due_days: safeNum(webCfg.payment_display_config.boleto_due_days, 1, 90, true),
+          boleto_max_installments: safeNum(webCfg.payment_display_config.boleto_max_installments, 1, 36, true),
         }
       : undefined,
     trust_badges_config: webCfg.trust_badges_config || undefined,
@@ -1625,6 +1743,12 @@ export function buildWebPageUpsertPayload(
     related_packages_title: webCfg.related_packages_title || null,
     promo_banner_url: webCfg.promo_banner_url || null,
     promo_banner_link: webCfg.promo_banner_link || null,
+    promo_banner_layout: webCfg.promo_banner_layout || "card_split",
+    promo_banner_title: webCfg.promo_banner_title || null,
+    promo_banner_subtitle: webCfg.promo_banner_subtitle || null,
+    promo_banner_cta_label: webCfg.promo_banner_cta_label || null,
+    promo_banner_badge: webCfg.promo_banner_badge || null,
+    show_agency_promo_banners: webCfg.show_agency_promo_banners !== false,
     policies_config: webCfg.policies_config || undefined,
     advisor_knowledge_docs: Array.isArray(webCfg.advisor_knowledge_docs)
       ? webCfg.advisor_knowledge_docs.slice(0, 12)

@@ -96,18 +96,32 @@ function DocumentVerificationPage() {
   }
 
   const sealed = result.sealedVersion;
-  const signers = (sealed?.envelopes || []).map((env: any) => ({
-    name: env.signer_name || "Signatário",
-    role: env.signer_role || "party",
-    status: (env.status === "signed"
-      ? "signed"
-      : env.status === "viewed" || env.viewed_at
-        ? "viewed"
-        : "pending") as "signed" | "viewed" | "pending",
-    viewedAt: env.viewed_at || null,
-    signedAt: env.signed_at || null,
-    authLevel: env.auth_level,
-  }));
+  const signers = (sealed?.envelopes || []).map((env: any) => {
+    const ev = Array.isArray(env.evidence) ? env.evidence[0] : env.evidence;
+    const manifest = (ev?.evidence_manifest && typeof ev.evidence_manifest === "object"
+      ? ev.evidence_manifest
+      : {}) as Record<string, any>;
+    return {
+      name: env.signer_name || "Signatário",
+      role: env.signer_role || "party",
+      status: (env.status === "signed"
+        ? "signed"
+        : env.status === "viewed" || env.viewed_at
+          ? "viewed"
+          : "pending") as "signed" | "viewed" | "pending",
+      viewedAt: env.viewed_at || null,
+      signedAt: env.signed_at || null,
+      authLevel: env.auth_level,
+      ipAddress: ev?.ip_address || null,
+      screenResolution: ev?.screen_resolution || null,
+      timezone: ev?.timezone || null,
+      geoLatitude: typeof ev?.geo_latitude === "number" ? ev.geo_latitude : null,
+      geoLongitude: typeof ev?.geo_longitude === "number" ? ev.geo_longitude : null,
+      facialBiometricsHash: ev?.facial_biometrics_hash || null,
+      livenessVideoHash: manifest.liveness_video_hash || null,
+      signatureImageUrl: manifest.signature_image || null,
+    };
+  });
 
   const handleDownloadPackage = () => {
     void downloadSignedContractPackagePdf({

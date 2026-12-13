@@ -96,10 +96,16 @@ export const getOnboardingSession = createServerFn({ method: "GET" })
 
 async function resolveOnboardingSourceMedia(
   urls: string[],
-): Promise<{ images: Array<{ mimeType: string; base64: string }>; extractedText: string }> {
+): Promise<{
+  images: Array<{ mimeType: string; base64: string }>;
+  allOriginalMedia: Array<{ mimeType: string; base64: string }>;
+  extractedText: string;
+}> {
   const images: Array<{ mimeType: string; base64: string }> = [];
+  const allOriginalMedia: Array<{ mimeType: string; base64: string }> = [];
   const textParts: string[] = [];
   const db = getServerClient();
+  const { isMechanicalTextDenseEnough } = await import("./hybrid-document-ocr.server");
 
   for (const rawUrl of urls.slice(0, 5)) {
     try {
@@ -135,6 +141,7 @@ async function resolveOnboardingSourceMedia(
 
       if (!base64) continue;
       const norm = normalizeMultimodalMedia({ base64, mimeType });
+      allOriginalMedia.push({ mimeType: norm.mimeType, base64: norm.base64 });
       if (norm.isPdf) {
         const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
         const mech = await extractDocumentMechanically({
@@ -142,11 +149,12 @@ async function resolveOnboardingSourceMedia(
           mimeType: "application/pdf",
           name: norm.filename,
         });
-        if (mech.text && !mech.needsVisionModel && mech.text.trim().length >= 30) {
+        if (isMechanicalTextDenseEnough(mech, 30)) {
           textParts.push(mech.text.trim());
-        } else if (mech.imagePages && mech.imagePages.length > 0) {
-          images.push(...mech.imagePages);
         } else {
+          if (mech.text && mech.text.trim().length >= 20) {
+            textParts.push(mech.text.trim());
+          }
           images.push({ mimeType: "application/pdf", base64: norm.base64 });
         }
       } else {
@@ -159,6 +167,7 @@ async function resolveOnboardingSourceMedia(
 
   return {
     images: images.slice(0, 6),
+    allOriginalMedia: allOriginalMedia.slice(0, 6),
     extractedText: textParts.join("\n\n").slice(0, 30000),
   };
 }
@@ -204,12 +213,17 @@ Sua missão é ler e transcrever com máxima precisão fotos ou PDFs de cardápi
 Pistas textuais / OCR bruto: ${combinedHint || "Leia diretamente das imagens/PDFs anexados."}
 Extraia todos os itens, preços em centavos (ex: R$ 45,00 -> 4500) e organize por categorias.`;
 
-  try {
-    const isVision = resolvedMedia.images.length > 0;
+  const { LARGE_FAST_TEXT_THRESHOLD_CHARS } = await import("./hybrid-document-ocr.server");
+  const { sanitizeOcrPayloadDeep } = await import("@/lib/ai/ocr-payload-sanitizer");
+
+  const runParseAttempt = async (
+    visionPayloads: Array<{ mimeType: string; base64: string }>,
+  ) => {
+    const isVision = visionPayloads.length > 0;
     const aiResult = await executeUnifiedAiCall({
       systemPrompt: systemInstruction,
       userPrompt: prompt,
-      images: resolvedMedia.images,
+      images: visionPayloads,
       taskType: isVision ? "ocr" : "fast_json",
       preferredProvider: isVision ? "gemini" : "groq",
       feature: "multimodal_onboarding_menu_ocr",
@@ -217,12 +231,34 @@ Extraia todos os itens, preços em centavos (ex: R$ 45,00 -> 4500) e organize po
       expectJson: true,
       temperature: 0.1,
     });
-
-    const parsed = (
+    const rawParsed =
       aiResult.parsedJson ??
-      extractJsonFromAiText(aiResult.content || aiResult.text || "")
-    ) as any;
-    if (parsed && parsed.products && Array.isArray(parsed.products) && parsed.products.length > 0) {
+      extractJsonFromAiText(aiResult.content || aiResult.text || "");
+    const parsed = (rawParsed && typeof rawParsed === "object" ? sanitizeOcrPayloadDeep(rawParsed) : null) as any;
+    return { aiResult, parsed };
+  };
+
+  try {
+    const initialVisionPayloads =
+      resolvedMedia.images.length > 0
+        ? resolvedMedia.images
+        : combinedHint.length > LARGE_FAST_TEXT_THRESHOLD_CHARS &&
+            resolvedMedia.allOriginalMedia.length > 0
+          ? resolvedMedia.allOriginalMedia
+          : [];
+    let attempt = await runParseAttempt(initialVisionPayloads).catch(() => null);
+    // Fallback híbrido: se Camada 2 texto retornou 0 produtos ou falhou e temos mídia original, escala para Visão IA
+    if (
+      (!attempt?.parsed || !Array.isArray(attempt.parsed.products) || attempt.parsed.products.length === 0) &&
+      initialVisionPayloads.length === 0 &&
+      resolvedMedia.allOriginalMedia.length > 0
+    ) {
+      attempt = await runParseAttempt(resolvedMedia.allOriginalMedia).catch(() => null);
+    }
+
+    const parsed = attempt?.parsed;
+    const aiResult = attempt?.aiResult;
+    if (aiResult && parsed && parsed.products && Array.isArray(parsed.products) && parsed.products.length > 0) {
       return {
         categories: parsed.categories || ["Geral"],
         products: parsed.products.map((p: any, idx: number) => ({

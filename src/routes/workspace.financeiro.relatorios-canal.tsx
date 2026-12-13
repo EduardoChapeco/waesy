@@ -342,11 +342,11 @@ function ChannelDREPage() {
       ) : sortedAndFilteredRows.length === 0 ? (
         <EmptyState
           title="Nenhum canal no período"
-          description="Nenhum pedido ou transação foi registrado para os canais selecionados. Conecte marketplaces em Integrações para acompanhar."
+          description="Nenhuma venda ou transação foi registrada para os canais selecionados no período."
           action={
             <Button asChild size="sm" className="rounded-lg text-xs font-bold h-11 px-4 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary">
-              <Link to="/workspace/integracoes/marketplaces">
-                Ver Integrações
+              <Link to="/workspace/relatorios/metas">
+                Ver Metas por Canal
               </Link>
             </Button>
           }
