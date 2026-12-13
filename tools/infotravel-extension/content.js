@@ -1,15 +1,136 @@
 // Waesy Sync • Content Script Universal Infotravel (Orinter, FRT, Incomum, Schultz & Portais)
 
 (() => {
-  if (window.__waesyInfotravelContentLoaded) return;
+  const CONTENT_VERSION = '2.5.0';
+  if (window.__waesyInfotravelVersion === CONTENT_VERSION && typeof chrome !== 'undefined' && chrome.runtime?.id) {
+    return;
+  }
+  if (typeof window.__waesyTeardown === 'function') {
+    try {
+      window.__waesyTeardown();
+    } catch {
+      // ignore teardown of previous version
+    }
+  }
+  window.__waesyInfotravelVersion = CONTENT_VERSION;
   window.__waesyInfotravelContentLoaded = true;
 
   const Core = window.WaesyCore;
-  console.log('[Waesy Sync] Content script v2.4.0 ativo na página da operadora.');
+  if (!Core) {
+    console.warn('[Waesy Sync] WaesyCore indisponível neste frame.');
+    return;
+  }
+  console.log(`[Waesy Sync] Content script v${CONTENT_VERSION} ativo na página da operadora.`);
 
   let isSyncRunning = false;
   let pacingMinSeconds = 3;
   let pacingMaxSeconds = 8;
+  let quoteObserveTimer = null;
+  let domObserver = null;
+
+  function isContextAlive() {
+    try {
+      return Boolean(typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function teardownExtensionContext() {
+    isSyncRunning = false;
+    if (quoteObserveTimer) {
+      clearTimeout(quoteObserveTimer);
+      quoteObserveTimer = null;
+    }
+    if (domObserver) {
+      try {
+        domObserver.disconnect();
+      } catch {
+        // ignore
+      }
+      domObserver = null;
+    }
+  }
+  window.__waesyTeardown = teardownExtensionContext;
+
+  function safeSendMessage(payload) {
+    if (!isContextAlive()) {
+      teardownExtensionContext();
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(payload, (resp) => {
+          try {
+            const err = chrome.runtime.lastError;
+            if (err && /invalidated/i.test(err.message || '')) {
+              teardownExtensionContext();
+            }
+          } catch {
+            teardownExtensionContext();
+          }
+          resolve(resp || null);
+        });
+      } catch {
+        teardownExtensionContext();
+        resolve(null);
+      }
+    });
+  }
+
+  function safeStorageGet(keys) {
+    if (!isContextAlive()) {
+      teardownExtensionContext();
+      return Promise.resolve({});
+    }
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get(keys, (res) => {
+          try {
+            if (chrome.runtime.lastError) {
+              resolve({});
+              return;
+            }
+          } catch {
+            teardownExtensionContext();
+            resolve({});
+            return;
+          }
+          resolve(res || {});
+        });
+      } catch {
+        teardownExtensionContext();
+        resolve({});
+      }
+    });
+  }
+
+  function safeStorageSet(obj) {
+    if (!isContextAlive()) {
+      teardownExtensionContext();
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.set(obj, () => {
+          try {
+            if (chrome.runtime.lastError) {
+              resolve(false);
+              return;
+            }
+          } catch {
+            teardownExtensionContext();
+            resolve(false);
+            return;
+          }
+          resolve(true);
+        });
+      } catch {
+        teardownExtensionContext();
+        resolve(false);
+      }
+    });
+  }
 
   function isAuthOrLoginPage() {
     const pathname = (window.location.pathname || '').toLowerCase();
@@ -69,30 +190,22 @@
 
   function notifyLog(text, logType = 'info') {
     console.log(`[Waesy Sync] ${text}`);
-    try {
-      chrome.runtime.sendMessage({
-        type: 'SYNC_LOG',
-        text,
-        logType,
-      });
-    } catch {
-      // Popup fechado
-    }
+    void safeSendMessage({
+      type: 'SYNC_LOG',
+      text,
+      logType,
+    });
   }
 
   function setSyncState(running) {
     isSyncRunning = running;
-    try {
-      chrome.storage.local.set({ isSyncing: running });
-      chrome.runtime.sendMessage({ type: 'SYNC_STATE_CHANGED', isSyncing: running });
-    } catch {
-      // ignore
-    }
+    void safeStorageSet({ isSyncing: running });
+    void safeSendMessage({ type: 'SYNC_STATE_CHANGED', isSyncing: running });
   }
 
   window.addEventListener('beforeunload', () => {
     if (isSyncRunning) {
-      chrome.storage.local.set({ isSyncing: false });
+      void safeStorageSet({ isSyncing: false });
     }
   });
 
@@ -110,14 +223,36 @@
     }
   }
 
+  function hasReservationTableInAnyChildFrame() {
+    if (window !== window.top) return false;
+    const frames = Array.from(document.querySelectorAll('iframe'));
+    for (const f of frames) {
+      try {
+        if (f.contentDocument && f.contentDocument.querySelector('.ui-datatable-data tr, table tbody tr')) {
+          return true;
+        }
+      } catch {
+        // cross-origin
+      }
+    }
+    return false;
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!isContextAlive()) {
+      teardownExtensionContext();
+      return false;
+    }
     if (message.action === 'PING_INFOTRAVEL') {
-      const hasRows = isCurrentFrameActiveInTop() && findReservationRows().length > 0;
+      const hasRows =
+        (isCurrentFrameActiveInTop() && findReservationRows().length > 0) ||
+        hasReservationTableInAnyChildFrame();
       sendResponse({
         isInfotravel: isInfotravelDom(),
         operatorSlug: detectOperatorSlug(),
         isSyncRunning,
         hasTable: hasRows,
+        version: CONTENT_VERSION,
       });
       return true;
     }
@@ -369,7 +504,7 @@
   }
 
   async function startExtractionLoop() {
-    const processedData = await chrome.storage.local.get(['reservasColetadas']);
+    const processedData = await safeStorageGet(['reservasColetadas']);
     // Só pula reservas já extraídas com completude no schema atual (força reextração de incompletas!)
     const processedSet = new Set(
       (processedData.reservasColetadas || [])
@@ -379,7 +514,7 @@
 
     notifyLog(`Reservas já completas no histórico: ${processedSet.size}`, 'info');
 
-    while (isSyncRunning) {
+    while (isSyncRunning && isContextAlive()) {
       const validRows = findReservationRows();
 
       if (validRows._skippedRows && validRows._skippedRows.length > 0) {
@@ -394,7 +529,7 @@
           motivo: s.motivo || s.reason || '',
           detectadoEm: new Date().toISOString(),
         }));
-        chrome.runtime.sendMessage({ type: 'RECORD_ALERT_ROWS', alerts: alertsPayload });
+        await safeSendMessage({ type: 'RECORD_ALERT_ROWS', alerts: alertsPayload });
 
         const attentionList = alertsPayload.filter((a) => a.nivel === 'atencao' || a.bucket === 'expired');
         const ignoredList = alertsPayload.filter((a) => a.nivel === 'ignorada');
@@ -439,7 +574,7 @@
 
         const reservationData = await extractReservationDetailsComplete(item.id, openResult, item.rowMeta);
 
-        chrome.runtime.sendMessage({
+        await safeSendMessage({
           type: 'NEW_RESERVATION_DATA',
           data: reservationData,
         });
@@ -1185,12 +1320,57 @@
     return base;
   }
 
+  function extractFieldMapFromScope(scopeEl) {
+    const pairs = [];
+    if (!scopeEl) return pairs;
+
+    const pushPair = (rawLabel, rawVal) => {
+      const label = String(rawLabel || '').replace(/[:*\s]+$/g, '').replace(/\s+/g, ' ').trim();
+      const value = String(rawVal || '').replace(/\s+/g, ' ').trim();
+      if (!label || !value || label.length > 60 || value.length > 350) return;
+      if (label.toLowerCase() === value.toLowerCase()) return;
+      pairs.push({ label, normLabel: normalizeTextKey(label), value });
+    };
+
+    // 1. <label for="..."> ou <label> seguido de <input>/<select>/<span>/<div>
+    const labels = Array.from(scopeEl.querySelectorAll('label, dt')).slice(0, 220);
+    for (const lb of labels) {
+      const lbText = (lb.innerText || '').trim();
+      if (!lbText) continue;
+      const forId = lb.getAttribute('for');
+      let target = forId ? lb.ownerDocument?.getElementById(forId) : null;
+      if (!target) target = lb.nextElementSibling;
+      if (target) {
+        pushPair(lbText, getNodeTextWithInputs(target));
+      }
+    }
+
+    // 2. Pares adjacentes em tabelas (<th>/<td> chave → <td> valor)
+    const rows = Array.from(scopeEl.querySelectorAll('table tr')).slice(0, 240);
+    for (const tr of rows) {
+      const cells = Array.from(tr.children).filter((c) => c.tagName === 'TH' || c.tagName === 'TD');
+      if (cells.length === 2 || cells.length === 4) {
+        for (let i = 0; i + 1 < cells.length; i += 2) {
+          pushPair(cells[i].innerText, getNodeTextWithInputs(cells[i + 1]));
+        }
+      }
+    }
+
+    return pairs;
+  }
+
   function extractReservationDetails(resId, rootEl, extraMergedText = '', rowMeta = null, detailFound = true) {
     const scopeEl = detailFound ? rootEl : null;
     const bodyText = detailFound
       ? [scopeEl ? getNodeTextWithInputs(scopeEl) : '', extraMergedText].filter(Boolean).join('\n')
       : '';
     const operatorSlug = detectOperatorSlug();
+    const fieldPairs = extractFieldMapFromScope(scopeEl);
+
+    const getFromDom = (labelRx) => {
+      const hit = fieldPairs.find((p) => labelRx.test(p.normLabel));
+      return hit ? hit.value : '';
+    };
 
     const getMatch = (regex) => {
       const m = bodyText.match(regex);
@@ -1198,75 +1378,120 @@
     };
 
     const status =
+      getFromDom(/^(STATUS|SITUACAO|TIPO\/STATUS)$/) ||
       getMatch(/Status[:\s]+([^\n\r]+)/i) ||
       getMatch(/Tipo\/Status[:\s]+([^\n\r]+)/i) ||
       getMatch(/Situa[çc][ãa]o[:\s]+([^\n\r]+)/i);
     const criacao =
+      getFromDom(/^(CRIACAO|DATA DA RESERVA|DATA INCLUSAO|INCLUSAO)$/) ||
       getMatch(/Cria[çc][ãa]o[:\s]+([^\n\r]+)/i) ||
       getMatch(/Data da Reserva[:\s]+([^\n\r]+)/i);
-    const checkIn =
-      getMatch(/(?:Check-?in|Entrada|Embarque|In[íi]cio)[:\s]+(\d{2}\/\d{2}\/\d{4})/i) || '';
-    const checkOut =
-      getMatch(/(?:Check-?out|Sa[íi]da|Retorno|T[ée]rmino)[:\s]+(\d{2}\/\d{2}\/\d{4})/i) || '';
-    const localizador =
-      getMatch(/Localizador[:\s]+([A-Z0-9-]{4,20})/i) ||
-      getMatch(/PNR[:\s]+([A-Z0-9-]{4,20})/i) ||
-      resId;
+
+    const rangeMatch = bodyText.match(/(\d{2}\/\d{2}\/\d{4})\s*(?:a|at[ée]|-|–)\s*(\d{2}\/\d{2}\/\d{4})/i);
+    let checkIn =
+      (getFromDom(/^(CHECK-?IN|ENTRADA|EMBARQUE|INICIO|IDA|DATA IDA)$/).match(/\d{2}\/\d{2}\/\d{4}/)?.[0] || '') ||
+      getMatch(/(?:Check-?in|Entrada|Embarque|In[íi]cio|Ida)[:\s]+(\d{2}\/\d{2}\/\d{4})/i) ||
+      (rangeMatch ? rangeMatch[1] : '');
+    let checkOut =
+      (getFromDom(/^(CHECK-?OUT|SAIDA|RETORNO|TERMINO|VOLTA|DATA VOLTA)$/).match(/\d{2}\/\d{2}\/\d{4}/)?.[0] || '') ||
+      getMatch(/(?:Check-?out|Sa[íi]da|Retorno|T[ée]rmino|Volta)[:\s]+(\d{2}\/\d{2}\/\d{4})/i) ||
+      (rangeMatch ? rangeMatch[2] : '');
+
+    const rawLoc =
+      getFromDom(/^(LOCALIZADOR|PNR|CODIGO DA RESERVA|CONFIRMACAO|COD\.?\s*FORNECEDOR)$/) ||
+      getMatch(/(?:Localizador|PNR|C[óo]digo\s+da\s+Reserva|Confirma[çc][ãa]o)[:\s]+([A-Z0-9-]{4,20})/i);
+    const localizador = rawLoc && !/^(DATA|STATUS|VALOR|TOTAL|HOTEL)$/i.test(rawLoc) ? rawLoc : resId;
+
+    const extractMoneyFrom = (str) => {
+      const m = String(str || '').match(/(?:R\$\s*)?([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})/);
+      return m ? m[1] : '';
+    };
 
     const valorTotal =
+      extractMoneyFrom(getFromDom(/^(TOTAL DA COMPRA|TOTAL GERAL|VALOR TOTAL|VALOR TOTAL DA RESERVA|TOTAL BRUTO|VALOR DA RESERVA|TOTAL)$/)) ||
       getMatch(/Total da compra[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Total Geral[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Valor Total(?:\s+da\s+Reserva)?[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Total Bruto[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Valor da Reserva[:\s]*R\$\s*([0-9.,]+)/i) ||
       getMatch(/Total[:\s]*R\$\s*([0-9.,]+)/i);
-    const taxas = getMatch(/Taxas?[:\s]*R\$\s*([0-9.,]+)/i) || '0,00';
-    const impostos = getMatch(/Impostos?[:\s]*R\$\s*([0-9.,]+)/i) || '0,00';
+    const taxas =
+      extractMoneyFrom(getFromDom(/^TAXAS?$/)) ||
+      getMatch(/Taxas?[:\s]*R\$\s*([0-9.,]+)/i) ||
+      '0,00';
+    const impostos =
+      extractMoneyFrom(getFromDom(/^IMPOSTOS?$/)) ||
+      getMatch(/Impostos?[:\s]*R\$\s*([0-9.,]+)/i) ||
+      '0,00';
     const comissao =
+      extractMoneyFrom(getFromDom(/^(COMISSAO|COMISSAO AGENCIA|OVER|FEE|REMUNERACAO)$/)) ||
       getMatch(/Comiss[ãa]o(?:\s+Ag[êe]ncia)?[:\s]*R\$\s*([0-9.,]+)/i) ||
-      getMatch(/Over[:\s]*R\$\s*([0-9.,]+)/i) ||
+      getMatch(/(?:Over|Fee|Remunera[çc][ãa]o)[:\s]*R\$\s*([0-9.,]+)/i) ||
       '0,00';
     const contato =
-      getMatch(/(?:Contato|Solicitante|Pagador|Cliente)[:\s]+([^\n\r]+)/i);
-    const email = getMatch(/E-?mail[:\s]+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
-    const telefone = getMatch(/(?:Telefone|Celular|WhatsApp|Fone)[:\s]+([0-9()+\s-]{8,22})/i);
+      getFromDom(/^(CONTATO|SOLICITANTE|PAGADOR|CLIENTE|TITULAR)$/) ||
+      getMatch(/(?:Contato|Solicitante|Pagador|Cliente|Titular)[:\s]+([^\n\r]+)/i);
+    const email =
+      (getFromDom(/^E-?MAIL$/).match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/)?.[0] || '') ||
+      getMatch(/E-?mail[:\s]+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+    const telefone =
+      getFromDom(/^(TELEFONE|CELULAR|WHATSAPP|FONE)$/) ||
+      getMatch(/(?:Telefone|Celular|WhatsApp|Fone)[:\s]+([0-9()+\s-]{8,22})/i);
     const hotel =
+      getFromDom(/^(HOTEL|HOSPEDAGEM|RESORT|SERVICO|PRODUTO)$/) ||
       getMatch(/Hotel[:\s]+([^\n\r]+)/i) ||
       getMatch(/Servi[çc]o[:\s]+([^\n\r]+)/i) ||
       getMatch(/Destino[:\s]+([^\n\r]+)/i);
-    const destino = getMatch(/Destino[:\s]+([^\n\r]+)/i) || hotel;
+    const destino =
+      getFromDom(/^(DESTINO|CIDADE|LOCALIDADE)$/) ||
+      getMatch(/Destino[:\s]+([^\n\r]+)/i) ||
+      hotel;
     const acomodacao =
+      getFromDom(/^(ACOMODACAO|APARTAMENTO|QUARTO|CATEGORIA)$/) ||
       getMatch(/Acomoda[çc][ãa]o[:\s]+([^\n\r]+)/i) ||
       getMatch(/Apartamento[:\s]+([^\n\r]+)/i) ||
       getMatch(/Quarto[:\s]+([^\n\r]+)/i) ||
       'Standard';
     const regimeAlimentar =
+      getFromDom(/^(REGIME|REGIME ALIMENTAR|PENSAO|ALIMENTACAO)$/) ||
       getMatch(/Regime(?:\s+Alimentar)?[:\s]+([^\n\r]+)/i) ||
       getMatch(/Pens[aã]o[:\s]+([^\n\r]+)/i) ||
       '';
     const vendedor =
-      getMatch(/(?:Atendente|Vendedor|Consultor|Emissor)[:\s]+([^\n\r]+)/i) || '';
+      getFromDom(/^(ATENDENTE|VENDEDOR|CONSULTOR|EMISSOR|USUARIO)$/) ||
+      getMatch(/(?:Atendente|Vendedor|Consultor|Emissor)[:\s]+([^\n\r]+)/i) ||
+      '';
     const unidade =
-      getMatch(/(?:Unidade|Filial|Ag[êe]ncia)[:\s]+([^\n\r]+)/i) || '';
+      getFromDom(/^(UNIDADE|FILIAL|AGENCIA)$/) ||
+      getMatch(/(?:Unidade|Filial|Ag[êe]ncia)[:\s]+([^\n\r]+)/i) ||
+      '';
     const observacoes =
-      getMatch(/Observa[çc][õo]es?[:\s]+([^\n\r]{3,300})/i) || '';
+      getFromDom(/^OBSERVACOES?$/) ||
+      getMatch(/Observa[çc][õo]es?[:\s]+([^\n\r]{3,300})/i) ||
+      '';
     const emergencia24h =
       getMatch(/(?:Emerg[êe]ncia|Plant[aã]o\s*24h)[:\s]+([0-9()+\s-]{8,25})/i) || '';
     const regrasCancelamento =
       getMatch(/(?:Pol[íi]tica\s+de\s+Cancelamento|Cancelamento|Multa)[:\s]+([^\n\r]{5,350})/i) || '';
     const formaPagto =
+      getFromDom(/^(FORMA DE PAGAMENTO|PAGAMENTO|MEIO DE PAGAMENTO)$/) ||
       getMatch(/Forma de Pagamento[:\s]+([^\n\r]+)/i) ||
       getMatch(/Pagamento[:\s]+([^\n\r]+)/i) ||
       'Faturado / Operadora';
-    const parcelamento = getMatch(/Parcelamento[:\s]+([^\n\r]+)/i) || '1x';
+    const parcelamento =
+      getFromDom(/^(PARCELAMENTO|PARCELAS)$/) ||
+      getMatch(/Parcelamento[:\s]+([^\n\r]+)/i) ||
+      '1x';
 
+    // Status de pagamento restrito ao campo real (nunca varre bodyText por "cancelad" de política de cancelamento!)
+    const rawPayStatus = [rowMeta?.rowStatusPagto || '', getFromDom(/^(STATUS PAGAMENTO|SITUACAO PAGAMENTO)$/), formaPagto].join(' ');
     let statusPagto = 'Aprovado';
-    if (/negad|recusad|cancelad/i.test(bodyText)) {
-      statusPagto = 'Negado';
-    } else if (/pendente|aguardando/i.test(bodyText)) {
-      statusPagto = 'Pendente';
-    } else if (/liquidado|pago|quitado/i.test(bodyText)) {
+    if (/liquidado|pago|quitado/i.test(rawPayStatus)) {
       statusPagto = 'Liquidado';
+    } else if (/negad|recusad|cancelad/i.test(rawPayStatus)) {
+      statusPagto = 'Negado';
+    } else if (/pendente|aguardando/i.test(rawPayStatus)) {
+      statusPagto = 'Pendente';
     }
 
     let bancoEmissor = 'Operadora Direto';
@@ -1413,17 +1638,9 @@
 // ============================================================================
 
 let lastCapturedHash = null;
-let quoteObserveTimer = null;
 
 function parseCurrencyCents(raw) {
-  if (!raw) return 0;
-  const cleaned = String(raw).replace(/[^\d,\.]/g, '').trim();
-  if (!cleaned) return 0;
-  if (cleaned.includes(',')) {
-    const norm = cleaned.replace(/\./g, '').replace(',', '.');
-    return Math.round(parseFloat(norm) * 100) || 0;
-  }
-  return Math.round(parseFloat(cleaned) * 100) || 0;
+  return Core.parseMoneyToCents(raw);
 }
 
 function parseDateIso(raw) {
@@ -1580,6 +1797,10 @@ function inspectAndCaptureInfotravelQuotes() {
 }
 
 function emitQuoteCapture(data) {
+  if (!isContextAlive()) {
+    teardownExtensionContext();
+    return;
+  }
   const operatorSlug = detectOperatorSlug();
   const hash = `${operatorSlug}:${data.sourcePage}:${data.destinationCity}:${data.startDate}:${data.totalCents}`;
   if (lastCapturedHash === hash) return;
@@ -1593,26 +1814,34 @@ function emitQuoteCapture(data) {
   };
 
   console.log('[Waesy Sync] Nova cotacao/orcamento detectado no Infotravel:', enrichedPayload);
-  notifyLog(`Cotacao (${operatorSlug}): ${data.destinationCity} por R$ ${(data.totalCents / 100).toFixed(2)}`, 'info');
+  notifyLog(`Cotacao (${operatorSlug}): ${data.destinationCity} por ${Core.formatBrl(data.totalCents)}`, 'info');
 
-  chrome.runtime.sendMessage({
+  void safeSendMessage({
     type: 'QUOTE_CAPTURED',
     payload: enrichedPayload
   });
 }
 
 function scheduleQuoteInspection() {
+  if (!isContextAlive()) {
+    teardownExtensionContext();
+    return;
+  }
   if (quoteObserveTimer) clearTimeout(quoteObserveTimer);
   quoteObserveTimer = setTimeout(() => {
+    if (!isContextAlive()) {
+      teardownExtensionContext();
+      return;
+    }
     inspectAndCaptureInfotravelQuotes();
   }, 450);
 }
 
-const domObserver = new MutationObserver(() => {
+domObserver = new MutationObserver(() => {
   scheduleQuoteInspection();
 });
 
-if (document.body && !isAuthOrLoginPage()) {
+if (document.body && !isAuthOrLoginPage() && isContextAlive()) {
   domObserver.observe(document.body, {
     childList: true,
     subtree: true

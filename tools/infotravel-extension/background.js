@@ -1,9 +1,37 @@
-// Waesy Sync • Background Service Worker (Manifest V3) v2.4.0
+// Waesy Sync • Background Service Worker (Manifest V3) v2.5.0
 importScripts("core.js");
 
 const Core = self.WaesyCore;
 const MAX_SYNC_LOGS = 200;
 const MAX_QUEUE_ITEMS = 200;
+const CLOUD_FETCH_TIMEOUT_MS = 15000;
+const LOCAL_COLLECTOR_PROBE_TTL_MS = 60000;
+let localCollectorState = { available: false, checkedAt: 0 };
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = CLOUD_FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function isLocalCollectorAvailable() {
+  const now = Date.now();
+  if (now - localCollectorState.checkedAt < LOCAL_COLLECTOR_PROBE_TTL_MS) {
+    return localCollectorState.available;
+  }
+  localCollectorState.checkedAt = now;
+  try {
+    const res = await fetchWithTimeout("http://127.0.0.1:3333/api/status", { method: "GET" }, 1200);
+    localCollectorState.available = Boolean(res && res.ok);
+  } catch {
+    localCollectorState.available = false;
+  }
+  return localCollectorState.available;
+}
 
 let storeWriteChain = Promise.resolve();
 function runSerializedStoreOp(fn) {
@@ -115,7 +143,7 @@ async function enqueuePendingItem(entry) {
   }
 }
 
-async function postJsonAuthenticated(path, body) {
+async function postJsonAuthenticated(path, body, retries = 1) {
   const data = await chrome.storage.local.get(["waesyServerUrl", "waesyToken"]);
   const serverUrl = (data.waesyServerUrl || "https://waesy.com.br").replace(/\/+$/, "");
   const token = (data.waesyToken || "").trim();
@@ -124,20 +152,35 @@ async function postJsonAuthenticated(path, body) {
     return { ok: false, skipped: true, status: 401, error: "Token de ingestão não configurado." };
   }
 
-  try {
-    const res = await fetch(`${serverUrl}${path}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(body),
-    });
-    const json = await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data: json, error: json?.error };
-  } catch (err) {
-    return { ok: false, status: 0, error: err?.message || "Erro de rede" };
+  let lastResult = { ok: false, status: 0, error: "Erro de rede" };
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetchWithTimeout(
+        `${serverUrl}${path}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(body),
+        },
+        CLOUD_FETCH_TIMEOUT_MS,
+      );
+      const json = await res.json().catch(() => ({}));
+      lastResult = { ok: res.ok, status: res.status, data: json, error: json?.error };
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 429)) {
+        return lastResult;
+      }
+    } catch (err) {
+      const msg = err?.name === "AbortError" ? "Tempo limite de conexão esgotado (15s)" : err?.message || "Erro de rede";
+      lastResult = { ok: false, status: 0, error: msg };
+    }
+    if (attempt < retries) {
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+    }
   }
+  return lastResult;
 }
 
 async function flushPendingQueue() {
@@ -541,50 +584,58 @@ async function _handleNewReservationSerial(reservation) {
   }
 
   try {
-    fetch("http://127.0.0.1:3333/salvar", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        resId: reservation.id,
-        operatorSlug: reservation.operatorSlug,
-        status: reservation.status,
-        criacao: reservation.criacao,
-        checkIn: reservation.checkIn,
-        checkOut: reservation.checkOut,
-        contato: reservation.contato,
-        email: reservation.email,
-        telefone: reservation.telefone,
-        hotel: reservation.hotel || reservation.destino,
-        destino: reservation.destino || reservation.hotel,
-        acomodacao: reservation.acomodacao,
-        localizador: reservation.localizador || reservation.id,
-        regimeAlimentar: reservation.regimeAlimentar || "",
-        vendedor: reservation.vendedor || "",
-        unidade: reservation.unidade || "",
-        observacoes: reservation.observacoes || "",
-        emergencia24h: reservation.emergencia24h || "",
-        regrasCancelamento: reservation.regrasCancelamento || "",
-        totalCompra: reservation.valorTotal,
-        taxas: reservation.taxas,
-        impostos: reservation.impostos,
-        formaPagto: reservation.formaPagto,
-        statusPagto: reservation.statusPagto,
-        scoreConfianca: reservation.scoreConfianca,
-        bancoEmissor: reservation.bancoEmissor,
-        parcelamento: reservation.parcelamento,
-        comissaoTotal: reservation.comissao,
-        passageiros: reservation.passageiros,
-        voos: reservation.voos || [],
-        hoteis: reservation.hoteis || [],
-        transfers: reservation.transfers || [],
-        passeios: reservation.passeios || [],
-        seguros: reservation.seguros || [],
-        boletos: reservation.boletos || [],
-        documentos: reservation.documentos || [],
-      }),
-    }).catch(() => {});
+    if (await isLocalCollectorAvailable()) {
+      await fetchWithTimeout(
+        "http://127.0.0.1:3333/salvar",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            resId: reservation.id,
+            operatorSlug: reservation.operatorSlug,
+            status: reservation.status,
+            criacao: reservation.criacao,
+            checkIn: reservation.checkIn,
+            checkOut: reservation.checkOut,
+            contato: reservation.contato,
+            email: reservation.email,
+            telefone: reservation.telefone,
+            hotel: reservation.hotel || reservation.destino,
+            destino: reservation.destino || reservation.hotel,
+            acomodacao: reservation.acomodacao,
+            localizador: reservation.localizador || reservation.id,
+            regimeAlimentar: reservation.regimeAlimentar || "",
+            vendedor: reservation.vendedor || "",
+            unidade: reservation.unidade || "",
+            observacoes: reservation.observacoes || "",
+            emergencia24h: reservation.emergencia24h || "",
+            regrasCancelamento: reservation.regrasCancelamento || "",
+            totalCompra: reservation.valorTotal,
+            taxas: reservation.taxas,
+            impostos: reservation.impostos,
+            formaPagto: reservation.formaPagto,
+            statusPagto: reservation.statusPagto,
+            scoreConfianca: reservation.scoreConfianca,
+            bancoEmissor: reservation.bancoEmissor,
+            parcelamento: reservation.parcelamento,
+            comissaoTotal: reservation.comissao,
+            passageiros: reservation.passageiros,
+            voos: reservation.voos || [],
+            hoteis: reservation.hoteis || [],
+            transfers: reservation.transfers || [],
+            passeios: reservation.passeios || [],
+            seguros: reservation.seguros || [],
+            boletos: reservation.boletos || [],
+            documentos: reservation.documentos || [],
+          }),
+        },
+        3000,
+      ).catch(() => {
+        localCollectorState.available = false;
+      });
+    }
   } catch {
-    // Silencioso
+    // Coletor local opcional indisponível
   }
 
   return { cloudSynced };

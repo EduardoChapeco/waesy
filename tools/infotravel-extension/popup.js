@@ -1,7 +1,57 @@
-// Waesy Sync • Popup Controller v2.4.0
+// Waesy Sync • Popup Controller v2.5.0
 document.addEventListener("DOMContentLoaded", async () => {
   const Core = window.WaesyCore;
   const Exporters = window.WaesyExporters;
+
+  function sendRuntimeSafe(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (resp) => {
+          const err = chrome.runtime.lastError;
+          if (err) {
+            resolve({ ok: false, error: err.message });
+            return;
+          }
+          resolve(resp || null);
+        });
+      } catch (e) {
+        resolve({ ok: false, error: e?.message || "Erro de comunicação" });
+      }
+    });
+  }
+
+  async function sendTabMessageWithAutoInject(tabId, payload) {
+    const trySend = () =>
+      new Promise((resolve) => {
+        try {
+          chrome.tabs.sendMessage(tabId, payload, (resp) => {
+            const err = chrome.runtime.lastError;
+            if (err) {
+              resolve({ ok: false, error: err.message, resp: null });
+              return;
+            }
+            resolve({ ok: true, error: null, resp: resp || null });
+          });
+        } catch (e) {
+          resolve({ ok: false, error: e?.message || "Falha ao comunicar com aba", resp: null });
+        }
+      });
+
+    let result = await trySend();
+    if (!result.ok && /Receiving end does not exist|Could not establish connection/i.test(result.error || "")) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId, allFrames: true },
+          files: ["core.js", "content.js"],
+        });
+        await new Promise((r) => setTimeout(r, 250));
+        result = await trySend();
+      } catch {
+        // Permissão de host ainda não concedida
+      }
+    }
+    return result;
+  }
 
   // Elementos de UI
   const statusBadge = document.getElementById("statusBadge");
@@ -50,13 +100,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   let clearHistoryArmed = false;
 
   // Auto-saneamento do storage legado ao abrir o popup (dedup + remoção de canceladas/expiradas da soma)
-  try {
-    await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: "MIGRATE_AND_HEAL_STORE" }, () => resolve());
-    });
-  } catch {
-    // ignore
-  }
+  await sendRuntimeSafe({ type: "MIGRATE_AND_HEAL_STORE" });
 
   // 1. Gerenciamento de Abas
   const tabButtons = document.querySelectorAll(".tab-btn");
@@ -313,13 +357,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       testConnResult.style.color = "#58a6ff";
 
       try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
         const res = await fetch(`${serverUrl}/api/v1/ingest/whoami`, {
           method: "GET",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
+          signal: controller.signal,
         });
+        clearTimeout(timer);
 
         const payload = await res.json().catch(() => ({}));
         if (res.ok && payload.entitlement) {
@@ -351,14 +399,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!activeTab || !activeTab.id || !activeTab.url || activeTab.url.startsWith("chrome")) {
       return false;
     }
-    try {
-      const resp = await chrome.tabs.sendMessage(activeTab.id, { action: "PING_INFOTRAVEL" });
-      if (resp && resp.isInfotravel) {
-        if (operatorPill) operatorPill.textContent = (resp.operatorSlug || detectOperatorFromUrl(activeTab.url)).toUpperCase();
-        return true;
-      }
-    } catch {
-      // Content script pode nao estar injetado ainda em dominio customizado
+    const { ok, resp } = await sendTabMessageWithAutoInject(activeTab.id, { action: "PING_INFOTRAVEL" });
+    if (ok && resp && resp.isInfotravel) {
+      if (operatorPill) operatorPill.textContent = (resp.operatorSlug || detectOperatorFromUrl(activeTab.url)).toUpperCase();
+      return true;
     }
     return false;
   }
@@ -381,7 +425,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusBadge.innerHTML = '<span class="pulse-dot"></span><span>Aguardando Portal</span>';
       }
       if (operatorPill) operatorPill.textContent = detectOperatorFromUrl(url).toUpperCase();
-      if (activatePortalBtn && activeTab && activeTab.url && /^https?:\/\//i.test(activeTab.url)) {
+      if (activatePortalBtn && activeTab && activeTab.url && /^https:\/\//i.test(activeTab.url)) {
         activatePortalBtn.style.display = "inline-block";
       }
       appendLog("Abra um portal Infotravel (Orinter, FRT, Incomum, Schultz ou clique em Ativar neste Portal).", "warn");
@@ -436,23 +480,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       const safeMin = Math.max(3, parseInt(pacingSlider?.value || "3", 10) || 3);
       const safeMax = safeMin + 5;
 
-      chrome.tabs.sendMessage(
-        activeTab.id,
-        {
-          action: isSyncing ? "START_SYNC" : "STOP_SYNC",
-          pacingMin: safeMin,
-          pacingMax: safeMax,
-        },
-        (response) => {
-          if (chrome.runtime.lastError) {
-            appendLog("Falha na comunicação com a página: " + chrome.runtime.lastError.message, "error");
-            showBanner("Recarregue a aba do portal e tente novamente.", "error");
-          } else if (response && response.status) {
-            appendLog(response.status, "success");
-            showBanner(response.status, "info");
-          }
-        }
-      );
+      const { ok, error, resp: response } = await sendTabMessageWithAutoInject(activeTab.id, {
+        action: isSyncing ? "START_SYNC" : "STOP_SYNC",
+        pacingMin: safeMin,
+        pacingMax: safeMax,
+      });
+
+      if (!ok) {
+        isSyncing = false;
+        await chrome.storage.local.set({ isSyncing: false });
+        const msg =
+          /Receiving end does not exist|Could not establish/i.test(error || "")
+            ? "Abra a tela 'Buscar reservas' e pesquise o período antes de sincronizar."
+            : "Falha na comunicação com a página: " + error;
+        appendLog(msg, "warn");
+        showBanner(msg, "warn");
+      } else if (response && response.status) {
+        appendLog(response.status, "success");
+        showBanner(response.status, "info");
+      } else if (isSyncing) {
+        isSyncing = false;
+        await chrome.storage.local.set({ isSyncing: false });
+        const msg = "Nenhuma tabela de reservas ativa encontrada. Clique em 'Pesquisar' no portal e tente novamente.";
+        appendLog(msg, "warn");
+        showBanner(msg, "warn");
+      }
 
       await refreshState();
     });
