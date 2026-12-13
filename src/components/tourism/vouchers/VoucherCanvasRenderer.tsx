@@ -1,7 +1,11 @@
 import React from "react";
-import { Building2, Calendar, Car, Compass, MapPin, Phone, Plane, ShieldCheck, Ticket, Users } from "lucide-react";
+import { Building2, Calendar, Car, Compass, MapPin, Phone, Plane, ShieldAlert, ShieldCheck, Sparkles, Ticket, Users } from "lucide-react";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { resolveVoucherThemeTokens } from "@/lib/tourism/proposal-theme-palettes";
+import {
+  buildUnifiedEmergencyGroups,
+  classifyVoucherFlights,
+} from "@/lib/tourism/voucher-emergency-defaults";
 import type { VoucherPdfTemplateId } from "@/types/travel-vouchers";
 import { cn } from "@/lib/utils";
 import { formatBrDate as formatDateBr } from "@/lib/datetime";
@@ -53,7 +57,25 @@ export function VoucherCanvasRenderer({
   const transfers: any[] = Array.isArray(voucher?.transfers) ? voucher.transfers : [];
   const tours: any[] = Array.isArray(voucher?.tours) ? voucher.tours : [];
   const itinerary: any[] = Array.isArray(voucher?.itinerary) ? voucher.itinerary : [];
-  const emergencyContacts: any[] = Array.isArray(voucher?.emergency_contacts) ? voucher.emergency_contacts : [];
+  const classifiedFlights = classifyVoucherFlights(flights);
+  const destinationTips: string[] = Array.isArray(studioConfig?.destination_tips)
+    ? studioConfig.destination_tips.filter(Boolean)
+    : Array.isArray(trip?.portal_content?.portal_tips)
+      ? trip.portal_content.portal_tips.filter(Boolean)
+      : [];
+  const emergencyGroups = buildUnifiedEmergencyGroups({
+    agencyName,
+    agencyPhone: store?.whatsapp_phone || null,
+    insuranceProvider: voucher?.insurance?.provider || null,
+    insurancePhone: voucher?.insurance?.emergency_phone || null,
+    voucherEmergencyContacts: Array.isArray(voucher?.emergency_contacts) ? voucher.emergency_contacts : [],
+    studioLocalContacts: Array.isArray(studioConfig?.local_emergency_contacts)
+      ? studioConfig.local_emergency_contacts
+      : [],
+    portalLocalContacts: Array.isArray(trip?.portal_content?.local_contacts)
+      ? trip.portal_content.local_contacts
+      : [],
+  });
 
   const qrValue = voucher?.public_token
     ? `${typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br"}/voucher/${voucher.public_token}`
@@ -150,7 +172,7 @@ export function VoucherCanvasRenderer({
 
         {/* Passageiros */}
         {passengers.length > 0 && (
-          <div className="space-y-3">
+          <div className="space-y-3 break-inside-avoid" data-pdf-block="passengers">
             <div className="flex items-center gap-2">
               <Users className="size-4" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Passageiros</span>
@@ -178,29 +200,66 @@ export function VoucherCanvasRenderer({
           </div>
         )}
 
-        {/* Voos */}
+        {/* Voos (Separados em Ida / Volta / Trechos) */}
         {flights.length > 0 && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Plane className="size-4" style={{ color: theme.accentHex }} />
-              <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos e Conexões</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Plane className="size-4" style={{ color: theme.accentHex }} />
+                <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos e Conexões</span>
+              </div>
+              <div className="flex items-center gap-2 text-2xs font-bold">
+                {classifiedFlights.outbound.length > 0 && (
+                  <span className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
+                    Ida ({classifiedFlights.outbound.length})
+                  </span>
+                )}
+                {classifiedFlights.inbound.length > 0 && (
+                  <span className="px-2 py-1 rounded bg-sky-500/15 text-sky-700 border border-sky-500/30">
+                    Volta ({classifiedFlights.inbound.length})
+                  </span>
+                )}
+              </div>
             </div>
             <div className="space-y-3">
-              {flights.map((f: any, i: number) => (
+              {classifiedFlights.items.map(({ flight: f, index: i, direction, directionLabel }) => {
+                const isOutbound = direction === "ida";
+                const isInbound = direction === "volta";
+                const dirBadgeClass = isOutbound
+                  ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/30"
+                  : isInbound
+                    ? "bg-sky-500/15 text-sky-700 border border-sky-500/30"
+                    : "bg-warning/15 text-warning-strong border border-warning/30";
+                const dirBorderClass = isOutbound
+                  ? "border-l-4 border-l-emerald-500"
+                  : isInbound
+                    ? "border-l-4 border-l-sky-500"
+                    : "border-l-4 border-l-warning";
+
+                return (
                 <div
                   key={i}
-                  className="p-4 rounded-xl border space-y-2 text-xs"
+                  data-pdf-block={`flight-${i}`}
+                  className={cn("p-4 rounded-xl border space-y-2 text-xs break-inside-avoid", dirBorderClass)}
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
                   }}
                 >
-                  <div className="flex items-center justify-between font-bold text-sm">
-                    <span>
-                      {f.origin || "Origem"} → {f.destination || "Destino"}
-                    </span>
+                  <div className="flex items-center justify-between gap-2 font-bold text-sm">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={cn("px-2 py-1 rounded text-2xs font-bold uppercase", dirBadgeClass)}>
+                        {directionLabel}
+                      </span>
+                      <span>
+                        {f.origin || "Origem"} → {f.destination || "Destino"}
+                      </span>
+                    </div>
                     {(f.locator || f.pnr) && (
-                      <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
+                      <span
+                        className="font-mono text-xs px-2 py-1 rounded"
+                        style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                      >
                         LOC: {f.locator || f.pnr}
                       </span>
                     )}
@@ -236,7 +295,8 @@ export function VoucherCanvasRenderer({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -252,7 +312,8 @@ export function VoucherCanvasRenderer({
               {hotels.map((h: any, i: number) => (
                 <div
                   key={i}
-                  className="p-4 rounded-xl border space-y-2 text-xs"
+                  data-pdf-block={`hotel-${i}`}
+                  className="p-4 rounded-xl border space-y-2 text-xs break-inside-avoid"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
@@ -371,10 +432,77 @@ export function VoucherCanvasRenderer({
           </div>
         )}
 
+        {/* O que fazer no destino */}
+        {!isStory && destinationTips.length > 0 && (
+          <div className="space-y-2 break-inside-avoid" data-pdf-block="destination-tips">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">O que fazer no destino</span>
+            </div>
+            <div
+              className="p-4 rounded-xl border text-xs space-y-2"
+              style={{
+                backgroundColor: cardSurfaceBg,
+                borderColor,
+              }}
+            >
+              {destinationTips.slice(0, 6).map((tip, idx) => (
+                <p key={idx} className="leading-relaxed">
+                  • {tip}
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Emergência: Nossos Contatos + Números Locais */}
+        {!hiddenSections.has("emergency") && (
+          <div className="space-y-2 break-inside-avoid" data-pdf-block="emergency">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">
+                Emergência — Nossos Contatos & Números Locais
+              </span>
+            </div>
+            <div className={cn("grid gap-2 text-xs", isStory ? "grid-cols-1" : "grid-cols-2")}>
+              {emergencyGroups.agencyContacts.slice(0, 4).map((c, idx) => (
+                <div
+                  key={`ag-${idx}`}
+                  className="p-3 rounded-xl border border-l-4"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                    borderLeftColor: theme.accentHex,
+                  }}
+                >
+                  <div className="text-2xs font-bold uppercase opacity-70">{c.category || "Agência"}</div>
+                  <div className="font-bold">{c.name}</div>
+                  <div className="font-mono font-semibold">{c.phone}</div>
+                </div>
+              ))}
+              {emergencyGroups.localContacts.slice(0, isStory ? 3 : 6).map((c, idx) => (
+                <div
+                  key={`loc-${idx}`}
+                  className="p-3 rounded-xl border"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                  }}
+                >
+                  <div className="text-2xs font-bold uppercase opacity-70">{c.category || "Local"}</div>
+                  <div className="font-bold">{c.name}</div>
+                  <div className="font-mono font-semibold">{c.phone}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Seguro & Orientações */}
         {(voucher?.insurance?.provider || studioConfig?.traveler_notes) && (
           <div
-            className="p-4 rounded-xl border text-xs space-y-2"
+            data-pdf-block="insurance-notes"
+            className="p-4 rounded-xl border text-xs space-y-2 break-inside-avoid"
             style={{
               backgroundColor: cardSurfaceBg,
               borderColor,
@@ -406,8 +534,8 @@ export function VoucherCanvasRenderer({
       >
         <span>Emitido por {agencyName}</span>
         <span className="font-mono">
-          {emergencyContacts[0]?.phone || store?.whatsapp_phone
-            ? `Plantão: ${emergencyContacts[0]?.phone || store?.whatsapp_phone}`
+          {emergencyGroups.agencyContacts[0]?.phone || store?.whatsapp_phone
+            ? `Plantão: ${emergencyGroups.agencyContacts[0]?.phone || store?.whatsapp_phone}`
             : `Código: ${voucherCode}`}
         </span>
       </div>

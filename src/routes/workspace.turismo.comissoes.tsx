@@ -24,6 +24,7 @@ import {
 import { reconcileOperatorReceivableFn } from "@/services/travel-operator-billing.functions";
 import {
   getAgencySalesAnalyticsDashboardFn,
+  listStoreSalesAgentsFn,
   recalculateMonthCommissionsFn,
 } from "@/services/travel-commissions-unified.functions";
 import { createOffPayrollAwardReceiptFn } from "@/services/travel-commission-payouts.functions";
@@ -309,7 +310,10 @@ function TravelSalesFinancialCompositionPage() {
   const [internalCode, setInternalCode] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientDocument, setClientDocument] = useState("");
+  const [sellerProfileId, setSellerProfileId] = useState<string>("");
   const [sellerName, setSellerName] = useState("");
+  const [leadOriginChannel, setLeadOriginChannel] = useState<string>("whatsapp");
+  const [salesAgents, setSalesAgents] = useState<Array<{ profileId: string; name: string; role: string }>>([]);
   const [agencyUnit, setAgencyUnit] = useState("Matriz");
   const [primaryOperator, setPrimaryOperator] = useState("");
   const [locatorCode, setLocatorCode] = useState("");
@@ -477,7 +481,14 @@ function TravelSalesFinancialCompositionPage() {
     setInternalCode(`OP-${Date.now().toString().slice(-6)}`);
     setClientName("");
     setClientDocument("");
+    setSellerProfileId("");
     setSellerName("");
+    setLeadOriginChannel("whatsapp");
+    if (salesAgents.length === 0) {
+      listStoreSalesAgentsFn()
+        .then((res) => setSalesAgents(res?.agents || []))
+        .catch(() => {});
+    }
     setAgencyUnit("Matriz");
     setPrimaryOperator("");
     setLocatorCode("");
@@ -518,7 +529,14 @@ function TravelSalesFinancialCompositionPage() {
     setInternalCode(sheet.internal_code);
     setClientName(sheet.client_name);
     setClientDocument(sheet.client_document || "");
+    setSellerProfileId(String((sheet as any).seller_profile_id || ""));
     setSellerName(sheet.seller_name);
+    setLeadOriginChannel(String((sheet as any).lead_origin_channel || "whatsapp"));
+    if (salesAgents.length === 0) {
+      listStoreSalesAgentsFn()
+        .then((res) => setSalesAgents(res?.agents || []))
+        .catch(() => {});
+    }
     setAgencyUnit(sheet.agency_unit);
     setPrimaryOperator(sheet.primary_operator);
     setLocatorCode(sheet.locator_code);
@@ -663,7 +681,9 @@ function TravelSalesFinancialCompositionPage() {
           internal_code: newRecord.internal_code,
           client_name: newRecord.client_name,
           client_document: newRecord.client_document,
+          seller_profile_id: sellerProfileId || null,
           seller_name: newRecord.seller_name,
+          lead_origin_channel: leadOriginChannel || null,
           agency_unit: newRecord.agency_unit,
           primary_operator: newRecord.primary_operator,
           locator_code: newRecord.locator_code,
@@ -1626,11 +1646,47 @@ function TravelSalesFinancialCompositionPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Vendedor Responsável</Label>
-                <Input
-                  value={sellerName}
-                  onChange={(e) => setSellerName(e.target.value)}
-                  className="h-11 rounded-lg text-xs bg-background"
-                />
+                {salesAgents.length > 0 ? (
+                  <select
+                    value={sellerProfileId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setSellerProfileId(pid);
+                      const found = salesAgents.find((a) => a.profileId === pid);
+                      if (found) setSellerName(found.name);
+                    }}
+                    className="w-full h-11 rounded-lg border border-border bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">{sellerName || "Selecionar consultor..."}</option>
+                    {salesAgents.map((ag) => (
+                      <option key={ag.profileId} value={ag.profileId}>
+                        {ag.name} ({ag.role})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <Input
+                    value={sellerName}
+                    onChange={(e) => setSellerName(e.target.value)}
+                    className="h-11 rounded-lg text-xs bg-background"
+                  />
+                )}
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Canal / Origem do Lead</Label>
+                <select
+                  value={leadOriginChannel}
+                  onChange={(e) => setLeadOriginChannel(e.target.value)}
+                  className="w-full h-11 rounded-lg border border-border bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="whatsapp">WhatsApp / Atendimento Direto</option>
+                  <option value="meta_ads">Meta Ads (Instagram / Facebook)</option>
+                  <option value="google_ads">Google Ads / Pesquisa</option>
+                  <option value="balcao_presencial">Balcão / Loja Física</option>
+                  <option value="indicacao">Indicação / Recorrência</option>
+                  <option value="vitrine_online">Vitrine Online / Site</option>
+                  <option value="corporativo">Corporativo / B2B</option>
+                </select>
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Operadora Principal *</Label>

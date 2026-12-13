@@ -91,6 +91,20 @@ const ALIGN_CLASS: Record<"left" | "center" | "right", string> = {
   right: "text-right",
 };
 
+function computeProportionalColumnWidths(headers: string[], rows: string[][]): number[] {
+  const colCount = Math.max(1, headers.length);
+  const weights = headers.map((h, colIdx) => {
+    const hLen = h.trim().length;
+    const maxCellLen = rows.reduce((max, row) => Math.max(max, (row[colIdx] || "").trim().length), 0);
+    const effective = Math.max(hLen, Math.min(maxCellLen, 48));
+    if (effective <= 4) return 8;
+    if (effective <= 10) return 14;
+    return Math.min(44, Math.max(16, effective));
+  });
+  const total = weights.reduce((acc, w) => acc + w, 0) || colCount;
+  return weights.map((w) => Math.round((w / total) * 1000) / 10);
+}
+
 export function ContractMarkdownRenderer({ content, className }: ContractMarkdownRendererProps) {
   const isRichHtml = React.useMemo(
     () =>
@@ -121,19 +135,25 @@ export function ContractMarkdownRenderer({ content, className }: ContractMarkdow
     <div className={cn("space-y-4", className)}>
       {blocks.map((block, idx) => {
         if (block.type === "table") {
+          const colWidths = computeProportionalColumnWidths(block.headers, block.rows);
           return (
             <div
               key={`tbl-${idx}`}
-              className="my-3 w-full overflow-x-auto scroll-area rounded-lg border border-border bg-background"
+              className="my-3 w-full rounded-lg border border-border bg-background overflow-hidden"
             >
-              <table className="w-full border-collapse text-xs">
+              <table className="w-full table-fixed border-collapse text-xs">
+                <colgroup>
+                  {colWidths.map((w, cIdx) => (
+                    <col key={`col-${cIdx}`} style={{ width: `${w}%` }} />
+                  ))}
+                </colgroup>
                 <thead>
                   <tr className="bg-muted/60 border-b border-border">
                     {block.headers.map((header, hIdx) => (
                       <th
                         key={`th-${hIdx}`}
                         className={cn(
-                          "px-3 py-2 font-bold text-foreground whitespace-nowrap",
+                          "px-3 py-2 font-bold text-foreground align-top break-words [overflow-wrap:anywhere]",
                           ALIGN_CLASS[block.alignments[hIdx] || "left"],
                         )}
                       >
@@ -149,7 +169,7 @@ export function ContractMarkdownRenderer({ content, className }: ContractMarkdow
                         <td
                           key={`td-${rIdx}-${cIdx}`}
                           className={cn(
-                            "px-3 py-2 text-foreground/90 align-top break-words",
+                            "px-3 py-2 text-foreground/90 align-top break-words [overflow-wrap:anywhere]",
                             ALIGN_CLASS[block.alignments[cIdx] || "left"],
                           )}
                         >

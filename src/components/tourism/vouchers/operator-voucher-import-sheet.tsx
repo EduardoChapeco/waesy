@@ -10,11 +10,17 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { toast } from "sonner";
 import { parseOperatorVoucherAI, applyParsedVoucherToTrip, type OperatorParsedVoucherDTO } from "@/services/travel-lifecycle.functions";
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
+import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
 import { formatMoney } from "@/lib/money";
 import { extractMediaFromClipboard } from "@/lib/clipboard-media";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
 import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
+import {
+  computeVoucherPartiesCompleteness,
+  reconcileVoucherParties,
+} from "@/lib/travel/voucher-parties-reconciler";
+import { VoucherPartiesReviewSection } from "./voucher-parties-review-section";
 
 function inferVoucherDocCategory(fileName: string): string {
   const lower = fileName.toLowerCase();
@@ -62,12 +68,26 @@ export function OperatorVoucherImportSheet({
   const [step, setStep] = useState<"input" | "review" | "done">("input");
   const [createdVoucherUrl, setCreatedVoucherUrl] = useState<string>("");
   const [financialAccounts, setFinancialAccounts] = useState<StoreFinancialAccountDTO[]>([]);
+  const [salesAgents, setSalesAgents] = useState<
+    Array<{ profileId: string; name: string; role: string; isCurrentUser: boolean }>
+  >([]);
+  const [selectedSellerProfileId, setSelectedSellerProfileId] = useState<string>("");
+  const [selectedLeadOrigin, setSelectedLeadOrigin] = useState<string>("whatsapp");
 
   useEffect(() => {
     if (!open) return;
     listStoreFinancialAccountsFn()
       .then((list) => setFinancialAccounts(Array.isArray(list) ? list : []))
       .catch(() => setFinancialAccounts([]));
+    listStoreSalesAgentsFn()
+      .then((res) => {
+        const list = Array.isArray(res?.agents) ? res.agents : [];
+        setSalesAgents(list);
+        if (!selectedSellerProfileId && res?.currentUserId) {
+          setSelectedSellerProfileId(res.currentUserId);
+        }
+      })
+      .catch(() => setSalesAgents([]));
   }, [open]);
 
   const settlementPreview = useMemo(() => {
@@ -205,7 +225,7 @@ export function OperatorVoucherImportSheet({
       });
 
       if (res.success && res.parsed) {
-        const nextParsed = { ...res.parsed };
+        const { reconciled: nextParsed, completeness } = reconcileVoucherParties({ ...res.parsed });
         if (nextParsed.financial_details?.payment_splits && financialAccounts.length > 0) {
           nextParsed.financial_details = {
             ...nextParsed.financial_details,
@@ -226,7 +246,13 @@ export function OperatorVoucherImportSheet({
         }
         setParsedData(nextParsed);
         setStep("review");
-        toast.success(`OCR Multimodal concluiu a leitura de ${payloadFiles.length} documento(s)!`);
+        const contractorInfo =
+          completeness.totalContractors > 0
+            ? ` · ${completeness.contractorsWithCpf}/${completeness.totalContractors} contratante(s) com CPF`
+            : "";
+        toast.success(
+          `OCR Multimodal concluiu a leitura de ${payloadFiles.length} documento(s)${contractorInfo}!`,
+        );
       } else {
         toast.error("Não foi possível extrair os dados dos documentos.");
       }
@@ -246,6 +272,8 @@ export function OperatorVoucherImportSheet({
         data: {
           tripId: tripId || undefined,
           storeId: storeId || undefined,
+          sellerProfileId: selectedSellerProfileId || undefined,
+          leadOriginChannel: selectedLeadOrigin || undefined,
           parsedData,
           attachedDocuments: documents.map((d) => ({
             title: d.name,
@@ -462,11 +490,16 @@ export function OperatorVoucherImportSheet({
                 <Badge variant={(parsedData.passengers?.length || 0) > 0 ? "default" : "secondary"}>
                   Passageiros: {parsedData.passengers?.length || 0}
                 </Badge>
-                {(parsedData.contractors?.length || 0) > 0 && (
-                  <Badge variant="default">
-                    Contratantes: {parsedData.contractors?.length}
-                  </Badge>
-                )}
+                {(parsedData.contractors?.length || 0) > 0 && (() => {
+                  const stats = computeVoucherPartiesCompleteness(parsedData);
+                  return (
+                    <Badge
+                      variant={stats.contractorsWithCpf === stats.totalContractors ? "default" : "secondary"}
+                    >
+                      Contratantes: {stats.totalContractors} ({stats.contractorsWithCpf} CPF)
+                    </Badge>
+                  );
+                })()}
                 <Badge variant={(parsedData.flights?.length || 0) > 0 ? "default" : "secondary"}>
                   Voos: {parsedData.flights?.length || 0}
                 </Badge>
@@ -599,6 +632,47 @@ export function OperatorVoucherImportSheet({
               {/* ABA 1: RESUMO & OPERADORA */}
               {activeReviewTab === "resumo" && (
                 <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-muted/30 border border-border">
+                    <div>
+                      <label className="text-xs font-bold text-foreground block mb-1">
+                        Vendedor / Consultor Responsável:
+                      </label>
+                      <select
+                        value={selectedSellerProfileId}
+                        onChange={(e) => setSelectedSellerProfileId(e.target.value)}
+                        className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {salesAgents.length === 0 ? (
+                          <option value="">Usuário logado (padrão)</option>
+                        ) : (
+                          salesAgents.map((ag) => (
+                            <option key={ag.profileId} value={ag.profileId}>
+                              {ag.name} {ag.isCurrentUser ? "(Você)" : `(${ag.role})`}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-foreground block mb-1">
+                        Canal / Origem do Lead:
+                      </label>
+                      <select
+                        value={selectedLeadOrigin}
+                        onChange={(e) => setSelectedLeadOrigin(e.target.value)}
+                        className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="whatsapp">WhatsApp / Atendimento Direto</option>
+                        <option value="meta_ads">Meta Ads (Instagram / Facebook)</option>
+                        <option value="google_ads">Google Ads / Pesquisa</option>
+                        <option value="balcao_presencial">Balcão / Loja Física</option>
+                        <option value="indicacao">Indicação / Recorrência</option>
+                        <option value="vitrine_online">Vitrine Online / Site</option>
+                        <option value="corporativo">Corporativo / B2B</option>
+                      </select>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold text-muted-foreground block mb-1">
@@ -674,6 +748,63 @@ export function OperatorVoucherImportSheet({
                     </div>
                   </div>
 
+                  {/* Dados do Titular / Cliente Principal da Reserva */}
+                  <div className="p-4 rounded-lg bg-muted/40 border border-border space-y-3">
+                    <div className="flex items-center gap-2">
+                      <Users className="size-4 text-primary" />
+                      <span className="text-xs font-bold text-foreground">
+                        Titular Principal da Reserva
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          Nome do Titular
+                        </label>
+                        <Input
+                          value={parsedData.client_name || ""}
+                          onChange={(e) => setParsedData({ ...parsedData, client_name: e.target.value })}
+                          placeholder="Nome completo"
+                          className="text-xs h-11 sm:h-9"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          CPF / CNPJ
+                        </label>
+                        <Input
+                          value={parsedData.client_document || ""}
+                          onChange={(e) => setParsedData({ ...parsedData, client_document: e.target.value })}
+                          placeholder="000.000.000-00"
+                          className="text-xs h-11 sm:h-9 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          WhatsApp / Telefone
+                        </label>
+                        <Input
+                          value={parsedData.client_whatsapp || ""}
+                          onChange={(e) => setParsedData({ ...parsedData, client_whatsapp: e.target.value })}
+                          placeholder="(00) 90000-0000"
+                          className="text-xs h-11 sm:h-9"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          E-mail
+                        </label>
+                        <Input
+                          type="email"
+                          value={parsedData.client_email || ""}
+                          onChange={(e) => setParsedData({ ...parsedData, client_email: e.target.value })}
+                          placeholder="email@cliente.com"
+                          className="text-xs h-11 sm:h-9"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Contatos B2B da Mesa da Operadora (Apenas Agência) */}
                   <div className="p-4 rounded-lg bg-muted/40 border border-border space-y-3">
                     <div className="flex items-center gap-2">
@@ -742,367 +873,76 @@ export function OperatorVoucherImportSheet({
                       </div>
                     </div>
                   </div>
+
+                  {/* Itens Inclusos / Não Inclusos (CMS do Portal e Voucher) + Observações */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                        Inclusões da Viagem (1 por linha — Portal/CMS)
+                      </label>
+                      <Textarea
+                        rows={4}
+                        value={(parsedData.includes || []).join("\n")}
+                        onChange={(e) =>
+                          setParsedData({
+                            ...parsedData,
+                            includes: e.target.value
+                              .split("\n")
+                              .map((line) => line.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        placeholder="Passagem aérea, hospedagem, traslados..."
+                        className="text-xs rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                        Exclusões / Não Incluso (1 por linha — Portal/CMS)
+                      </label>
+                      <Textarea
+                        rows={4}
+                        value={(parsedData.excludes || []).join("\n")}
+                        onChange={(e) =>
+                          setParsedData({
+                            ...parsedData,
+                            excludes: e.target.value
+                              .split("\n")
+                              .map((line) => line.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        placeholder="Bagagem despachada, seguro viagem, despesas pessoais..."
+                        className="text-xs rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                      Observações Gerais da Reserva
+                    </label>
+                    <Textarea
+                      rows={3}
+                      value={parsedData.observations || ""}
+                      onChange={(e) => setParsedData({ ...parsedData, observations: e.target.value })}
+                      placeholder="Orientações gerais de embarque, pedidos especiais e observações da operadora..."
+                      className="text-xs rounded-lg"
+                    />
+                  </div>
                 </div>
               )}
 
-              {/* ABA 2: VIAJANTES & VALIDADES DE DOCUMENTOS */}
+              {/* ABA 2: VIAJANTES, CONTRATANTES & VALIDADES DE DOCUMENTOS */}
               {activeReviewTab === "passageiros" && (
-                <div className="space-y-4">
-                  {/* Contratantes / Pagadores identificados pelo OCR */}
-                  <div className="p-4 rounded-lg bg-muted/20 border border-border space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-foreground">
-                        Contratantes / Pagadores ({parsedData.contractors?.length || 0})
-                      </span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setParsedData({
-                            ...parsedData,
-                            contractors: [
-                              ...(parsedData.contractors || []),
-                              { name: "", cpf: "", phone: "", email: "", payment_share_cents: 0, payment_method: "" },
-                            ],
-                          })
-                        }
-                        className="text-xs h-11"
-                      >
-                        <Plus className="size-3.5 mr-1" /> Adicionar Contratante
-                      </Button>
-                    </div>
-                    {(parsedData.contractors || []).length === 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        Nenhum contratante separado identificado; adicione caso o pagador seja diferente dos passageiros.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {(parsedData.contractors || []).map((c, cIdx) => (
-                          <div key={cIdx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-card border border-border items-end">
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">Nome:</label>
-                              <Input
-                                value={c.name || ""}
-                                onChange={(e) => {
-                                  const next = [...(parsedData.contractors || [])];
-                                  next[cIdx] = { ...next[cIdx], name: e.target.value };
-                                  setParsedData({ ...parsedData, contractors: next });
-                                }}
-                                className="text-xs h-9"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">CPF / Doc:</label>
-                              <Input
-                                value={c.cpf || ""}
-                                onChange={(e) => {
-                                  const next = [...(parsedData.contractors || [])];
-                                  next[cIdx] = { ...next[cIdx], cpf: e.target.value };
-                                  setParsedData({ ...parsedData, contractors: next });
-                                }}
-                                className="text-xs h-9 font-mono"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">Telefone:</label>
-                              <Input
-                                value={c.phone || ""}
-                                onChange={(e) => {
-                                  const next = [...(parsedData.contractors || [])];
-                                  next[cIdx] = { ...next[cIdx], phone: e.target.value };
-                                  setParsedData({ ...parsedData, contractors: next });
-                                }}
-                                className="text-xs h-9"
-                              />
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  const defaultAcc = financialAccounts.find((a) => a.is_default) || financialAccounts[0];
-                                  const currentSplits = parsedData.financial_details?.payment_splits || [];
-                                  setParsedData({
-                                    ...parsedData,
-                                    financial_details: {
-                                      ...parsedData.financial_details,
-                                      payment_splits: [
-                                        ...currentSplits,
-                                        {
-                                          payer_name: c.name || "Contratante",
-                                          payer_document: c.cpf || null,
-                                          pax_group_label: c.name || "Pagador",
-                                          financial_account_id: defaultAcc?.id || null,
-                                          payment_method: defaultAcc?.settlement_channel || "pix",
-                                          custody_holder: defaultAcc?.custody_holder || "agency",
-                                          amount_cents: c.payment_share_cents || 0,
-                                          installments_count: 1,
-                                          status: "paid",
-                                          receipt_reference: c.payment_method || null,
-                                        },
-                                      ],
-                                    },
-                                  });
-                                  setActiveReviewTab("financeiro");
-                                  toast.success("Pagador vinculado ao rateio financeiro!");
-                                }}
-                                className="text-xs h-11 flex-1"
-                              >
-                                + Vincular Pagamento
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  const next = (parsedData.contractors || []).filter((_, idx) => idx !== cIdx);
-                                  setParsedData({ ...parsedData, contractors: next });
-                                }}
-                                className="h-11 px-2 text-destructive"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">
-                      Passageiros da Viagem ({parsedData.passengers?.length || 0})
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setParsedData({
-                          ...parsedData,
-                          passengers: [
-                            ...(parsedData.passengers || []),
-                            {
-                              name: "",
-                              document_type: "passport",
-                              document: "",
-                              document_expiry: "",
-                              birth_date: "",
-                              nationality: "Brasileira",
-                              seat: "",
-                              is_lead: false,
-                            },
-                          ],
-                        })
-                      }
-                      className="text-xs h-8 min-h-11 sm:min-h-0"
-                    >
-                      <Plus className="size-3 mr-1" /> Adicionar Passageiro
-                    </Button>
-                  </div>
-
-                  <div className="space-y-3">
-                    {(parsedData.passengers || []).map((pax, index) => {
-                      const validity = checkDocumentValidity(
-                        pax.document_expiry,
-                        parsedData.travel_start_date
-                      );
-
-                      return (
-                        <div
-                          key={index}
-                          className="p-4 rounded-lg bg-card border border-border space-y-3 relative group"
-                        >
-                          <div className="flex items-center justify-between border-b border-border pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="size-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
-                                {index + 1}
-                              </span>
-                              <span className="text-xs font-bold text-foreground">
-                                {pax.name || `Passageiro ${index + 1}`}
-                              </span>
-                              {pax.is_lead && (
-                                <Badge variant="secondary" className="text-xs">
-                                  Titular
-                                </Badge>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              {/* Badge de Alerta de Validade */}
-                              {validity.status === "warning" && (
-                                <Badge className="bg-warning/10 text-warning-strong border-warning/30 text-xs gap-1">
-                                  <AlertTriangle className="size-3" /> {validity.label}
-                                </Badge>
-                              )}
-                              {validity.status === "expired" && (
-                                <Badge className="bg-destructive/10 text-destructive border-destructive/30 text-xs gap-1">
-                                  <AlertCircle className="size-3" /> {validity.label}
-                                </Badge>
-                              )}
-                              {validity.status === "ok" && (
-                                <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-500/30 text-xs gap-1">
-                                  <Check className="size-3" /> {validity.label}
-                                </Badge>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setParsedData({
-                                    ...parsedData,
-                                    passengers: parsedData.passengers.filter((_, i) => i !== index),
-                                  })
-                                }
-                                className="size-7 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Nome Completo:
-                              </label>
-                              <Input
-                                value={pax.name || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].name = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                className="text-xs h-8"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Tipo de Documento:
-                              </label>
-                              <select
-                                value={pax.document_type || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].document_type = e.target.value || null;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                className="w-full text-xs h-8 px-3 rounded-md border border-input bg-background"
-                              >
-                                <option value="">Não informado no voucher</option>
-                                <option value="passport">Passaporte</option>
-                                <option value="rg">RG</option>
-                                <option value="cnh">CNH</option>
-                                <option value="cpf">CPF</option>
-                              </select>
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Número do Documento:
-                              </label>
-                              <Input
-                                value={pax.document || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].document = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                placeholder="Somente se constar no doc"
-                                className="text-xs h-8 font-mono"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Bilhete Aéreo (ETK):
-                              </label>
-                              <Input
-                                value={pax.ticket_number || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].ticket_number = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                placeholder="Ex: MCFBRFQ-"
-                                className="text-xs h-8 font-mono"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Idade / Categoria:
-                              </label>
-                              <Input
-                                value={
-                                  [pax.age != null ? `${pax.age} anos` : null, pax.age_category]
-                                    .filter(Boolean)
-                                    .join(" · ")
-                                }
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].age_category = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                placeholder="Ex: 26 anos · Adulto"
-                                className="text-xs h-8"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Validade do Documento:
-                              </label>
-                              <Input
-                                type="date"
-                                value={pax.document_expiry || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].document_expiry = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                className="text-xs h-8"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Data de Nascimento:
-                              </label>
-                              <Input
-                                type="date"
-                                value={pax.birth_date || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].birth_date = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                className="text-xs h-8"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-xs font-bold text-muted-foreground block mb-1">
-                                Assento Marcado:
-                              </label>
-                              <Input
-                                value={pax.seat || ""}
-                                onChange={(e) => {
-                                  const updated = [...parsedData.passengers];
-                                  updated[index].seat = e.target.value;
-                                  setParsedData({ ...parsedData, passengers: updated });
-                                }}
-                                placeholder="Ex: 14B"
-                                className="text-xs h-8 uppercase font-mono"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <VoucherPartiesReviewSection
+                  parsedData={parsedData}
+                  onChange={setParsedData}
+                  financialAccounts={financialAccounts}
+                  unallocatedCents={settlementPreview.unallocatedCents}
+                  onNavigateToFinancial={() => setActiveReviewTab("financeiro")}
+                  checkDocumentValidity={checkDocumentValidity}
+                />
               )}
 
               {/* ABA 3: VOOS & BAGAGENS */}
@@ -1958,6 +1798,68 @@ export function OperatorVoucherImportSheet({
                           }
                           className="text-xs h-8 font-mono"
                         />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/60">
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          Taxas Não Comissionáveis (Embarque / ISS):
+                        </label>
+                        <CurrencyField
+                          value={
+                            Number(parsedData.financial_details?.taxes_cents || 0) +
+                            Number(parsedData.financial_details?.fees_cents || 0)
+                          }
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                taxes_cents: cents ?? 0,
+                                fees_cents: 0,
+                              },
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          Preço Tabela Operadora (Bruto):
+                        </label>
+                        <CurrencyField
+                          value={
+                            Number((parsedData.financial_details as any)?.operator_table_price_cents || 0) ||
+                            Number(parsedData.financial_details?.total_amount_cents || 0)
+                          }
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                operator_table_price_cents: cents ?? 0,
+                              } as any,
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          Base Comissionável Líquida:
+                        </label>
+                        <div className="h-11 px-3 rounded-md border border-border bg-muted/40 flex items-center text-xs font-mono font-bold text-foreground">
+                          {formatMoney(
+                            Math.max(
+                              0,
+                              (Number((parsedData.financial_details as any)?.operator_table_price_cents || 0) ||
+                                Number(parsedData.financial_details?.total_amount_cents || 0)) -
+                                (Number(parsedData.financial_details?.taxes_cents || 0) +
+                                  Number(parsedData.financial_details?.fees_cents || 0)),
+                            ),
+                          )}
+                        </div>
                       </div>
                     </div>
 

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import {
   buildSvgProjectionForRoute,
@@ -37,6 +37,15 @@ export function FlightRouteSvgMap({
   capturedMapUrl,
   className = "",
 }: FlightRouteSvgMapProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [capturedMapUrl]);
+
+  const usableCapturedUrl =
+    capturedMapUrl && !imgFailed && !capturedMapUrl.startsWith("blob:") ? capturedMapUrl : null;
+
   const model = useMemo(
     () => resolveFlightRouteModel(segments, airportsData),
     [segments, airportsData],
@@ -104,13 +113,13 @@ export function FlightRouteSvgMap({
           </div>
         </div>
 
-        {capturedMapUrl ? (
+        {usableCapturedUrl ? (
           <div className="relative w-full h-56 bg-muted overflow-hidden">
             <img
-              src={capturedMapUrl}
+              src={usableCapturedUrl}
               alt={`Mapa de rota aérea conectando ${model.allIatas.join(" - ")}`}
               className="w-full h-full object-cover"
-              crossOrigin="anonymous"
+              onError={() => setImgFailed(true)}
             />
           </div>
         ) : (

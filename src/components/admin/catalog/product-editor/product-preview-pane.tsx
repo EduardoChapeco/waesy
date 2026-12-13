@@ -18,7 +18,8 @@
  */
 
 import * as React from "react";
-import { Eye, Package, Truck, ShieldCheck, Smartphone, Tablet, Monitor } from "lucide-react";
+import { Eye, Package, Truck, ShieldCheck, Smartphone, Tablet, Monitor, Maximize2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,7 @@ export function ProductPreviewPane({
   store,
 }: ProductPreviewPaneProps) {
   const [viewport, setViewport] = React.useState<ProductPreviewPaneViewport>("compact");
+  const [isFullscreenPreview, setIsFullscreenPreview] = React.useState(false);
   const effectiveImages = React.useMemo(() => Array.isArray(images) ? images.filter(Boolean) : [], [images]);
   const isUsingVariantImage = false;
 
@@ -166,6 +168,18 @@ export function ProductPreviewPane({
             <Monitor className="size-4" />
             <span className="hidden sm:inline">1280px</span>
           </button>
+
+          {isTravelPackageMode && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreenPreview(true)}
+              className="flex items-center gap-1 px-3 min-h-11 sm:min-h-8 rounded-md transition-colors cursor-pointer text-xs text-primary hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              title="Abrir prévia em tela cheia"
+            >
+              <Maximize2 className="size-4" />
+              <span className="hidden md:inline">Ampliar</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -183,6 +197,7 @@ export function ProductPreviewPane({
               storeName={store?.name}
               storePhone={store?.phone || store?.settings?.whatsapp}
               isInteractivePreview={true}
+              previewViewport={viewport}
             />
           </div>
         ) : (
@@ -323,6 +338,33 @@ export function ProductPreviewPane({
           </div>
         )}
       </div>
+
+      {isTravelPackageMode && (
+        <Dialog open={isFullscreenPreview} onOpenChange={setIsFullscreenPreview}>
+          <DialogContent className="max-w-6xl w-full max-h-dvh overflow-y-auto pt-safe-modal p-0">
+            <DialogHeader className="px-4 py-3 border-b border-border bg-muted/40">
+              <DialogTitle className="text-sm font-bold flex items-center gap-2">
+                <Eye className="size-4 text-primary" />
+                <span>Prévia Ampliada do Pacote — {formValues.title || travelData.destination?.name || "Pacote"}</span>
+              </DialogTitle>
+            </DialogHeader>
+            <div className="p-2 sm:p-4 bg-background">
+              <TravelPackageDetailView
+                packageData={travelData}
+                productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
+                priceCents={effectivePriceCents}
+                compareAtCents={formValues.compare_at_cents}
+                coverImageUrl={effectiveImages[0]}
+                mediaUrls={effectiveImages}
+                storeName={store?.name}
+                storePhone={store?.phone || store?.settings?.whatsapp}
+                isInteractivePreview={true}
+                previewViewport="expanded"
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

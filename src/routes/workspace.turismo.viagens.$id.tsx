@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
-import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator } from "lucide-react";
+import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator, Smartphone, UserPlus, ScanLine } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
@@ -15,20 +15,27 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, promoteTripPassengerToCustomer, getOrGenerateTripPortalLinkFn, syncTripRegulatoryAndVisasFn, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { updateTravelVisaStatus } from "@/services/travel-visas.functions";
+import { FileAttachmentUpload } from "@/components/ui/file-attachment-upload";
+import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions";
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
+import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
 import { releaseTripVouchersToTraveler } from "@/services/travel-vouchers.functions";
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
+import { TripContractorsPanel } from "@/components/tourism/trips/trip-contractors-panel";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { importInfotravelBookingToTrip, syncInfotravelTrip } from "@/services/infotravel";
 import { processBoletoOcr } from "@/services/travel-operator-ocr.functions";
+import { formatUserFacingOcrError } from "@/lib/ai/ocr-payload-sanitizer";
 import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { exportElementAsPdf } from "@/lib/pdf-export";
+import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 import { formatMoney } from "@/lib/money";
 import { FAMOUS_HOTEL_PRESETS } from "@/lib/tourism/hotel-presets";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
@@ -116,9 +123,29 @@ function WorkspaceTripDetailPage() {
   const [financialGrossCents, setFinancialGrossCents] = useState<number>(
     tripFinancialDetails.gross_price_cents ?? aggregate?.trip?.total_cents ?? 0
   );
+  const [financialTaxesCents, setFinancialTaxesCents] = useState<number>(
+    Number(tripFinancialDetails.taxes_cents || 0) + Number(tripFinancialDetails.fees_cents || 0)
+  );
   const [financialOperatorNetCents, setFinancialOperatorNetCents] = useState<number>(
     tripFinancialDetails.operator_net_cents ?? 0
   );
+  const [financialAgencyPct, setFinancialAgencyPct] = useState<number>(
+    Number(tripFinancialDetails.agency_commission_pct ?? 10)
+  );
+  const [financialFareMode, setFinancialFareMode] = useState<"gross" | "net" | "gross_plus_over">(
+    tripFinancialDetails.fare_pricing_mode === "net"
+      ? "net"
+      : tripFinancialDetails.fare_pricing_mode === "gross_plus_over"
+        ? "gross_plus_over"
+        : "gross"
+  );
+  const [financialSellerProfileId, setFinancialSellerProfileId] = useState<string>(
+    tripFinancialDetails.seller_profile_id || (aggregate?.trip as any)?.created_by_profile_id || ""
+  );
+  const [financialLeadOrigin, setFinancialLeadOrigin] = useState<string>(
+    tripFinancialDetails.lead_origin_channel || "whatsapp"
+  );
+  const [salesAgents, setSalesAgents] = useState<Array<{ profileId: string; name: string; role: string }>>([]);
   const [financialAgentPercent, setFinancialAgentPercent] = useState<number>(
     tripFinancialDetails.agent_commission_percent ?? 30
   );
@@ -199,13 +226,23 @@ function WorkspaceTripDetailPage() {
     hide_itinerary: boolean;
     hide_support: boolean;
     hide_group_album: boolean;
+    hide_vouchers: boolean;
+    hide_visas: boolean;
   }>({
     hide_financial: Boolean(initialPortalContent.visibility?.hide_financial),
     hide_pre_boarding: Boolean(initialPortalContent.visibility?.hide_pre_boarding),
     hide_itinerary: Boolean(initialPortalContent.visibility?.hide_itinerary),
     hide_support: Boolean(initialPortalContent.visibility?.hide_support),
     hide_group_album: Boolean(initialPortalContent.visibility?.hide_group_album),
+    hide_vouchers: Boolean(initialPortalContent.visibility?.hide_vouchers),
+    hide_visas: Boolean(initialPortalContent.visibility?.hide_visas),
   });
+  const [portalToken, setPortalToken] = useState<string>(String(initialPortalContent.public_token || ""));
+  const [portalProcedures, setPortalProcedures] = useState<any[]>(
+    Array.isArray(initialPortalContent.required_procedures) ? initialPortalContent.required_procedures : [],
+  );
+  const [isSyncingRegulatory, setIsSyncingRegulatory] = useState(false);
+  const [scanningProcId, setScanningProcId] = useState<string | null>(null);
   const [newTipCategory, setNewTipCategory] = useState("Dica");
   const [newTipTitle, setNewTipTitle] = useState("");
   const [newTipDescription, setNewTipDescription] = useState("");
@@ -413,6 +450,89 @@ function WorkspaceTripDetailPage() {
     setTimeout(() => setIsCopied(false), 2000);
   };
 
+  const [isPortalCopied, setIsPortalCopied] = useState(false);
+  const [isScanningIdentityOcr, setIsScanningIdentityOcr] = useState(false);
+  const [promotingPassengerId, setPromotingPassengerId] = useState<string | null>(null);
+  const travelerPortalPath = portalToken
+    ? `/viajante/viagem/${trip.id}?token=${encodeURIComponent(portalToken)}`
+    : `/viajante/viagem/${trip.id}`;
+
+  const ensureMagicPortalPath = async (): Promise<string> => {
+    if (portalToken) return `/viajante/viagem/${trip.id}?token=${encodeURIComponent(portalToken)}`;
+    const res = await getOrGenerateTripPortalLinkFn({ data: { tripId: trip.id } });
+    if (res?.publicToken) {
+      setPortalToken(res.publicToken);
+      return res.portalPath;
+    }
+    return `/viajante/viagem/${trip.id}`;
+  };
+
+  const handleScanIdentityOcr = async (file: File | undefined) => {
+    if (!file) return;
+    setIsScanningIdentityOcr(true);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const raw = String(reader.result || "");
+          resolve(raw.includes(",") ? raw.split(",")[1] || "" : raw);
+        };
+        reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
+        reader.readAsDataURL(file);
+      });
+      const extracted = await extractIdentityDocumentOcr({
+        data: {
+          base64,
+          mimeType: file.type || "image/jpeg",
+          fileName: file.name,
+        },
+      });
+      setPassengerForm((prev) => ({
+        ...prev,
+        fullName: extracted.full_name || prev.fullName,
+        documentType: extracted.document_type || prev.documentType || "rg",
+        document: extracted.document_number || extracted.cpf || prev.document,
+        documentExpiry: extracted.document_expiry || prev.documentExpiry,
+        birthDate: extracted.birth_date || prev.birthDate,
+        nationality: extracted.nationality || prev.nationality || "Brasileira",
+      }));
+      setIsPassengerSheetOpen(true);
+      toast.success("Documento lido via OCR! Confira os dados antes de salvar.");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível ler o documento via OCR.");
+    } finally {
+      setIsScanningIdentityOcr(false);
+    }
+  };
+
+  const handlePromotePassengerToCrm = async (passengerId?: string) => {
+    setPromotingPassengerId(passengerId || "titular");
+    try {
+      const res = await promoteTripPassengerToCustomer({
+        data: { tripId: trip.id, passengerId },
+      });
+      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+      if (refreshed) setAggregate(refreshed);
+      toast.success(
+        res.created
+          ? "Cliente criado e vinculado ao CRM com sucesso!"
+          : "Cliente existente atualizado e vinculado ao CRM!",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao vincular passageiro ao CRM.");
+    } finally {
+      setPromotingPassengerId(null);
+    }
+  };
+
+  const handleCopyPortalUrl = () => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    navigator.clipboard.writeText(`${origin}${travelerPortalPath}`);
+    setIsPortalCopied(true);
+    toast.success("Link Minha Viagem copiado!");
+    setTimeout(() => setIsPortalCopied(false), 2000);
+  };
+
   const handlePrint = () => {
     if (typeof window !== "undefined") {
       window.print();
@@ -422,8 +542,18 @@ function WorkspaceTripDetailPage() {
   const handleExportPdf = async () => {
     try {
       setIsExportingPdf(true);
+      const targetId = document.getElementById("voucher-canvas")
+        ? "voucher-canvas"
+        : "voucher-printable-area";
+      const targetEl = document.getElementById(targetId);
+      if (targetEl) {
+        await forceLoadElementImages(targetEl, 4000);
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+      }
       await exportElementAsPdf(
-        "voucher-printable-area",
+        targetId,
         `Voucher_${trip.trip_number}_${trip.destination_city}.pdf`
       );
       toast.success("PDF gerado com sucesso!");
@@ -528,6 +658,27 @@ function WorkspaceTripDetailPage() {
               <span>Importar da Operadora (OCR)</span>
             </Button>
 
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleCopyPortalUrl}
+              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {isPortalCopied ? <Check className="size-4 sm:size-3.5 text-emerald-600" /> : <Copy className="size-4 sm:size-3.5" />}
+              <span>Copiar Minha Viagem</span>
+            </Button>
+
+            <Button
+              asChild
+              variant="outline"
+              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/25 cursor-pointer"
+            >
+              <a href={travelerPortalPath} target="_blank" rel="noopener noreferrer">
+                <Smartphone className="size-4 sm:size-3.5" />
+                <span>Ver no App</span>
+              </a>
+            </Button>
+
             {voucherPublicUrl && (
               <Button
                 type="button"
@@ -539,6 +690,27 @@ function WorkspaceTripDetailPage() {
                 <span>Copiar Voucher</span>
               </Button>
             )}
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleCopyPortalUrl}
+              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {isPortalCopied ? <Check className="size-4 sm:size-3.5 text-emerald-600" /> : <Copy className="size-4 sm:size-3.5" />}
+              <span>Copiar Minha Viagem</span>
+            </Button>
+
+            <Button
+              asChild
+              variant="outline"
+              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/25 cursor-pointer"
+            >
+              <a href={travelerPortalPath} target="_blank" rel="noopener noreferrer">
+                <Smartphone className="size-4 sm:size-3.5" />
+                <span>Ver no App</span>
+              </a>
+            </Button>
 
             {voucherPublicUrl && (
               <Button asChild variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer">
@@ -577,14 +749,15 @@ function WorkspaceTripDetailPage() {
 
             <Button
               type="button"
-              onClick={() => { /* focus-visible:ring-2 */
+              onClick={async () => { /* focus-visible:ring-2 */
                 const rawPhone = (trip.client_whatsapp || "").replace(/\D/g, "");
                 if (!rawPhone) {
                   toast.error("Cliente não possui WhatsApp cadastrado.");
                   return;
                 }
                 const origin = typeof window !== "undefined" ? window.location.origin : "";
-                const travelerPortalUrl = `${origin}/viajante/viagem/${trip.id}`;
+                const magicPath = await ensureMagicPortalPath().catch(() => travelerPortalPath);
+                const travelerPortalUrl = `${origin}${magicPath}`;
                 const contractToken = aggregate.contract?.public_token || (trip as any).contract_token || "";
                 const contractUrl = contractToken ? `${origin}/contrato/${contractToken}` : "";
                 const msg = encodeURIComponent(
@@ -643,7 +816,20 @@ function WorkspaceTripDetailPage() {
           options={[
             { id: "overview", label: "Visão Geral e Roteiro", icon: <Compass className="size-3.5" /> },
             { id: "passengers", label: "Viajantes & Validades", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
-            { id: "services", label: "Serviços & Ingressos", icon: <Compass className="size-3.5" /> },
+            {
+              id: "services",
+              label: "Serviços & Ingressos",
+              icon: <Compass className="size-3.5" />,
+              badge:
+                (Array.isArray(trip.transfers) ? trip.transfers.length : 0) +
+                  (Array.isArray(trip.tours) ? trip.tours.length : 0) >
+                0
+                  ? String(
+                      (Array.isArray(trip.transfers) ? trip.transfers.length : 0) +
+                        (Array.isArray(trip.tours) ? trip.tours.length : 0),
+                    )
+                  : undefined,
+            },
             { id: "locators", label: "Localizadores PNR", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
             { id: "policies", label: "Políticas & Multas", icon: <ShieldCheck className="size-3.5" /> },
             { id: "contract", label: "Contrato Digital", icon: <FileCheck2 className="size-3.5" /> },
@@ -1103,9 +1289,23 @@ function WorkspaceTripDetailPage() {
         </div>
       )}
 
-      {/* ABA 2: PASSAGEIROS & ROOMING LIST (Com Acompanhamento de Validade de Documentos) */}
+      {/* ABA 2: CONTRATANTES, PASSAGEIROS & ROOMING LIST (Com Acompanhamento de Validade de Documentos) */}
       {activeTab === "passengers" && (
-        <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
+        <div className="space-y-6">
+          <TripContractorsPanel
+            tripId={trip.id}
+            initialContractors={
+              Array.isArray((trip.financial_details as any)?.contractors)
+                ? (trip.financial_details as any).contractors
+                : []
+            }
+            onSaved={async () => {
+              const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+              if (refreshed) setAggregate(refreshed);
+            }}
+          />
+
+          <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
             <div>
               <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
@@ -1117,7 +1317,42 @@ function WorkspaceTripDetailPage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <input
+                id="trip-pax-ocr-input"
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  handleScanIdentityOcr(file);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isScanningIdentityOcr}
+                onClick={() => document.getElementById("trip-pax-ocr-input")?.click()}
+                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer"
+              >
+                {isScanningIdentityOcr ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4 text-primary" />}
+                <span>{isScanningIdentityOcr ? "Lendo..." : "Ler Doc (OCR)"}</span>
+              </Button>
+
+              {!trip.customer_id && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={promotingPassengerId === "titular"}
+                  onClick={() => handlePromotePassengerToCrm()}
+                  className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer"
+                >
+                  {promotingPassengerId === "titular" ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4 text-primary" />}
+                  <span>Vincular Titular ao CRM</span>
+                </Button>
+              )}
+
               {aggregate.passengers.length > 0 && (
                 <Button
                   type="button"
@@ -1273,12 +1508,74 @@ function WorkspaceTripDetailPage() {
                           Assento Reservado: <strong className="font-mono text-foreground">{pax.seat_number}</strong>
                         </p>
                       )}
+
+                      {((pax as any).phone ||
+                        (pax as any).email ||
+                        (pax as any).documents_metadata?.ticket_number ||
+                        ((pax as any).documents_metadata?.cpf && pax.document_type !== "cpf")) && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          {(pax as any).phone && (
+                            <span>
+                              Tel: <strong className="text-foreground">{(pax as any).phone}</strong>
+                            </span>
+                          )}
+                          {(pax as any).email && (
+                            <span>
+                              E-mail: <strong className="text-foreground">{(pax as any).email}</strong>
+                            </span>
+                          )}
+                          {(pax as any).documents_metadata?.ticket_number && (
+                            <span>
+                              ETK: <strong className="font-mono text-foreground">{(pax as any).documents_metadata.ticket_number}</strong>
+                            </span>
+                          )}
+                          {(pax as any).documents_metadata?.cpf && pax.document_type !== "cpf" && (
+                            <span>
+                              CPF: <strong className="font-mono text-foreground">{(pax as any).documents_metadata.cpf}</strong>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-border/50 flex items-center justify-between gap-2">
+                        {(pax.documents_metadata as any)?.customer_id ? (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-2xs font-bold">
+                            Vinculado ao CRM
+                          </Badge>
+                        ) : (
+                          <span className="text-2xs text-muted-foreground">Não vinculado ao CRM</span>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={promotingPassengerId === pax.id}
+                          onClick={() => handlePromotePassengerToCrm(pax.id)}
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                        >
+                          {promotingPassengerId === pax.id ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <UserPlus className="size-3.5 text-primary" />
+                          )}
+                          <span>{(pax.documents_metadata as any)?.customer_id ? "Sincronizar CRM" : "Vincular a Cliente CRM"}</span>
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
           )}
+
+          <TripOfficialDocumentsPanel
+            aggregate={aggregate}
+            onChanged={async () => {
+              const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+              if (refreshed) setAggregate(refreshed);
+            }}
+          />
+          </div>
         </div>
       )}
 
@@ -1318,20 +1615,25 @@ function WorkspaceTripDetailPage() {
                           </span>
                         )}
                       </div>
-                      {(tr.route || tr.pickup || tr.pickup_location || tr.dropoff || tr.dropoff_location) && (
+                      {(tr.route || tr.origin || tr.destination || tr.pickup || tr.pickup_location || tr.dropoff || tr.dropoff_location) && (
                         <p className="text-muted-foreground">
                           {tr.route ||
-                            [tr.pickup || tr.pickup_location, tr.dropoff || tr.dropoff_location]
+                            [
+                              tr.origin || tr.pickup || tr.pickup_location,
+                              tr.destination || tr.dropoff || tr.dropoff_location,
+                            ]
                               .filter(Boolean)
                               .join(" → ")}
                         </p>
                       )}
-                      {(tr.service_date || tr.date || tr.pickup_time || tr.dropoff_time) && (
+                      {(tr.service_date || tr.date || tr.pickup_time || tr.time || tr.dropoff_time || tr.supplier || tr.confirmation) && (
                         <span className="text-xs text-muted-foreground block font-mono">
                           {[
                             tr.service_date || tr.date ? `Data: ${tr.service_date || tr.date}` : "",
-                            tr.pickup_time ? `Saída: ${tr.pickup_time}` : "",
+                            tr.pickup_time || tr.time ? `Saída: ${tr.pickup_time || tr.time}` : "",
                             tr.dropoff_time ? `Chegada: ${tr.dropoff_time}` : "",
+                            tr.supplier ? `Receptivo: ${tr.supplier}` : "",
+                            tr.confirmation ? `Conf: ${tr.confirmation}` : "",
                           ]
                             .filter(Boolean)
                             .join(" • ")}
@@ -1365,9 +1667,16 @@ function WorkspaceTripDetailPage() {
                         )}
                       </div>
                       <p className="text-muted-foreground">{tour.description || tour.notes || "Ingresso oficial de atração"}</p>
-                      {(tour.tour_date || tour.date || tour.duration) && (
+                      {(tour.tour_date || tour.date || tour.duration || tour.location || tour.meeting_point || tour.confirmation) && (
                         <span className="text-xs text-muted-foreground block font-mono">
-                          {[tour.tour_date || tour.date, tour.duration].filter(Boolean).join(" • ")}
+                          {[
+                            tour.tour_date || tour.date,
+                            tour.duration,
+                            tour.location || tour.meeting_point,
+                            tour.confirmation ? `Conf: ${tour.confirmation}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" • ")}
                         </span>
                       )}
                     </div>
@@ -1554,7 +1863,8 @@ function WorkspaceTripDetailPage() {
                 <Link
                   to="/workspace/contratos/novo"
                   search={{
-                    source: trip.proposal_id ? "proposal" : "blank",
+                    source: "trip",
+                    tripId: trip.id,
                     proposalId: trip.proposal_id || undefined,
                     niche: "tourism",
                   } as any}
@@ -1675,33 +1985,115 @@ function WorkspaceTripDetailPage() {
             </div>
 
             <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1">
-              <span className="text-xs text-muted-foreground/75 font-semibold text-emerald-800 dark:text-emerald-300 block">Lucro Bruto Agência</span>
+              <span className="text-xs text-muted-foreground/75 font-semibold text-emerald-800 dark:text-emerald-300 block">Comissão Agência</span>
               <span className="text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                {formatMoney(Math.max(0, financialGrossCents - financialOperatorNetCents))}
+                {formatMoney(
+                  financialFareMode === "net"
+                    ? Math.max(0, financialGrossCents - financialTaxesCents - financialOperatorNetCents)
+                    : Math.round((Math.max(0, financialGrossCents - financialTaxesCents) * financialAgencyPct) / 100),
+                )}
               </span>
               <span className="text-xs text-emerald-700/80 dark:text-emerald-400/80 block">
-                {financialGrossCents > 0
-                  ? `${(((financialGrossCents - financialOperatorNetCents) / financialGrossCents) * 100).toFixed(1)}% de margem`
-                  : "0%"}
+                Base: {formatMoney(Math.max(0, financialGrossCents - financialTaxesCents))} ({financialFareMode === "net" ? "Net+Markup" : `${financialAgencyPct}%`})
               </span>
             </div>
 
             <div className="p-4 rounded-lg bg-primary/10 border border-primary/20 space-y-1">
               <span className="text-xs text-muted-foreground/75 font-semibold text-primary block">Comissão do Consultor</span>
               <span className="text-base sm:text-lg font-bold text-primary">
-                {formatMoney(Math.round(Math.max(0, financialGrossCents - financialOperatorNetCents) * (financialAgentPercent / 100)))}
+                {formatMoney(
+                  Math.round(
+                    (financialFareMode === "net"
+                      ? Math.max(0, financialGrossCents - financialTaxesCents - financialOperatorNetCents)
+                      : Math.round((Math.max(0, financialGrossCents - financialTaxesCents) * financialAgencyPct) / 100)) *
+                      (financialAgentPercent / 100),
+                  ),
+                )}
               </span>
-              <span className="text-xs text-primary/80 block">{financialAgentPercent}% do lucro agência</span>
+              <span className="text-xs text-primary/80 block">{financialAgentPercent}% da comissão agência</span>
             </div>
           </div>
 
           {/* 2. CONFIGURAÇÃO DE VALORES E OPERADORA */}
           <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/80 space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Composição da Venda e Comissão
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                Composição da Venda, Vendedor e Comissão
+              </h3>
+              {canEditTripFinancials && salesAgents.length === 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 text-xs"
+                  onClick={() => {
+                    listStoreSalesAgentsFn()
+                      .then((res) => setSalesAgents(res?.agents || []))
+                      .catch(() => {});
+                  }}
+                >
+                  Carregar Equipe
+                </Button>
+              )}
+            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Vendedor / Consultor Responsável</Label>
+                <select
+                  disabled={!canEditTripFinancials}
+                  value={financialSellerProfileId}
+                  onFocus={() => {
+                    if (salesAgents.length === 0) {
+                      listStoreSalesAgentsFn()
+                        .then((res) => setSalesAgents(res?.agents || []))
+                        .catch(() => {});
+                    }
+                  }}
+                  onChange={(e) => setFinancialSellerProfileId(e.target.value)}
+                  className="w-full h-11 rounded-lg border border-input bg-background px-3 text-xs text-foreground disabled:opacity-75"
+                >
+                  <option value="">Selecionar consultor...</option>
+                  {salesAgents.map((ag) => (
+                    <option key={ag.profileId} value={ag.profileId}>
+                      {ag.name} ({ag.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Canal / Origem do Lead</Label>
+                <select
+                  disabled={!canEditTripFinancials}
+                  value={financialLeadOrigin}
+                  onChange={(e) => setFinancialLeadOrigin(e.target.value)}
+                  className="w-full h-11 rounded-lg border border-input bg-background px-3 text-xs text-foreground disabled:opacity-75"
+                >
+                  <option value="whatsapp">WhatsApp / Atendimento Direto</option>
+                  <option value="meta_ads">Meta Ads (Instagram / Facebook)</option>
+                  <option value="google_ads">Google Ads / Pesquisa</option>
+                  <option value="balcao_presencial">Balcão / Loja Física</option>
+                  <option value="indicacao">Indicação / Recorrência</option>
+                  <option value="vitrine_online">Vitrine Online / Site</option>
+                  <option value="corporativo">Corporativo / B2B</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Regime Tarifário</Label>
+                <select
+                  disabled={!canEditTripFinancials}
+                  value={financialFareMode}
+                  onChange={(e) => setFinancialFareMode(e.target.value as any)}
+                  className="w-full h-11 rounded-lg border border-input bg-background px-3 text-xs text-foreground disabled:opacity-75"
+                >
+                  <option value="gross">Gross (Comissão % sobre Base)</option>
+                  <option value="net">Net + Markup</option>
+                  <option value="gross_plus_over">Gross + Over / RAV</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-5 gap-3">
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Valor Total Bruto (R$)</Label>
                 <CurrencyField
@@ -1710,6 +2102,19 @@ function WorkspaceTripDetailPage() {
                   onChange={(cents) => {
                     if (!canEditTripFinancials) return;
                     setFinancialGrossCents(cents ?? 0);
+                  }}
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Taxas Embarque / ISS (R$)</Label>
+                <CurrencyField
+                  disabled={!canEditTripFinancials}
+                  value={financialTaxesCents}
+                  onChange={(cents) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialTaxesCents(cents ?? 0);
                   }}
                   className="h-11 text-xs rounded-lg disabled:opacity-75"
                 />
@@ -1729,6 +2134,42 @@ function WorkspaceTripDetailPage() {
               </div>
 
               <div className="space-y-2">
+                <Label className="text-xs font-semibold">% Comissão Agência</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  disabled={!canEditTripFinancials}
+                  value={financialAgencyPct}
+                  onChange={(e) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialAgencyPct(Number(e.target.value || 0));
+                  }}
+                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">% Comissão Consultor</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  disabled={!canEditTripFinancials}
+                  value={financialAgentPercent}
+                  onChange={(e) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialAgentPercent(Number(e.target.value || 0));
+                  }}
+                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Operadora / Consolidadora</Label>
                 <Input
                   disabled={!canEditTripFinancials}
@@ -1741,21 +2182,11 @@ function WorkspaceTripDetailPage() {
                   className="h-11 text-xs rounded-lg disabled:opacity-75"
                 />
               </div>
-
               <div className="space-y-2">
-                <Label className="text-xs font-semibold">% Comissão do Consultor</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  max="100"
-                  disabled={!canEditTripFinancials}
-                  value={financialAgentPercent}
-                  onChange={(e) => {
-                    if (!canEditTripFinancials) return;
-                    setFinancialAgentPercent(Number(e.target.value || 0));
-                  }}
-                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
-                />
+                <Label className="text-xs font-semibold">Base Comissionável (Bruto - Taxas)</Label>
+                <div className="h-11 px-3 rounded-lg border border-border bg-muted/30 flex items-center text-xs font-mono font-bold text-foreground">
+                  {formatMoney(Math.max(0, financialGrossCents - financialTaxesCents))}
+                </div>
               </div>
             </div>
 
@@ -1818,33 +2249,47 @@ function WorkspaceTripDetailPage() {
                 <input
                   type="file"
                   id="boleto-ocr-file"
+                  multiple
                   accept="application/pdf,image/*"
                   className="hidden"
                   onChange={async (e) => {
-                    const file = e.target.files?.[0];
+                    const selectedFiles = Array.from(e.target.files || []).slice(0, 12);
                     e.target.value = "";
-                    if (!file) return;
-                    if (file.size > 15 * 1024 * 1024) {
-                      toast.error("O arquivo de carnê/boleto deve ter no máximo 15 MB.");
+                    if (selectedFiles.length === 0) return;
+                    const oversized = selectedFiles.find((f) => f.size > 15 * 1024 * 1024);
+                    if (oversized) {
+                      toast.error(`O arquivo "${oversized.name}" excede o limite de 15 MB.`);
                       return;
                     }
                     setIsOcrBoletoLoading(true);
                     try {
-                      const dataUrl = await new Promise<string>((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = () => resolve(String(reader.result || ""));
-                        reader.onerror = () => reject(reader.error || new Error("Falha ao ler arquivo local."));
-                        reader.readAsDataURL(file);
-                      });
-                      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-                      const resolvedMime =
-                        file.type ||
-                        (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+                      const batchFiles = await Promise.all(
+                        selectedFiles.map(
+                          (file) =>
+                            new Promise<{ fileBase64: string; fileMime: string; fileName: string }>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const dataUrl = String(reader.result || "");
+                                const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+                                const resolvedMime =
+                                  file.type ||
+                                  (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+                                resolve({
+                                  fileBase64: base64,
+                                  fileMime: resolvedMime,
+                                  fileName: file.name,
+                                });
+                              };
+                              reader.onerror = () =>
+                                reject(reader.error || new Error(`Falha ao ler ${file.name}.`));
+                              reader.readAsDataURL(file);
+                            }),
+                        ),
+                      );
                       const res = await processBoletoOcr({
                         data: {
-                          fileBase64: base64,
-                          fileMime: resolvedMime,
-                          fileName: file.name,
+                          files: batchFiles,
+                          ...(batchFiles.length === 1 ? batchFiles[0] : {}),
                         },
                       });
                       const installments = res.data.installments ?? [];
@@ -1856,12 +2301,14 @@ function WorkspaceTripDetailPage() {
                             ...inst,
                           })),
                         ]);
-                        toast.success(`OCR concluído: ${installments.length} parcelas extraídas com sucesso!`);
+                        toast.success(
+                          `OCR concluído: ${installments.length} parcela(s) extraída(s) de ${selectedFiles.length} arquivo(s)!`,
+                        );
                       } else {
-                        toast.warning("Nenhuma parcela foi identificada no arquivo.");
+                        toast.warning("Nenhuma parcela foi identificada no(s) arquivo(s).");
                       }
                     } catch (err: any) {
-                      toast.error(err?.message || "Erro ao processar boleto com IA.");
+                      toast.error(formatUserFacingOcrError(err, "Erro ao processar boleto com IA."));
                     } finally {
                       setIsOcrBoletoLoading(false);
                     }
@@ -2227,9 +2674,22 @@ function WorkspaceTripDetailPage() {
                       data: {
                         tripId: trip.id,
                         grossPriceCents: financialGrossCents,
+                        taxesAndFeesCents: financialTaxesCents,
                         operatorNetCents: financialOperatorNetCents,
-                        agencyCommissionCents: Math.max(0, financialGrossCents - financialOperatorNetCents),
-                        agentCommissionCents: Math.round(Math.max(0, financialGrossCents - financialOperatorNetCents) * (financialAgentPercent / 100)),
+                        agencyCommissionPct: financialAgencyPct,
+                        farePricingMode: financialFareMode,
+                        sellerProfileId: financialSellerProfileId || null,
+                        leadOriginChannel: financialLeadOrigin || null,
+                        agencyCommissionCents:
+                          financialFareMode === "net"
+                            ? Math.max(0, financialGrossCents - financialTaxesCents - financialOperatorNetCents)
+                            : Math.round((Math.max(0, financialGrossCents - financialTaxesCents) * financialAgencyPct) / 100),
+                        agentCommissionCents: Math.round(
+                          (financialFareMode === "net"
+                            ? Math.max(0, financialGrossCents - financialTaxesCents - financialOperatorNetCents)
+                            : Math.round((Math.max(0, financialGrossCents - financialTaxesCents) * financialAgencyPct) / 100)) *
+                            (financialAgentPercent / 100),
+                        ),
                         agentCommissionPercent: financialAgentPercent,
                         operatorName: financialOperatorName || undefined,
                         paymentMethod: financialPaymentMethod,
@@ -2400,11 +2860,35 @@ function WorkspaceTripDetailPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button asChild variant="outline" className="h-11 px-4 rounded-lg text-xs font-semibold gap-2">
-                <a href={`/viajante/viagem/${trip.id}`} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink className="size-3.5" />
-                  <span>Abrir Portal do Viajante</span>
-                </a>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const path = await ensureMagicPortalPath();
+                    const fullUrl = `${window.location.origin}${path}`;
+                    await navigator.clipboard.writeText(fullUrl);
+                    toast.success("Link seguro do Portal Minha Viagem copiado!");
+                  } catch {
+                    toast.error("Não foi possível gerar o link seguro.");
+                  }
+                }}
+                className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+              >
+                <Copy className="size-3.5" />
+                <span>Copiar Link do Cliente</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  const path = await ensureMagicPortalPath().catch(() => travelerPortalPath);
+                  window.open(path, "_blank", "noopener,noreferrer");
+                }}
+                className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+              >
+                <ExternalLink className="size-3.5" />
+                <span>Abrir Portal do Viajante</span>
               </Button>
               <Button
                 type="button"
@@ -2420,6 +2904,7 @@ function WorkspaceTripDetailPage() {
                         portalMedia: portalMediaItems,
                         portalTips: portalTipsList,
                         visibility: portalVisibility,
+                        requiredProcedures: portalProcedures,
                       },
                     });
                     const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
@@ -2450,10 +2935,12 @@ function WorkspaceTripDetailPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {([
+                { key: "hide_vouchers", label: "Aba Voucher Rápido" },
+                { key: "hide_visas", label: "Vistos & Requisitos (OCR)" },
                 { key: "hide_financial", label: "Financeiro, Valores & Recibos" },
                 { key: "hide_pre_boarding", label: "Pré-Embarque & Reuniões" },
                 { key: "hide_itinerary", label: "Roteiro & Mapa Curado" },
-                { key: "hide_support", label: "Suporte & Plantão 24h" },
+                { key: "hide_support", label: "Suporte, Tickets & Chat 24h" },
                 { key: "hide_group_album", label: "Memórias & Álbum do Grupo" },
               ] as const).map((item) => (
                 <div
@@ -2472,16 +2959,206 @@ function WorkspaceTripDetailPage() {
             </div>
           </div>
 
-          <div className="space-y-2">
+          {/* ── SINCRONIZAÇÃO E2E: VISTOS, REQUISITOS REGULATÓRIOS, EMBARQUES & OCR ── */}
+          <div className="p-4 rounded-xl border border-border/80 bg-muted/15 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
+                  <ShieldCheck className="size-4 text-primary" />
+                  <span>Vistos, Requisitos do Destino & Sincronização com Embarques</span>
+                </h4>
+                <p className="text-xs text-muted-foreground">
+                  Detecte automaticamente vistos, vacinas e documentos exigidos, ative/desative para o cliente, anexe comprovantes e execute OCR.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSyncingRegulatory}
+                onClick={async () => {
+                  setIsSyncingRegulatory(true);
+                  try {
+                    const res = await syncTripRegulatoryAndVisasFn({ data: { tripId: trip.id } });
+                    setPortalProcedures(res.procedures || []);
+                    const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                    if (updated) setAggregate(updated);
+                    toast.success(`Sincronizado! ${res.detectedCount} requisito(s) avaliado(s) e vinculados a Vistos/Embarques.`);
+                  } catch (err: any) {
+                    toast.error(err?.message || "Erro ao sincronizar requisitos.");
+                  } finally {
+                    setIsSyncingRegulatory(false);
+                  }
+                }}
+                className="h-11 px-4 rounded-lg text-xs font-bold gap-2 shrink-0 cursor-pointer"
+              >
+                {isSyncingRegulatory ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                <span>Detectar Requisitos & Sincronizar</span>
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div className="p-3 rounded-lg border border-border/70 bg-background flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-muted-foreground block">Estágio em Embarques</span>
+                  <span className="font-bold text-foreground">
+                    {aggregate?.boardingCard?.stage || "Não vinculado"}
+                  </span>
+                </div>
+                <Button asChild variant="ghost" size="sm" className="h-11 min-h-11 px-3 text-xs">
+                  <Link to="/workspace/turismo/embarques">Abrir</Link>
+                </Button>
+              </div>
+              <div className="p-3 rounded-lg border border-border/70 bg-background flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-muted-foreground block">Vistos Vinculados</span>
+                  <span className="font-bold text-foreground">
+                    {Array.isArray(aggregate?.visas) ? `${aggregate.visas.length} processo(s)` : "0 processo(s)"}
+                  </span>
+                </div>
+                <Button asChild variant="ghost" size="sm" className="h-11 min-h-11 px-3 text-xs">
+                  <Link to="/workspace/turismo/vistos">Abrir</Link>
+                </Button>
+              </div>
+              <div className="p-3 rounded-lg border border-border/70 bg-background flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-muted-foreground block">Tickets / Chamados</span>
+                  <span className="font-bold text-foreground">
+                    {Array.isArray(aggregate?.tickets) ? `${aggregate.tickets.length} registro(s)` : "0 registro(s)"}
+                  </span>
+                </div>
+                <Badge variant="outline" className="text-2xs">Sync Ativo</Badge>
+              </div>
+            </div>
+
+            {portalProcedures.length > 0 && (
+              <div className="space-y-2">
+                {portalProcedures.map((proc, pIdx) => (
+                  <div
+                    key={proc.id || pIdx}
+                    className="p-3 rounded-lg border border-border/70 bg-background space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Switch
+                          checked={proc.enabled !== false}
+                          onCheckedChange={(checked) =>
+                            setPortalProcedures((prev) =>
+                              prev.map((item, idx) => (idx === pIdx ? { ...item, enabled: checked } : item)),
+                            )
+                          }
+                        />
+                        <span className="font-bold text-foreground truncate">{proc.title}</span>
+                        {proc.category && <Badge variant="secondary" className="text-2xs">{proc.category}</Badge>}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Select
+                          value={proc.status || "pendente"}
+                          onValueChange={async (val) => {
+                            setPortalProcedures((prev) =>
+                              prev.map((item, idx) => (idx === pIdx ? { ...item, status: val } : item)),
+                            );
+                            if (proc.source_visa_id && (val === "visto_emitido" || val === "concluido" || val === "em_analise")) {
+                              const mappedVisaStatus = val === "visto_emitido" || val === "concluido" ? "aprovado" : "em_analise_consular";
+                              await updateTravelVisaStatus({ data: { id: proc.source_visa_id, status: mappedVisaStatus } }).catch(() => {});
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-11 w-44 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="pendente">Pendente</SelectItem>
+                            <SelectItem value="em_analise">Em Análise</SelectItem>
+                            <SelectItem value="visto_emitido">Visto Emitido</SelectItem>
+                            <SelectItem value="concluido">Concluído</SelectItem>
+                          </SelectContent>
+                        </Select>
+
+                        <label className="h-11 min-h-11 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                          {scanningProcId === proc.id ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <ScanLine className="size-3.5 text-primary" />
+                          )}
+                          <span>OCR Doc</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setScanningProcId(proc.id);
+                              try {
+                                const base64 = await new Promise<string>((resolve, reject) => {
+                                  const reader = new FileReader();
+                                  reader.onload = () => {
+                                    const raw = String(reader.result || "");
+                                    resolve(raw.includes(",") ? raw.split(",")[1] || "" : raw);
+                                  };
+                                  reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
+                                  reader.readAsDataURL(file);
+                                });
+                                const ocr = await extractIdentityDocumentOcr({
+                                  data: { base64, mimeType: file.type || "image/jpeg", fileName: file.name },
+                                });
+                                setPortalProcedures((prev) =>
+                                  prev.map((item, idx) =>
+                                    idx === pIdx
+                                      ? { ...item, ocr_data: ocr, status: "concluido" }
+                                      : item,
+                                  ),
+                                );
+                                toast.success("Documento lido via OCR e vinculado ao requisito!");
+                              } catch (err: any) {
+                                toast.error(err?.message || "Erro no OCR do documento.");
+                              } finally {
+                                setScanningProcId(null);
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {proc.instructions && (
+                      <p className="text-muted-foreground leading-relaxed">{proc.instructions}</p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <FileAttachmentUpload
+                        value={proc.proof_url || ""}
+                        onChange={(url) =>
+                          setPortalProcedures((prev) =>
+                            prev.map((item, idx) => (idx === pIdx ? { ...item, proof_url: url } : item)),
+                          )
+                        }
+                        bucket="identity-vault"
+                        label="Anexar Comprovante / Visto"
+                      />
+                      {proc.ocr_data && (
+                        <Badge variant="outline" className="text-2xs font-mono">
+                          OCR: {proc.ocr_data.full_name || proc.ocr_data.document_number || "Extraído"}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2 max-w-xl">
             <Label className="text-xs font-bold text-foreground">Foto de Capa da Viagem</Label>
             <ImageUpload
               value={portalCoverUrl}
               onChange={(url) => setPortalCoverUrl(url)}
               onRemove={() => setPortalCoverUrl("")}
-              aspectPreset="free"
-              allowAspectSwitch={true}
+              variant="banner"
+              aspectPreset="cover"
+              allowAspectSwitch={false}
               bucket="cms-media"
-              helperText="Capa exibida em Minhas Viagens e no topo do Guia do Passageiro"
+              helperText="Capa panorâmica (3:1) exibida em Minhas Viagens e no topo do Guia do Passageiro"
             />
           </div>
 
@@ -2614,6 +3291,23 @@ function WorkspaceTripDetailPage() {
           </SheetHeader>
 
           <div className="py-4 space-y-4 text-xs">
+            <div className="p-3 rounded-lg border border-primary/25 bg-primary/5 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1">
+                <p className="font-bold text-foreground">Preenchimento Rápido por Documento (OCR)</p>
+                <p className="text-muted-foreground">Envie foto ou PDF de RG, CNH ou Passaporte para preencher automaticamente.</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isScanningIdentityOcr}
+                onClick={() => document.getElementById("trip-pax-ocr-input")?.click()}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer bg-card"
+              >
+                {isScanningIdentityOcr ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4 text-primary" />}
+                <span>{isScanningIdentityOcr ? "Extraindo..." : "Escanear Documento"}</span>
+              </Button>
+            </div>
+
             <div className="space-y-2">
               <Label className="text-xs font-semibold">Nome Completo (como no Documento) *</Label>
               <Input

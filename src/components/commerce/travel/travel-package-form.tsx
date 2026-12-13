@@ -41,6 +41,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { PackageQuickTemplatesAndAiTools } from "./sections/PackageQuickTemplatesAndAiTools";
+import { PackageAncillaryServicesSection } from "./sections/PackageAncillaryServicesSection";
+import { PackageCommercialIntelligenceSection } from "./sections/PackageCommercialIntelligenceSection";
+import { PackagePoliciesAndRegulatorySection } from "./sections/PackagePoliciesAndRegulatorySection";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -98,7 +103,7 @@ export interface TravelPackageFormProps {
   value: Partial<TravelPackageData>;
   onChange: (val: Partial<TravelPackageData>) => void;
   priceCents: number;
-  activeSection?: "roteiro" | "hospedagem" | "transporte" | "tarifas" | "inclusoes" | "reserva" | "all";
+  activeSection?: "roteiro" | "hospedagem" | "transporte" | "tarifas" | "inclusoes" | "reserva" | "pagina_web" | "all";
   formValues?: any;
   onTitleChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   register?: any;
@@ -761,6 +766,7 @@ export function TravelPackageForm({
   const showTarifas = activeSection === "tarifas" || activeSection === "all";
   const showInclusoes = activeSection === "inclusoes" || activeSection === "all";
   const showReserva = activeSection === "reserva" || activeSection === "all";
+  const showPaginaWeb = activeSection === "pagina_web" || activeSection === "all";
 
   // Modal de Transporte Ativo
   const currentTransportType = value.transport_type || "aereo";
@@ -933,6 +939,12 @@ export function TravelPackageForm({
       {showRoteiro && (
         <div className="space-y-3">
           <TravelAiImporterBanner onExtracted={handleOcrPackageExtracted} />
+          <PackageQuickTemplatesAndAiTools
+            value={value}
+            onChange={onChange}
+            setValue={setValue}
+            onPriceChange={onPriceChange}
+          />
           {lastExtractedOcrAd && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
               <div className="text-xs text-foreground">
@@ -1105,6 +1117,37 @@ export function TravelPackageForm({
                     onChange({ ...value, children_max_age: Math.max(1, Number(e.target.value) || 11) })
                   }
                   className="h-11 rounded-lg text-xs bg-background font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Datas Base & Validade da Oferta */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/40">
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground font-medium">Data de Ida (Base)</Label>
+                <Input
+                  type="date"
+                  value={value.travel_start_date || ""}
+                  onChange={(e) => onChange({ ...value, travel_start_date: e.target.value })}
+                  className="h-11 rounded-lg text-xs bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground font-medium">Data de Retorno (Base)</Label>
+                <Input
+                  type="date"
+                  value={value.travel_end_date || ""}
+                  onChange={(e) => onChange({ ...value, travel_end_date: e.target.value })}
+                  className="h-11 rounded-lg text-xs bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground font-medium">Validade da Oferta / Countdown</Label>
+                <Input
+                  type="date"
+                  value={value.valid_until ? String(value.valid_until).slice(0, 10) : ""}
+                  onChange={(e) => onChange({ ...value, valid_until: e.target.value })}
+                  className="h-11 rounded-lg text-xs bg-background"
                 />
               </div>
             </div>
@@ -1627,6 +1670,13 @@ export function TravelPackageForm({
               </div>
             )}
           </div>
+
+          <PackageAncillaryServicesSection
+            value={value}
+            onChange={onChange}
+            showTransportExtras={false}
+            showPetsAndPassengers={true}
+          />
         </div>
       )}
 
@@ -2441,18 +2491,15 @@ export function TravelPackageForm({
 
                       <div className="space-y-1">
                         <Label className="text-2xs font-medium text-muted-foreground">Preço Específico (R$)</Label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          value={opt.price_override_cents ? opt.price_override_cents / 100 : ""}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value || "0");
+                        <CurrencyField
+                          value={opt.price_override_cents || 0}
+                          onChange={(cents) => {
                             handleUpdateDeparture(opt.id, {
-                              price_override_cents: val > 0 ? Math.round(val * 100) : undefined,
+                              price_override_cents: cents && cents > 0 ? cents : undefined,
                             });
                           }}
                           placeholder="Opcional"
-                          className="h-11 rounded-lg text-xs bg-background font-mono"
+                          className="h-11 rounded-lg text-xs"
                         />
                       </div>
 
@@ -2518,6 +2565,12 @@ export function TravelPackageForm({
           <TravelPackageMultiFlightsSection value={value} onChange={onChange} />
           <TravelPackageCruisesSection value={value} onChange={onChange} />
           <TravelPackageTransfersAndToursSection value={value} onChange={onChange} />
+          <PackageAncillaryServicesSection
+            value={value}
+            onChange={onChange}
+            showTransportExtras={true}
+            showPetsAndPassengers={false}
+          />
         </div>
       )}
 
@@ -2541,48 +2594,37 @@ export function TravelPackageForm({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label className="text-xs font-semibold text-foreground">Preço Promocional (De)</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-3 text-xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={formValues?.compare_at_cents ? formValues.compare_at_cents / 100 : ""}
-                    onChange={(e) => {
-                      const cents = Math.round(parseFloat(e.target.value || "0") * 100);
-                      if (onComparePriceChange) {
-                        onComparePriceChange(cents);
-                      } else if (setValue) {
-                        setValue("compare_at_cents", cents);
-                      }
-                    }}
-                    placeholder="0,00 (Preço riscado anterior)"
-                    className="h-11 pl-9 rounded-lg text-sm bg-background font-mono"
-                  />
-                </div>
+                <CurrencyField
+                  value={formValues?.compare_at_cents || 0}
+                  onChange={(cents) => {
+                    const nextCents = cents ?? 0;
+                    if (onComparePriceChange) {
+                      onComparePriceChange(nextCents);
+                    } else if (setValue) {
+                      setValue("compare_at_cents", nextCents);
+                    }
+                  }}
+                  placeholder="0,00 (Preço riscado anterior)"
+                  className="h-11 rounded-lg text-sm"
+                />
               </div>
 
               <div className="space-y-2">
                 <Label className="text-xs font-semibold text-foreground">Preço à Vista / Principal (Por)</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-3 text-xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={priceCents ? priceCents / 100 : ""}
-                    onChange={(e) => {
-                      const cents = Math.round(parseFloat(e.target.value || "0") * 100);
-                      if (onPriceChange) onPriceChange(cents);
-                    }}
-                    placeholder="4.250,00"
-                    className="h-11 pl-9 rounded-lg text-sm bg-background font-mono font-bold text-primary"
-                  />
-                </div>
+                <CurrencyField
+                  value={priceCents || 0}
+                  onChange={(cents) => {
+                    if (onPriceChange) onPriceChange(cents ?? 0);
+                  }}
+                  placeholder="4.250,00"
+                  className="h-11 rounded-lg text-sm font-bold text-primary"
+                />
               </div>
             </div>
           </div>
 
           {/* Tarifário por Tipo de Acomodação */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
@@ -2596,89 +2638,54 @@ export function TravelPackageForm({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              <div className="space-y-1 p-3 rounded-lg bg-muted/20 border border-border/50">
+              <div className="space-y-1 p-3 rounded-lg bg-muted/20">
                 <Label className="text-xs font-medium text-foreground">Quarto Individual (Single)</Label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-2.5 text-2xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={roomRates.single_cents ? roomRates.single_cents / 100 : ""}
-                    onChange={(e) =>
-                      updateRoomRate("single_cents", Math.round(parseFloat(e.target.value || "0") * 100))
-                    }
-                    placeholder="Ex: 5.600,00"
-                    className="h-10 pl-8 rounded-lg text-xs bg-background font-mono"
-                  />
-                </div>
+                <CurrencyField
+                  value={roomRates.single_cents || 0}
+                  onChange={(cents) => updateRoomRate("single_cents", cents ?? 0)}
+                  placeholder="5.600,00"
+                  className="h-11 rounded-lg text-xs"
+                />
               </div>
 
-              <div className="space-y-1 p-3 rounded-lg bg-muted/20 border border-border/50">
+              <div className="space-y-1 p-3 rounded-lg bg-muted/20">
                 <Label className="text-xs font-medium text-foreground">Quarto Duplo (Double — Padrão)</Label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-2.5 text-2xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={roomRates.double_cents ? roomRates.double_cents / 100 : (priceCents ? priceCents / 100 : "")}
-                    onChange={(e) =>
-                      updateRoomRate("double_cents", Math.round(parseFloat(e.target.value || "0") * 100))
-                    }
-                    placeholder="Ex: 4.250,00"
-                    className="h-10 pl-8 rounded-lg text-xs bg-background font-mono"
-                  />
-                </div>
+                <CurrencyField
+                  value={roomRates.double_cents || priceCents || 0}
+                  onChange={(cents) => updateRoomRate("double_cents", cents ?? 0)}
+                  placeholder="4.250,00"
+                  className="h-11 rounded-lg text-xs"
+                />
               </div>
 
-              <div className="space-y-1 p-3 rounded-lg bg-muted/20 border border-border/50">
+              <div className="space-y-1 p-3 rounded-lg bg-muted/20">
                 <Label className="text-xs font-medium text-foreground">Quarto Triplo (Triple)</Label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-2.5 text-2xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={roomRates.triple_cents ? roomRates.triple_cents / 100 : ""}
-                    onChange={(e) =>
-                      updateRoomRate("triple_cents", Math.round(parseFloat(e.target.value || "0") * 100))
-                    }
-                    placeholder="Ex: 3.990,00"
-                    className="h-10 pl-8 rounded-lg text-xs bg-background font-mono"
-                  />
-                </div>
+                <CurrencyField
+                  value={roomRates.triple_cents || 0}
+                  onChange={(cents) => updateRoomRate("triple_cents", cents ?? 0)}
+                  placeholder="3.990,00"
+                  className="h-11 rounded-lg text-xs"
+                />
               </div>
 
-              <div className="space-y-1 p-3 rounded-lg bg-muted/20 border border-border/50">
+              <div className="space-y-1 p-3 rounded-lg bg-muted/20">
                 <Label className="text-xs font-medium text-foreground">Quarto Quádruplo (Quad)</Label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-2.5 text-2xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={roomRates.quad_cents ? roomRates.quad_cents / 100 : ""}
-                    onChange={(e) =>
-                      updateRoomRate("quad_cents", Math.round(parseFloat(e.target.value || "0") * 100))
-                    }
-                    placeholder="Ex: 3.750,00"
-                    className="h-10 pl-8 rounded-lg text-xs bg-background font-mono"
-                  />
-                </div>
+                <CurrencyField
+                  value={roomRates.quad_cents || 0}
+                  onChange={(cents) => updateRoomRate("quad_cents", cents ?? 0)}
+                  placeholder="3.750,00"
+                  className="h-11 rounded-lg text-xs"
+                />
               </div>
 
-              <div className="space-y-1 p-3 rounded-lg bg-muted/20 border border-border/50">
+              <div className="space-y-1 p-3 rounded-lg bg-muted/20">
                 <Label className="text-xs font-medium text-foreground">Criança / Cama Extra (Child)</Label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-2.5 text-2xs text-muted-foreground font-mono">R$</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={roomRates.child_cents ? roomRates.child_cents / 100 : ""}
-                    onChange={(e) =>
-                      updateRoomRate("child_cents", Math.round(parseFloat(e.target.value || "0") * 100))
-                    }
-                    placeholder="Ex: 1.890,00"
-                    className="h-10 pl-8 rounded-lg text-xs bg-background font-mono"
-                  />
-                </div>
+                <CurrencyField
+                  value={roomRates.child_cents || 0}
+                  onChange={(cents) => updateRoomRate("child_cents", cents ?? 0)}
+                  placeholder="1.890,00"
+                  className="h-11 rounded-lg text-xs"
+                />
               </div>
             </div>
           </div>
@@ -3054,6 +3061,13 @@ export function TravelPackageForm({
               </div>
             </div>
           </div>
+
+          <PackageCommercialIntelligenceSection
+            value={value}
+            onChange={onChange}
+            priceCents={priceCents}
+            onPriceChange={onPriceChange}
+          />
         </div>
       )}
 
@@ -3308,6 +3322,8 @@ export function TravelPackageForm({
               />
             </div>
           </div>
+
+          <PackagePoliciesAndRegulatorySection value={value} onChange={onChange} />
         </div>
       )}
 
@@ -3332,7 +3348,7 @@ export function TravelPackageForm({
               <div className="space-y-1">
                 <Label className="text-xs font-medium text-foreground">Nome da Agência / Atendente</Label>
                 <Input
-                  value={storeName}
+                  value={storeName || ""}
                   disabled
                   className="h-11 rounded-lg text-xs bg-muted/30 font-medium"
                 />
@@ -3383,11 +3399,10 @@ export function TravelPackageForm({
                   A IA responderá dúvidas de passageiros no chat da vitrine com base nas regras deste roteiro.
                 </span>
               </div>
-              <input
-                type="checkbox"
+              <Switch
                 checked={Boolean(value.ai_sales_advisor_enabled ?? true)}
-                onChange={(e) => onChange({ ...value, ai_sales_advisor_enabled: e.target.checked })}
-                className="size-5 rounded border-border text-primary accent-primary cursor-pointer"
+                onCheckedChange={(checked) => onChange({ ...value, ai_sales_advisor_enabled: checked })}
+                aria-label="Ativar Consultor Virtual IA para este Pacote"
               />
             </div>
 
@@ -3403,16 +3418,18 @@ export function TravelPackageForm({
               />
             </div>
           </div>
-
-          <TravelPackageWebPageSection
-            value={value}
-            onChange={onChange}
-            productTitle={formValues?.title}
-            priceCents={priceCents}
-            storeName={storeName}
-            storePhone={storePhone}
-          />
         </div>
+      )}
+
+      {showPaginaWeb && (
+        <TravelPackageWebPageSection
+          value={value}
+          onChange={onChange}
+          productTitle={formValues?.title}
+          priceCents={priceCents}
+          storeName={storeName}
+          storePhone={storePhone}
+        />
       )}
     </div>
   );

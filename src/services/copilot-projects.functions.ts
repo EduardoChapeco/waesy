@@ -858,38 +858,46 @@ export const uploadCopilotProjectContextFile = createServerFn({ method: "POST" }
           resolvedRawText = convertWordDocumentXmlToMarkdown(new TextDecoder("utf-8").decode(xmlBytes)).markdown;
         }
       } else {
-        const effectiveMime = lowerMime === "application/pdf" || lowerName.endsWith(".pdf")
-          ? "application/pdf"
-          : lowerMime.startsWith("image/")
-            ? lowerMime
-            : "application/pdf";
-        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-        const mech = await extractDocumentMechanically({
-          base64: cleanB64,
-          mimeType: effectiveMime,
-          name: data.filename,
-        });
-        if (mech.text && !mech.needsVisionModel) {
-          resolvedRawText = mech.text;
+        const { inferMimeTypeFromFileName } = await import("@/lib/ai/multimodal-payload");
+        const { prepareHybridDocument } = await import("./hybrid-document-ocr.server");
+        const effectiveMime = inferMimeTypeFromFileName(data.filename, data.fileType || "application/pdf");
+        const prepared = await prepareHybridDocument(
+          {
+            base64: cleanB64,
+            mimeType: effectiveMime,
+            fileName: data.filename,
+          },
+          { minCharsSinglePage: 40 },
+        );
+        if (prepared.hasReliableMechanicalText) {
+          resolvedRawText = prepared.mechanicalText;
         } else {
           const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
-          const images = mech.imagePages?.length
-            ? mech.imagePages
-            : [{ mimeType: effectiveMime, base64: cleanB64 }];
-          const aiRes = await executeUnifiedAiCall({
-            taskType: "ocr",
-            feature: "copilot_project_knowledge_ocr",
-            storeId: project.store_id || undefined,
-            ownerId: identity.id,
-            preferredProvider: "gemini",
-            systemPrompt:
-              "Extraia integralmente o texto, tabelas, valores, cláusulas e regras do documento em Markdown limpo, sem inventar dados.",
-            userPrompt: `Extraia todo o conteúdo textual e estruturado do arquivo "${data.filename}" para indexação em base de conhecimento.`,
-            images,
-            temperature: 0.1,
-            maxTokens: 6144,
-          });
-          resolvedRawText = aiRes.text || aiRes.content || "";
+          const runProjectVision = async (payloads: Array<{ mimeType: string; base64: string }>) =>
+            executeUnifiedAiCall({
+              taskType: "ocr",
+              feature: "copilot_project_knowledge_ocr",
+              storeId: project.store_id || undefined,
+              ownerId: identity.id,
+              preferredProvider: "gemini",
+              systemPrompt:
+                "Extraia integralmente o texto, tabelas, valores, cláusulas e regras do documento em Markdown limpo, sem inventar dados.",
+              userPrompt: `Extraia todo o conteúdo textual e estruturado do arquivo "${data.filename}" para indexação em base de conhecimento.`,
+              images: payloads,
+              temperature: 0.1,
+              maxTokens: 6144,
+            });
+          try {
+            const aiRes = await runProjectVision(prepared.primaryVisionPayloads);
+            resolvedRawText = aiRes.text || aiRes.content || "";
+          } catch (primaryErr) {
+            if (prepared.fallbackImagePages.length > 0) {
+              const fallbackRes = await runProjectVision(prepared.fallbackImagePages.slice(0, 8));
+              resolvedRawText = fallbackRes.text || fallbackRes.content || "";
+            } else {
+              throw primaryErr;
+            }
+          }
         }
       }
     }

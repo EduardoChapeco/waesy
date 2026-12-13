@@ -189,6 +189,11 @@ function WorkspaceProposalStudioPage() {
      pendingProposalPatchRef.current = {};
      pendingWebPageRef.current = null;
      setProposal(initialProposal || null);
+     setContractTemplateId("template-turismo-pacote-viagem");
+     setContractCustomTitle("");
+     setContractClientDocument(
+       String(((initialProposal as any)?.pricing?.client_document as string) || ""),
+     );
      setSaveStatus("saved");
      setLastSaveError(null);
    }
@@ -515,24 +520,46 @@ function WorkspaceProposalStudioPage() {
    publishMutation.mutate();
  };
 
+ const contractDocDigits = contractClientDocument.replace(/\D/g, "");
+ const isContractDocInvalid =
+   contractDocDigits.length > 0 &&
+   contractDocDigits.length !== 11 &&
+   contractDocDigits.length !== 14;
+
+ const tourismContractTemplates = ADVANCED_CONTRACT_TEMPLATES.filter(
+   (tpl) =>
+     tpl.id.includes("turismo") ||
+     tpl.id.includes("excursao") ||
+     tpl.category === "tourism_package",
+ );
+ const otherContractTemplates = ADVANCED_CONTRACT_TEMPLATES.filter(
+   (tpl) => !tourismContractTemplates.some((t) => t.id === tpl.id),
+ );
+
  const handleGenerateContract = async () => {
  if (!proposal) return;
+ if (isContractDocInvalid) {
+   toast.error("CPF ou CNPJ inválido. Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco.");
+   return;
+ }
  setIsCreatingContract(true);
  try {
- await flushPendingSaves();
+ const savedOk = await flushPendingSaves();
+ if (!savedOk) return;
  const res = await createContractFromProposal({
  data: {
  proposalId: proposal.id,
- clientDocument: contractClientDocument.trim() || undefined,
+ clientDocument: contractDocDigits || undefined,
+ customTitle: contractCustomTitle.trim() || undefined,
  allowAdminOverride: true,
  },
  });
- if (res?.success) {
+ if (res?.success && res.id) {
+ setProposal((curr) => (curr ? { ...curr, status: "approved" } : curr));
  setIsContractDialogOpen(false);
- toast.success("Contrato oficial gerado com sucesso! Redirecionando para contratos...");
- if (typeof window !== "undefined") {
- window.location.href = `/workspace/turismo/contratos`;
- }
+ void syncProposalCaches();
+ toast.success("Contrato emitido com sucesso. Abrindo editor...");
+ navigate({ to: "/workspace/contratos/$id/editor", params: { id: res.id } });
  }
  } catch (err: any) {
  toast.error(err?.message || "Erro ao emitir contrato da proposta.");
@@ -543,22 +570,29 @@ function WorkspaceProposalStudioPage() {
 
  const handleGenerateCustomizedContract = async () => {
    if (!proposal) return;
+   if (isContractDocInvalid) {
+     toast.error("CPF ou CNPJ inválido. Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco.");
+     return;
+   }
    setIsCreatingContract(true);
    try {
-     await flushPendingSaves();
+     const savedOk = await flushPendingSaves();
+     if (!savedOk) return;
      const res = await issueCustomizedContractFromProposal({
        data: {
          proposalId: proposal.id,
          allowAdminOverride: true,
          templateId: contractTemplateId || undefined,
          customTitle: contractCustomTitle.trim() || undefined,
-         clientDocument: contractClientDocument.trim() || undefined,
+         clientDocument: contractDocDigits || undefined,
          sectionConfig: contractSections,
        },
      });
-     if (res?.success) {
+     if (res?.success && res.contractId) {
+       setProposal((curr) => (curr ? { ...curr, status: "approved" } : curr));
        setIsContractDialogOpen(false);
-       toast.success(`Contrato tabular gerado (${res.templateTitle})! Abrindo editor...`);
+       void syncProposalCaches();
+       toast.success(`Contrato tabular emitido (${res.templateTitle}). Abrindo editor...`);
        navigate({ to: "/workspace/contratos/$id/editor", params: { id: res.contractId } });
      }
    } catch (err: any) {
@@ -572,7 +606,8 @@ function WorkspaceProposalStudioPage() {
  if (!proposal) return;
  setIsConvertingTrip(true);
  try {
- await flushPendingSaves();
+ const savedOk = await flushPendingSaves();
+ if (!savedOk) return;
  const res = await convertProposalToTrip({
  data: {
  proposalId: proposal.id,
@@ -580,10 +615,12 @@ function WorkspaceProposalStudioPage() {
  },
  });
  if (res?.success && res.tripId) {
+ setProposal((curr) =>
+   curr ? { ...curr, status: "approved", converted_trip_id: res.tripId } : curr,
+ );
+ void syncProposalCaches();
  toast.success(`Viagem gerada (${res.tripNumber})! Aguardando emissões, uploads e assinatura de contrato.`);
- if (typeof window !== "undefined") {
- window.location.href = `/workspace/turismo/viagens/${res.tripId}`;
- }
+ navigate({ to: "/workspace/turismo/viagens/$id", params: { id: res.tripId } });
  }
  } catch (err: any) {
  toast.error(err?.message || "Erro ao converter proposta em viagem.");
@@ -1098,6 +1135,7 @@ function WorkspaceProposalStudioPage() {
          proposal={proposal}
          webPage={proposal.web_page}
          compactPreview={webViewport === "mobile"}
+         isStudioPreview={true}
        />
      </div>
    </div>
@@ -1170,11 +1208,20 @@ function WorkspaceProposalStudioPage() {
            onChange={(e) => setContractTemplateId(e.target.value)}
            className="w-full h-11 min-h-11 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
          >
-           {ADVANCED_CONTRACT_TEMPLATES.map((tpl) => (
-             <option key={tpl.id} value={tpl.id}>
-               {tpl.title}
-             </option>
-           ))}
+           <optgroup label="Turismo e Viagens">
+             {tourismContractTemplates.map((tpl) => (
+               <option key={tpl.id} value={tpl.id}>
+                 {tpl.title}
+               </option>
+             ))}
+           </optgroup>
+           <optgroup label="Outros Modelos">
+             {otherContractTemplates.map((tpl) => (
+               <option key={tpl.id} value={tpl.id}>
+                 {tpl.title}
+               </option>
+             ))}
+           </optgroup>
          </select>
        </div>
 
@@ -1196,8 +1243,14 @@ function WorkspaceProposalStudioPage() {
              value={contractClientDocument}
              onChange={(e) => setContractClientDocument(e.target.value)}
              placeholder="Somente números ou deixe em branco"
+             aria-invalid={isContractDocInvalid}
              className="h-11 min-h-11"
            />
+           {isContractDocInvalid ? (
+             <p className="text-xs text-destructive">
+               Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco.
+             </p>
+           ) : null}
          </div>
        </div>
 
@@ -1239,7 +1292,7 @@ function WorkspaceProposalStudioPage() {
        <Button
          type="button"
          variant="outline"
-         disabled={isCreatingContract}
+         disabled={isCreatingContract || isContractDocInvalid}
          onClick={handleGenerateContract}
          className="h-11 min-h-11"
        >
@@ -1247,7 +1300,7 @@ function WorkspaceProposalStudioPage() {
        </Button>
        <Button
          type="button"
-         disabled={isCreatingContract}
+         disabled={isCreatingContract || isContractDocInvalid}
          onClick={handleGenerateCustomizedContract}
          className="h-11 min-h-11 gap-2"
        >

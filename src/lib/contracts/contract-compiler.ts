@@ -262,31 +262,31 @@ export function compileContractDocument(input: CompiledContractInput): CompiledC
                 .join(" · ") || "Nao informado"
             : p.document || p.rg || "Identificado na assinatura";
           return [
-            roleLabel,
-            identityLabel || "Cliente",
-            docLabel,
-            [p.phone, p.email].filter(Boolean).join(" / ") || "Nao informado",
+            `${roleLabel}: ${identityLabel || "Cliente"}`,
+            [docLabel, p.phone, p.email].filter(Boolean).join(" · ") || "Nao informado",
             [p.address, p.cityState].filter(Boolean).join(" - ") || "Nao informado",
           ];
         })
       : [
           [
-            "CONTRATANTE",
-            input.customer.name || "Cliente",
-            input.customer.document || input.customer.rg || "Identificado na assinatura",
-            [input.customer.phone, input.customer.email].filter(Boolean).join(" / ") || "Nao informado",
+            `CONTRATANTE: ${input.customer.name || "Cliente"}`,
+            [
+              input.customer.document || input.customer.rg || "Identificado na assinatura",
+              input.customer.phone,
+              input.customer.email,
+            ]
+              .filter(Boolean)
+              .join(" · ") || "Nao informado",
             [input.customer.address, input.customer.cityState].filter(Boolean).join(" - ") || "Nao informado",
           ],
         ];
 
   const partiesTable = buildGfmMarkdownTable(
-    ["Parte", "Identificacao", "Documento", "Contato", "Endereco / Cidade"],
+    ["Parte / Identificacao", "Documento & Contato", "Endereco / Cidade"],
     [
       [
-        "CONTRATADA",
-        input.issuer?.name || "Empresa Contratada",
-        input.issuer?.document || "Nao informado",
-        [input.issuer?.phone, input.issuer?.email].filter(Boolean).join(" / ") || "Nao informado",
+        `CONTRATADA: ${input.issuer?.name || "Empresa Contratada"}`,
+        [input.issuer?.document, input.issuer?.phone, input.issuer?.email].filter(Boolean).join(" · ") || "Nao informado",
         [input.issuer?.address, input.issuer?.cityState].filter(Boolean).join(" - ") || "Nao informado",
       ],
       ...payerRows,

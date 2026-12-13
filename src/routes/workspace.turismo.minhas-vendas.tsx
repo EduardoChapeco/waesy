@@ -5,18 +5,32 @@ import {
   Loader2,
   Receipt,
   RefreshCw,
+  SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ErrorState } from "@/components/state/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getAgencySalesAnalyticsDashboardFn,
   getMySalesAndCommissionsSummaryFn,
+  listStoreSalesAgentsFn,
+  recalculateMonthCommissionsFn,
+  upsertAgentCommissionRuleProfileFn,
 } from "@/services/travel-commissions-unified.functions";
+import type { TravelAgentTierDefinition } from "@/lib/travel/commission-engine";
 import { createOffPayrollAwardReceiptFn } from "@/services/travel-commission-payouts.functions";
 import {
   CommissionAwardReceiptModal,
@@ -89,6 +103,102 @@ function MySalesAndAgencyDashboardPage() {
   );
   const [activeReceipt, setActiveReceipt] = useState<OffPayrollReceiptRecord | null>(null);
   const [issuingForAgent, setIssuingForAgent] = useState<string | null>(null);
+  const [isRuleDialogOpen, setIsRuleDialogOpen] = useState(false);
+  const [isSavingRule, setIsSavingRule] = useState(false);
+  const [isRecalculating, setIsRecalculating] = useState(false);
+  const [ruleForm, setRuleForm] = useState({
+    profileId: "",
+    employeeId: "" as string | null,
+    agentName: "",
+    baseCommissionPct: 20,
+    defaultOverCommissionPct: 30,
+    commissionCalculationBasis: "agency_commission_share" as "net_sale_plus_over" | "agency_commission_share",
+    goalEvaluationBasis: "gross_sale" as "gross_sale" | "net_sale" | "agency_revenue",
+    releaseTrigger: "no_recebimento_operadora" as
+      | "na_emissao"
+      | "na_liquidacao_cliente"
+      | "no_recebimento_operadora"
+      | "pos_embarque",
+    payoutMode: "off_payroll_award" as "off_payroll_award" | "pj_repasse",
+    hideAgencyNetFromSeller: true,
+    pixKey: "",
+    tiers: [] as TravelAgentTierDefinition[],
+  });
+
+  const openAgentRuleEditor = async (ag: any) => {
+    const pid = ag?.profileId || personal?.agent?.profileId || "";
+    if (!pid) {
+      toast.error("Este lançamento não está vinculado a um usuário da equipe.");
+      return;
+    }
+    try {
+      const agentsRes = await listStoreSalesAgentsFn();
+      const matched = (agentsRes?.agents || []).find((a: any) => a.profileId === pid);
+      const existingRule = matched?.ruleProfile;
+      setRuleForm({
+        profileId: pid,
+        employeeId: ag?.employeeId || matched?.employeeId || null,
+        agentName: ag?.agentName || matched?.name || "Consultor",
+        baseCommissionPct: Number(existingRule?.baseCommissionPct ?? 20),
+        defaultOverCommissionPct: Number(existingRule?.defaultOverCommissionPct ?? 30),
+        commissionCalculationBasis: existingRule?.commissionCalculationBasis || "agency_commission_share",
+        goalEvaluationBasis: existingRule?.goalEvaluationBasis || "gross_sale",
+        releaseTrigger: existingRule?.releaseTrigger || "no_recebimento_operadora",
+        payoutMode: existingRule?.payoutMode || "off_payroll_award",
+        hideAgencyNetFromSeller: existingRule?.hideAgencyNetFromSeller !== false,
+        pixKey: existingRule?.pixKey || "",
+        tiers: Array.isArray(existingRule?.tiers) ? existingRule.tiers : [],
+      });
+      setIsRuleDialogOpen(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar regra do consultor.");
+    }
+  };
+
+  const handleSaveAgentRule = async () => {
+    if (!ruleForm.profileId) return;
+    setIsSavingRule(true);
+    try {
+      await upsertAgentCommissionRuleProfileFn({
+        data: {
+          profileId: ruleForm.profileId,
+          employeeId: ruleForm.employeeId || null,
+          agentName: ruleForm.agentName,
+          baseCommissionPct: Number(ruleForm.baseCommissionPct) || 0,
+          defaultOverCommissionPct: Number(ruleForm.defaultOverCommissionPct) || 0,
+          commissionCalculationBasis: ruleForm.commissionCalculationBasis,
+          goalEvaluationBasis: ruleForm.goalEvaluationBasis,
+          releaseTrigger: ruleForm.releaseTrigger,
+          payoutMode: ruleForm.payoutMode,
+          hideAgencyNetFromSeller: ruleForm.hideAgencyNetFromSeller,
+          tierRetroactiveInMonth: true,
+          pixKey: ruleForm.pixKey || null,
+          tiers: ruleForm.tiers,
+        },
+      });
+      await recalculateMonthCommissionsFn({ data: { competenceMonth } });
+      toast.success("Regra salva e competência recalculada com sucesso.");
+      setIsRuleDialogOpen(false);
+      await reloadData(competenceMonth, selectedAgentId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao salvar regra de comissão.");
+    } finally {
+      setIsSavingRule(false);
+    }
+  };
+
+  const handleRecalculateMonth = async () => {
+    setIsRecalculating(true);
+    try {
+      const res = await recalculateMonthCommissionsFn({ data: { competenceMonth } });
+      toast.success(`${res.recalculatedCount} lançamento(s) recalculado(s) em ${competenceMonth}.`);
+      await reloadData(competenceMonth, selectedAgentId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao recalcular competência.");
+    } finally {
+      setIsRecalculating(false);
+    }
+  };
 
   const reloadData = useCallback(
     async (month = competenceMonth, agentId = selectedAgentId) => {
@@ -207,6 +317,35 @@ function MySalesAndAgencyDashboardPage() {
             )}
             Atualizar
           </Button>
+          {selectedAgentId && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => {
+                setSelectedAgentId("");
+                void reloadData(competenceMonth, "");
+              }}
+            >
+              Minhas Vendas
+            </Button>
+          )}
+          {personal?.canEditRules && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isRecalculating}
+              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={handleRecalculateMonth}
+            >
+              {isRecalculating ? (
+                <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <SlidersHorizontal className="size-4 mr-2" />
+              )}
+              Recalcular Mês
+            </Button>
+          )}
         </div>
       </header>
 
@@ -384,6 +523,16 @@ function MySalesAndAgencyDashboardPage() {
                             </td>
                             <td className="px-3 py-3 text-right">
                               <div className="flex items-center justify-end gap-2">
+                                {personal?.canEditRules && ag.profileId && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    onClick={() => openAgentRuleEditor(ag)}
+                                  >
+                                    Regras
+                                  </Button>
+                                )}
                                 {ag.profileId && (
                                   <Button
                                     type="button"
@@ -639,6 +788,263 @@ function MySalesAndAgencyDashboardPage() {
         canAcknowledge
         onUpdated={() => reloadData(competenceMonth, selectedAgentId)}
       />
+
+      <Dialog open={isRuleDialogOpen} onOpenChange={setIsRuleDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Regra de Comissão — {ruleForm.agentName}</DialogTitle>
+            <DialogDescription>
+              Configure base de cálculo, percentuais, gatilho de liberação e formato de repasse deste consultor.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Base de Cálculo da Comissão</Label>
+                <select
+                  value={ruleForm.commissionCalculationBasis}
+                  onChange={(e) =>
+                    setRuleForm((prev) => ({
+                      ...prev,
+                      commissionCalculationBasis: e.target.value as any,
+                    }))
+                  }
+                  className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="agency_commission_share">% sobre Receita da Agência (Take Rate)</option>
+                  <option value="net_sale_plus_over">% sobre Base Vendida + % sobre Over</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Gatilho de Liberação</Label>
+                <select
+                  value={ruleForm.releaseTrigger}
+                  onChange={(e) =>
+                    setRuleForm((prev) => ({ ...prev, releaseTrigger: e.target.value as any }))
+                  }
+                  className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="no_recebimento_operadora">No Recebimento da Operadora</option>
+                  <option value="na_emissao">Na Emissão / Confirmação</option>
+                  <option value="na_liquidacao_cliente">Na Liquidação pelo Cliente</option>
+                  <option value="pos_embarque">Pós-Embarque</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">% Comissão Base</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={ruleForm.baseCommissionPct}
+                  onChange={(e) =>
+                    setRuleForm((prev) => ({
+                      ...prev,
+                      baseCommissionPct: Number(e.target.value || 0),
+                    }))
+                  }
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">% sobre Over Líquido</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={ruleForm.defaultOverCommissionPct}
+                  onChange={(e) =>
+                    setRuleForm((prev) => ({
+                      ...prev,
+                      defaultOverCommissionPct: Number(e.target.value || 0),
+                    }))
+                  }
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Base de Apuração de Meta</Label>
+                <select
+                  value={ruleForm.goalEvaluationBasis}
+                  onChange={(e) =>
+                    setRuleForm((prev) => ({ ...prev, goalEvaluationBasis: e.target.value as any }))
+                  }
+                  className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="gross_sale">Faturamento Bruto Vendido</option>
+                  <option value="net_sale">Base Comissionável (Sem Taxas)</option>
+                  <option value="agency_revenue">Receita da Agência</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Chave PIX para Premiação</Label>
+                <Input
+                  value={ruleForm.pixKey}
+                  onChange={(e) => setRuleForm((prev) => ({ ...prev, pixKey: e.target.value }))}
+                  placeholder="CPF, E-mail ou Aleatória"
+                  className="h-11 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Modalidade de Repasse</Label>
+                <select
+                  value={ruleForm.payoutMode}
+                  onChange={(e) =>
+                    setRuleForm((prev) => ({ ...prev, payoutMode: e.target.value as any }))
+                  }
+                  className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="off_payroll_award">Premiação Variável (Fora da Folha)</option>
+                  <option value="pj_repasse">Repasse PJ / Autônomo</option>
+                </select>
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ruleForm.hideAgencyNetFromSeller}
+                    onChange={(e) =>
+                      setRuleForm((prev) => ({ ...prev, hideAgencyNetFromSeller: e.target.checked }))
+                    }
+                    className="size-4 rounded border-input"
+                  />
+                  Ocultar margem líquida da agência para o vendedor
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-border/60">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold">Faixas Progressivas (Tiers)</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 min-h-11 text-xs"
+                  onClick={() =>
+                    setRuleForm((prev) => ({
+                      ...prev,
+                      tiers: [
+                        ...prev.tiers,
+                        {
+                          tierName: `Faixa ${prev.tiers.length + 1}`,
+                          minMonthlyRevenueCents: 0,
+                          maxMonthlyRevenueCents: null,
+                          commissionPct: prev.baseCommissionPct,
+                          overCommissionPct: prev.defaultOverCommissionPct,
+                        },
+                      ],
+                    }))
+                  }
+                >
+                  Adicionar Faixa
+                </Button>
+              </div>
+              {ruleForm.tiers.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Nenhuma faixa progressiva; será aplicado o percentual fixo acima.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {ruleForm.tiers.map((tier, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center p-2 rounded-md border border-border bg-muted/20">
+                      <Input
+                        value={tier.tierName}
+                        onChange={(e) => {
+                          const next = [...ruleForm.tiers];
+                          next[idx] = { ...tier, tierName: e.target.value };
+                          setRuleForm((prev) => ({ ...prev, tiers: next }));
+                        }}
+                        placeholder="Nome"
+                        className="col-span-4 h-11 text-xs"
+                      />
+                      <Input
+                        type="number"
+                        value={Math.round((tier.minMonthlyRevenueCents || 0) / 100)}
+                        onChange={(e) => {
+                          const next = [...ruleForm.tiers];
+                          next[idx] = {
+                            ...tier,
+                            minMonthlyRevenueCents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)),
+                          };
+                          setRuleForm((prev) => ({ ...prev, tiers: next }));
+                        }}
+                        placeholder="Mín R$"
+                        className="col-span-3 h-11 text-xs font-mono"
+                      />
+                      <Input
+                        type="number"
+                        step="0.5"
+                        value={tier.commissionPct}
+                        onChange={(e) => {
+                          const next = [...ruleForm.tiers];
+                          next[idx] = { ...tier, commissionPct: Number(e.target.value || 0) };
+                          setRuleForm((prev) => ({ ...prev, tiers: next }));
+                        }}
+                        placeholder="Base %"
+                        className="col-span-2 h-11 text-xs font-mono"
+                      />
+                      <Input
+                        type="number"
+                        step="0.5"
+                        value={tier.overCommissionPct}
+                        onChange={(e) => {
+                          const next = [...ruleForm.tiers];
+                          next[idx] = { ...tier, overCommissionPct: Number(e.target.value || 0) };
+                          setRuleForm((prev) => ({ ...prev, tiers: next }));
+                        }}
+                        placeholder="Over %"
+                        className="col-span-2 h-11 text-xs font-mono"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="col-span-1 h-11 min-h-11 px-2 text-destructive"
+                        onClick={() =>
+                          setRuleForm((prev) => ({
+                            ...prev,
+                            tiers: prev.tiers.filter((_, i) => i !== idx),
+                          }))
+                        }
+                      >
+                        ×
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 min-h-11"
+              onClick={() => setIsRuleDialogOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={isSavingRule}
+              className="h-11 min-h-11"
+              onClick={handleSaveAgentRule}
+            >
+              {isSavingRule ? "Salvando..." : "Salvar e Recalcular Mês"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

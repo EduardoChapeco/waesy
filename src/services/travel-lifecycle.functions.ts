@@ -127,6 +127,10 @@ export interface TripAggregateDTO {
  officialDocuments?: any[];
  boletos?: any[];
  paymentSplits?: any[];
+ visas?: any[];
+ boardingCard?: any | null;
+ boardingChecklist?: any[];
+ tickets?: any[];
  store: {
  id: string;
  name: string;
@@ -719,7 +723,7 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  throw new Error("Acesso negado a viagem de outra loja.");
  }
 
- const [paxRes, confRes, vouchersRes, contractRes, docsRes, boletosRes, splitsRes] = await Promise.all([
+ const [paxRes, confRes, vouchersRes, contractRes, docsRes, boletosRes, splitsRes, visasRes, depRes, ticketsRes] = await Promise.all([
  supabase.from("trip_passengers").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId),
  supabase.from("trip_confirmation_items").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("service_date", { ascending: true }),
  supabase.from("tourism_vouchers").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: false }),
@@ -729,6 +733,9 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  supabase.from("travel_trip_official_documents").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: false }),
  supabase.from("travel_trip_installment_boletos").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("installment_number", { ascending: true }),
  supabase.from("travel_trip_payment_splits").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: true }),
+ supabase.from("travel_visas").select("*").eq("store_id", trip.store_id).order("created_at", { ascending: false }).limit(50),
+ supabase.from("travel_departures_kanban").select("*").eq("store_id", trip.store_id).order("created_at", { ascending: false }).limit(50),
+ supabase.from("tourism_incident_tickets").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: false }),
  ]);
 
  for (const [label, result] of [
@@ -753,13 +760,18 @@ export const getTripAggregate = createServerFn({ method: "GET" })
 
  let resolvedContract = contractRes.data || null;
  const proposalLookupId = (trip as any).source_proposal_id || trip.proposal_id || null;
- if (!resolvedContract && proposalLookupId) {
+ const leadLookupId = (trip as any).lead_id || null;
+ if (!resolvedContract) {
+   const contractOrFilters: string[] = [`metadata->>trip_id.eq.${trip.id}`];
+   if (proposalLookupId) contractOrFilters.push(`metadata->>proposal_id.eq.${proposalLookupId}`);
+   if (leadLookupId) contractOrFilters.push(`lead_id.eq.${leadLookupId}`);
+
    const { data: canonicalContract } = await supabase
      .from("contracts")
      .select("id, store_id, title, status, verification_code, metadata, created_at")
      .in("category", ["tourism", "tourism_package"])
      .eq("store_id", trip.store_id)
-     .eq("metadata->>proposal_id", proposalLookupId)
+     .or(contractOrFilters.join(","))
      .order("created_at", { ascending: false })
      .limit(1)
      .maybeSingle();
@@ -780,28 +792,99 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  }
 
  const storeSettings = (trip.stores as any)?.settings || {};
+ const rawVouchers = Array.isArray(vouchersRes.data) ? vouchersRes.data : [];
+ const rawDocs = Array.isArray(docsRes?.data) ? docsRes.data : [];
+
+ const pickNonEmptyArray = (tripVal: unknown, field: string): any[] => {
+   if (Array.isArray(tripVal) && tripVal.length > 0) return tripVal;
+   for (const v of rawVouchers) {
+     const vVal = (v as any)?.[field];
+     if (Array.isArray(vVal) && vVal.length > 0) return vVal;
+   }
+   for (const d of rawDocs) {
+     const ocrJson = (d as any)?.ocr_extracted_json;
+     const dVal = ocrJson?.[field] || (field === "itinerary" ? ocrJson?.itinerary_days : undefined);
+     if (Array.isArray(dVal) && dVal.length > 0) return dVal;
+   }
+   return [];
+ };
+
+ const pickNonEmptyObject = (tripVal: unknown, field: string): Record<string, any> => {
+   if (tripVal && typeof tripVal === "object" && Object.keys(tripVal as Record<string, any>).length > 0) {
+     return tripVal as Record<string, any>;
+   }
+   for (const v of rawVouchers) {
+     const vVal = (v as any)?.[field];
+     if (vVal && typeof vVal === "object" && Object.keys(vVal).length > 0) return vVal;
+   }
+   for (const d of rawDocs) {
+     const dVal = (d as any)?.ocr_extracted_json?.[field];
+     if (dVal && typeof dVal === "object" && Object.keys(dVal).length > 0) return dVal;
+   }
+   return {};
+ };
+
+ const clientNameLower = String(trip.client_name || "").trim().toLowerCase();
+ const paxNamesLower = new Set(
+   (paxRes.data || []).map((p: any) => String(p.full_name || "").trim().toLowerCase()).filter(Boolean)
+ );
+ if (clientNameLower) paxNamesLower.add(clientNameLower);
+
+ const matchedVisas = (visasRes?.data || []).filter((v: any) => {
+   const vName = String(v.client_name || "").trim().toLowerCase();
+   const vNotes = String(v.notes || "");
+   return (
+     (trip.trip_number && vNotes.includes(trip.trip_number)) ||
+     (trip.id && vNotes.includes(trip.id)) ||
+     (vName && paxNamesLower.has(vName))
+   );
+ });
+
+ const tripDepDate = trip.travel_start_date ? String(trip.travel_start_date).slice(0, 10) : "";
+ const matchedBoardingCard =
+   (depRes?.data || []).find(
+     (d: any) =>
+       d.trip_id === trip.id ||
+       (String(d.client_name || "").trim().toLowerCase() === clientNameLower &&
+         (!tripDepDate || String(d.departure_date || "").slice(0, 10) === tripDepDate))
+   ) || null;
+
+ let boardingChecklist: any[] = [];
+ if (matchedBoardingCard?.id) {
+   const { data: chkRows } = await supabase
+     .from("boarding_checklist_items")
+     .select("*")
+     .eq("store_id", trip.store_id)
+     .eq("departure_id", matchedBoardingCard.id)
+     .order("sort_order", { ascending: true });
+   boardingChecklist = chkRows || [];
+ }
 
  return {
  trip: {
  ...trip,
- flights: trip.flights || [],
- hotels: trip.hotels || [],
- transfers: trip.transfers || [],
- tours: trip.tours || [],
- insurance: trip.insurance || {},
- itinerary: trip.itinerary || [],
+ flights: pickNonEmptyArray(trip.flights, "flights"),
+ hotels: pickNonEmptyArray(trip.hotels, "hotels"),
+ transfers: pickNonEmptyArray(trip.transfers, "transfers"),
+ tours: pickNonEmptyArray(trip.tours, "tours"),
+ insurance: pickNonEmptyObject(trip.insurance, "insurance"),
+ itinerary: pickNonEmptyArray(trip.itinerary, "itinerary"),
  rooms: trip.rooms || [],
- includes: trip.includes || [],
- excludes: trip.excludes || [],
+ includes: pickNonEmptyArray(trip.includes, "includes"),
+ excludes: pickNonEmptyArray(trip.excludes, "excludes"),
  portal_content: (trip as any).portal_content || null,
  },
  passengers: paxRes.data || [],
  confirmationItems: confRes.data || [],
- vouchers: vouchersRes.data || [],
+ vouchers: rawVouchers,
  contract: resolvedContract,
- officialDocuments: docsRes?.data || [],
+ officialDocuments: rawDocs,
  boletos: boletosRes?.data || [],
  paymentSplits: splitsRes?.data || [],
+ visas: matchedVisas,
+ boardingCard: matchedBoardingCard,
+ boardingChecklist,
+ tickets: ticketsRes?.data || [],
  store: {
  id: trip.stores?.id || trip.store_id,
  name: trip.stores?.name || "",
@@ -1032,6 +1115,22 @@ export const createManualTrip = createServerFn({ method: "POST" })
       inclusions: z.array(z.string()).optional().nullable(),
       exclusions: z.array(z.string()).optional().nullable(),
       financialDetails: z.record(z.string(), z.any()).optional().nullable(),
+      contractors: z
+        .array(
+          z.object({
+            name: z.string(),
+            cpf: z.string().optional().nullable(),
+            rg: z.string().optional().nullable(),
+            birth_date: z.string().optional().nullable(),
+            phone: z.string().optional().nullable(),
+            email: z.string().optional().nullable(),
+            address: z.string().optional().nullable(),
+            payment_share_cents: z.number().int().min(0).optional().nullable(),
+            payment_method: z.string().optional().nullable(),
+          }),
+        )
+        .optional()
+        .nullable(),
       passengers: z.array(z.object({
         name: z.string(),
         document: z.string().optional().nullable(),
@@ -1100,6 +1199,24 @@ export const createManualTrip = createServerFn({ method: "POST" })
         }
       : { agency_penalty_pct: configuredAgencyFinePct };
 
+    const effectiveContractors =
+      Array.isArray(data.contractors) && data.contractors.length > 0
+        ? data.contractors
+        : [
+            {
+              name: data.clientName,
+              cpf: data.clientDocument || null,
+              phone: data.clientWhatsapp || null,
+              email: data.clientEmail || null,
+              payment_share_cents: data.totalCents || 0,
+            },
+          ];
+
+    const mergedFinancialDetails = {
+      ...(data.financialDetails && typeof data.financialDetails === "object" ? data.financialDetails : {}),
+      contractors: effectiveContractors,
+    };
+
     const { data: newTrip, error: tripInsertErr } = await supabase
       .from("tourism_trips")
       .insert({
@@ -1119,6 +1236,7 @@ export const createManualTrip = createServerFn({ method: "POST" })
         client_whatsapp: data.clientWhatsapp || "",
         client_email: data.clientEmail || null,
         client_document: data.clientDocument || null,
+        operator_name: data.operatorName?.trim() || null,
         flights,
         hotels,
         transfers: Array.isArray(data.transfers) ? data.transfers : [],
@@ -1129,7 +1247,7 @@ export const createManualTrip = createServerFn({ method: "POST" })
         includes: Array.isArray(data.inclusions) ? data.inclusions : [],
         excludes: Array.isArray(data.exclusions) ? data.exclusions : [],
         tariff_rules: mergedTariffRules,
-        financial_details: data.financialDetails || null,
+        financial_details: mergedFinancialDetails,
         notes: [
           data.operatorName?.trim() ? `Operadora: ${data.operatorName.trim()}` : "",
           data.saleDate ? `Data da Venda: ${data.saleDate}` : "",
@@ -1148,16 +1266,36 @@ export const createManualTrip = createServerFn({ method: "POST" })
       if (error) throw new Error(`Viagem ${tripId} criada parcialmente; falha em ${label}: ${error.message}. Revise esta viagem antes de repetir a criação.`);
     };
 
-    // Inserir passageiro principal
-    const { error: passengerError } = await supabase.from("trip_passengers").insert({
-      trip_id: tripId,
-      store_id: effectiveStoreId,
-      full_name: data.clientName,
-      document: data.clientDocument || null,
-      email: data.clientEmail || null,
-      phone: data.clientWhatsapp || null,
-      is_lead_passenger: true,
-    });
+    // Inserir todos os passageiros (ou passageiro titular quando lista vazia)
+    const manualPassengersToInsert =
+      Array.isArray(data.passengers) && data.passengers.length > 0
+        ? data.passengers
+            .filter((p) => p?.name && p.name.trim().length > 0)
+            .map((p, idx) => ({
+              trip_id: tripId,
+              store_id: effectiveStoreId,
+              full_name: p.name.trim(),
+              document: p.document || (idx === 0 ? data.clientDocument || null : null),
+              birth_date: p.birth_date || null,
+              email: p.email || (idx === 0 ? data.clientEmail || null : null),
+              phone: p.phone || (idx === 0 ? data.clientWhatsapp || null : null),
+              is_lead_passenger: idx === 0,
+            }))
+        : [
+            {
+              trip_id: tripId,
+              store_id: effectiveStoreId,
+              full_name: data.clientName,
+              document: data.clientDocument || null,
+              email: data.clientEmail || null,
+              phone: data.clientWhatsapp || null,
+              is_lead_passenger: true,
+            },
+          ];
+
+    const { error: passengerError } = await supabase
+      .from("trip_passengers")
+      .insert(manualPassengersToInsert);
     assertManualWrite(passengerError, "passageiro");
 
     // Inserir localizador de voo se informado
@@ -1216,13 +1354,13 @@ export const createManualTrip = createServerFn({ method: "POST" })
         services_included: Array.isArray(data.inclusions) && data.inclusions.length > 0
           ? data.inclusions
           : [data.title],
-        contractors: [{
-          name: data.clientName,
-          cpf: data.clientDocument || null,
-          phone: data.clientWhatsapp || null,
-          email: data.clientEmail || null,
-          payment_share_cents: data.totalCents || 0,
-        }],
+        contractors: effectiveContractors.map((c) => ({
+          name: c.name,
+          cpf: c.cpf || null,
+          phone: c.phone || null,
+          email: c.email || null,
+          payment_share_cents: c.payment_share_cents ?? (effectiveContractors.length === 1 ? data.totalCents || 0 : 0),
+        })),
         passengers: (Array.isArray(data.passengers) && data.passengers.length > 0
           ? data.passengers
           : [{ name: data.clientName, document: data.clientDocument || null }]
@@ -1300,6 +1438,7 @@ export interface OperatorParsedVoucherDTO {
   client_name?: string | null;
   client_whatsapp?: string | null;
   client_document?: string | null;
+  client_email?: string | null;
   contractors?: Array<{
     name: string;
     cpf?: string | null;
@@ -1310,19 +1449,30 @@ export interface OperatorParsedVoucherDTO {
     address?: string | null;
     payment_share_cents?: number | null;
     payment_method?: string | null;
+    is_also_passenger?: boolean | null;
+    crm_customer_id?: string | null;
+    enrichment_sources?: string[] | null;
+    linked_passenger_names?: string[] | null;
   }> | null;
   passengers: Array<{
     name: string;
     document_type?: string | null; // 'passport' | 'rg' | 'cnh' | 'cpf' | null
     document?: string | null;
+    cpf?: string | null;
+    rg?: string | null;
     document_expiry?: string | null; // YYYY-MM-DD
     birth_date?: string | null;
     nationality?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    address?: string | null;
     seat?: string | null;
     ticket_number?: string | null; // ETK / Bilhete Aéreo
     age?: number | null;
     age_category?: string | null; // 'Adulto' | 'Criança' | 'Infantil'
     is_lead?: boolean;
+    crm_customer_id?: string | null;
+    enrichment_sources?: string[] | null;
   }>;
   flights: Array<{
     airline: string;
@@ -1494,6 +1644,8 @@ export interface OperatorParsedVoucherDTO {
     phone: string;
     role?: string | null;
   }>;
+  includes?: string[] | null;
+  excludes?: string[] | null;
   observations?: string | null;
   raw_extracted_text?: string | null;
 }
@@ -1546,9 +1698,21 @@ export const parseOperatorVoucherAI = createServerFn({ method: "POST" })
       throw new Error("Nenhum arquivo ou texto de voucher foi enviado para análise.");
     }
 
+    const {
+      fetchStoreExclusionIdentity,
+      fetchTenantCrmMatchesForParties,
+    } = await import("./voucher-parties-crm-enrichment.server");
+    const { reconcileVoucherParties } = await import("@/lib/travel/voucher-parties-reconciler");
+    const supabase = getServerClient();
+    const excludedStore = await fetchStoreExclusionIdentity(supabase, identity.store_id);
+    const agencyExclusionRule =
+      excludedStore?.name || excludedStore?.cnpj
+        ? `\nREGRA ANTI-COLISÃO (AGÊNCIA EMISSORA): NUNCA classifique a agência contratada (${[excludedStore.name, excludedStore.cnpj ? `CNPJ ${excludedStore.cnpj}` : ""].filter(Boolean).join(" · ")}) ou lançamentos "Agência - Faturado" como contratante/pagador cliente em "contractors[]" ou passageiro em "passengers[]".\n`
+        : "";
+
     const systemInstruction = `Você é o Agente Especialista em OCR e Extração Integral de Documentos de Turismo da Plataforma Waesy (Padrão BigTech).
 Sua missão é ler com precisão cirúrgica comprovantes, vouchers, confirmações de reserva e recibos emitidos por OPERADORAS DE TURISMO (CVC, FRT, Orinter/Infotera, Azul Viagens, LATAM Travel, Schultz, Trend, Abreu, Viagens Promo, Booking, Decolar, etc.), bem como documentos de passageiros (Passaporte, RG, CNH) e faturas/boletos/recibos financeiros.
-
+${agencyExclusionRule}
 DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
 1. Extraia e consolide TODOS os documentos fornecidos (ex: confirmação de reserva + recibo de pagamento + bilhetes), preservando descrições completas, políticas, inclusões, exclusões e observações.
 2. VOOS: Extraia todos os trechos (origem, destino IATA, cia, número, localizador/PNR, horários, franquia de bagagem real — ex: se constar "SEM BAGAGEM" ou "0x Mala despachada", informe exatamente isso e não invente 23kg! — paradas/conexões, connection_wait / espera entre voos, duração total e fare_rules com as regras tarifárias da cia aérea).
@@ -1556,12 +1720,13 @@ DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
 4. TRANSFERS & PASSEIOS: Extraia TODOS os transfers (com supplier, endereço, telefone, horários, regras de bagagem, descrição, included, not_included, what_to_bring) E TODOS os passeios/combos em "tours[]" (incluindo combos como "COMBO FLEX" ou "+ 1 Passeio a escolher", listando todas as opções em "options[]", descrição completa, disponibilidade, o que está incluso, o que não está incluso, o que levar e observações).
 4.1. Se o documento contiver roteiro dia a dia ou circuito de vários dias ("Dia 1...", "Dia 2..."), extraia "itinerary_days[]" com { day_number, date, city, title, description, hotel_name, overnight_city, included_meals, transfers, activities }.
 5. SEGURO VIAGEM: Extraia seguradora, apólice, telefone de emergência 24h e cobertura.
-6. PASSAGEIROS & CONTRATANTES/PAGADORES (CRÍTICO — CRUZAMENTO MULTI-DOCUMENTO):
-   - SEPARE estritamente "contractors[]" (comprador/contratante/pagador financeiro, que pode ou não viajar) de "passengers[]" (quem efetivamente viaja).
-   - CRUZAMENTO DE DOCUMENTOS PESSOAIS NO LOTE: Se o lote contiver fotos/PDFs de RG, CNH, CPF, Passaporte, Ficha Cadastral ou Comprovante com CPF/RG/Data de Nascimento, CRUZE pelo nome (ou sobrenome) com cada passageiro em "passengers[]" e preencha "document_type" ('cpf' | 'rg' | 'cnh' | 'passport'), "document" (número exato do CPF/RG/Passaporte) e "birth_date" ('YYYY-MM-DD'). Se o titular pagador também viajar, preencha o CPF tanto em "client_document" quanto no passageiro correspondente.
-   - Para cada passageiro, extraia nome completo, idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: 'MCFBRFQ-').
-   - NUNCA coloque código de bilhete/ETK em "document" como passaporte, e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só deixe null se não constar em NENHUM dos arquivos enviados.
-   - Em voos, se houver Localizador GDS (ex: SWBDQT) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator".
+6. PASSAGEIROS & CONTRATANTES/PAGADORES (CRÍTICO — CRUZAMENTO TOTAL MULTI-DOCUMENTO):
+   - SEPARE estritamente "contractors[]" (compradores/contratantes/pagadores financeiros, que podem ou não viajar) de "passengers[]" (quem efetivamente viaja).
+   - COMPLETUDE OBRIGATÓRIA EM "contractors[]": Para CADA contratante identificado em "contractors[]", preencha TODOS os dados encontrados em QUALQUER arquivo do lote: "name", "cpf" (formatado 000.000.000-00), "rg", "birth_date" (YYYY-MM-DD), "phone", "email", "address", "payment_share_cents" (valor da cota paga por essa pessoa), "payment_method" e "linked_passenger_names".
+   - ESPELHAMENTO BIDIRECIONAL OBRIGATÓRIO: Se uma pessoa aparece TANTO em "contractors[]" quanto em "passengers[]" (ou em "payment_splits[]" / "receipt"), COPIE integralmente CPF, RG, Data de Nascimento, Telefone, E-mail e Endereço para AMBOS ("contractors[]" e "passengers[]"). NUNCA deixe "contractors[i].cpf" vazio quando o CPF dessa mesma pessoa aparece em "passengers[]", em um bilhete, em uma ficha cadastral, em um RG/CNH/Passaporte ou em um comprovante de pagamento do lote!
+   - Para cada passageiro, extraia nome completo, "document_type" ('cpf' | 'rg' | 'cnh' | 'passport'), "document", "cpf" (quando possuir passaporte E CPF no lote), "rg", "birth_date" ('YYYY-MM-DD'), "phone", "email", idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: '9572315171486').
+   - NUNCA coloque código de bilhete/ETK (13 dígitos) em "document" ou "cpf", e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só deixe null se não constar em NENHUM dos arquivos enviados.
+   - Em voos, se houver Localizador GDS (código de 6 letras/dígitos da reserva aérea) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator", e preencha "direction": "ida" | "volta". NUNCA invente localizadores ou copie exemplos (como "ABC123"); se não constar explicitamente no documento, retorne null. Diferencie estritamente o Localizador Global da operadora ("general_locator", ex: nº do pedido/reserva na operadora) do PNR aéreo de cada trecho ("flights[i].locator") e do e-ticket de 13 dígitos ("ticket_number").
 7. FINANCEIRO, RATEIO POR PAGADOR/CASAL & RECIBO DE PAGAMENTO ESTRUTURADO (CRÍTICO):
    - Extraia total_amount_cents, operator_net_cents (se constar líquido da operadora), suggested_commission_cents (se constar comissão), fare_cents (tarifa), taxes_cents (taxas), fees_cents (impostos), moeda, payment_type ('credit_card' | 'boleto' | 'pix' | 'cash' | 'mixed'), payment_method, installments_count, installments[] (com vencimento, valor, código de barras/linha digitável se houver boleto).
    - RATEIO POR PAGADOR / CASAL / FORMA DE PAGAMENTO ("payment_splits[]"):
@@ -1604,15 +1769,37 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
   "client_name": "Nome do Titular",
   "client_whatsapp": "WhatsApp do Cliente",
   "client_document": "CPF ou RG",
+  "client_email": "email@cliente.com",
+  "contractors": [
+    {
+      "name": "NOME COMPLETO DO CONTRATANTE",
+      "cpf": "000.000.000-00",
+      "rg": "1234567",
+      "birth_date": "YYYY-MM-DD",
+      "phone": "(49) 99999-9999",
+      "email": "email@cliente.com",
+      "address": "Rua Exemplo, 100 - Centro, Cidade - UF",
+      "payment_share_cents": 625000,
+      "payment_method": "Cartão de Crédito 10x",
+      "linked_passenger_names": ["NOME COMPLETO DO PASSAGEIRO"]
+    }
+  ],
   "passengers": [
     {
       "name": "NOME COMPLETO",
-      "document_type": "passport",
-      "document": "AB123456",
+      "document_type": "cpf",
+      "document": "000.000.000-00",
+      "cpf": "000.000.000-00",
+      "rg": "1234567",
       "document_expiry": "YYYY-MM-DD",
       "birth_date": "YYYY-MM-DD",
       "nationality": "Brasileira",
+      "phone": "(49) 99999-9999",
+      "email": "email@cliente.com",
       "seat": "12A",
+      "ticket_number": "9572315171486",
+      "age": 39,
+      "age_category": "Adulto",
       "is_lead": true
     }
   ],
@@ -1625,7 +1812,10 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
       "date": "YYYY-MM-DD",
       "departure_time": "08:30",
       "arrival_time": "14:20",
-      "locator": "ABC123",
+      "locator": null,
+      "airline_locator": null,
+      "gds_locator": null,
+      "direction": "ida",
       "baggage": "1x 23kg despachada + 1x 10kg mão",
       "class": "Econômica",
       "stops_count": 1,
@@ -1643,7 +1833,7 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
       "checkout": "YYYY-MM-DD",
       "room_type": "Standard",
       "meal_plan": "All Inclusive",
-      "confirmation": "HTL-9988",
+      "confirmation": null,
       "nights": 7,
       "phone": "+55..."
     }
@@ -1656,7 +1846,7 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
       "date": "YYYY-MM-DD",
       "pickup_time": "15:00",
       "supplier": "Nome do Receptivo",
-      "confirmation": "TRF-123",
+      "confirmation": null,
       "emergency_phone": "+55..."
     }
   ],
@@ -1719,8 +1909,11 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
 }`;
 
     const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const { isMechanicalTextDenseEnough } = await import("./hybrid-document-ocr.server");
+    const { sanitizeOcrPayloadDeep } = await import("@/lib/ai/ocr-payload-sanitizer");
     const extractedTextBlocks: string[] = [];
     const imageFiles: Array<{ mimeType: string; base64: string }> = [];
+    const allOriginalMedia: Array<{ mimeType: string; base64: string }> = [];
 
     for (let i = 0; i < fileList.length; i++) {
       const f = fileList[i];
@@ -1734,6 +1927,9 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
         filename: f.fileName,
       });
       const mime = norm.mimeType;
+      if (norm.base64 && mime) {
+        allOriginalMedia.push({ mimeType: mime, base64: norm.base64 });
+      }
 
       if (norm.isPdf && !f.rawText?.trim()) {
         try {
@@ -1742,17 +1938,12 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
             mimeType: "application/pdf",
             name: f.fileName,
           });
-          if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
+          if (isMechanicalTextDenseEnough(mech, 40)) {
             extractedTextBlocks.push(`\n--- TEXTO EXTRAÍDO DO PDF ANEXO ${i + 1} (${f.fileName || "Voucher"}) ---\n${mech.text.trim().slice(0, 60000)}\n--- FIM ---`);
             continue;
           }
-          if (mech?.imagePages && mech.imagePages.length > 0) {
-            imageFiles.push(...mech.imagePages);
-            continue;
-          }
-          if (mech?.imageBase64) {
-            imageFiles.push({ mimeType: mech.imageMime || "image/jpeg", base64: mech.imageBase64 });
-            continue;
+          if (mech?.text && mech.text.trim().length >= 20) {
+            extractedTextBlocks.push(`\n--- TEXTO PARCIAL AUXILIAR ANEXO ${i + 1} (${f.fileName || "Voucher"}) ---\n${mech.text.trim().slice(0, 30000)}\n--- FIM ---`);
           }
         } catch (mechErr) {
           console.warn("[parseOperatorVoucherAI] Extração mecânica indisponível:", mechErr);
@@ -1773,29 +1964,201 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
     const preferGeminiForLargeBatch = !isTextOnlyBatch || combinedExtractedText.length > 16000;
 
     try {
-      const aiRes = await executeUnifiedAiCall({
-        systemPrompt: systemInstruction,
-        userPrompt: promptText,
-        images: imageFiles.slice(0, 24),
-        taskType: preferGeminiForLargeBatch ? "ocr" : "fast_json",
-        feature: preferGeminiForLargeBatch ? "operator_voucher_ocr" : "operator_voucher_fast_text",
-        preferredProvider: preferGeminiForLargeBatch ? "gemini" : "groq",
-        storeId: identity.store_id || undefined,
-        ownerId: identity.id,
-        responseFormat: "json_object",
-        expectJson: true,
-        temperature: 0.1,
-      });
+      let aiRes: Awaited<ReturnType<typeof executeUnifiedAiCall>> | null = null;
+      let parsedPayload: unknown = null;
 
-      const parsedPayload =
-        aiRes?.parsedJson ??
-        extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
-      if (parsedPayload && typeof parsedPayload === "object") {
-        const dto = parsedPayload as OperatorParsedVoucherDTO;
+      if (!preferGeminiForLargeBatch) {
+        try {
+          aiRes = await executeUnifiedAiCall({
+            systemPrompt: systemInstruction,
+            userPrompt: promptText,
+            images: [],
+            taskType: "fast_json",
+            feature: "operator_voucher_fast_text",
+            preferredProvider: "groq",
+            storeId: identity.store_id || undefined,
+            ownerId: identity.id,
+            responseFormat: "json_object",
+            expectJson: true,
+            temperature: 0.1,
+          });
+          parsedPayload =
+            aiRes?.parsedJson ??
+            extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
+        } catch (fastErr) {
+          console.warn("[parseOperatorVoucherAI] Camada texto falhou, escalando para Visão IA:", fastErr);
+        }
+      }
+
+      const { mergeHybridOcrPayloads } = await import("@/lib/ai/ocr-payload-sanitizer");
+      const sanitizedFast =
+        parsedPayload && typeof parsedPayload === "object"
+          ? (sanitizeOcrPayloadDeep(parsedPayload as Record<string, any>) as Record<string, any>)
+          : null;
+      const hasUsefulVoucherPayload = Boolean(sanitizedFast && Object.keys(sanitizedFast).length > 0);
+
+      // Verifica se o resultado fast-text perdeu seções críticas presentes no texto extraído
+      const textLooksAviation = /\b(?:a[ée]reo|voo|latam|azul|gol|etk|bilhete|\([A-Z]{3}\))\b/i.test(combinedExtractedText);
+      const textLooksHotel = /\b(?:hotel|resort|pousada|hospedagem|check-?in)\b/i.test(combinedExtractedText);
+      const textLooksMoney = /\b(?:R\$|BRL|US\$|USD)\s*[\d.,]+/i.test(combinedExtractedText);
+      const textHasCpf = /\b\d{3}\.?\d{3}\.?\d{3}-\d{2}\b/.test(combinedExtractedText);
+      const fastPaxList = Array.isArray(sanitizedFast?.passengers) ? sanitizedFast!.passengers : [];
+      const fastContractorsList = Array.isArray(sanitizedFast?.contractors) ? sanitizedFast!.contractors : [];
+      const fastHasAnyCpf =
+        Boolean(sanitizedFast?.client_document) ||
+        fastPaxList.some((p: any) => Boolean(p?.cpf || p?.document)) ||
+        fastContractorsList.some((c: any) => Boolean(c?.cpf));
+      const fastResultIncomplete = Boolean(
+        sanitizedFast &&
+          (fastPaxList.length === 0 ||
+            (textLooksAviation && (!Array.isArray(sanitizedFast.flights) || sanitizedFast.flights.length === 0)) ||
+            (textLooksHotel && (!Array.isArray(sanitizedFast.hotels) || sanitizedFast.hotels.length === 0)) ||
+            (textLooksMoney && Number(sanitizedFast.financial_details?.total_amount_cents || 0) <= 0) ||
+            (textHasCpf && !fastHasAnyCpf)),
+      );
+
+      if (!hasUsefulVoucherPayload || (fastResultIncomplete && allOriginalMedia.length > 0)) {
+        const visionBatch = imageFiles.length > 0 ? imageFiles : allOriginalMedia;
+        try {
+          const visionRes = await executeUnifiedAiCall({
+            systemPrompt: systemInstruction,
+            userPrompt: promptText,
+            images: visionBatch.slice(0, 24),
+            taskType: visionBatch.length > 0 ? "ocr" : "fast_json",
+            feature: "operator_voucher_ocr",
+            preferredProvider: "gemini",
+            storeId: identity.store_id || undefined,
+            ownerId: identity.id,
+            responseFormat: "json_object",
+            expectJson: true,
+            temperature: 0.1,
+          });
+          const visionParsed =
+            visionRes?.parsedJson ??
+            extractJsonFromAiText(visionRes?.text || visionRes?.content || "");
+          if (visionParsed && typeof visionParsed === "object") {
+            parsedPayload = sanitizedFast
+              ? mergeHybridOcrPayloads(sanitizedFast, visionParsed as Record<string, any>)
+              : visionParsed;
+            aiRes = visionRes;
+          }
+        } catch (visionErr) {
+          if (!hasUsefulVoucherPayload) throw visionErr;
+          console.warn("[parseOperatorVoucherAI] Escalonamento multimodal complementar falhou, usando fast-text:", visionErr);
+        }
+      }
+
+      if (parsedPayload && typeof parsedPayload === "object" && aiRes) {
+        let dto = sanitizeOcrPayloadDeep(parsedPayload) as OperatorParsedVoucherDTO;
+
+        const PLACEHOLDER_CODES = new Set(["ABC123", "HTL-9988", "TRF-123", "LA3042", "SWBDQT"]);
+        const cleanPlaceholder = (val?: string | null): string | undefined => {
+          if (!val || typeof val !== "string") return undefined;
+          const trimmed = val.trim();
+          if (!trimmed) return undefined;
+          if (
+            PLACEHOLDER_CODES.has(trimmed.toUpperCase()) &&
+            !combinedExtractedText.toUpperCase().includes(trimmed.toUpperCase())
+          ) {
+            return undefined;
+          }
+          return trimmed;
+        };
+        dto.general_locator = cleanPlaceholder(dto.general_locator);
+        if (Array.isArray(dto.flights)) {
+          dto.flights = dto.flights.map((fl: any) => ({
+            ...fl,
+            locator: cleanPlaceholder(fl?.locator),
+            airline_locator: cleanPlaceholder(fl?.airline_locator),
+            gds_locator: cleanPlaceholder(fl?.gds_locator),
+          }));
+        }
+        if (Array.isArray(dto.hotels)) {
+          dto.hotels = dto.hotels.map((ht: any) => ({
+            ...ht,
+            confirmation: cleanPlaceholder(ht?.confirmation),
+          }));
+        }
+        if (Array.isArray(dto.transfers)) {
+          dto.transfers = dto.transfers.map((tr: any) => ({
+            ...tr,
+            confirmation: cleanPlaceholder(tr?.confirmation),
+          }));
+        }
+
+        // Backfill determinístico complementar se houver texto mecânico/bruto e algum campo estrutural veio vazio
+        if (combinedExtractedText.length >= 20) {
+          try {
+            const { extractOperatorQuoteDeterministically } = await import("@/lib/tourism/quote-ocr-normalizer");
+            const det = extractOperatorQuoteDeterministically(combinedExtractedText);
+            if (!dto.operator_name && det.operator_name) dto.operator_name = det.operator_name;
+            if (!dto.destination_city && det.destination && det.destination !== "Destino a definir") {
+              dto.destination_city = det.destination;
+            }
+            if (!dto.travel_start_date && det.travel_start) dto.travel_start_date = det.travel_start;
+            if (!dto.travel_end_date && det.travel_end) dto.travel_end_date = det.travel_end;
+            if (!dto.general_locator && det.quote_reference_number) {
+              dto.general_locator = det.quote_reference_number;
+            }
+            if (!dto.financial_details?.total_amount_cents && det.gross_price_cents && det.gross_price_cents > 0) {
+              dto.financial_details = {
+                ...(dto.financial_details || {}),
+                total_amount_cents: det.gross_price_cents,
+                fare_cents: dto.financial_details?.fare_cents ?? det.products_subtotal_cents ?? null,
+                taxes_cents: dto.financial_details?.taxes_cents ?? det.taxes_cents ?? null,
+                installments_count: dto.financial_details?.installments_count ?? det.max_installments ?? 1,
+              };
+            }
+            if ((!dto.tariff_rules?.penalty_tiers || dto.tariff_rules.penalty_tiers.length === 0) && Array.isArray(det.penalty_tiers) && det.penalty_tiers.length > 0) {
+              dto.tariff_rules = {
+                ...(dto.tariff_rules || {}),
+                hotel_policies: dto.tariff_rules?.hotel_policies || det.hotel_policies || null,
+                air_policies: dto.tariff_rules?.air_policies || det.air_policies || null,
+                transfer_tour_policies: dto.tariff_rules?.transfer_tour_policies || det.transfer_tour_policies || null,
+                penalty_tiers: det.penalty_tiers as any,
+              };
+            }
+          } catch {
+            // Não-bloqueante
+          }
+        }
+
+        // Enriquecimento determinístico + CRM tenant-scoped + cruzamento bidirecional Contratante ⇄ Passageiro
+        try {
+          const partyNames = [
+            dto.client_name,
+            ...(dto.contractors || []).map((c) => c?.name),
+            ...(dto.passengers || []).map((p) => p?.name),
+            ...(dto.financial_details?.payment_splits || []).map((s) => s?.payer_name),
+            dto.financial_details?.receipt?.buyer_name,
+          ].filter((v): v is string => typeof v === "string" && v.trim().length >= 3);
+
+          const partyDocs = [
+            dto.client_document,
+            ...(dto.contractors || []).map((c) => c?.cpf),
+            ...(dto.passengers || []).map((p) => p?.cpf || p?.document),
+            ...(dto.financial_details?.payment_splits || []).map((s) => s?.payer_document),
+          ].filter((v): v is string => typeof v === "string" && v.trim().length >= 8);
+
+          const crmMatches = await fetchTenantCrmMatchesForParties({
+            supabase,
+            storeId: identity.store_id,
+            names: partyNames,
+            documents: partyDocs,
+          });
+
+          const { reconciled } = reconcileVoucherParties(dto, {
+            rawText: combinedExtractedText,
+            crmMatches,
+            excludedStore,
+          });
+          dto = reconciled;
+        } catch (reconcileErr) {
+          console.warn("[parseOperatorVoucherAI] Aviso na reconciliação de contratantes/passageiros:", reconcileErr);
+        }
 
         if (identity.store_id) {
           try {
-            const supabase = getServerClient();
             const { data: policyRows, error: policyErr } = await supabase
               .from("agency_contract_cancellation_policies")
               .select("policy_name, is_default, default_fine_pct, contract_clauses_template")
@@ -1880,6 +2243,8 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
       storeId: z.string().uuid().optional(),
       ingestionId: z.string().uuid().optional(),
       idempotencyKey: z.string().min(8).max(240).optional(),
+      sellerProfileId: z.string().uuid().optional(),
+      leadOriginChannel: z.string().max(80).optional(),
       parsedData: z.record(z.string(), z.any()),
       attachedDocuments: z
         .array(
@@ -1906,15 +2271,43 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
     if (data.storeId && data.storeId !== identity.store_id) {
       throw new Error("A agência informada não corresponde à identidade autenticada.");
     }
-    const parsed = data.parsedData as OperatorParsedVoucherDTO;
-    const idempotencyKey = data.idempotencyKey || buildVoucherApplyIdempotencyKey(data.tripId, parsed);
     const supabase = getServerClient();
+    let rawParsed = data.parsedData as OperatorParsedVoucherDTO;
+    if (
+      data.ingestionId &&
+      (!rawParsed ||
+        (Object.keys(rawParsed).length === 0 &&
+          !Array.isArray((rawParsed as any).passengers) &&
+          !Array.isArray((rawParsed as any).contractors)))
+    ) {
+      const { data: ingRow } = await supabase
+        .from("travel_document_ingestions")
+        .select("extraction")
+        .eq("id", data.ingestionId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (ingRow?.extraction && typeof ingRow.extraction === "object") {
+        rawParsed = ingRow.extraction as OperatorParsedVoucherDTO;
+      }
+    }
+    const { reconcileVoucherParties } = await import("@/lib/travel/voucher-parties-reconciler");
+    const { reconciled: reconciledParsed } = reconcileVoucherParties(rawParsed);
+    const parsed: OperatorParsedVoucherDTO = {
+      ...reconciledParsed,
+      financial_details: {
+        ...(reconciledParsed.financial_details || {}),
+        ...(Array.isArray(reconciledParsed.contractors) && reconciledParsed.contractors.length > 0
+          ? { contractors: reconciledParsed.contractors }
+          : {}),
+      } as any,
+    };
+    const idempotencyKey = data.idempotencyKey || buildVoucherApplyIdempotencyKey(data.tripId, parsed);
     const { data: result, error } = await supabase.rpc("apply_operator_voucher_atomic", {
       p_store_id: identity.store_id,
       p_actor_profile_id: identity.id,
       p_trip_id: data.tripId || null,
       p_ingestion_id: data.ingestionId || null,
-      p_parsed_data: data.ingestionId ? null : parsed,
+      p_parsed_data: parsed,
       p_idempotency_key: idempotencyKey,
     });
     if (error || !result) {
@@ -1922,6 +2315,211 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
     }
 
     const resolvedTripId = String(result.trip_id);
+
+    // Enriquecimento pós-RPC: persistir campos complementares em tourism_trips, trip_passengers e customers_crm
+    if (resolvedTripId && identity.store_id) {
+      try {
+        const { data: currentTrip } = await supabase
+          .from("tourism_trips")
+          .select("id, client_name, client_document, client_whatsapp, client_email, financial_details, includes, excludes, flights, hotels, transfers, tours, itinerary, insurance")
+          .eq("id", resolvedTripId)
+          .eq("store_id", identity.store_id)
+          .maybeSingle();
+
+        if (currentTrip) {
+          const tripPatch: Record<string, unknown> = {};
+          if ((!currentTrip.client_name || currentTrip.client_name === "Passageiro titular") && parsed.client_name) {
+            tripPatch.client_name = parsed.client_name;
+          }
+          if (!currentTrip.client_document && parsed.client_document) {
+            tripPatch.client_document = parsed.client_document;
+          }
+          if (!currentTrip.client_whatsapp && parsed.client_whatsapp) {
+            tripPatch.client_whatsapp = parsed.client_whatsapp;
+          }
+          if (!currentTrip.client_email && parsed.client_email) {
+            tripPatch.client_email = parsed.client_email;
+          }
+          if ((!Array.isArray(currentTrip.flights) || currentTrip.flights.length === 0) && Array.isArray(parsed.flights) && parsed.flights.length > 0) {
+            tripPatch.flights = parsed.flights;
+          }
+          if ((!Array.isArray(currentTrip.hotels) || currentTrip.hotels.length === 0) && Array.isArray(parsed.hotels) && parsed.hotels.length > 0) {
+            tripPatch.hotels = parsed.hotels;
+          }
+          if ((!Array.isArray(currentTrip.transfers) || currentTrip.transfers.length === 0) && Array.isArray(parsed.transfers) && parsed.transfers.length > 0) {
+            tripPatch.transfers = parsed.transfers;
+          }
+          if ((!Array.isArray(currentTrip.tours) || currentTrip.tours.length === 0) && Array.isArray(parsed.tours) && parsed.tours.length > 0) {
+            tripPatch.tours = parsed.tours;
+          }
+          const parsedItinerary = Array.isArray(parsed.itinerary_days) && parsed.itinerary_days.length > 0
+            ? parsed.itinerary_days
+            : Array.isArray((parsed as any).itinerary) && (parsed as any).itinerary.length > 0
+              ? (parsed as any).itinerary
+              : [];
+          if ((!Array.isArray(currentTrip.itinerary) || currentTrip.itinerary.length === 0) && parsedItinerary.length > 0) {
+            tripPatch.itinerary = parsedItinerary;
+          }
+          if ((!currentTrip.insurance || Object.keys(currentTrip.insurance as Record<string, any>).length === 0) && parsed.insurance && Object.keys(parsed.insurance).length > 0) {
+            tripPatch.insurance = parsed.insurance;
+          }
+          if ((!Array.isArray(currentTrip.includes) || currentTrip.includes.length === 0) && Array.isArray(parsed.includes) && parsed.includes.length > 0) {
+            tripPatch.includes = parsed.includes;
+          }
+          if ((!Array.isArray(currentTrip.excludes) || currentTrip.excludes.length === 0) && Array.isArray(parsed.excludes) && parsed.excludes.length > 0) {
+            tripPatch.excludes = parsed.excludes;
+          }
+          if (Array.isArray(parsed.contractors) && parsed.contractors.length > 0) {
+            tripPatch.financial_details = {
+              ...(currentTrip.financial_details && typeof currentTrip.financial_details === "object"
+                ? currentTrip.financial_details
+                : {}),
+              ...(parsed.financial_details || {}),
+              contractors: parsed.contractors,
+            };
+          }
+          if (Object.keys(tripPatch).length > 0) {
+            tripPatch.updated_at = new Date().toISOString();
+            await supabase
+              .from("tourism_trips")
+              .update(tripPatch)
+              .eq("id", resolvedTripId)
+              .eq("store_id", identity.store_id);
+          }
+        }
+
+        // Sincronizar campos extras dos passageiros (phone, email, cpf, rg, ticket_number, age) em trip_passengers
+        if (Array.isArray(parsed.passengers) && parsed.passengers.length > 0) {
+          const { normalizePersonName } = await import("@/lib/travel/voucher-parties-reconciler");
+          const { data: existingPaxRows } = await supabase
+            .from("trip_passengers")
+            .select("id, full_name, phone, email, documents_metadata")
+            .eq("trip_id", resolvedTripId)
+            .eq("store_id", identity.store_id);
+
+          const paxByNormName = new Map<string, any>();
+          for (const row of existingPaxRows || []) {
+            if (row?.full_name) {
+              paxByNormName.set(normalizePersonName(row.full_name), row);
+            }
+          }
+
+          for (const pax of parsed.passengers) {
+            const key = normalizePersonName(pax.name);
+            const existingRow = paxByNormName.get(key);
+            if (!existingRow?.id) continue;
+
+            const prevMeta =
+              existingRow.documents_metadata && typeof existingRow.documents_metadata === "object"
+                ? existingRow.documents_metadata
+                : {};
+            const nextMeta: Record<string, unknown> = {
+              ...prevMeta,
+              ...(pax.cpf ? { cpf: pax.cpf } : {}),
+              ...(pax.rg ? { rg: pax.rg } : {}),
+              ...(pax.ticket_number ? { ticket_number: pax.ticket_number } : {}),
+              ...(pax.age != null ? { age: pax.age } : {}),
+              ...(pax.age_category ? { age_category: pax.age_category } : {}),
+              ...(pax.address ? { address: pax.address } : {}),
+              ...(pax.crm_customer_id ? { customer_id: pax.crm_customer_id } : {}),
+            };
+
+            const paxPatch: Record<string, unknown> = {
+              documents_metadata: nextMeta,
+              updated_at: new Date().toISOString(),
+            };
+            if (pax.phone && !existingRow.phone) paxPatch.phone = pax.phone;
+            if (pax.email && !existingRow.email) paxPatch.email = pax.email;
+
+            await supabase
+              .from("trip_passengers")
+              .update(paxPatch)
+              .eq("id", existingRow.id)
+              .eq("store_id", identity.store_id);
+          }
+
+          if (result.voucher_id) {
+            const voucherPatch: Record<string, unknown> = {
+              passengers: parsed.passengers,
+              updated_at: new Date().toISOString(),
+            };
+            if (Array.isArray(parsed.flights) && parsed.flights.length > 0) voucherPatch.flights = parsed.flights;
+            if (Array.isArray(parsed.hotels) && parsed.hotels.length > 0) voucherPatch.hotels = parsed.hotels;
+            if (Array.isArray(parsed.transfers) && parsed.transfers.length > 0) voucherPatch.transfers = parsed.transfers;
+            if (Array.isArray(parsed.tours) && parsed.tours.length > 0) voucherPatch.tours = parsed.tours;
+            if (parsed.general_locator) {
+              voucherPatch.insurance = {
+                ...(parsed.insurance || {}),
+                studio_config: {
+                  ...((parsed.insurance as any)?.studio_config || {}),
+                  general_locator: parsed.general_locator,
+                },
+              };
+            }
+            await supabase
+              .from("tourism_vouchers")
+              .update(voucherPatch)
+              .eq("id", String(result.voucher_id))
+              .eq("store_id", identity.store_id);
+          }
+
+          // Sincronizar Localizador Global e PNRs aéreos reais em trip_confirmation_items
+          const locatorCandidates: Array<{ itemType: "flight" | "package"; providerName: string; code: string; serviceDate?: string | null }> = [];
+          if (parsed.general_locator && parsed.general_locator.toUpperCase() !== "ABC123") {
+            locatorCandidates.push({
+              itemType: "package",
+              providerName: parsed.operator_name || "Operadora (Localizador Global)",
+              code: parsed.general_locator.trim(),
+              serviceDate: parsed.travel_start_date || null,
+            });
+          }
+          if (Array.isArray(parsed.flights)) {
+            for (const fl of parsed.flights as any[]) {
+              const realLoc = fl?.locator || fl?.airline_locator || fl?.gds_locator;
+              if (realLoc && String(realLoc).trim().toUpperCase() !== "ABC123") {
+                locatorCandidates.push({
+                  itemType: "flight",
+                  providerName: fl?.airline || parsed.operator_name || "Companhia Aérea",
+                  code: String(realLoc).trim(),
+                  serviceDate: fl?.date || null,
+                });
+              }
+            }
+          }
+          for (const cand of locatorCandidates) {
+            const { data: existingLoc } = await supabase
+              .from("trip_confirmation_items")
+              .select("id")
+              .eq("trip_id", resolvedTripId)
+              .eq("store_id", identity.store_id)
+              .eq("locator_code", cand.code)
+              .maybeSingle();
+            if (!existingLoc?.id) {
+              await supabase.from("trip_confirmation_items").insert({
+                trip_id: resolvedTripId,
+                store_id: identity.store_id,
+                item_type: cand.itemType,
+                provider_name: cand.providerName,
+                locator_code: cand.code,
+                status: "confirmed",
+                service_date: cand.serviceDate || null,
+              });
+            }
+          }
+        }
+
+        if (Array.isArray(parsed.contractors) && parsed.contractors.length > 0) {
+          const { syncContractorsToCrmServer } = await import("./voucher-parties-crm-enrichment.server");
+          await syncContractorsToCrmServer({
+            supabase,
+            storeId: identity.store_id,
+            contractors: parsed.contractors,
+          });
+        }
+      } catch (postSyncErr) {
+        console.warn("[applyParsedVoucherToTrip] Aviso no enriquecimento pós-RPC:", postSyncErr);
+      }
+    }
     if (Array.isArray(data.attachedDocuments) && data.attachedDocuments.length > 0 && resolvedTripId) {
       for (const docItem of data.attachedDocuments) {
         if (!docItem.title?.trim()) continue;
@@ -1973,12 +2571,29 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
               ? "net"
               : undefined;
 
+        const resolvedSellerProfileId =
+          data.sellerProfileId ||
+          (typeof (parsed as any).seller_profile_id === "string" && (parsed as any).seller_profile_id
+            ? String((parsed as any).seller_profile_id)
+            : null) ||
+          identity.id;
+        const resolvedLeadOrigin =
+          data.leadOriginChannel ||
+          (typeof (parsed as any).lead_origin_channel === "string" && (parsed as any).lead_origin_channel
+            ? String((parsed as any).lead_origin_channel)
+            : null);
+
         const savedSheet = await syncTourismSaleToFinancialSheetServer({
           supabase,
           storeId: identity.store_id,
           actorProfileId: identity.id,
           tripId: resolvedTripId,
-          sellerProfileId: identity.id,
+          sellerProfileId: resolvedSellerProfileId,
+          sellerName:
+            typeof (parsed as any).seller_name === "string" && (parsed as any).seller_name.trim()
+              ? String((parsed as any).seller_name).trim()
+              : undefined,
+          leadOriginChannel: resolvedLeadOrigin,
           clientName: String(parsed.client_name || parsed.passengers?.[0]?.name || "Cliente").trim(),
           clientDocument: parsed.client_document || parsed.passengers?.[0]?.document || null,
           destination: String(parsed.destination_city || parsed.trip_title || "Pacote Turístico").trim(),
@@ -2424,6 +3039,226 @@ export const deleteTripPassenger = createServerFn({ method: "POST" })
       .eq("store_id", pax.store_id);
     if (error) throw new Error("Erro ao excluir passageiro: " + error.message);
     return { success: true };
+  });
+
+/**
+ * 12B. Salvar / Enriquecer Contratantes & Pagadores da Viagem (tourism_trips.financial_details.contractors)
+ */
+const TripContractorInputSchema = z.object({
+  name: z.string().trim().min(1),
+  cpf: z.string().optional().nullable(),
+  rg: z.string().optional().nullable(),
+  birth_date: z.string().optional().nullable(),
+  phone: z.string().optional().nullable(),
+  email: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+  payment_share_cents: z.number().int().min(0).optional().nullable(),
+  payment_method: z.string().optional().nullable(),
+  is_also_passenger: z.boolean().optional().nullable(),
+  crm_customer_id: z.string().optional().nullable(),
+  enrichment_sources: z.array(z.string()).optional().nullable(),
+  linked_passenger_names: z.array(z.string()).optional().nullable(),
+});
+
+export const updateTripContractors = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      contractors: z.array(TripContractorInputSchema),
+      enrichFromCrmAndPassengers: z.boolean().default(true),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ success: boolean; contractors: any[] }> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+
+    const { data: trip, error: tripErr } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, client_name, client_document, client_whatsapp, client_email, financial_details")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+    if (trip.store_id !== identity.store_id && identity.role !== "platform_admin") {
+      throw new Error("Acesso negado: viagem pertence a outra loja.");
+    }
+
+    let finalContractors = data.contractors;
+    if (data.enrichFromCrmAndPassengers) {
+      const { reconcileVoucherParties } = await import("@/lib/travel/voucher-parties-reconciler");
+      const {
+        fetchStoreExclusionIdentity,
+        fetchTenantCrmMatchesForParties,
+      } = await import("./voucher-parties-crm-enrichment.server");
+
+      const [{ data: paxRows }, excludedStore] = await Promise.all([
+        supabase
+          .from("trip_passengers")
+          .select("full_name, document_type, document, birth_date, phone, email, is_lead_passenger, documents_metadata")
+          .eq("trip_id", trip.id)
+          .eq("store_id", trip.store_id),
+        fetchStoreExclusionIdentity(supabase, trip.store_id),
+      ]);
+
+      const passengersForReconcile = (paxRows || []).map((p: any) => ({
+        name: p.full_name || "",
+        document_type: p.document_type || null,
+        document: p.document || null,
+        cpf: p.documents_metadata?.cpf || null,
+        rg: p.documents_metadata?.rg || null,
+        birth_date: p.birth_date || null,
+        phone: p.phone || null,
+        email: p.email || null,
+        is_lead: Boolean(p.is_lead_passenger),
+      }));
+
+      const crmMatches = await fetchTenantCrmMatchesForParties({
+        supabase,
+        storeId: trip.store_id,
+        names: [
+          ...data.contractors.map((c) => c.name),
+          ...passengersForReconcile.map((p) => p.name),
+        ],
+        documents: [
+          ...data.contractors.map((c) => c.cpf || ""),
+          ...passengersForReconcile.map((p) => p.cpf || p.document || ""),
+        ].filter(Boolean),
+      });
+
+      const { reconciled } = reconcileVoucherParties(
+        {
+          client_name: trip.client_name,
+          client_document: trip.client_document,
+          client_whatsapp: trip.client_whatsapp,
+          client_email: trip.client_email,
+          contractors: data.contractors,
+          passengers: passengersForReconcile,
+          financial_details: (trip.financial_details || {}) as any,
+        },
+        { crmMatches, excludedStore },
+      );
+
+      finalContractors = (reconciled.contractors || []) as typeof data.contractors;
+    }
+
+    const prevFin =
+      trip.financial_details && typeof trip.financial_details === "object"
+        ? (trip.financial_details as Record<string, unknown>)
+        : {};
+    const primaryContractor = finalContractors[0];
+
+    const tripUpdate: Record<string, unknown> = {
+      financial_details: {
+        ...prevFin,
+        contractors: finalContractors,
+      },
+      updated_at: new Date().toISOString(),
+    };
+    if ((!trip.client_document || !String(trip.client_document).trim()) && primaryContractor?.cpf) {
+      tripUpdate.client_document = primaryContractor.cpf;
+    }
+    if ((!trip.client_whatsapp || !String(trip.client_whatsapp).trim()) && primaryContractor?.phone) {
+      tripUpdate.client_whatsapp = primaryContractor.phone;
+    }
+    if ((!trip.client_email || !String(trip.client_email).trim()) && primaryContractor?.email) {
+      tripUpdate.client_email = primaryContractor.email;
+    }
+
+    const { error: updErr } = await supabase
+      .from("tourism_trips")
+      .update(tripUpdate)
+      .eq("id", trip.id)
+      .eq("store_id", trip.store_id);
+
+    if (updErr) {
+      throw new Error(`Erro ao atualizar contratantes da viagem: ${updErr.message}`);
+    }
+
+    // Propagação reversa para trip_passengers quando o contratante também é viajante
+    try {
+      const { findUniquePersonMatchIndex } = await import("@/lib/travel/voucher-parties-reconciler");
+      const { data: paxRows } = await supabase
+        .from("trip_passengers")
+        .select("id, full_name, document_type, document, birth_date, phone, email, documents_metadata")
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id);
+
+      const paxPool = (paxRows || []).map((r: any) => ({
+        ...r,
+        name: r.full_name || "",
+        cpf: r.documents_metadata?.cpf || (r.document_type === "cpf" ? r.document : null),
+      }));
+
+      for (const contractor of finalContractors) {
+        const matchIdx = findUniquePersonMatchIndex(
+          { name: contractor.name, cpf: contractor.cpf },
+          paxPool,
+        );
+        if (matchIdx < 0) continue;
+        const targetPax = paxPool[matchIdx];
+        const prevMeta =
+          targetPax.documents_metadata && typeof targetPax.documents_metadata === "object"
+            ? targetPax.documents_metadata
+            : {};
+        const nextMeta: Record<string, unknown> = { ...prevMeta };
+        let metaChanged = false;
+        if (contractor.cpf && !prevMeta.cpf) {
+          nextMeta.cpf = contractor.cpf;
+          metaChanged = true;
+        }
+        if (contractor.rg && !prevMeta.rg) {
+          nextMeta.rg = contractor.rg;
+          metaChanged = true;
+        }
+        if (contractor.address && !prevMeta.address) {
+          nextMeta.address = contractor.address;
+          metaChanged = true;
+        }
+
+        const paxPatch: Record<string, unknown> = {};
+        if (!targetPax.document && contractor.cpf) {
+          paxPatch.document = contractor.cpf;
+          paxPatch.document_type = targetPax.document_type || "cpf";
+        }
+        if (!targetPax.birth_date && contractor.birth_date) {
+          paxPatch.birth_date = contractor.birth_date;
+        }
+        if (!targetPax.phone && contractor.phone) {
+          paxPatch.phone = contractor.phone;
+        }
+        if (!targetPax.email && contractor.email) {
+          paxPatch.email = contractor.email;
+        }
+        if (metaChanged) {
+          paxPatch.documents_metadata = nextMeta;
+        }
+        if (Object.keys(paxPatch).length > 0) {
+          paxPatch.updated_at = new Date().toISOString();
+          await supabase
+            .from("trip_passengers")
+            .update(paxPatch)
+            .eq("id", targetPax.id)
+            .eq("store_id", trip.store_id);
+        }
+      }
+    } catch {
+      // Não-bloqueante
+    }
+
+    try {
+      const { syncContractorsToCrmServer } = await import("./voucher-parties-crm-enrichment.server");
+      await syncContractorsToCrmServer({
+        supabase,
+        storeId: trip.store_id,
+        contractors: finalContractors,
+      });
+    } catch {
+      // Não-bloqueante
+    }
+
+    return { success: true, contractors: finalContractors };
   });
 
 // ─── 13. Ficha Segura do Viajante (Public Form Context & Submission) ──────────
@@ -2882,10 +3717,15 @@ export const submitTravelerRegistrationForm = createServerFn({ method: "POST" })
 export const SaveTripFinancialInputSchema = z.object({
   tripId: z.string().uuid(),
   grossPriceCents: z.number().int().nonnegative().optional(),
+  taxesAndFeesCents: z.number().int().nonnegative().optional(),
   operatorNetCents: z.number().int().nonnegative().optional(),
+  agencyCommissionPct: z.number().min(0).max(100).optional(),
   agencyCommissionCents: z.number().int().nonnegative().optional(),
   agentCommissionCents: z.number().int().nonnegative().optional(),
   agentCommissionPercent: z.number().min(0).max(100).optional(),
+  farePricingMode: z.enum(["gross", "net", "gross_plus_over"]).optional(),
+  sellerProfileId: z.string().uuid().optional().nullable(),
+  leadOriginChannel: z.string().max(80).optional().nullable(),
   operatorName: z.string().optional().nullable(),
   paymentMethod: z.string().optional().nullable(),
   installmentsCount: z.number().int().min(1).max(36).optional(),
@@ -2950,10 +3790,15 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
     const updatedDetails = {
       ...currentDetails,
       gross_price_cents: data.grossPriceCents ?? currentDetails.gross_price_cents ?? trip.total_cents,
+      taxes_cents: data.taxesAndFeesCents ?? currentDetails.taxes_cents ?? 0,
       operator_net_cents: data.operatorNetCents ?? currentDetails.operator_net_cents ?? 0,
+      agency_commission_pct: data.agencyCommissionPct ?? currentDetails.agency_commission_pct,
       agency_commission_cents: data.agencyCommissionCents ?? ((data.grossPriceCents ?? trip.total_cents) - (data.operatorNetCents ?? 0)),
       agent_commission_cents: data.agentCommissionCents ?? currentDetails.agent_commission_cents ?? 0,
       agent_commission_percent: data.agentCommissionPercent ?? currentDetails.agent_commission_percent ?? 0,
+      fare_pricing_mode: data.farePricingMode ?? currentDetails.fare_pricing_mode ?? "gross",
+      seller_profile_id: data.sellerProfileId !== undefined ? data.sellerProfileId : currentDetails.seller_profile_id,
+      lead_origin_channel: data.leadOriginChannel !== undefined ? data.leadOriginChannel : currentDetails.lead_origin_channel,
       operator_name: data.operatorName ?? trip.operator_name ?? currentDetails.operator_name,
       payment_method: data.paymentMethod ?? trip.payment_method ?? currentDetails.payment_method,
       installments_count: data.installmentsCount ?? trip.installments_count ?? currentDetails.installments_count,
@@ -3094,7 +3939,12 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           actorProfileId: identity.id,
           tripId: trip.id,
           proposalId: (trip as any).proposal_id || null,
-          sellerProfileId: (trip as any).created_by_profile_id || identity.id,
+          sellerProfileId:
+            data.sellerProfileId ||
+            updatedDetails.seller_profile_id ||
+            (trip as any).created_by_profile_id ||
+            identity.id,
+          leadOriginChannel: data.leadOriginChannel ?? updatedDetails.lead_origin_channel ?? null,
           clientName: String((trip as any).title || "Passageiro"),
           destination: String((trip as any).destination || (trip as any).title || "Pacote Turístico"),
           primaryOperator: String(updatedDetails.operator_name || trip.operator_name || "Operadora"),
@@ -3103,17 +3953,29 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           departureDate: (trip as any).departure_date || null,
           returnDate: (trip as any).return_date || null,
           grossSaleCents: grossForSheet,
+          taxesAndFeesCents: Number(updatedDetails.taxes_cents || 0) + Number(updatedDetails.fees_cents || 0),
+          baseCommissionPct:
+            data.agencyCommissionPct != null
+              ? data.agencyCommissionPct
+              : updatedDetails.agency_commission_pct != null
+                ? Number(updatedDetails.agency_commission_pct)
+                : undefined,
           operatorTablePriceCents:
             tripPropInternalPricing?.operator_table_price_cents ||
-            Number(updatedDetails.operator_net_cents || 0) ||
-            undefined,
+            (data.farePricingMode === "net" || updatedDetails.fare_pricing_mode === "net"
+              ? grossForSheet
+              : Number(updatedDetails.operator_net_cents || 0) || undefined),
           overPaymentMethod: overPayMethod,
           bookingStatus: "confirmada",
           supplierFundedDiscountCents: tripPropInternalPricing?.supplier_funded_discount_cents ?? undefined,
           agencyFundedDiscountCents: tripPropInternalPricing?.agency_funded_discount_cents ?? undefined,
           agentFundedDiscountCents: tripPropInternalPricing?.agent_funded_discount_cents ?? undefined,
           pricingSource: tripPropInternalPricing?.pricing_source ?? null,
-          farePricingMode: tripPropInternalPricing?.fare_pricing_mode ?? null,
+          farePricingMode:
+            data.farePricingMode ??
+            updatedDetails.fare_pricing_mode ??
+            tripPropInternalPricing?.fare_pricing_mode ??
+            null,
           supplierNetCents:
             tripPropInternalPricing?.supplier_net_cents ??
             (Number(updatedDetails.operator_net_cents || 0) || null),
@@ -3187,13 +4049,10 @@ export const verifyTravelCertificate = createServerFn({ method: "GET" })
 // 12. DOSSIÊ COMPLETO DO VIAJANTE (PORTAL DO PASSAGEIRO - ZERO MOCKS)
 // ---------------------------------------------------------------------------
 export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
-  .validator(z.object({ tripIdOrCode: z.string().min(1) }))
-  .handler(async ({ data: { tripIdOrCode } }) => {
+  .validator(z.object({ tripIdOrCode: z.string().min(1), portalToken: z.string().optional().nullable() }))
+  .handler(async ({ data: { tripIdOrCode, portalToken } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity().catch(() => null);
-    if (!identity?.id) {
-      throw new Error("AUTH_REQUIRED: Faça login para acessar o Portal da sua Viagem.");
-    }
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tripIdOrCode);
 
@@ -3214,13 +4073,25 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       return null;
     }
 
-    const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
-    if (!access.authorized) {
-      throw new Error("FORBIDDEN: Esta viagem pertence a outro viajante ou agência.");
+    const savedToken = String((trip as any).portal_content?.public_token || "").trim();
+    const providedToken = String(portalToken || "").trim();
+    const hasValidMagicToken = Boolean(savedToken.length >= 16 && providedToken && savedToken === providedToken);
+
+    let access = { authorized: false, isStaff: false };
+    if (hasValidMagicToken) {
+      access = { authorized: true, isStaff: false };
+    } else {
+      if (!identity?.id) {
+        throw new Error("AUTH_REQUIRED: Faça login para acessar o Portal da sua Viagem.");
+      }
+      access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) {
+        throw new Error("FORBIDDEN: Esta viagem pertence a outro viajante ou agência.");
+      }
     }
 
     const proposalLookupId = (trip as any).source_proposal_id || trip.proposal_id || null;
-    const [paxRes, confRes, vouchersRes, studioVouchersRes, boletosRes, docsRes, incidentsRes, changesRes, legacyCtrRes, canonicalCtrRes] = await Promise.all([
+    const [paxRes, confRes, vouchersRes, studioVouchersRes, boletosRes, docsRes, incidentsRes, changesRes, legacyCtrRes, canonicalCtrRes, visasRes, depRes, supportTicketsRes] = await Promise.all([
       supabase.from("trip_passengers").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("created_at"),
       supabase.from("trip_confirmation_items").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("service_date", { ascending: true }),
       supabase.from("tourism_vouchers").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("created_at", { ascending: false }),
@@ -3235,6 +4106,9 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       proposalLookupId
         ? supabase.from("contracts").select("id, title, status, verification_code, metadata, created_at").eq("category", "tourism").eq("store_id", trip.store_id).or(`metadata->>trip_id.eq.${trip.id},metadata->>proposal_id.eq.${proposalLookupId}`).order("created_at", { ascending: false }).limit(1).maybeSingle()
         : supabase.from("contracts").select("id, title, status, verification_code, metadata, created_at").eq("category", "tourism").eq("store_id", trip.store_id).eq("metadata->>trip_id", trip.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      supabase.from("travel_visas").select("*").eq("store_id", trip.store_id).order("created_at", { ascending: false }).limit(50),
+      supabase.from("travel_departures_kanban").select("*").eq("store_id", trip.store_id).order("created_at", { ascending: false }).limit(50),
+      supabase.from("support_tickets").select("*").eq("store_id", trip.store_id).eq("metadata->>trip_id", trip.id).order("created_at", { ascending: false }).limit(30),
     ]);
 
     let resolvedContract: any = legacyCtrRes.data || null;
@@ -3322,6 +4196,42 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       ...normalizedStudioVouchers.filter((sv: any) => !existingVoucherIds.has(sv.id)),
     ];
 
+    const clientNameLower = String(trip.client_name || "").trim().toLowerCase();
+    const paxNamesLower = new Set(
+      (paxRes.data || []).map((p: any) => String(p.full_name || "").trim().toLowerCase()).filter(Boolean)
+    );
+    if (clientNameLower) paxNamesLower.add(clientNameLower);
+
+    const matchedVisas = (visasRes?.data || []).filter((v: any) => {
+      const vName = String(v.client_name || "").trim().toLowerCase();
+      const vNotes = String(v.notes || "");
+      return (
+        (trip.trip_number && vNotes.includes(trip.trip_number)) ||
+        (trip.id && vNotes.includes(trip.id)) ||
+        (vName && paxNamesLower.has(vName))
+      );
+    });
+
+    const tripDepDate = trip.travel_start_date ? String(trip.travel_start_date).slice(0, 10) : "";
+    const matchedBoardingCard =
+      (depRes?.data || []).find(
+        (d: any) =>
+          d.trip_id === trip.id ||
+          (String(d.client_name || "").trim().toLowerCase() === clientNameLower &&
+            (!tripDepDate || String(d.departure_date || "").slice(0, 10) === tripDepDate))
+      ) || null;
+
+    let boardingChecklist: any[] = [];
+    if (matchedBoardingCard?.id) {
+      const { data: chkRows } = await supabase
+        .from("boarding_checklist_items")
+        .select("*")
+        .eq("store_id", trip.store_id)
+        .eq("departure_id", matchedBoardingCard.id)
+        .order("sort_order", { ascending: true });
+      boardingChecklist = chkRows || [];
+    }
+
     return {
       trip: {
         ...trip,
@@ -3343,6 +4253,10 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       officialDocuments,
       contract: resolvedContract,
       incidents: incidentsRes.data || [],
+      supportTickets: supportTicketsRes?.data || [],
+      visas: matchedVisas,
+      boardingCard: matchedBoardingCard,
+      boardingChecklist,
       flightChanges: changesRes.data || [],
       agency: {
         id: trip.store_id,
@@ -3895,6 +4809,8 @@ export const UpdateTripPortalCustomizationSchema = z.object({
       hide_itinerary: z.boolean().optional(),
       hide_support: z.boolean().optional(),
       hide_group_album: z.boolean().optional(),
+      hide_vouchers: z.boolean().optional(),
+      hide_visas: z.boolean().optional(),
     })
     .optional()
     .nullable(),
@@ -3917,11 +4833,15 @@ export const UpdateTripPortalCustomizationSchema = z.object({
       z.object({
         id: z.string().optional(),
         title: z.string().min(1).max(180),
+        category: z.string().max(60).optional().nullable(),
+        enabled: z.boolean().default(true),
         deadline: z.string().optional().nullable(),
         official_url: z.string().optional().nullable(),
         instructions: z.string().max(1000).optional().nullable(),
-        status: z.enum(["pendente", "em_analise", "concluido"]).default("pendente"),
+        status: z.enum(["pendente", "em_analise", "concluido", "visto_emitido"]).default("pendente"),
         proof_url: z.string().optional().nullable(),
+        source_visa_id: z.string().optional().nullable(),
+        ocr_data: z.record(z.string(), z.any()).optional().nullable(),
       }),
     )
     .max(30)
@@ -4083,11 +5003,15 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
               ? requiredProcedures.map((p, idx) => ({
                   id: p.id || `rp-${idx + 1}`,
                   title: p.title.trim(),
+                  category: p.category || "document",
+                  enabled: p.enabled !== false,
                   deadline: p.deadline || null,
                   official_url: p.official_url || null,
                   instructions: p.instructions || null,
                   status: p.status || "pendente",
                   proof_url: p.proof_url || null,
+                  source_visa_id: p.source_visa_id || null,
+                  ocr_data: p.ocr_data || null,
                 }))
               : [],
           }
@@ -4346,7 +5270,7 @@ export const addTripOfficialDocument = createServerFn({ method: "POST" })
 
     const { data: trip, error: tripErr } = await supabase
       .from("tourism_trips")
-      .select("id, store_id, operator_name")
+      .select("id, store_id, operator_name, customer_id, client_name")
       .eq("id", tripId)
       .maybeSingle();
 
@@ -4360,7 +5284,7 @@ export const addTripOfficialDocument = createServerFn({ method: "POST" })
       throw new Error("URL do documento inválida. Apenas HTTPS ou caminho interno são permitidos.");
     }
 
-    const ALLOWED_DOC_BUCKETS = new Set(["legal-documents", "payment-proofs", "cms-media", "post-media"]);
+    const ALLOWED_DOC_BUCKETS = new Set(["legal-documents", "payment-proofs", "cms-media", "post-media", "identity-vault"]);
     if (storageBucket && !ALLOWED_DOC_BUCKETS.has(storageBucket)) {
       throw new Error("Bucket de armazenamento não permitido para documentos de viagem.");
     }
@@ -4392,7 +5316,191 @@ export const addTripOfficialDocument = createServerFn({ method: "POST" })
       throw new Error(`Falha ao salvar documento oficial: ${insErr?.message || "registro não criado"}`);
     }
 
+    if ((trip as any).customer_id) {
+      try {
+        await supabase.from("customer_documents").insert({
+          store_id: trip.store_id,
+          customer_id: (trip as any).customer_id,
+          doc_type: docCategory,
+          document_type: docCategory,
+          title: title.trim(),
+          doc_number: reservationCode?.trim() || null,
+          file_url: cleanFileUrl,
+          storage_bucket: storageBucket || "legal-documents",
+          storage_path: storagePath || cleanFileUrl,
+        });
+      } catch {
+        // Preserva criação do documento na viagem mesmo se espelho secundário falhar
+      }
+    }
+
     return { success: true, document: createdDoc };
+  });
+
+/**
+ * Promove ou vincula um passageiro (ou o titular da viagem) ao Cadastro de Clientes CRM (`customers_crm`),
+ * atualizando `tourism_trips.customer_id` quando for o titular ou quando a viagem ainda não tiver cliente vinculado.
+ */
+export const promoteTripPassengerToCustomer = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid("ID de viagem inválido"),
+      passengerId: z.string().uuid().optional(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ success: boolean; customerId: string; created: boolean }> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+
+    const { data: trip, error: tripErr } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, customer_id, client_name, client_document, client_whatsapp, client_email, lead_id")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+    if (trip.store_id !== identity.store_id && identity.role !== "platform_admin") {
+      throw new Error("Acesso negado: viagem pertence a outra loja.");
+    }
+
+    let passenger: any = null;
+    if (data.passengerId) {
+      const { data: paxRow, error: paxErr } = await supabase
+        .from("trip_passengers")
+        .select("*")
+        .eq("id", data.passengerId)
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id)
+        .maybeSingle();
+      if (paxErr || !paxRow) {
+        throw new Error("Passageiro não encontrado nesta viagem.");
+      }
+      passenger = paxRow;
+    }
+
+    const fullName = String(passenger?.full_name || trip.client_name || "").trim();
+    if (!fullName) {
+      throw new Error("Informe o nome completo do passageiro/cliente antes de vincular ao CRM.");
+    }
+
+    const rawDoc = String(passenger?.document || trip.client_document || "").trim();
+    const cleanDigits = rawDoc.replace(/\D/g, "");
+    const isCpf = passenger?.document_type === "cpf" || (!passenger?.document_type && cleanDigits.length === 11);
+    const cpfValue = isCpf && cleanDigits.length === 11 ? cleanDigits : null;
+    const emailValue = String(passenger?.email || (!passenger ? trip.client_email : "") || "").trim() || null;
+    const phoneValue = String(passenger?.phone || (!passenger ? trip.client_whatsapp : "") || "").trim() || null;
+
+    let existingCustomerId: string | null = null;
+    if (cpfValue) {
+      const { data: byDoc } = await supabase
+        .from("customers_crm")
+        .select("id")
+        .eq("store_id", trip.store_id)
+        .eq("document", cpfValue)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (byDoc?.id) existingCustomerId = byDoc.id;
+    }
+    if (!existingCustomerId && emailValue) {
+      const { data: byEmail } = await supabase
+        .from("customers_crm")
+        .select("id")
+        .eq("store_id", trip.store_id)
+        .eq("email", emailValue)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (byEmail?.id) existingCustomerId = byEmail.id;
+    }
+
+    const passportFields =
+      passenger?.document_type === "passport" && rawDoc
+        ? {
+            passport_number: rawDoc.toUpperCase(),
+            passport_expiry: passenger?.document_expiry || null,
+          }
+        : {};
+
+    let customerId = existingCustomerId;
+    let created = false;
+
+    if (customerId) {
+      const { error: updErr } = await supabase
+        .from("customers_crm")
+        .update({
+          full_name: fullName,
+          name: fullName,
+          ...(phoneValue ? { phone: phoneValue } : {}),
+          ...(emailValue ? { email: emailValue } : {}),
+          ...(passenger?.document_type === "rg" && rawDoc ? { rg: rawDoc } : {}),
+          ...(passenger?.birth_date ? { birth_date: passenger.birth_date } : {}),
+          updated_at: new Date().toISOString(),
+          ...(Object.keys(passportFields).length > 0 ? { custom_fields: passportFields } : {}),
+        })
+        .eq("id", customerId)
+        .eq("store_id", trip.store_id);
+      if (updErr) {
+        throw new Error(`Erro ao atualizar cliente CRM: ${updErr.message}`);
+      }
+    } else {
+      const { data: newCust, error: insCustErr } = await supabase
+        .from("customers_crm")
+        .insert({
+          store_id: trip.store_id,
+          kind: "individual",
+          status: "active",
+          full_name: fullName,
+          name: fullName,
+          document: cpfValue,
+          rg: passenger?.document_type === "rg" && rawDoc ? rawDoc : null,
+          birth_date: passenger?.birth_date || null,
+          phone: phoneValue,
+          email: emailValue,
+          tags: ["Viajante CRM", !passenger || passenger.is_lead_passenger ? "Titular" : "Acompanhante"],
+          custom_fields: {
+            trip_origin_id: trip.id,
+            ...(trip.lead_id ? { lead_origin_id: trip.lead_id } : {}),
+            ...passportFields,
+          },
+        })
+        .select("id")
+        .single();
+      if (insCustErr || !newCust) {
+        throw new Error(`Erro ao criar cliente no CRM: ${insCustErr?.message || "falha desconhecida"}`);
+      }
+      customerId = newCust.id;
+      created = true;
+    }
+
+    if (customerId && passenger?.id) {
+      const prevMeta =
+        passenger.documents_metadata && typeof passenger.documents_metadata === "object"
+          ? passenger.documents_metadata
+          : {};
+      await supabase
+        .from("trip_passengers")
+        .update({
+          documents_metadata: {
+            ...prevMeta,
+            customer_id: customerId,
+            customer_linked: true,
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", passenger.id)
+        .eq("store_id", trip.store_id);
+    }
+
+    if (customerId && (!trip.customer_id || !passenger || passenger.is_lead_passenger)) {
+      await supabase
+        .from("tourism_trips")
+        .update({ customer_id: customerId })
+        .eq("id", trip.id)
+        .eq("store_id", trip.store_id);
+    }
+
+    return { success: true, customerId: String(customerId), created };
   });
 
 export const deleteTripOfficialDocument = createServerFn({ method: "POST" })
@@ -4599,4 +5707,439 @@ export const addTripGroupMemoryMedia = createServerFn({ method: "POST" })
     }
 
     return { success: true, album: nextAlbum };
+  });
+
+// ---------------------------------------------------------------------------
+// 13. MOTOR E2E: LINK MÁGICO DO PORTAL, VISTOS/REQUISITOS, EMBARQUES & TICKETS
+// ---------------------------------------------------------------------------
+
+export const getOrGenerateTripPortalLinkFn = createServerFn({ method: "POST" })
+  .validator(z.object({ tripId: z.string().uuid("ID de viagem inválido") }))
+  .handler(async ({ data }): Promise<{ tripId: string; publicToken: string; portalPath: string }> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+    if (identity.role !== "platform_admin" && trip.store_id !== identity.store_id) {
+      throw new Error("Acesso negado.");
+    }
+
+    const prevPortal =
+      (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+        ? (trip as any).portal_content
+        : {};
+    let publicToken = String(prevPortal.public_token || "").trim();
+
+    if (publicToken.length < 16) {
+      publicToken = crypto.randomUUID().replace(/-/g, "");
+      await supabase
+        .from("tourism_trips")
+        .update({
+          portal_content: {
+            ...prevPortal,
+            public_token: publicToken,
+            updated_at: new Date().toISOString(),
+          },
+          updated_at: new Date().toISOString(),
+        } as any)
+        .eq("id", trip.id)
+        .eq("store_id", trip.store_id);
+    }
+
+    return {
+      tripId: trip.id,
+      publicToken,
+      portalPath: `/viajante/viagem/${trip.id}?token=${publicToken}`,
+    };
+  });
+
+export const syncTripRegulatoryAndVisasFn = createServerFn({ method: "POST" })
+  .validator(z.object({ tripId: z.string().uuid("ID de viagem inválido") }))
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("*")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+    if (identity.role !== "platform_admin" && trip.store_id !== identity.store_id) {
+      throw new Error("Acesso negado.");
+    }
+
+    const paxRes = await supabase
+      .from("trip_passengers")
+      .select("id, full_name, birth_date")
+      .eq("trip_id", trip.id)
+      .eq("store_id", trip.store_id);
+
+    const flights = Array.isArray(trip.flights) ? trip.flights : [];
+    const regulatoryReport = detectTripRegulatoryRequirements({
+      destination: trip.destination_city || trip.title || "",
+      destinationCountry: (trip as any).destination_country || null,
+      flights,
+      departureDate: trip.travel_start_date || null,
+      returnDate: trip.travel_end_date || null,
+      passengers: (paxRes.data || []).map((p: any) => ({
+        name: p.full_name,
+        birthDate: p.birth_date,
+      })),
+    });
+    const regulatoryPayload = buildRegulatoryPropagationPayload(regulatoryReport);
+
+    const prevPortal =
+      (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+        ? (trip as any).portal_content
+        : {};
+    const existingProcs: any[] = Array.isArray(prevPortal.required_procedures)
+      ? prevPortal.required_procedures
+      : [];
+
+    const existingByTitle = new Map(
+      existingProcs.map((p) => [String(p.title || "").trim().toLowerCase(), p]),
+    );
+
+    const mergedProcs = [...existingProcs];
+    const resolvedClientName = String(trip.client_name || "Viajante").trim();
+    const countryLabel = regulatoryReport.matchedDestination || trip.destination_city || "Destino";
+
+    for (const req of regulatoryReport.requirements) {
+      const key = String(req.title || "").trim().toLowerCase();
+      if (!existingByTitle.has(key)) {
+        let linkedVisaId: string | null = null;
+        if (req.category === "visa_and_passport" && req.id !== "passenger-minor-authorization") {
+          const { data: existingVisa } = await supabase
+            .from("travel_visas")
+            .select("id, status")
+            .eq("store_id", trip.store_id)
+            .eq("client_name", resolvedClientName)
+            .eq("country", countryLabel)
+            .limit(1)
+            .maybeSingle();
+
+          if (existingVisa?.id) {
+            linkedVisaId = existingVisa.id;
+          } else {
+            const { data: createdVisa } = await supabase
+              .from("travel_visas")
+              .insert({
+                store_id: trip.store_id,
+                client_name: resolvedClientName,
+                country: countryLabel,
+                visa_category: req.title,
+                status: "coleta_documentos",
+                expected_date: req.suggestedDeadlineDate || null,
+                notes: `[Trip ${trip.trip_number || trip.id}] ${req.actionTip || req.summary}`,
+                documents: [
+                  { id: "d-1", title: req.title, status: "pendente" },
+                  { id: "d-2", title: "Passaporte com validade mínima de 6 meses", status: "pendente" },
+                ],
+              })
+              .select("id")
+              .maybeSingle();
+            linkedVisaId = createdVisa?.id || null;
+          }
+        }
+
+        mergedProcs.push({
+          id: `reg-${req.id}-${Date.now().toString(36)}`,
+          title: req.title,
+          category: req.category,
+          enabled: true,
+          deadline: req.suggestedDeadlineDate || null,
+          official_url: null,
+          instructions: [req.summary, req.actionTip].filter(Boolean).join(" — "),
+          status: "pendente",
+          proof_url: null,
+          source_visa_id: linkedVisaId,
+          ocr_data: null,
+        });
+      }
+    }
+
+    // Sincronizar Embarques (travel_departures_kanban + boarding_checklist_items)
+    let departureId: string | null = null;
+    if (trip.travel_start_date) {
+      const depDateIso = String(trip.travel_start_date).slice(0, 10);
+      const { data: depCard } = await supabase
+        .from("travel_departures_kanban")
+        .select("id")
+        .eq("store_id", trip.store_id)
+        .eq("client_name", resolvedClientName)
+        .eq("departure_date", depDateIso)
+        .limit(1)
+        .maybeSingle();
+
+      departureId = depCard?.id || null;
+      if (!departureId) {
+        const isIntl =
+          regulatoryReport.hasPassportOrVisaAlerts ||
+          Boolean(regulatoryReport.matchedLayoverAirports?.length);
+        const { data: newDep } = await supabase
+          .from("travel_departures_kanban")
+          .insert({
+            store_id: trip.store_id,
+            client_name: resolvedClientName,
+            client_phone: trip.client_whatsapp || null,
+            destination: trip.destination_city || trip.title || "Destino",
+            departure_date: depDateIso,
+            return_date: trip.travel_end_date ? String(trip.travel_end_date).slice(0, 10) : null,
+            stage: "booked",
+            passengers_count: Math.max(1, (paxRes.data || []).length || 1),
+            destination_type: isIntl ? "international" : "domestic",
+          })
+          .select("id")
+          .maybeSingle();
+        departureId = newDep?.id || null;
+      }
+
+      if (departureId && regulatoryPayload.checklistItems.length > 0) {
+        const { data: existingChk } = await supabase
+          .from("boarding_checklist_items")
+          .select("label")
+          .eq("store_id", trip.store_id)
+          .eq("departure_id", departureId);
+        const existingLabels = new Set((existingChk || []).map((c: any) => String(c.label || "").trim()));
+        const toInsert = regulatoryPayload.checklistItems
+          .filter((item) => !existingLabels.has(item.text))
+          .map((item, idx) => ({
+            store_id: trip.store_id,
+            departure_id: departureId,
+            category: item.category === "taxa" || item.category === "escala" ? "payment" : "documentation",
+            label: item.text,
+            due_days_before: item.due_days_before,
+            is_required: true,
+            sort_order: 100 + idx,
+            is_completed: false,
+          }));
+        if (toInsert.length > 0) {
+          await supabase.from("boarding_checklist_items").insert(toInsert);
+        }
+      }
+    }
+
+    await supabase
+      .from("tourism_trips")
+      .update({
+        portal_content: {
+          ...prevPortal,
+          required_procedures: mergedProcs,
+          updated_at: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      } as any)
+      .eq("id", trip.id)
+      .eq("store_id", trip.store_id);
+
+    return {
+      success: true,
+      detectedCount: regulatoryReport.requirements.length,
+      procedures: mergedProcs,
+      departureId,
+    };
+  });
+
+export const submitTravelerProcedureAttachmentFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid("ID de viagem inválido"),
+      procedureId: z.string().min(1),
+      proofUrl: z.string().min(1).max(1500),
+      ocrData: z.record(z.string(), z.any()).optional().nullable(),
+      portalToken: z.string().optional().nullable(),
+      markCompleted: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, customer_id, client_email, client_document, client_name, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const savedToken = String((trip as any).portal_content?.public_token || "").trim();
+    const providedToken = String(data.portalToken || "").trim();
+    const hasValidMagicToken = Boolean(savedToken.length >= 16 && providedToken && savedToken === providedToken);
+
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para enviar documento.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    const prevPortal =
+      (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+        ? (trip as any).portal_content
+        : {};
+    const procs: any[] = Array.isArray(prevPortal.required_procedures) ? prevPortal.required_procedures : [];
+    let linkedVisaId: string | null = null;
+
+    const nextProcs = procs.map((p) => {
+      if (p.id !== data.procedureId) return p;
+      linkedVisaId = p.source_visa_id || null;
+      return {
+        ...p,
+        proof_url: data.proofUrl.trim(),
+        ocr_data: data.ocrData ?? p.ocr_data ?? null,
+        status: data.markCompleted ? "concluido" : p.status === "visto_emitido" ? "visto_emitido" : "em_analise",
+      };
+    });
+
+    await supabase
+      .from("tourism_trips")
+      .update({
+        portal_content: {
+          ...prevPortal,
+          required_procedures: nextProcs,
+          updated_at: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      } as any)
+      .eq("id", trip.id)
+      .eq("store_id", trip.store_id);
+
+    if (linkedVisaId) {
+      const { data: visaRow } = await supabase
+        .from("travel_visas")
+        .select("id, documents")
+        .eq("id", linkedVisaId)
+        .eq("store_id", trip.store_id)
+        .maybeSingle();
+      if (visaRow) {
+        const docs = Array.isArray(visaRow.documents) ? visaRow.documents : [];
+        const updatedDocs = [
+          ...docs,
+          {
+            id: `att-${Date.now()}`,
+            title: "Comprovante enviado pelo viajante",
+            status: "recebido",
+            file_url: data.proofUrl.trim(),
+          },
+        ];
+        await supabase
+          .from("travel_visas")
+          .update({ documents: updatedDocs, updated_at: new Date().toISOString() })
+          .eq("id", linkedVisaId)
+          .eq("store_id", trip.store_id);
+      }
+    }
+
+    return { success: true, procedures: nextProcs };
+  });
+
+export const toggleTravelerBoardingChecklistItemFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      itemId: z.string().uuid(),
+      isCompleted: z.boolean(),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, customer_id, client_email, client_document, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const savedToken = String((trip as any).portal_content?.public_token || "").trim();
+    const providedToken = String(data.portalToken || "").trim();
+    const hasValidMagicToken = Boolean(savedToken.length >= 16 && providedToken && savedToken === providedToken);
+
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para atualizar checklist.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    const { error: updErr } = await supabase
+      .from("boarding_checklist_items")
+      .update({
+        is_completed: data.isCompleted,
+        completed_at: data.isCompleted ? new Date().toISOString() : null,
+      })
+      .eq("id", data.itemId)
+      .eq("store_id", trip.store_id);
+
+    if (updErr) throw new Error(`Erro ao atualizar item de embarque: ${updErr.message}`);
+    return { success: true };
+  });
+
+export const sendTripSupportMessageFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      subject: z.string().min(2).max(160),
+      message: z.string().min(2).max(2000),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, trip_number, customer_id, client_name, client_email, client_document, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const savedToken = String((trip as any).portal_content?.public_token || "").trim();
+    const providedToken = String(data.portalToken || "").trim();
+    const hasValidMagicToken = Boolean(savedToken.length >= 16 && providedToken && savedToken === providedToken);
+
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para enviar mensagem.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    const ticketCode = `TKT-${Date.now().toString(36).toUpperCase()}`;
+    const { data: created, error: insErr } = await supabase
+      .from("support_tickets")
+      .insert({
+        store_id: trip.store_id,
+        customer_id: trip.customer_id || identity?.id || null,
+        ticket_code: ticketCode,
+        subject: data.subject.trim(),
+        description: data.message.trim(),
+        status: "open",
+        priority: "normal",
+        category: "tourism_trip",
+        metadata: {
+          trip_id: trip.id,
+          trip_number: trip.trip_number,
+          client_name: trip.client_name,
+          source: "traveler_portal",
+        },
+      } as any)
+      .select("*")
+      .single();
+
+    if (insErr) {
+      throw new Error(`Erro ao registrar mensagem de suporte: ${insErr.message}`);
+    }
+    return { success: true, ticket: created };
   });

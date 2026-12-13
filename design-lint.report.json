@@ -1,20 +1,30 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-12-12T15:47:23.762Z",
-  "inspectedFiles": 2639,
-  "totalViolations": 0,
+  "timestamp": "2026-12-13T21:44:03.747Z",
+  "inspectedFiles": 2651,
+  "totalViolations": 1,
   "summary": {
-    "totalViolations": 0,
+    "totalViolations": 1,
     "bySeverity": {
       "P0": 0,
       "P1": 0,
-      "P2": 0,
+      "P2": 1,
       "P3": 0
     },
-    "byRule": {},
-    "byModule": {},
-    "filesWithViolations": 0,
-    "filesCount": 2639
+    "byRule": {
+      "DL-29": 1
+    },
+    "byModule": {
+      "routes/workspace": {
+        "total": 1,
+        "P0": 0,
+        "P1": 0,
+        "P2": 1,
+        "P3": 0
+      }
+    },
+    "filesWithViolations": 1,
+    "filesCount": 2651
   },
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -320,5 +330,17 @@
       }
     ]
   },
-  "violationsSample": []
+  "violationsSample": [
+    {
+      "id": "DL-29",
+      "rule": "DL-29",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/workspace.turismo.minhas-vendas.tsx",
+      "module": "routes/workspace",
+      "line": 960,
+      "column": 51,
+      "severity": "P2",
+      "match": "grid-cols-12",
+      "message": "Grid de 3 ou mais colunas \"grid-cols-12\" aplicado sem prefixo responsivo (sm:/md:/lg:), quebrando telas móveis."
+    }
+  ]
 }

@@ -320,8 +320,16 @@ export function StudioSidebarEditor({
     brandColorProp: (proposal as any).brand_color,
   });
 
-  const currentNicheId: ProposalNicheId = normalizeProposalNicheId(studioCustomFields.proposal_niche);
+  const currentNicheId: ProposalNicheId = "tourism";
   const nicheCopy = resolveProposalNicheCopy(currentNicheId);
+
+  const syncWebPagePatch = (patch: Partial<NonNullable<TravelProposalDTO["web_page"]>>) => {
+    if (!proposal.web_page) return undefined;
+    return {
+      ...proposal.web_page,
+      ...patch,
+    };
+  };
 
   const destinationGalleryUrls: string[] = (() => {
     const raw = studioCustomFields.destination_gallery_urls;
@@ -1380,45 +1388,25 @@ export function StudioSidebarEditor({
    </TabsList>
 
    <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-4">
-        {/* ── ABA 0: MODELOS, NICHO & DESIGN DO CANVAS ── */}
+        {/* ── ABA 0: MODELOS & DESIGN DA LÂMINA PDF ── */}
         <TabsContent value="design" className="space-y-4 mt-0">
-          {/* ── SELETOR DE NICHO / SEGMENTO COMERCIAL ── */}
-          <div className="p-3 rounded-xl border border-border/70 bg-muted/20 space-y-2">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold text-foreground flex items-center gap-2">
-                <Layers className="size-4 text-primary" />
-                <span>Segmento / Nicho da Proposta</span>
-              </Label>
-              <span className="text-2xs font-mono text-primary font-semibold uppercase">
-                {nicheCopy.shortLabel}
-              </span>
+          <div className="p-3 rounded-xl border border-border/70 bg-muted/20 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-foreground">Design da Lâmina PDF / Imagem</p>
+              <p className="text-2xs text-muted-foreground">Para editar o site interativo, use a aba Página Web</p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {Object.values(PROPOSAL_NICHE_CATALOG).map((niche) => {
-                const isActive = currentNicheId === niche.id;
-                return (
-                  <button
-                    key={niche.id}
-                    type="button"
-                    onClick={() => {
-                      updateStudioCustomField("proposal_niche", niche.id);
-                      if (!niche.showAviationAndHotelTerms && (activeTab === "voos" || activeTab === "rodoviario")) {
-                        setActiveTab("dados");
-                      }
-                    }}
-                    className={cn(
-                      "min-h-11 sm:min-h-9 px-2 py-2 rounded-lg border text-left text-2xs font-semibold transition-colors cursor-pointer flex items-center justify-between gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isActive
-                        ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
-                        : "border-border/60 bg-card text-foreground hover:bg-muted/40"
-                    )}
-                  >
-                    <span className="truncate">{niche.shortLabel}</span>
-                    {isActive && <Check className="size-3 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setActiveTab("web");
+                onTabChange?.("web");
+              }}
+              className="h-11 min-h-11 px-3 text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              Ir para Web
+            </Button>
           </div>
 
           <div className="space-y-2">
@@ -1918,9 +1906,17 @@ export function StudioSidebarEditor({
  <Label className="text-2xs font-bold">Título da Proposta *</Label>
  <Input
  value={proposal.title}
- onChange={(e) => onChange({ title: e.target.value })}
+ onChange={(e) => {
+   const nextTitle = e.target.value;
+   const shouldSyncHeadline =
+     !proposal.web_page?.headline || proposal.web_page.headline === proposal.title;
+   onChange({
+     title: nextTitle,
+     ...(shouldSyncHeadline ? { web_page: syncWebPagePatch({ headline: nextTitle }) } : {}),
+   });
+ }}
  placeholder="Ex: Férias em Porto de Galinhas / Apresentação Executiva"
- className="h-9 text-xs rounded-lg"
+ className="h-11 text-xs rounded-lg"
  />
  </div>
 
@@ -2213,7 +2209,19 @@ export function StudioSidebarEditor({
  <Label className="text-2xs font-bold">Foto de Capa da Proposta</Label>
  <ImageUpload
  value={proposal.cover_image_url || ""}
- onChange={(url) => onChange({ cover_image_url: url })}
+ onChange={(url) => {
+   const wp = proposal.web_page;
+   const nextHeroMedia = wp
+     ? [
+         { id: "cover-primary", type: "image" as const, url, aspectPreset: "16:9" as const },
+         ...(wp.hero_media || []).filter((m) => m.url !== proposal.cover_image_url && m.url !== url),
+       ]
+     : undefined;
+   onChange({
+     cover_image_url: url,
+     ...(wp && nextHeroMedia ? { web_page: syncWebPagePatch({ hero_media: nextHeroMedia }) } : {}),
+   });
+ }}
  onRemove={() => onChange({ cover_image_url: "" })}
  aspectPreset="free"
  allowAspectSwitch={true}
@@ -2226,7 +2234,15 @@ export function StudioSidebarEditor({
  <Label className="text-xs font-bold">Subtítulo / Chamada Comercial</Label>
  <Input
    value={proposal.subtitle || ""}
-   onChange={(e) => onChange({ subtitle: e.target.value })}
+   onChange={(e) => {
+     const nextSub = e.target.value;
+     const shouldSyncSub =
+       !proposal.web_page?.subheadline || proposal.web_page.subheadline === proposal.subtitle;
+     onChange({
+       subtitle: nextSub,
+       ...(shouldSyncSub ? { web_page: syncWebPagePatch({ subheadline: nextSub }) } : {}),
+     });
+   }}
    placeholder="Ex: Roteiro Exclusivo 7 Dias • All Inclusive"
    className="h-11 text-xs rounded-lg mb-2"
  />
@@ -2339,10 +2355,19 @@ export function StudioSidebarEditor({
              const next = { ...studioCustomFields };
              if (!val.trim()) delete next.agent_whatsapp;
              else next.agent_whatsapp = val.trim();
+             const prevWa = String(
+               studioCustomFields.agent_whatsapp ??
+                 proposal.agent_whatsapp ??
+                 proposal.agency_whatsapp ??
+                 "",
+             );
+             const shouldSyncWa =
+               !proposal.web_page?.whatsapp_phone || proposal.web_page.whatsapp_phone === prevWa;
              onChange({
                agent_whatsapp: val,
                custom_fields: next,
                pricing: { ...proposal.pricing, custom_fields: next } as any,
+               ...(shouldSyncWa ? { web_page: syncWebPagePatch({ whatsapp_phone: val.trim() || null }) } : {}),
              });
            }}
            placeholder="(49) 99999-9999"

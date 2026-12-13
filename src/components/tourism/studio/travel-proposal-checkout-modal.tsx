@@ -165,7 +165,7 @@ export function TravelProposalCheckoutModal({
     }
   };
 
-  const cleanAgencyPhone = (proposal.web_page?.whatsapp_phone || proposal.agency_whatsapp || proposal.client_whatsapp || "").replace(/\D/g, "");
+  const cleanAgencyPhone = (proposal.web_page?.whatsapp_phone || proposal.agent_whatsapp || proposal.agency_whatsapp || proposal.client_whatsapp || "").replace(/\D/g, "");
   const formattedAgencyPhone = cleanAgencyPhone.startsWith("55") ? cleanAgencyPhone : cleanAgencyPhone ? `55${cleanAgencyPhone}` : "";
   const showGatewayOnline = Boolean(proposal.web_page?.allow_online_gateway_payment);
   const gatewayUrl = proposal.web_page?.payment_gateway_url?.trim() || "";

@@ -626,21 +626,17 @@ export async function extractMediaAndChatToLeadAndKnowledge(params: {
   if (effectiveBase64 && (effectiveMime === "application/pdf" || effectiveMime.includes("pdf") || effectiveMime.includes("wordprocessingml"))) {
     try {
       const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const { isMechanicalTextDenseEnough } = await import("./hybrid-document-ocr.server");
       const mech = await extractDocumentMechanically({
         base64: effectiveBase64,
         mimeType: effectiveMime.includes("wordprocessingml") ? effectiveMime : "application/pdf",
       });
-      if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 20) {
+      if (isMechanicalTextDenseEnough(mech, 25)) {
         pdfExtractedText = mech.text.trim().slice(0, 20000);
         effectiveBase64 = "";
-      } else if (mech?.imagePages && mech.imagePages.length > 0) {
-        effectiveVisionImages = mech.imagePages;
-        effectiveBase64 = mech.imagePages[0].base64;
-        effectiveMime = mech.imagePages[0].mimeType;
-      } else if (mech?.imageBase64) {
-        effectiveBase64 = mech.imageBase64;
-        effectiveMime = mech.imageMime || "image/jpeg";
-        effectiveVisionImages = [{ mimeType: effectiveMime, base64: effectiveBase64 }];
+      } else if (mech?.text && mech.text.trim().length >= 20) {
+        pdfExtractedText = mech.text.trim().slice(0, 12000);
+        // Mantém o PDF original para Visão IA ler tabelas/imagens sem substituir por logo embutido
       }
     } catch {
       // fallback para leitura multimodal

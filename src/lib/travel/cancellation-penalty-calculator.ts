@@ -10,10 +10,17 @@
 
 import { z } from "zod";
 
+const FlexibleDateTimeSchema = z
+  .string()
+  .min(8)
+  .refine((val) => !Number.isNaN(new Date(val).getTime()), {
+    message: "Invalid datetime",
+  });
+
 export const CancellationRequestSchema = z.object({
   totalPackageCents: z.number().int().positive("Valor total deve ser positivo em centavos"),
-  issuedAt: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{3})?Z?)?$/)),
-  requestedAt: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{3})?Z?)?$/)),
+  issuedAt: FlexibleDateTimeSchema,
+  requestedAt: FlexibleDateTimeSchema,
   departureDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   // Componentes do pacote
   flights: z
@@ -256,4 +263,50 @@ export function calculateCancellationPenalty(
       transferPenaltyCents: result.transferPenaltyCents,
     },
   };
+}
+
+export interface StandardizedAirPolicyItem {
+  id: string;
+  title: string;
+  description: string;
+}
+
+/**
+ * SSOT de Regras Padrão para Passagens Aéreas (ANAC Resolução 400/2016 + Regras Contratuais da Agência).
+ * Garante exibição uniforme em Propostas Web, Portal do Viajante, App Próprio e Modal de Políticas.
+ */
+export function getStandardizedAirPolicyItems(agencyPenaltyPct = 30): StandardizedAirPolicyItem[] {
+  const safePct = Number.isFinite(agencyPenaltyPct) ? Math.max(0, Math.min(100, Math.round(agencyPenaltyPct))) : 30;
+  return [
+    {
+      id: "anac-24h-agency-fee",
+      title: "Regra das 24h ANAC + Multa Contratual da Agência",
+      description:
+        `Conforme a Resolução ANAC nº 400/2016, o cancelamento solicitado em até 24 horas após o recebimento do comprovante de emissão, com antecedência igual ou superior a 7 dias da data do embarque, é isento de multa da companhia aérea. Contudo, a multa contratual de prestação de serviço/assessoria da agência (${safePct}%) permanece devida integralmente após a emissão.`,
+    },
+    {
+      id: "nominal-nontransferable",
+      title: "Bilhete Nominal e Intransferível",
+      description:
+        "A passagem aérea é estritamente nominal, pessoal e intransferível. Não é permitida a cessão, transferência ou troca de titularidade para outro passageiro após a emissão do bilhete.",
+    },
+    {
+      id: "data-accuracy-invalidation",
+      title: "Conferência Obrigatória de Dados na Emissão",
+      description:
+        "Qualquer erro de grafia no nome/sobrenome, CPF, data de nascimento ou número de passaporte informado para a emissão invalida a passagem aérea junto à companhia aérea (impedindo o embarque), exigindo o cancelamento e a emissão de um novo bilhete com custo integral de nova tarifa às expensas do contratante.",
+    },
+    {
+      id: "post-24h-noshow",
+      title: "Alterações, Cancelamento após 24h e No-Show",
+      description:
+        `Após o prazo de 24h da emissão (ou compras com menos de 7 dias do embarque), cancelamentos e remarcações seguem as regras tarifárias da companhia aérea (tarifas promocionais podem ser não reembolsáveis ou cobrar multa + diferença tarifária), somadas à multa contratual da agência (${safePct}%) e taxas da operadora. Em caso de não comparecimento (no-show), ocorre o cancelamento dos trechos seguintes sem reembolso da tarifa aérea (reembolsáveis apenas taxas governamentais de embarque).`,
+    },
+  ];
+}
+
+export function formatStandardizedAirPoliciesText(agencyPenaltyPct = 30): string {
+  return getStandardizedAirPolicyItems(agencyPenaltyPct)
+    .map((item) => `• ${item.title}: ${item.description}`)
+    .join("\n\n");
 }

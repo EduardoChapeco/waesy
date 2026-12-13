@@ -664,6 +664,13 @@ export const savePoliciesSchema = z.object({
   sensitive_data_policy: z.string().optional().default(""),
   cancellation_policy: z.string().optional().default(""),
   boarding_rules: z.string().optional().default(""),
+  agency_policies: z.string().optional().default(""),
+  general_policies: z.string().optional().default(""),
+  baggage_rules: z.string().optional().default(""),
+  hotel_policies: z.string().optional().default(""),
+  air_policies: z.string().optional().default(""),
+  transfer_tour_policies: z.string().optional().default(""),
+  agency_penalty_pct: z.number().min(0).max(100).optional().nullable(),
   custom_policies: z.record(z.string()).optional().default({}),
 });
 
@@ -686,13 +693,25 @@ export async function _savePolicies(data: z.infer<typeof savePoliciesSchema>) {
  const prevPolicies = (prevSettings.policies || {}) as Record<string, any>;
  const nextPolicies = {
    ...prevPolicies,
-   privacy_policy: data.privacy_policy || prevPolicies.privacy_policy || "",
-   return_policy: data.return_policy || prevPolicies.return_policy || "",
-   terms: data.terms || prevPolicies.terms || "",
-   quotation_policy: data.quotation_policy || prevPolicies.quotation_policy || "",
-   sensitive_data_policy: data.sensitive_data_policy || prevPolicies.sensitive_data_policy || "",
-   cancellation_policy: data.cancellation_policy || prevPolicies.cancellation_policy || "",
-   boarding_rules: data.boarding_rules || prevPolicies.boarding_rules || "",
+   privacy_policy: data.privacy_policy ?? prevPolicies.privacy_policy ?? "",
+   return_policy: data.return_policy ?? prevPolicies.return_policy ?? "",
+   terms: data.terms ?? prevPolicies.terms ?? "",
+   quotation_policy: data.quotation_policy ?? prevPolicies.quotation_policy ?? "",
+   sensitive_data_policy: data.sensitive_data_policy ?? prevPolicies.sensitive_data_policy ?? "",
+   cancellation_policy: data.cancellation_policy ?? prevPolicies.cancellation_policy ?? "",
+   boarding_rules: data.boarding_rules ?? prevPolicies.boarding_rules ?? "",
+   agency_policies: data.agency_policies ?? prevPolicies.agency_policies ?? "",
+   general_policies: data.general_policies ?? prevPolicies.general_policies ?? "",
+   baggage_rules: data.baggage_rules ?? prevPolicies.baggage_rules ?? "",
+   hotel_policies: data.hotel_policies ?? prevPolicies.hotel_policies ?? "",
+   air_policies: data.air_policies ?? prevPolicies.air_policies ?? "",
+   transfer_tour_policies: data.transfer_tour_policies ?? prevPolicies.transfer_tour_policies ?? "",
+   agency_penalty_pct:
+     data.agency_penalty_pct === null
+       ? null
+       : typeof data.agency_penalty_pct === "number"
+         ? Math.min(100, Math.max(0, data.agency_penalty_pct))
+         : prevPolicies.agency_penalty_pct ?? 30,
    custom_policies: {
      ...(prevPolicies.custom_policies || {}),
      ...(data.custom_policies || {}),
