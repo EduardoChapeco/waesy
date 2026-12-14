@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration: 20270807000000_tourism_commercial_parity_ssot.sql
+-- Migration: 20270807000100_tourism_commercial_parity_ssot.sql
 -- Propósito: Paridade integral de origem de leads, benchmarks de metas por
 --            canal e atribuição de vendedor em propostas e fichas financeiras.
 -- ============================================================================
