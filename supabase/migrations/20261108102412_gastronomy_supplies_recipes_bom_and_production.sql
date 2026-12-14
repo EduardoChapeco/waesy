@@ -193,11 +193,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'suppliers' AND policyname = 'suppliers_tenant_all') THEN
     CREATE POLICY suppliers_tenant_all ON public.suppliers FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = suppliers.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = suppliers.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = suppliers.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = suppliers.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -206,11 +206,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'supplies' AND policyname = 'supplies_tenant_all') THEN
     CREATE POLICY supplies_tenant_all ON public.supplies FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supplies.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supplies.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supplies.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supplies.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -219,11 +219,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'recipes' AND policyname = 'recipes_tenant_all') THEN
     CREATE POLICY recipes_tenant_all ON public.recipes FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = recipes.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = recipes.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = recipes.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = recipes.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -235,7 +235,7 @@ BEGIN
       EXISTS (
         SELECT 1 FROM public.recipes r
         JOIN public.workspace_members wm ON wm.store_id = r.store_id
-        WHERE r.id = recipe_items.recipe_id AND wm.user_id = auth.uid()
+        WHERE r.id = recipe_items.recipe_id AND wm.profile_id = auth.uid()
       )
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
@@ -243,7 +243,7 @@ BEGIN
       EXISTS (
         SELECT 1 FROM public.recipes r
         JOIN public.workspace_members wm ON wm.store_id = r.store_id
-        WHERE r.id = recipe_items.recipe_id AND wm.user_id = auth.uid()
+        WHERE r.id = recipe_items.recipe_id AND wm.profile_id = auth.uid()
       )
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
@@ -253,11 +253,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'product_recipes' AND policyname = 'product_recipes_tenant_all') THEN
     CREATE POLICY product_recipes_tenant_all ON public.product_recipes FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = product_recipes.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = product_recipes.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = product_recipes.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = product_recipes.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -266,11 +266,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'production_orders' AND policyname = 'production_orders_tenant_all') THEN
     CREATE POLICY production_orders_tenant_all ON public.production_orders FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = production_orders.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = production_orders.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = production_orders.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = production_orders.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -279,11 +279,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'waste_logs' AND policyname = 'waste_logs_tenant_all') THEN
     CREATE POLICY waste_logs_tenant_all ON public.waste_logs FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = waste_logs.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = waste_logs.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = waste_logs.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = waste_logs.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -292,11 +292,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'supply_inventory_movements' AND policyname = 'supply_movements_tenant_all') THEN
     CREATE POLICY supply_movements_tenant_all ON public.supply_inventory_movements FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supply_inventory_movements.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supply_inventory_movements.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supply_inventory_movements.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = supply_inventory_movements.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;
@@ -305,11 +305,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'expiration_labels' AND policyname = 'expiration_labels_tenant_all') THEN
     CREATE POLICY expiration_labels_tenant_all ON public.expiration_labels FOR ALL TO authenticated
     USING (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = expiration_labels.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = expiration_labels.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     )
     WITH CHECK (
-      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = expiration_labels.store_id AND wm.user_id = auth.uid())
+      EXISTS (SELECT 1 FROM public.workspace_members wm WHERE wm.store_id = expiration_labels.store_id AND wm.profile_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('platform_admin', 'master_admin'))
     );
   END IF;

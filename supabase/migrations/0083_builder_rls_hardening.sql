@@ -8,6 +8,13 @@
 
 BEGIN;
 
+DO $$
+BEGIN
+  IF to_regclass('public.workspace_members') IS NULL THEN
+    RAISE NOTICE 'workspace_members ainda nao existe; politicas de equipe serao materializadas por migrations posteriores.';
+    RETURN;
+  END IF;
+
   -- 1. Experience Documents Write Access
   DROP POLICY IF EXISTS "Team can write experience_documents" ON public.experience_documents;
   
@@ -67,5 +74,6 @@ BEGIN;
         WHERE wm.profile_id = auth.uid() AND wm.role IN ('owner', 'admin', 'manager', 'content')
       )
     );
+END $$;
 
 COMMIT;

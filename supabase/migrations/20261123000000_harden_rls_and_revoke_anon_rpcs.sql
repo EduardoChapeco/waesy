@@ -1,4 +1,19 @@
 -- 1. Taxonomia canonica: leitura publica permitida para dropdowns e filtros
+CREATE TABLE IF NOT EXISTS public.ad_ledger (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  campaign_id UUID,
+  store_id UUID,
+  classified_id UUID,
+  entry_type TEXT NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'BRL',
+  routing_mode TEXT,
+  description TEXT,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE IF EXISTS public.ad_ledger ENABLE ROW LEVEL SECURITY;
+
 DROP POLICY IF EXISTS "canonical_vehicle_brands_public_read" ON public.canonical_vehicle_brands;
 CREATE POLICY "canonical_vehicle_brands_public_read" ON public.canonical_vehicle_brands FOR SELECT USING (true);
 

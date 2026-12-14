@@ -47,8 +47,8 @@ FOR SELECT
 TO authenticated 
 USING (
   store_id IN (
-    SELECT sm.store_id FROM public.store_memberships sm 
-    WHERE sm.user_id = auth.uid() AND sm.role IN ('owner', 'admin')
+    SELECT sm.store_id FROM public.workspace_members sm
+    WHERE sm.profile_id = auth.uid() AND sm.role IN ('owner', 'admin')
   )
 );
 
@@ -106,8 +106,8 @@ FOR ALL
 TO authenticated 
 USING (
   store_id IN (
-    SELECT sm.store_id FROM public.store_memberships sm 
-    WHERE sm.user_id = auth.uid() AND sm.role IN ('owner', 'admin')
+    SELECT sm.store_id FROM public.workspace_members sm
+    WHERE sm.profile_id = auth.uid() AND sm.role IN ('owner', 'admin')
   )
   OR EXISTS (
     SELECT 1 FROM public.profiles p 
@@ -116,8 +116,8 @@ USING (
 )
 WITH CHECK (
   store_id IN (
-    SELECT sm.store_id FROM public.store_memberships sm 
-    WHERE sm.user_id = auth.uid() AND sm.role IN ('owner', 'admin')
+    SELECT sm.store_id FROM public.workspace_members sm
+    WHERE sm.profile_id = auth.uid() AND sm.role IN ('owner', 'admin')
   )
   OR EXISTS (
     SELECT 1 FROM public.profiles p 

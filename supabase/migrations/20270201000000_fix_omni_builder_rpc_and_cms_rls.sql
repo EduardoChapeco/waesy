@@ -16,7 +16,9 @@ BEGIN;
 -- 0. Garantir colunas explícitas de versão publicada e timestamp em experience_documents + loja raiz da plataforma
 ALTER TABLE public.stores
   ADD COLUMN IF NOT EXISTS is_platform_root BOOLEAN NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS avatar_url TEXT,
+  ADD COLUMN IF NOT EXISTS logo_url TEXT;
 
 DO $$
 DECLARE

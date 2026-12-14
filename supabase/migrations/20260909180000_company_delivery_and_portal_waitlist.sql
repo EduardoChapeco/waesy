@@ -27,9 +27,9 @@ CREATE POLICY "company_delivery_settings_select_public" ON company_delivery_sett
 CREATE POLICY "company_delivery_settings_manage_owner" ON company_delivery_settings
   FOR ALL USING (
     auth.uid() IS NOT NULL AND EXISTS (
-      SELECT 1 FROM store_members sm
+      SELECT 1 FROM workspace_members sm
       WHERE sm.store_id = company_delivery_settings.store_id
-        AND sm.user_id = auth.uid()
+        AND sm.profile_id = auth.uid()
         AND sm.role IN ('owner', 'admin', 'manager')
     )
   );
@@ -100,9 +100,9 @@ CREATE POLICY "classified_dispatches_update_token" ON classified_delivery_dispat
 CREATE POLICY "classified_dispatches_manage_store" ON classified_delivery_dispatches
   FOR ALL USING (
     auth.uid() IS NOT NULL AND EXISTS (
-      SELECT 1 FROM store_members sm
+      SELECT 1 FROM workspace_members sm
       WHERE sm.store_id = classified_delivery_dispatches.store_id
-        AND sm.user_id = auth.uid()
+        AND sm.profile_id = auth.uid()
         AND sm.role IN ('owner', 'admin', 'manager')
     )
   );
@@ -138,9 +138,9 @@ CREATE POLICY "portal_waitlist_select_owner_or_admin" ON portal_pro_waitlist
   FOR SELECT USING (
     auth.uid() IS NOT NULL AND (
       user_id = auth.uid() OR EXISTS (
-        SELECT 1 FROM store_members sm
+        SELECT 1 FROM workspace_members sm
         WHERE sm.store_id = portal_pro_waitlist.store_id
-          AND sm.user_id = auth.uid()
+          AND sm.profile_id = auth.uid()
       ) OR EXISTS (
         SELECT 1 FROM profiles p
         WHERE p.id = auth.uid()

@@ -21,6 +21,26 @@ import {
 
 export type { MatchedCaronaCorridorDTO };
 
+export function getBusTicketSigningSecret(): string {
+  const secret =
+    process.env.BUS_TICKET_HMAC_SECRET ||
+    process.env.TICKET_CRYPT_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!secret || secret.trim().length < 32) {
+    throw new Error("Chave HMAC de passagem rodoviária não configurada.");
+  }
+  return secret;
+}
+
+export function signBusTicketPayload(rawTicketData: string): string {
+  return crypto
+    .createHmac("sha256", getBusTicketSigningSecret())
+    .update(rawTicketData)
+    .digest("hex")
+    .slice(0, 24)
+    .toUpperCase();
+}
+
 export interface IntercityBusStopDTO {
   city: string;
   time: string;
@@ -846,15 +866,8 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
 
     const db = getServerClient();
     const issuedAt = new Date().toISOString();
-    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "waesy-bus-hmac-secret-key-2026";
-
     const rawTicketData = `${scheduleId}|${identity.id}|${travelDate}|${seatNumber}|${boardingCity}|${alightingCity}|${issuedAt}`;
-    const signature = crypto
-      .createHmac("sha256", secret)
-      .update(rawTicketData)
-      .digest("hex")
-      .slice(0, 24)
-      .toUpperCase();
+    const signature = signBusTicketPayload(rawTicketData);
 
     const qrCodePayload = `WAESY-BUS|${scheduleId.slice(0, 8)}|POLTRONA-${seatNumber}|${travelDate}|SIG-${signature}`;
 
