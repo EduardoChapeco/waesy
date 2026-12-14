@@ -1,6 +1,22 @@
 -- W9.3 — ciclo de vida de jobs AI/mídia e cobrança idempotente.
 BEGIN;
 
+CREATE TABLE IF NOT EXISTS public.ai_async_jobs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  store_id UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  service_category TEXT NOT NULL DEFAULT 'heavy_ia_llm',
+  provider TEXT,
+  status TEXT NOT NULL DEFAULT 'queued',
+  progress_percent INTEGER NOT NULL DEFAULT 0,
+  result JSONB,
+  error_message TEXT,
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 ALTER TABLE public.ai_async_jobs
   ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
   ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0,

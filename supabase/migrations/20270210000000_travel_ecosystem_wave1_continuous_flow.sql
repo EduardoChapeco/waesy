@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS public.travel_contract_signers (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE IF EXISTS public.travel_contract_signers
+  ADD COLUMN IF NOT EXISTS store_id UUID REFERENCES public.stores(id) ON DELETE CASCADE;
+
 CREATE INDEX IF NOT EXISTS idx_travel_contract_signers_contract
   ON public.travel_contract_signers (contract_id, signature_status);
 
@@ -99,8 +102,10 @@ ALTER TABLE public.travel_contract_signers ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "travel_contract_signers_staff_all"
   ON public.travel_contract_signers FOR ALL
   USING (
-    store_id IN (
-      SELECT store_id FROM public.profiles WHERE id = auth.uid()
+    EXISTS (
+      SELECT 1 FROM public.workspace_members wm
+      WHERE wm.store_id = travel_contract_signers.store_id
+        AND wm.profile_id = auth.uid()
     )
   );
 

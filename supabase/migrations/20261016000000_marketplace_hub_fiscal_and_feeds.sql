@@ -54,7 +54,7 @@ CREATE POLICY "marketplace_connectors_store_staff_all"
   USING (
     store_id IN (
       SELECT store_id FROM public.workspace_members
-      WHERE user_id = auth.uid() AND role IN ('owner', 'admin', 'manager')
+      WHERE profile_id = auth.uid() AND role IN ('owner', 'admin', 'manager')
     )
   );
 
@@ -101,7 +101,7 @@ CREATE POLICY "marketplace_external_orders_store_staff_all"
   USING (
     store_id IN (
       SELECT store_id FROM public.workspace_members
-      WHERE user_id = auth.uid()
+      WHERE profile_id = auth.uid()
     )
   );
 
@@ -133,7 +133,7 @@ CREATE POLICY "marketplace_sync_logs_store_staff_select"
   USING (
     store_id IN (
       SELECT store_id FROM public.workspace_members
-      WHERE user_id = auth.uid()
+      WHERE profile_id = auth.uid()
     )
   );
 
@@ -174,7 +174,7 @@ CREATE POLICY "store_nfe_configs_store_staff_all"
   USING (
     store_id IN (
       SELECT store_id FROM public.workspace_members
-      WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+      WHERE profile_id = auth.uid() AND role IN ('owner', 'admin')
     )
   );
 
@@ -215,7 +215,7 @@ CREATE POLICY "store_nfe_invoices_store_staff_all"
   USING (
     store_id IN (
       SELECT store_id FROM public.workspace_members
-      WHERE user_id = auth.uid()
+      WHERE profile_id = auth.uid()
     )
   );
 
@@ -241,7 +241,7 @@ CREATE POLICY "lead_conversion_telemetry_staff_select"
   USING (
     store_id IN (
       SELECT store_id FROM public.workspace_members
-      WHERE user_id = auth.uid()
+      WHERE profile_id = auth.uid()
     )
   );
 
