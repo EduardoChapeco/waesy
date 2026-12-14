@@ -957,7 +957,7 @@ function MySalesAndAgencyDashboardPage() {
               ) : (
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                   {ruleForm.tiers.map((tier, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-2 items-center p-2 rounded-md border border-border bg-muted/20">
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-md border border-border bg-muted/20">
                       <Input
                         value={tier.tierName}
                         onChange={(e) => {
@@ -966,7 +966,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Nome"
-                        className="col-span-4 h-11 text-xs"
+                        className="sm:col-span-4 h-11 text-xs"
                       />
                       <Input
                         type="number"
@@ -980,7 +980,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Mín R$"
-                        className="col-span-3 h-11 text-xs font-mono"
+                        className="sm:col-span-3 h-11 text-xs font-mono"
                       />
                       <Input
                         type="number"
@@ -992,7 +992,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Base %"
-                        className="col-span-2 h-11 text-xs font-mono"
+                        className="sm:col-span-2 h-11 text-xs font-mono"
                       />
                       <Input
                         type="number"
@@ -1004,12 +1004,12 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Over %"
-                        className="col-span-2 h-11 text-xs font-mono"
+                        className="sm:col-span-2 h-11 text-xs font-mono"
                       />
                       <Button
                         type="button"
                         variant="ghost"
-                        className="col-span-1 h-11 min-h-11 px-2 text-destructive"
+                        className="sm:col-span-1 h-11 min-h-11 px-2 text-destructive"
                         onClick={() =>
                           setRuleForm((prev) => ({
                             ...prev,

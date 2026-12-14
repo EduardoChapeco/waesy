@@ -2064,7 +2064,7 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
           }
           return trimmed;
         };
-        dto.general_locator = cleanPlaceholder(dto.general_locator);
+        dto.general_locator = cleanPlaceholder(dto.general_locator) || "";
         if (Array.isArray(dto.flights)) {
           dto.flights = dto.flights.map((fl: any) => ({
             ...fl,
@@ -3953,7 +3953,7 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           departureDate: (trip as any).departure_date || null,
           returnDate: (trip as any).return_date || null,
           grossSaleCents: grossForSheet,
-          taxesAndFeesCents: Number(updatedDetails.taxes_cents || 0) + Number(updatedDetails.fees_cents || 0),
+          taxesAndFeesCents: Number(updatedDetails.taxes_cents || 0) + Number((updatedDetails as any).fees_cents || 0),
           baseCommissionPct:
             data.agencyCommissionPct != null
               ? data.agencyCommissionPct
@@ -5784,14 +5784,11 @@ export const syncTripRegulatoryAndVisasFn = createServerFn({ method: "POST" })
 
     const flights = Array.isArray(trip.flights) ? trip.flights : [];
     const regulatoryReport = detectTripRegulatoryRequirements({
-      destination: trip.destination_city || trip.title || "",
-      destinationCountry: (trip as any).destination_country || null,
+      destination: [trip.destination_city || trip.title || "", (trip as any).destination_country].filter(Boolean) as string[],
       flights,
       departureDate: trip.travel_start_date || null,
-      returnDate: trip.travel_end_date || null,
       passengers: (paxRes.data || []).map((p: any) => ({
-        name: p.full_name,
-        birthDate: p.birth_date,
+        birth_date: p.birth_date ?? null,
       })),
     });
     const regulatoryPayload = buildRegulatoryPropagationPayload(regulatoryReport);

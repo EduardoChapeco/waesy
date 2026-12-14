@@ -965,7 +965,7 @@ function RevenueGoalsPage() {
                           />
                         </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/40">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/40">
                         <div>
                           <span className="text-xs text-muted-foreground block mb-1">Meta Leads</span>
                           <Input

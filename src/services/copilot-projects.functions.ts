@@ -878,7 +878,7 @@ export const uploadCopilotProjectContextFile = createServerFn({ method: "POST" }
               taskType: "ocr",
               feature: "copilot_project_knowledge_ocr",
               storeId: project.store_id || undefined,
-              ownerId: identity.id,
+              ownerId: identity.id || undefined,
               preferredProvider: "gemini",
               systemPrompt:
                 "Extraia integralmente o texto, tabelas, valores, cláusulas e regras do documento em Markdown limpo, sem inventar dados.",

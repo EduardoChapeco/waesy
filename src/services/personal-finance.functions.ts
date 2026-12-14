@@ -680,7 +680,7 @@ Seja preciso e não invente dados que não estejam claramente visíveis no compr
             expectJson: true,
             responseFormat: "json_object",
             preferredProvider: "groq",
-            ownerId: identity.id,
+            ownerId: identity.id || undefined,
             storeId: identity.store_id || undefined,
           });
           const rawText =
@@ -706,7 +706,7 @@ Seja preciso e não invente dados que não estejam claramente visíveis no compr
             expectJson: true,
             responseFormat: "json_object",
             preferredProvider: "gemini",
-            ownerId: identity.id,
+            ownerId: identity.id || undefined,
             storeId: identity.store_id || undefined,
           });
 

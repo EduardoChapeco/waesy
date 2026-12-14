@@ -1775,6 +1775,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           status: inq.status || "pending",
           voucher_url: inq.voucher_code ? `/voucher/${inq.voucher_code}` : null,
           total_cents: inq.total_price_cents ?? null,
+          cover_image_url: null,
         })),
       ];
 

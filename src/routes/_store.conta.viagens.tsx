@@ -561,7 +561,7 @@ function CustomerTripsPage() {
                       asChild
                       className="flex-1 md:flex-initial rounded-lg font-bold text-xs gap-2 h-11 min-h-11 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Link to="/viajante/viagem/$id" params={{ id: String(agencyTrip.id) }}>
+                      <Link to="/viajante/viagem/$id" params={{ id: String(agencyTrip.id) }} search={{ token: undefined }}>
                         <Compass size={16} weight="bold" />
                         <span>Dossiê da Viagem & Boletos</span>
                       </Link>

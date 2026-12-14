@@ -547,7 +547,7 @@ Extraia EXCLUSIVAMENTE um JSON válido com:
         }`,
       feature: "identity_document_ocr",
       storeId: identity.store_id || undefined,
-      ownerId: identity.id,
+      ownerId: identity.id || undefined,
       minCharsSinglePage: 25,
       isTextResultComplete: (parsed) => Boolean(parsed?.full_name || parsed?.document_number || parsed?.cpf),
     });

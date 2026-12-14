@@ -386,7 +386,7 @@ export function SignaturePositionerCanvas({
                 <button
                   key={tag.type}
                   type="button"
-                  onClick={() => handleAddField(tag.type)}
+                  onClick={() => handleAddTag(tag.type)}
                   className="inline-flex items-center gap-1 px-3 h-8 min-h-11 sm:min-h-0 rounded-md border border-border/70 bg-background hover:bg-primary/10 hover:border-primary/50 text-xs font-medium text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title={`Inserir ${tag.label} para ${currentSigner?.name || "Signatário"}`}
                 >

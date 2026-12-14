@@ -442,7 +442,7 @@ export const uploadTravelerTripAttachment = createServerFn({ method: "POST" })
   .validator(
     z.object({
       tripId: z.string().uuid("ID de viagem inválido"),
-      kind: z.enum(["receipt", "group_memory"]),
+      kind: z.enum(["receipt", "group_memory", "document"]),
       fileName: z.string().min(1).max(256),
       fileType: z.string().min(1).max(120),
       base64Data: z.string().min(1),

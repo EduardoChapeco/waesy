@@ -294,7 +294,9 @@ export function ContractWorkspaceStudio({
 
   // Barra rápida de origem em mode="create" (De Proposta | Do CRM | Em Branco | OCR)
   const [quickOrigin, setQuickOrigin] = useState<"proposal" | "crm" | "blank" | "ocr">(
-    initialSource && initialSource !== "trip" ? initialSource : "blank",
+    initialSource === "proposal" || initialSource === "crm" || initialSource === "ocr" || initialSource === "blank"
+      ? initialSource
+      : "blank",
   );
   const [quickOriginPanelOpen, setQuickOriginPanelOpen] = useState<boolean>(false);
   const [quickCustomerQuery, setQuickCustomerQuery] = useState<string>("");

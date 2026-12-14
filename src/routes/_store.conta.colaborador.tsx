@@ -54,7 +54,7 @@ function ColaboradorPortalPage() {
   });
 
   const { data: mySalesData } = useQuery({
-    queryKey: ["my-sales-commissions-portal", employee?.profile_id || employeeId],
+    queryKey: ["my-sales-commissions-portal", employeeId],
     queryFn: () => getMySalesAndCommissionsSummaryFn({ data: {} }),
     enabled: activeTab === "comissoes",
   });

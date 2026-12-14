@@ -1336,11 +1336,11 @@ export function StudioSidebarEditor({
          label:
            nicheCopy.shortLabel === "Turismo"
              ? "Hotel"
-             : currentNicheId === "real_estate"
+             : (currentNicheId as string) === "real_estate"
                ? "Imóvel"
-               : currentNicheId === "automotive"
+               : (currentNicheId as string) === "automotive"
                  ? "Veículo"
-                 : currentNicheId === "projects"
+                 : (currentNicheId as string) === "projects"
                    ? "Escopo"
                    : "Itens",
          icon: Building2,

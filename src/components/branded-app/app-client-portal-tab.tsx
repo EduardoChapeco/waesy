@@ -662,10 +662,10 @@ export function AppClientPortalTab({
                 key={trip.id}
                 className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col justify-between"
               >
-                {trip.cover_image_url && (
+                {(trip as { cover_image_url?: string | null }).cover_image_url && (
                   <div className="w-full h-32 sm:h-40 bg-muted overflow-hidden">
                     <img
-                      src={trip.cover_image_url}
+                      src={(trip as { cover_image_url?: string | null }).cover_image_url || ""}
                       alt={trip.title}
                       className="size-full object-cover"
                       loading="lazy"

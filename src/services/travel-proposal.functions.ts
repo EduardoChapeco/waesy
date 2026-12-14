@@ -25,6 +25,7 @@ import {
   type ProposalWebPageFaqItem,
   type ProposalWebPageHeroLayout,
   type ProposalWebPaymentDisplayConfig,
+  type ProposalWebPolicyConfig,
   type ProposalWebTrustBadgesConfig,
 } from "@/lib/tourism/proposal-normalization";
 import { buildDeterministicProposalItinerary } from "@/lib/tourism/quote-ocr-normalizer";
