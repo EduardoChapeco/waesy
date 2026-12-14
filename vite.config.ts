@@ -7,6 +7,7 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createSsrClientOnlyMatcher } from "./scripts/vite-ssr-client-only-matcher.ts";
 
 const serverBrowserOnlyShim = fileURLToPath(
   new URL("./src/lib/server-browser-only-shim.ts", import.meta.url),
@@ -368,6 +369,8 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/studio/motion/motion-props-panel" },
 ];
 
+const isSsrClientOnlyComponent = createSsrClientOnlyMatcher(SSR_CLIENT_ONLY_COMPONENTS);
+
 const clientOnlyServerCoreGuard = {
   name: "waesy-client-only-server-core-guard",
   enforce: "pre" as const,
@@ -385,23 +388,7 @@ const clientOnlyServerCoreGuard = {
       if (["react-easy-crop", "canvas-confetti", "libphonenumber-js"].includes(source)) {
         return serverClientNoopShim;
       }
-      const normalizedSource = source.replace(/\\/g, "/");
-      const normalizedImporter = importer?.replace(/\\/g, "/");
-      const resolvedRelative =
-        normalizedSource.startsWith(".") && normalizedImporter
-          ? path.posix.resolve(path.posix.dirname(normalizedImporter), normalizedSource)
-          : null;
-      const matchesClientOnlyComponent = SSR_CLIENT_ONLY_COMPONENTS.some((entry) =>
-        normalizedSource === `@/${entry.subpath}` ||
-        normalizedSource.endsWith(`/${entry.subpath}`) ||
-        normalizedSource.endsWith(`/${entry.subpath}.tsx`) ||
-        (resolvedRelative !== null &&
-          (resolvedRelative.endsWith(`/src/${entry.subpath}`) ||
-            resolvedRelative.endsWith(`/src/${entry.subpath}.tsx`) ||
-            resolvedRelative.endsWith(`/src/${entry.subpath}.ts`))) ||
-        (entry.rel && entry.barrel && normalizedSource === entry.rel && normalizedImporter?.endsWith(entry.barrel)),
-      );
-      if (matchesClientOnlyComponent) {
+      if (isSsrClientOnlyComponent(source, importer)) {
         return serverClientNoopShim;
       }
     }

@@ -15,11 +15,16 @@
 
 ## PR e checks observados
 
-- PR #55 aberto para `main`, head `5f2c0a14d7f97958d1240fa26b1332a3be6ceb6b`, merge state `BLOCKED`
+- No snapshot desta auditoria, PR #55 estava aberta para `main`, head `5f2c0a14d7f97958d1240fa26b1332a3be6ceb6b`, merge state `BLOCKED`
 - `5 Quality Gates`: FAILURE
 - `Ephemeral Postgres 17 Replay & RLS Catalog Audit`: FAILURE
 - `Cloudflare Pages`: IN_PROGRESS
 - Esses resultados pertencem ao SHA/branch do PR #55, não ao baseline `main`.
+
+## Estado atual das pull requests — 2026-12-14
+
+- PR #55 e PR #56 foram encerradas a pedido do responsável pelo repositório, sem merge.
+- A fila de PRs abertas está vazia. As branches remotas foram preservadas; nenhuma alteração nelas foi descartada.
 
 ## Inventário quantificado
 
@@ -107,3 +112,78 @@ Contagens de arquivos rastreados em `main`:
 | PR55-01 | PUSH concluído | PR #55 atualizado na branch `feat/tourism-copilot-e2e-waves-1-5` com rename da migration para `20270807000100`; check de versão único confirmado pelo replay |
 | BUILD-01 | BLOQUEADO pelo ambiente | `npm run build` e typecheck direto foram encerrados pelo kernel com exit 137 por memória; retry com heap menor também foi encerrado |
 | TEST-01 | PASS | Suite histórica completa passou antes das correções: 730 arquivos, 5.085 testes, 13 ignorados |
+
+## Microfase W14.5 — typecheck e build no SHA da correção
+
+### Snapshot e preflight
+
+- Data/hora: `2026-12-14`
+- Repositório: `EduardoChapeco/waesy`
+- Branch/HEAD: `fix/security-and-migration-replay-integral` / `919ec4910d0f5cb66d3aed0b006eac75ab335242`
+- Base remota: `origin/main` em `3c39ff31a67c7b24f22ed6f7f0b71105683b836c`
+- Worktree inicial: limpa; a única alteração transitória de `src/generated/extensions-bundle.server.ts` foi produzida pelo build interrompido e restaurada ao conteúdo do HEAD.
+- No snapshot desta microfase, PR #56 estava aberta, merge state `BLOCKED`; Cloudflare Pages estava `IN_PROGRESS`. A execução de CI do PR reportou `action_required` sem jobs/logs; atualmente, PR #56 está encerrada sem merge.
+- Ambiente: Node `v26.13.0`, npm `11.20.0`; memória visível `2.9 GiB`, sem swap; limite de memória do cgroup não exposto.
+- Paths autorizados nesta microfase: `package.json`, esta spec, este ledger e os registros forenses `reparo/00-timeline.md` / `reparo/05-ledger.json`. Nenhuma alteração em fonte de produto, configuração de build, tipos ou migrations.
+- Leituras prévias: `AGENTS.md`, `DESIGN.md`, `DESIGN-LINT.md`, skill de integridade, template do ledger, cartões W1.3/W14.5, spec ativa, `package.json`, `tsconfig*.json`, `vite.config.ts` e workflow de CI.
+
+### Reproduções
+
+| Comando/ambiente | SHA | Resultado | Evidência | O que não prova |
+|---|---|---|---|---|
+| `node --max-old-space-size=1100 tsc --noEmit --incremental false --project tsconfig.json` | `919ec4910d0f5cb66d3aed0b006eac75ab335242` | FAIL controlado, exit 134; V8 heap OOM | `/tmp/waesy-tsc-baseline.log`; RSS máximo observado 1,209,824 KiB | Não prova erros de tipo nem falha em runner maior |
+| `tsc --project tsconfig.core.json` com heap de 1,100 MiB | mesmo SHA | FAIL controlado, exit 134; V8 heap OOM; RSS 1,228,236 KiB | `/tmp/waesy-tsc-core.log` | A configuração não é o comando canônico da CI |
+| `tsc --project tsconfig.core.json` com heap de 1,280 MiB | mesmo SHA | FAIL controlado, exit 134; V8 heap OOM; RSS 1,426,324 KiB | `/tmp/waesy-tsc-core-1280.log` | Não estabelece o pico necessário para compilar com sucesso |
+| `tsc --project tsconfig.services.json` com heap de 1,100 MiB | mesmo SHA | FAIL controlado, exit 134; V8 heap OOM; RSS 1,249,568 KiB | `/tmp/waesy-tsc-services.log` | Não prova que shard individual esteja quebrado |
+| `tsc --project tsconfig.services.json` com heap de 1,400 MiB | mesmo SHA | FAIL controlado, exit 134; V8 heap OOM; RSS 1,530,968 KiB | `/tmp/waesy-tsc-services-1400.log` | Não prova erro de tipagem |
+| `npm run build` | mesmo SHA | FAIL, exit 137; Vite foi morto durante `transforming...` | `/tmp/waesy-build-baseline.log`; RAM observada 2.9 GiB, sem swap | Não prova defeito de build em runner com memória adequada; pipeline posterior não executou |
+| `npm run typecheck` após remover `--incremental false` | worktree após `919ec4910d0f5cb66d3aed0b006eac75ab335242` | FAIL local, exit 137; o kernel matou o processo | `/tmp/waesy-typecheck-final.log` | Não prova erro de tipo nem reprova em runner com memória adequada |
+| `npm run typecheck -- --showConfig` | worktree após a alteração | PASS; `noEmit`, `strict` e `incremental: true` aparecem na configuração efetiva | Saída local do TypeScript | Não executa análise de tipos |
+| `npm run check:release-ledger` | worktree após alterações documentais | PASS; 18 fases W0-W17 válidas | Saída local do validador | Não valida sucesso de build/typecheck |
+| `npm run check:candidate-baseline` | worktree local | BLOCKED: o objeto `cad8e3da3183f2df3cd2be8c0f66b71fbd11de84` não está disponível no clone | Saída local; o mesmo Gate 0a passou no runner remoto deste SHA | Falta do objeto local não prova falha do candidato |
+| `gh workflow run ci.yml --ref fix/security-and-migration-replay-integral` — Gate 1 | `919ec4910d0f5cb66d3aed0b006eac75ab335242` | PASS remoto; `npm run typecheck` concluiu em 5m29s antes da alteração apenas de cache incremental | Run `49292911945`, job `151664725803`, Gate 1 `13:05:58Z–13:11:27Z` | Prova a compilação do SHA remoto, não a execução do comando modificado no worktree |
+| Mesmo workflow — Gates 2 e 3 | mesmo SHA | PASS remoto; design lint ratchet e suíte automatizada concluíram | Run `49292911945`, job `151664725803`; Gate 2 `13:11:27Z–13:11:29Z`, Gate 3 `13:11:29Z–13:14:44Z` | Não prova build nem browser/produção |
+| Mesmo workflow — Gate 4 | mesmo SHA | PASS; build do Edge Worker concluiu em 23m13s (`13:14:44Z–13:37:57Z`), seguido pelo detector de código morto, também PASS | Run `49292911945`, job `151664725803`; worker e `dist/_routes.json` gerados | Prova build no runner remoto, não neste host; a duração segue elevada e o SHA não inclui a alteração local no script |
+
+### Diagnóstico e estado
+
+- Confirmado: `package.json` desativa incrementalidade embora `tsconfig.json` declare `incremental: true`; cada execução força a checagem completa.
+- Confirmado: as execuções locais excedem o limite de heap/recursos disponível; não foi observado diagnóstico de TypeScript antes do OOM.
+- Alterado: o comando passa a respeitar `incremental: true`; `tsc --showConfig` confirma que strictness, `noEmit` e cache estão ativos. A primeira execução completa continua bloqueada pela memória local.
+- Verificado no runner: typecheck do SHA atual da branch passou em 5m29s antes da alteração somente de `--incremental false`; opções de tipagem e fontes não foram alteradas. A invocação exata pós-ajuste ainda não foi executada remotamente.
+- Build remoto passou em 23m13s, acima dos 17m35s do último build bem-sucedido de `main`. Isso prova conclusão no runner remoto, mas indica duração elevada sem determinar a causa raiz. O log também contém warnings do bundler sobre `sideEffects`/`devlop.mjs`, sem falha do gate.
+- O workflow remoto passou em todos os gates, mas executou o SHA `919ec4910d0f5cb66d3aed0b006eac75ab335242`, anterior à alteração local em `package.json`. Portanto, o typecheck com a opção incremental habilitada e a reutilização efetiva do cache ainda não estão comprovados.
+- Alteração proposta pela spec: remover somente `--incremental false` do comando, mantendo strictness, cobertura, no-emit e retorno de erro.
+- Não fazer tuning de heap, particionamento de módulos ou mudanças de build nesta microfase: o runner remoto precisa concluir primeiro; a evidência local atual não distingue custo estrutural de limite ambiental.
+- Status do finding: `BUILD-01` aberto/bloqueado para validação local; nenhum build/typecheck está declarado corrigido.
+
+## Preflight W14.6 — indexação do matcher de resolução SSR
+
+- Data/hora: `2026-12-14`
+- Branch/HEAD: `fix/security-and-migration-replay-integral` / `919ec4910d0f5cb66d3aed0b006eac75ab335242`
+- PRs: fila aberta vazia; PR #55 e PR #56 encerradas sem merge, branches preservadas.
+- Worktree preexistente preservada: alterações em `package.json`, este ledger, `reparo/00-timeline.md`, `reparo/05-ledger.json` e `docs/specs/SPEC-20261214-TYPECHECK-INCREMENTAL-REUSE.md`.
+- Paths desta microfase: `vite.config.ts`, novo helper `scripts/vite-ssr-client-only-matcher.ts`, teste focal sob `src/`, spec `docs/specs/SPEC-20261214-SSR-RESOLVE-MATCHER-INDEX.md` e atualização deste ledger.
+- Leituras prévias: `AGENTS.md`, `docs/design/DESIGN.md`, `docs/design/DESIGN-LINT.md`, skill e template `waesy-integrity-auditor`, cartão W14, spec ativa, `vite.config.ts`, `package.json`, `tsconfig.json`, workflow CI, `check-client-server-leak.mjs` e `vitest.config.ts`.
+- Reprodução: CI do SHA acima mediu cliente 58,47s, SSR 21m51s e Nitro 16,24s; typecheck local incremental com heap de 1.250 MiB terminou em exit 134 por OOM. A lentidão do SSR é confirmada; a contribuição causal do matcher permanece hipótese.
+- Ação autorizada: substituir a busca linear repetida por índices precomputados, preservando regras e entradas; testes de equivalência devem passar antes de considerar a otimização válida.
+
+### Execução e resultados W14.6
+
+| Comando/ambiente | SHA | Resultado | Evidência | O que não prova |
+|---|---|---|---|---|
+| `node --max-old-space-size=1250 .../tsc --noEmit --project tsconfig.json` | worktree após `919ec4910d0f5cb66d3aed0b006eac75ab335242` | FAIL, exit 134; heap OOM perto de 1.243 MiB | Saída do TypeScript/V8 nesta sessão | Não prova erro de tipo nem reprova em runner com memória adequada |
+| Teste focal `src/lib/vite-ssr-client-only-matcher.test.ts` | worktree após `919ec4910d0f5cb66d3aed0b006eac75ab335242` | PASS; 14 casos de paridade legacy, incluindo alias, sufixos, caminhos relativos, barrels duplicados, Windows e negativos | Vitest `v4.1.10`, 14 testes (`13:47:49Z`) | Não prova melhora no tempo total do build |
+| `npm test -- --maxWorkers=2` | worktree após `919ec4910d0f5cb66d3aed0b006eac75ab335242` | PASS; 731 arquivos passaram, 3 skipped; 5.101 testes passaram, 13 skipped | Vitest `v4.1.10`, duração 400,13s | Não prova Postgres/RLS remoto, browser autenticado ou deploy |
+| Typecheck focal de `vite.config.ts` e helper | mesma worktree | PASS com strict, Bundler resolution e import `.ts` permitido | `npx tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --strict --skipLibCheck --allowImportingTsExtensions --types vite/client ...` | Não substitui o typecheck root |
+| ESLint focal | mesma worktree | PASS, sem erros | `npx eslint vite.config.ts src/lib/vite-ssr-client-only-matcher.test.ts` e `npx eslint --no-ignore scripts/vite-ssr-client-only-matcher.ts` | Não substitui lint global |
+| Prettier dos novos arquivos | mesma worktree | PASS | Helper, teste e spec da W14.6 | `vite.config.ts` já falhava no Prettier em `HEAD`; não foi reformatado integralmente |
+| Carregamento da configuração Vite | mesma worktree | PASS; configuração carrega sem warning de import extensionless | `loadConfigFromFile({ command: "build", mode: "production" }, "vite.config.ts")` | Não executa os bundles client/SSR/Nitro |
+| Detector de código morto e duplicidades | mesma worktree | PASS; 3.361 arquivos inspecionados, 0 órfãos, 0 duplicações exatas | `node scripts/dead-code-detector.mjs --ci` | Não prova comportamento runtime nem substitui revisão dos avisos informativos |
+| `npm run check:cycles` e `npm run check:types-ssot` | mesma worktree | PASS; 0 ciclos, 0 tipos duplicados e nenhum `Database=any` | Saídas locais dos dois gates | Não prova execução/runtime |
+| `npm run lint:design` | mesma worktree | PASS; 0 violações DL e todos os pares de contraste aprovados | Ratchet e auditoria de contraste locais | Não substitui inspeção visual/browser |
+| `npm run check:release-ledger`, parse do JSON e `git diff --check` | worktree atual | PASS | Release ledger: 18 fases W0-W17; JSON válido; diff limpo | Não valida typecheck/build root nem performance |
+
+- Implementação: a busca linear de 333 entradas foi movida para índices precomputados de fontes exatas, sufixos e barrels; a resolução relativa continua usando o mesmo cálculo POSIX.
+- Estado: 5.101 testes, equivalência e dead-code gate passaram localmente. Desempenho total, typecheck root e build no SHA final continuam abertos. O baseline de CI permanece client 58,47s / SSR 21m51s / Nitro 16,24s.
+- Os relatórios gerados pelo dead-code/design lint foram restaurados ao estado preexistente para não misturar artefatos regenerados no diff de manutenção.
