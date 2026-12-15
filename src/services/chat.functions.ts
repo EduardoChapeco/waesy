@@ -2997,23 +2997,28 @@ export const updateCustomerFunnelStage = createServerFn({ method: "POST" })
       verifiedCrmCustomerId = crmCheck?.id || null;
     }
 
+    const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+    const ingested = await ingestOmnichannelLead(db, {
+      storeId,
+      source: "whatsapp",
+      sourceDetail: "Painel 360º Omnichannel",
+      fullName: customerName || "Cliente",
+      phone: customerPhone || null,
+      email: null,
+      assignedTo: identity.id,
+      status: stage,
+      notes: threadId ? `Vinculado à conversa ${threadId}` : "Vinculado no Painel 360º",
+      customFields: verifiedCrmCustomerId ? { crm_customer_id: verifiedCrmCustomerId } : undefined,
+    });
+    if (!ingested.success || !ingested.leadId) {
+      throw new Error("Erro ao criar registro no funil: falha na ingestão omnichannel");
+    }
+
     const { data: created, error } = await db
       .from("leads_crm")
-      .insert({
-        store_id: storeId,
-        title: `Atendimento — ${customerName || customerPhone || "Cliente"}`,
-        full_name: customerName || "Cliente",
-        email: `${String(customerPhone || "contato").replace(/\D/g, "") || Date.now()}@whatsapp.waesy`,
-        phone: customerPhone || "",
-        customer_id: verifiedCrmCustomerId,
-        assigned_to: identity.id,
-        source: "Chat Omnichannel",
-        status: stage,
-        notes: threadId ? `Vinculado à conversa ${threadId}` : "Vinculado no Painel 360º",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
       .select("id, status, title, estimated_value_cents, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
+      .eq("id", ingested.leadId)
+      .eq("store_id", storeId)
       .single();
     if (error) throw new Error(`Erro ao criar registro no funil: ${error.message}`);
 
@@ -3198,7 +3203,9 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
           .maybeSingle();
         if (tp) resolvedAttribution = { ...tp, ...resolvedAttribution };
       }
-    } catch {}
+    } catch (err) {
+      console.warn("[chat.functions] non-blocking operation failed:", err);
+    }
   }
 
   const {
@@ -3339,7 +3346,9 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
         conversionValue: (lead.estimated_value_cents || 0) / 100,
       },
     }).catch(() => {});
-  } catch {}
+  } catch (err) {
+      console.warn("[chat.functions] non-blocking operation failed:", err);
+    }
 
   // Vincula a oportunidade recém-criada como oportunidade ativa da conversa atual (relação 1:N)
   // Nota: chat_threads.customer_id referencia public.profiles(id), nunca customers_crm(id);
@@ -3786,7 +3795,9 @@ export const saveStoreSupportSettings = createServerFn({ method: "POST" })
 						.update({ attendance_schedule: entries })
 						.eq("store_id", targetStoreId)
 						.eq("profile_id", profileId);
-				} catch {}
+				} catch (err) {
+      console.warn("[chat.functions] non-blocking operation failed:", err);
+    }
 			}
 		}
 
@@ -3936,7 +3947,9 @@ export const transferChatThread = createServerFn({ method: "POST" })
           message: `${thread.guest_name || "Cliente"}: ${data.contextNotes}`,
           link_url: `/workspace/atendimento/chat?threadId=${data.threadId}`,
         });
-      } catch {}
+      } catch (err) {
+      console.warn("[chat.functions] non-blocking operation failed:", err);
+    }
     }
 
     // 4. Inserir nota interna (whisper) com contexto para a nova equipe
@@ -4156,25 +4169,8 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
     let detectedGroup = Boolean(isGroup);
 
     if (customerId && !detectedGroup) {
-      // Atualiza profiles apenas se customerId for realmente um profile civil (evita no-op / confusao com customers_crm.id)
-      const { data: existingProfile } = await db
-        .from("profiles")
-        .select("id")
-        .eq("id", customerId)
-        .maybeSingle();
-      if (existingProfile?.id) {
-        await db
-          .from("profiles")
-          .update({
-            full_name: fullName,
-            ...(phone !== undefined ? { phone: normalizedPhone } : {}),
-            ...(avatarUrl !== undefined ? { avatar_url: avatarUrl || null } : {}),
-            ...(documentCpf !== undefined ? { cpf: documentCpf || null } : {}),
-            ...(city !== undefined ? { city: city || null } : {}),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", existingProfile.id);
-      }
+      // Zero-Trust multi-tenant: NUNCA sobrescrever tabela global public.profiles a partir do chat de uma loja.
+      // Os dados editados pela equipe sao persistidos exclusivamente no escopo do tenant em customers_crm / chat_threads / leads_crm.
     }
 
     if (threadId) {
@@ -4272,7 +4268,9 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
             .eq("id", linkedChannelIdentityId)
             .eq("store_id", identity.store_id);
         }
-      } catch {}
+      } catch (err) {
+      console.warn("[chat.functions] non-blocking operation failed:", err);
+    }
     }
 
     // Sincronizar leads_crm ligado à conversa/cliente
@@ -4302,7 +4300,9 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
             .eq("id", leadRow.id)
             .eq("store_id", identity.store_id);
         }
-      } catch {}
+      } catch (err) {
+      console.warn("[chat.functions] non-blocking operation failed:", err);
+    }
     }
 
     // Sincronização em customers_crm da loja
@@ -4508,6 +4508,18 @@ export const createSupportTicketFromChat = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
     const db = getServerClient();
+
+    if (threadId) {
+      const { data: ownedThread, error: threadCheckErr } = await db
+        .from("chat_threads")
+        .select("id")
+        .eq("id", threadId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (threadCheckErr || !ownedThread) {
+        throw new Error("Conversa não encontrada ou sem permissão nesta loja.");
+      }
+    }
 
     const initialStep = {
       id: `step-${Date.now()}`,
@@ -4939,6 +4951,9 @@ export const submitPublicTicketCsat = createServerFn({ method: "POST" })
         } catch {
           parsedMeta = { public_summary: String(ticket.resolution_notes) };
         }
+      }
+      if (parsedMeta.csat?.submittedAt) {
+        throw new Error("A avaliação deste chamado já foi registrada anteriormente.");
       }
       const existingSteps = Array.isArray(parsedMeta.steps) ? parsedMeta.steps : [];
       const csatStep = {

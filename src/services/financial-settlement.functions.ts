@@ -139,8 +139,9 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
           .insert({
             cash_register_id: openRegister.id,
             amount_cents: grossAmountCents,
-            entry_type: data.paymentMethod,
-            notes: `Liquidação Fatura ${invoice.invoice_code} - ${customerName}`,
+            entry_type: "in",
+            created_by: identity.id,
+            notes: `Liquidação Fatura ${invoice.invoice_code} - ${customerName} (${data.paymentMethod})`,
             channel_source: "commercial_invoice",
           });
 
@@ -162,7 +163,9 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
           .insert({
             store_id: storeId,
             employee_id: targetConsultantId,
-            amount_cents: consultantCommissionCents,
+            commission_amount_cents: consultantCommissionCents,
+            commission_base_cents: grossAmountCents,
+            commission_rate_percent: grossAmountCents > 0 ? Number(((consultantCommissionCents / grossAmountCents) * 100).toFixed(2)) : 0,
             status: "pending",
           });
 

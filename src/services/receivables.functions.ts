@@ -282,7 +282,7 @@ export const listClientCarnes = createServerFn({ method: "GET" }).handler(async 
 
     const { data: userTrips } = await supabase
       .from("tourism_trips")
-      .select("id, store_id, title, destination_city, trip_number, total_cents, stores(id, name, logo_url, phone)")
+      .select("id, store_id, title, destination_city, trip_number, total_cents, stores!tourism_trips_store_id_fkey(id, name, logo_url, phone)")
       .or(tripFilters.join(","))
       .limit(40);
 

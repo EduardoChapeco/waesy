@@ -9,6 +9,11 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
+import {
+  ocrNullishInt,
+  ocrNullishString,
+  ocrNullishStringArray,
+} from "@/lib/ai/ocr-payload-sanitizer";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
 import {
   extractJsonFromAiText,
@@ -29,32 +34,32 @@ import {
 // ============================================================
 
 export const ExtractedTravelAdSchema = z.object({
-  title: z.string(),
-  destination_city: z.string(),
-  destination_state: z.string().optional().nullable(),
-  destination_country: z.string().default("Brasil"),
-  departure_city: z.string().optional().nullable(),
-  departure_iata: z.string().optional().nullable(),
-  arrival_iata: z.string().optional().nullable(),
-  dates_text: z.string().optional().nullable(),
-  departure_date: z.string().optional().nullable(),
-  return_date: z.string().optional().nullable(),
-  duration_text: z.string().optional().nullable(),
-  hotel_name: z.string().optional().nullable(),
-  hotel_address: z.string().optional().nullable(),
-  hotel_cnpj: z.string().optional().nullable(),
-  room_name: z.string().optional().nullable(),
-  meal_plan: z.string().optional().nullable(),
+  title: ocrNullishString().transform((v) => v || "Pacote de Viagem"),
+  destination_city: ocrNullishString().transform((v) => v || "Destino"),
+  destination_state: ocrNullishString(),
+  destination_country: ocrNullishString().transform((v) => v || "Brasil"),
+  departure_city: ocrNullishString(),
+  departure_iata: ocrNullishString(),
+  arrival_iata: ocrNullishString(),
+  dates_text: ocrNullishString(),
+  departure_date: ocrNullishString(),
+  return_date: ocrNullishString(),
+  duration_text: ocrNullishString(),
+  hotel_name: ocrNullishString(),
+  hotel_address: ocrNullishString(),
+  hotel_cnpj: ocrNullishString(),
+  room_name: ocrNullishString(),
+  meal_plan: ocrNullishString(),
   hotels: z
     .array(
       z.object({
-        hotel_name: z.string(),
-        city: z.string().optional().nullable(),
-        checkin_date: z.string().optional().nullable(),
-        checkout_date: z.string().optional().nullable(),
-        nights_count: z.number().int().optional().nullable(),
-        room_type: z.string().optional().nullable(),
-        board_basis: z.string().optional().nullable(),
+        hotel_name: ocrNullishString().transform((v) => v || "Hotel"),
+        city: ocrNullishString(),
+        checkin_date: ocrNullishString(),
+        checkout_date: ocrNullishString(),
+        nights_count: ocrNullishInt(),
+        room_type: ocrNullishString(),
+        board_basis: ocrNullishString(),
       }),
     )
     .optional()
@@ -62,10 +67,10 @@ export const ExtractedTravelAdSchema = z.object({
   transfers: z
     .array(
       z.object({
-        name: z.string(),
-        kind: z.string().optional().nullable(),
-        date: z.string().optional().nullable(),
-        vehicle: z.string().optional().nullable(),
+        name: ocrNullishString().transform((v) => v || "Traslado"),
+        kind: ocrNullishString(),
+        date: ocrNullishString(),
+        vehicle: ocrNullishString(),
       }),
     )
     .optional()
@@ -73,20 +78,20 @@ export const ExtractedTravelAdSchema = z.object({
   itinerary_days: z
     .array(
       z.object({
-        day_number: z.coerce.number().int().min(1),
-        date: z.string().optional().nullable(),
-        city: z.string().optional().nullable(),
-        title: z.string(),
-        description: z.string().default(""),
-        hotel_name: z.string().optional().nullable(),
-        included_meals: z.array(z.string()).optional().default([]),
+        day_number: z.coerce.number().int().min(1).catch(1),
+        date: ocrNullishString(),
+        city: ocrNullishString(),
+        title: ocrNullishString().transform((v) => v || "Dia de Roteiro"),
+        description: ocrNullishString().transform((v) => v || ""),
+        hotel_name: ocrNullishString(),
+        included_meals: ocrNullishStringArray().transform((v) => v || []),
       }),
     )
     .optional()
     .default([]),
-  transport_type: z.enum(["airplane", "bus", "cruise", "combo", "car", "hotel_only"]).default("airplane"),
-  inclusions: z.array(z.string()).default([]),
-  highlights: z.array(z.string()).default([]),
+  transport_type: z.enum(["airplane", "bus", "cruise", "combo", "car", "hotel_only"]).catch("airplane").default("airplane"),
+  inclusions: ocrNullishStringArray().transform((v) => v || []),
+  highlights: ocrNullishStringArray().transform((v) => v || []),
   price_cents: z.number().int().nonnegative().optional().nullable(),
   max_installments: z.number().int().min(1).max(36).default(12),
   installment_cents: z.number().int().nonnegative().optional().nullable(),
@@ -770,6 +775,9 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
       visibility,
       matched_destination_id,
       extracted_via_ocr: true,
+      hotels: Array.isArray(data.hotels) ? data.hotels : [],
+      transfers: Array.isArray(data.transfers) ? data.transfers : [],
+      itinerary_days: Array.isArray(data.itinerary_days) ? data.itinerary_days : [],
     };
 
     const effectiveListingTitle = title || `Pacote ${destination_city}`;

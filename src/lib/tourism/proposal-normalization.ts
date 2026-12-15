@@ -1239,9 +1239,12 @@ export function buildDefaultWebPageConfig(proposal: {
   const resolvedAgencyPct = rawPolicies?.agency_penalty_pct ?? 30;
   const standardizedAirText = hasFlights ? formatStandardizedAirPoliciesText(resolvedAgencyPct) : "";
   const existingAirText = rawPolicies?.air_policies?.trim() || "";
+  const hasCompleteStandardAir =
+    existingAirText.includes("Bilhete Nominal e Intransferível") &&
+    (existingAirText.includes("24 horas") || existingAirText.includes("ANAC"));
   const mergedAirPolicies = hasFlights
     ? existingAirText
-      ? existingAirText.includes("Bilhete Nominal e Intransferível")
+      ? hasCompleteStandardAir
         ? existingAirText
         : `${existingAirText}\n\n${standardizedAirText}`
       : standardizedAirText
@@ -1609,13 +1612,26 @@ export function mapQuoteBundleToTravelProposal(bundle: any): any {
 
   const primaryOpt = mappedOptions[0] || {};
   const primaryAttrs = rawItems[0]?.listing?.attributes || {};
+  const bundleStoreSettings =
+    bundle?.store?.settings && typeof bundle.store.settings === "object"
+      ? (bundle.store.settings as Record<string, any>)
+      : {};
+  const bundleWhatsapp =
+    bundleStoreSettings.whatsapp_phone ||
+    bundleStoreSettings.whatsapp ||
+    bundleStoreSettings.contactWhatsapp ||
+    bundle?.store?.phone ||
+    null;
 
   return {
     id: String(bundle?.id || "bundle"),
     store_id: String(bundle?.store_id || bundle?.store?.id || ""),
     agency_name: bundle?.store?.name || "Agência de Viagens",
     agency_logo_url: bundle?.store?.logo_url || null,
-    agency_whatsapp: bundle?.store?.whatsapp || bundle?.store?.phone || null,
+    agency_whatsapp: bundleWhatsapp,
+    agency_promo_banners: Array.isArray(bundleStoreSettings.agency_promo_banners)
+      ? bundleStoreSettings.agency_promo_banners
+      : null,
     quote_id: String(bundle?.id || "bundle"),
     public_token: String(bundle?.slug || bundle?.id || ""),
     title: String(bundle?.title || "Proposta Comparativa"),
@@ -1681,6 +1697,7 @@ export function buildWebPageUpsertPayload(
     headline: webCfg.headline || null,
     subheadline: webCfg.subheadline || null,
     theme_preset: webCfg.theme_preset || "editorial",
+    card_surface_style: webCfg.card_surface_style || "borderless",
     accent_color: webCfg.accent_color || null,
     hero_layout: webCfg.hero_layout || "split",
     hero_media: Array.isArray(webCfg.hero_media) ? webCfg.hero_media : [],

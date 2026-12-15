@@ -778,21 +778,23 @@ export const listReviews = createServerFn({ method: "GET" }).handler(async () =>
     const { authorizeBuilderStoreContext } = await import("@/lib/server-access");
     const authCtx = await authorizeBuilderStoreContext();
 
-    // Join with products and users to get display names
+    // Join with products to get display names
     const { data, error } = await db
       .from("reviews")
       .select(
         `
- id, rating, comment, status, created_at,
- products (title),
- users:user_id (id)
+ id, rating, comment, status, created_at, user_id,
+ products (title)
  `,
       )
       .eq("store_id", authCtx.storeId)
       .order("created_at", { ascending: false });
 
     if (error) throw error;
-    return data;
+    return (data || []).map((r: any) => ({
+      ...r,
+      users: r.user_id ? { id: r.user_id } : null,
+    }));
   } catch (e) {
     if (e instanceof SupabaseUnconfiguredError) throw e;
     console.error("[cms.functions] listReviews error:", e);

@@ -401,7 +401,11 @@ function PublicTravelProposalPage() {
     }
   };
 
-  const whatsappDigits = (proposal.agency_whatsapp || "").replace(/\D/g, "");
+  const rawWhatsapp =
+    proposal.web_page?.whatsapp_button_enabled === false
+      ? ""
+      : proposal.web_page?.whatsapp_phone || proposal.agent_whatsapp || proposal.agency_whatsapp || "";
+  const whatsappDigits = rawWhatsapp.replace(/\D/g, "");
   const cleanWhatsapp = whatsappDigits ? (whatsappDigits.startsWith("55") ? whatsappDigits : `55${whatsappDigits}`) : "";
   const effectiveValidUntil = localValidUntil ?? proposal.valid_until;
   const effectiveSnapshotHash = localSnapshotHash ?? proposal.snapshot_hash;

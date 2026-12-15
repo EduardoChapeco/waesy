@@ -114,6 +114,9 @@ function MasterLojasPage() {
      });
      setSelectedVerticalSku(verticalSku);
      setSelectedTier(VERTICAL_PLAN_CATALOG[verticalSku].baseTier);
+     setSelectedStoreForPlan((prev: any) =>
+       prev ? { ...prev, vertical_sku: verticalSku, plan_tier: VERTICAL_PLAN_CATALOG[verticalSku].baseTier } : prev,
+     );
      toast.success(`Sistema vertical atualizado para ${VERTICAL_PLAN_CATALOG[verticalSku].name}.`);
      router.invalidate();
    } catch (e: unknown) {
@@ -134,6 +137,15 @@ function MasterLojasPage() {
        },
      });
      setSelectedTier(newTier);
+     setSelectedStoreForPlan((prev: any) =>
+       prev
+         ? {
+             ...prev,
+             plan_tier: newTier,
+             subscription_tier: newTier === "professional" ? "pro" : newTier,
+           }
+         : prev,
+     );
      toast.success(`Plano da loja alterado para ${STORE_PLANS[newTier].name}.`);
      router.invalidate();
    } catch (e: unknown) {

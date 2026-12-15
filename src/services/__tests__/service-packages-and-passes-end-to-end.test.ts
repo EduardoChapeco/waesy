@@ -4,7 +4,9 @@ import {
   BookWithPassSchema,
   AdjustPassCreditsSchema,
   MarkAppointmentNoShowSchema,
+  ManageCustomerSubscriptionSchema,
 } from "../service-packages.functions";
+import { calculateStockDeduction, computeUnitConversionFactor } from "@/lib/inventory/unit-consumption";
 
 describe("Service Packages & Passes - End-to-End Contract & Validation Audit", () => {
   describe("Zod Validation Schemas", () => {
@@ -187,6 +189,91 @@ describe("Service Packages & Passes - End-to-End Contract & Validation Audit", (
       expect(purchasedSnapshot.title).toBe("Pacote Promocional Outubro");
       expect(purchasedSnapshot.price_cents).toBe(20000);
       expect(purchasedSnapshot.validity_days).toBe(30);
+    });
+  });
+
+  describe("Hybrid Combos, Rich Media & Monthly Subscriptions", () => {
+    it("validates hybrid combo with service + product items, media, payment methods and subscription", () => {
+      const hybridCombo = {
+        package_type: "combo" as const,
+        title: "Combo Barba + Corte + Pomada Modeladora",
+        description: "Pacote completo com atendimento e produto para levar",
+        cover_image_url: "https://cdn.example.com/combo.webp",
+        gallery_urls: ["https://cdn.example.com/combo.webp", "https://cdn.example.com/pomada.webp"],
+        video_url: "https://cdn.example.com/combo.mp4",
+        total_credits: 2,
+        original_price_cents: 16500,
+        price_cents: 12900,
+        validity_days: 30,
+        allow_subscription: true,
+        subscription_billing_cycle: "monthly" as const,
+        allowed_payment_methods: ["pix", "credit_card", "cash"] as const,
+        customization_groups: [
+          {
+            id: "grp-1",
+            title: "Tipo de Pomada",
+            required: true,
+            max_select: 1,
+            options: [
+              { id: "opt-1", label: "Efeito Matte", price_delta_cents: 0 },
+              { id: "opt-2", label: "Premium Gold", price_delta_cents: 1500 },
+            ],
+          },
+        ],
+        items: [
+          {
+            item_type: "service" as const,
+            service_id: "00000000-0000-0000-0000-000000000010",
+            quantity: 1,
+            original_price_cents: 9000,
+            combo_price_cents: 7000,
+            sort_order: 0,
+          },
+          {
+            item_type: "product" as const,
+            product_id: "00000000-0000-0000-0000-000000000020",
+            quantity: 1,
+            original_price_cents: 7500,
+            combo_price_cents: 5900,
+            sort_order: 1,
+          },
+        ],
+      };
+
+      const res = ServicePackageSchema.safeParse(hybridCombo);
+      expect(res.success).toBe(true);
+    });
+
+    it("validates ManageCustomerSubscriptionSchema actions", () => {
+      expect(
+        ManageCustomerSubscriptionSchema.safeParse({
+          recurrence_id: "00000000-0000-0000-0000-000000000099",
+          action: "pause",
+        }).success,
+      ).toBe(true);
+
+      expect(
+        ManageCustomerSubscriptionSchema.safeParse({
+          recurrence_id: "00000000-0000-0000-0000-000000000099",
+          action: "change_payment_method",
+          payment_method: "credit_card",
+        }).success,
+      ).toBe(true);
+    });
+
+    it("converts inventory units (ml/L, g/kg, un) accurately on stock deduction", () => {
+      expect(computeUnitConversionFactor("ml", "litro")).toBe(0.001);
+      expect(computeUnitConversionFactor("g", "kg")).toBe(0.001);
+      expect(computeUnitConversionFactor("un", "unidade")).toBe(1);
+
+      const res = calculateStockDeduction({
+        quantity: 250,
+        consumedUnit: "ml",
+        stockUnit: "L",
+        currentStock: 2,
+      });
+      expect(res.deductedAmount).toBe(0.25);
+      expect(res.nextStock).toBe(1.75);
     });
   });
 });

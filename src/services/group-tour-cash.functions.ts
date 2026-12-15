@@ -3,6 +3,22 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 
+const FINANCIAL_ALLOWED_ROLES = new Set([
+  "owner",
+  "admin",
+  "manager",
+  "finance",
+  "superadmin",
+  "platform_admin",
+]);
+
+function assertTourFinancialAccess(identity: { role?: string | null; isPlatformAdmin?: boolean }) {
+  if (identity.isPlatformAdmin) return;
+  if (!identity.role || !FINANCIAL_ALLOWED_ROLES.has(identity.role)) {
+    throw new Error("FORBIDDEN_FINANCIAL_ACCESS: Vendedores não têm acesso ao caixa e custos operacionais da viagem.");
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Types & Schemas
 // ---------------------------------------------------------------------------
@@ -47,14 +63,15 @@ export const listTourCashEntries = createServerFn({ method: "GET" })
  .validator(z.object({ store_id: z.string().uuid(), tour_id: z.string().uuid() }))
  .handler(async ({ data }): Promise<TourCashEntryItem[]> => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ assertStoreAccess(identity, undefined, data.store_id);
+ assertTourFinancialAccess(identity);
 
  const db = getServerClient();
  const { data: entries, error } = await db
  .from("group_tour_cash_ledger")
  .select("*")
  .eq("tour_id", data.tour_id)
- .eq("store_id", data.store_id)
+ .eq("store_id", identity.store_id)
  .order("occurred_at", { ascending: false });
 
  if (error) throw error;
@@ -66,6 +83,7 @@ export const createTourCashEntry = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
+ assertTourFinancialAccess(identity);
  if (data.store_id !== identity.store_id && !identity.isPlatformAdmin) {
  throw new Error("Acesso não autorizado para esta organização.");
  }
@@ -98,6 +116,7 @@ export const deleteTourCashEntry = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
+ assertTourFinancialAccess(identity);
  if (data.store_id !== identity.store_id && !identity.isPlatformAdmin) {
  throw new Error("Acesso não autorizado para esta organização.");
  }
@@ -121,6 +140,7 @@ export const getTourCashSummary = createServerFn({ method: "GET" })
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
+ assertTourFinancialAccess(identity);
  if (data.store_id !== identity.store_id && !identity.isPlatformAdmin) {
  throw new Error("Acesso não autorizado para esta organização.");
  }
@@ -154,6 +174,7 @@ export const getTourCashSummary = createServerFn({ method: "GET" })
    .from("tourism_experiences")
    .select("price_cents, seats")
    .eq("id", data.tour_id)
+   .eq("store_id", identity.store_id)
    .maybeSingle();
 
  const pricePerSeat = Number(tour?.price_cents || 0);

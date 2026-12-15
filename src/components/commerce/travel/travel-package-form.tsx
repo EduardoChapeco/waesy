@@ -1154,7 +1154,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Destino Turístico & Banco Canônico */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <MapPin className="size-4 text-primary" />
@@ -1215,7 +1215,7 @@ export function TravelPackageForm({
                       value={quickDestName}
                       onChange={(e) => setQuickDestName(e.target.value)}
                       placeholder="Ex: Ilhéus, Maceió, Natal, Orlando"
-                      className="h-10 rounded-lg text-xs bg-background"
+                      className="h-11 rounded-lg text-xs bg-background"
                       disabled={isSavingDest}
                     />
                   </div>
@@ -1225,7 +1225,7 @@ export function TravelPackageForm({
                       value={quickDestRegion}
                       onChange={(e) => setQuickDestRegion(e.target.value)}
                       placeholder="Ex: Bahia, Flórida, Alagoas"
-                      className="h-10 rounded-lg text-xs bg-background"
+                      className="h-11 rounded-lg text-xs bg-background"
                       disabled={isSavingDest}
                     />
                   </div>
@@ -1416,7 +1416,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Roteiro Dia a Dia (Itinerário Enriquecido) */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Calendar className="size-4 text-primary" />
@@ -1597,7 +1597,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Curadoria de Recomendações Locais */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Navigation className="size-4 text-primary" />
@@ -1643,7 +1643,7 @@ export function TravelPackageForm({
                           value={rec.title}
                           onChange={(e) => updateRecommendation(idx, "title", e.target.value)}
                           placeholder="Ex: Praia dos Carneiros"
-                          className="h-10 rounded-lg text-xs bg-background"
+                          className="h-11 rounded-lg text-xs bg-background"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1652,7 +1652,7 @@ export function TravelPackageForm({
                           value={rec.category}
                           onChange={(e) => updateRecommendation(idx, "category", e.target.value)}
                           placeholder="Ex: Praia / Ecoturismo"
-                          className="h-10 rounded-lg text-xs bg-background"
+                          className="h-11 rounded-lg text-xs bg-background"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1661,7 +1661,7 @@ export function TravelPackageForm({
                           value={rec.distance}
                           onChange={(e) => updateRecommendation(idx, "distance", e.target.value)}
                           placeholder="Ex: 15 min de carro"
-                          className="h-10 rounded-lg text-xs bg-background"
+                          className="h-11 rounded-lg text-xs bg-background"
                         />
                       </div>
                     </div>
@@ -1685,7 +1685,7 @@ export function TravelPackageForm({
       ───────────────────────────────────────────────────────────── */}
       {showHospedagem && (
         <div className="space-y-6">
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Hotel className="size-4 text-primary" />
@@ -1744,7 +1744,7 @@ export function TravelPackageForm({
                       value={quickHotelName}
                       onChange={(e) => setQuickHotelName(e.target.value)}
                       placeholder="Ex: Resort Tororomba, Salinas Maragogi"
-                      className="h-10 rounded-lg text-xs bg-background"
+                      className="h-11 rounded-lg text-xs bg-background"
                       disabled={isSavingHotel}
                     />
                   </div>
@@ -1754,7 +1754,7 @@ export function TravelPackageForm({
                       value={quickHotelCity}
                       onChange={(e) => setQuickHotelCity(e.target.value)}
                       placeholder="Ex: Ilhéus, BA"
-                      className="h-10 rounded-lg text-xs bg-background"
+                      className="h-11 rounded-lg text-xs bg-background"
                       disabled={isSavingHotel}
                     />
                   </div>
@@ -1762,7 +1762,7 @@ export function TravelPackageForm({
                 <div className="space-y-1">
                   <Label className="text-2xs font-semibold text-muted-foreground">Regime Alimentar</Label>
                   <Select value={quickHotelRegime} onValueChange={setQuickHotelRegime} disabled={isSavingHotel}>
-                    <SelectTrigger className="h-10 rounded-lg text-xs bg-background">
+                    <SelectTrigger className="h-11 rounded-lg text-xs bg-background">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1918,7 +1918,7 @@ export function TravelPackageForm({
       {showTransporte && (
         <div className="space-y-6">
           {/* Seletor de Modal de Transporte */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <RouteIcon className="size-4 text-primary" />
@@ -2348,7 +2348,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Saídas Confirmadas (Departure Options) */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
@@ -2691,7 +2691,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Condições Comerciais e Parcelamento */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <CreditCard className="size-4 text-primary" />
@@ -2903,7 +2903,7 @@ export function TravelPackageForm({
                           <select
                             value={boletoDownpaymentType}
                             onChange={(e) => updatePaymentConditions("boleto_downpayment_type", e.target.value as any)}
-                            className="h-10 rounded-lg bg-background border border-border px-2 text-2xs text-foreground cursor-pointer"
+                            className="h-11 rounded-lg bg-background border border-border px-2 text-2xs text-foreground cursor-pointer"
                           >
                             <option value="percentage">%</option>
                             <option value="fixed_cents">R$</option>
@@ -2915,14 +2915,14 @@ export function TravelPackageForm({
                               max={90}
                               value={boletoDownpaymentPct}
                               onChange={(e) => updatePaymentConditions("boleto_downpayment_pct", Number(e.target.value))}
-                              className="h-10 rounded-lg text-xs font-mono"
+                              className="h-11 rounded-lg text-xs font-mono"
                               placeholder="%"
                             />
                           ) : (
                             <CurrencyField
                               value={boletoDownpaymentFixedCents}
                               onChange={(val: any) => updatePaymentConditions("boleto_downpayment_fixed_cents", val || 0)}
-                              className="h-10 rounded-lg text-xs font-mono"
+                              className="h-11 rounded-lg text-xs font-mono"
                             />
                           )}
                         </div>
@@ -2934,7 +2934,7 @@ export function TravelPackageForm({
                           value={firstBoletoDue}
                           onChange={(e) => updatePaymentConditions("first_boleto_due", e.target.value)}
                           placeholder="Ex: 30 dias da emissão"
-                          className="h-10 rounded-lg text-xs"
+                          className="h-11 rounded-lg text-xs"
                         />
                       </div>
                     )}
@@ -2953,7 +2953,7 @@ export function TravelPackageForm({
                           }
                         }}
                         placeholder={hasBoletoDownpayment ? "Ex: 30 dias após entrada" : "Sem juros operadora"}
-                        className="h-10 text-xs rounded-lg"
+                        className="h-11 text-xs rounded-lg"
                       />
                     </div>
                   </div>
@@ -2998,7 +2998,7 @@ export function TravelPackageForm({
                       value={paymentConditions.payment_gateway_url || ""}
                       onChange={(e) => updatePaymentConditions("payment_gateway_url", e.target.value)}
                       placeholder="https://seguro.agencia.com.br/checkout/..."
-                      className="h-10 text-xs rounded-lg bg-background"
+                      className="h-11 text-xs rounded-lg bg-background"
                     />
                     <p className="text-2xs text-muted-foreground">
                       Se preenchido, direciona o cliente diretamente para a fatura/link de pagamento configurado pela agência.
@@ -3010,7 +3010,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Campanhas de Operadoras Parceiras & Disclaimers */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Building2 className="size-4 text-primary" />
@@ -3077,7 +3077,7 @@ export function TravelPackageForm({
       {showInclusoes && (
         <div className="space-y-6">
           {/* Checklist de Inclusões ("O que inclui") */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600">
                 <ShieldCheck className="size-4" />
@@ -3143,7 +3143,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Checklist de Exclusões ("O que NÃO inclui") */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-destructive">
                 <ShieldAlert className="size-4" />
@@ -3209,7 +3209,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Requisitos de Embarque & Documentação */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <FileText className="size-4 text-primary" />
@@ -3269,7 +3269,7 @@ export function TravelPackageForm({
           </div>
 
           {/* Política de Cancelamento e Reembolso */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Clock className="size-4 text-primary" />
@@ -3333,7 +3333,7 @@ export function TravelPackageForm({
       {showReserva && (
         <div className="space-y-6">
           {/* WhatsApp & Atendimento Humano Direto */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600">
                 <MessageCircle className="size-4" />
@@ -3379,7 +3379,7 @@ export function TravelPackageForm({
           </div>
 
           {/* IA Sales Advisor / SDR para Viagens */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
                 <Bot className="size-4" />

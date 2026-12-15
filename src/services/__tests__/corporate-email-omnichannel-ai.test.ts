@@ -43,7 +43,7 @@ function createInMemorySupabaseMock(seed: {
     let rows: any[] = [];
     if (table === "corporate_email_threads") rows = seed.threads || [];
     else if (table === "operator_support_tickets") rows = seed.tickets || [];
-    else if (table === "leads_crm" || table === "customers") rows = seed.customers || [];
+    else if (table === "leads_crm" || table === "customers" || table === "customers_crm") rows = seed.customers || [];
     else if (table === "workspace_members") rows = seed.members || [];
     else if (table === "corporate_email_automation_rules") rows = seed.rules || [];
     else if (table === "travel_bookings") rows = seed.bookings || [];
@@ -59,6 +59,11 @@ function createInMemorySupabaseMock(seed: {
       },
       ilike: (col: string, val: any) => {
         filters.push((r) => String(r[col] || "").toLowerCase() === String(val || "").toLowerCase());
+        return builder;
+      },
+      in: (col: string, vals: any[]) => {
+        const set = new Set(vals);
+        filters.push((r) => set.has(r[col]));
         return builder;
       },
       not: (col: string, _op: string, val: any) => {

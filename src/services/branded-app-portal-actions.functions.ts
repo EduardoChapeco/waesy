@@ -1040,20 +1040,25 @@ export const applyToBrandedAppJobFn = createServerFn({ method: "POST" })
     }
 
     try {
-      await db.from("leads_crm").insert({
-        store_id: data.storeId,
-        full_name: data.candidateName.trim(),
+      const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+      await ingestOmnichannelLead(db, {
+        storeId: data.storeId,
+        fullName: data.candidateName.trim(),
         email: data.candidateEmail.trim().toLowerCase(),
         phone: data.candidatePhone.trim(),
         title: `Candidatura App: ${job.title}`,
         destination: `Vaga: ${job.title}`,
         source: "site",
-        lead_source_detail: "Aplicativo Oficial / Mural de Vagas",
+        sourceDetail: "Aplicativo Oficial / Mural de Vagas",
         status: "new",
-        tags: ["Candidato", "RH", "App Oficial", job.title],
         notes: data.coverLetter?.trim()
           ? `Apresentação: ${data.coverLetter.trim()}`
           : `Candidatura enviada pelo Aplicativo Oficial da empresa.`,
+        customFields: {
+          tags: ["Candidato", "RH", "App Oficial", job.title],
+          job_id: job.id,
+          application_id: String(created.id),
+        },
       });
     } catch {
       // Sincronia auxiliar de CRM não bloqueia a candidatura

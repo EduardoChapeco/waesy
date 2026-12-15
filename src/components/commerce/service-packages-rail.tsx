@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Ticket, Layers, Calendar, Clock, CheckCircle2, ArrowRight, ShieldCheck, Zap } from 'lucide-react';
+import { Ticket, Layers, Calendar, Clock, CheckCircle2, ArrowRight, ShieldCheck, Zap, Repeat } from 'lucide-react';
 import { toast } from "sonner";
 
 import { formatMoney } from "@/lib/money";
@@ -76,47 +76,79 @@ export function ServicePackagesRail({
  </div>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
  {packages.map((pkg) => {
  const store = pkg.stores;
  const service = pkg.booking_services;
+ const itemsCount = Array.isArray(pkg.service_package_items) ? pkg.service_package_items.length : 0;
+ const hasDiscount = pkg.original_price_cents && pkg.original_price_cents > pkg.price_cents;
+ const discountPct = hasDiscount
+   ? Math.round(((pkg.original_price_cents - pkg.price_cents) / pkg.original_price_cents) * 100)
+   : 0;
+ const canSub = Boolean(pkg.allow_subscription || pkg.is_recurring);
+ const detailSlug = pkg.slug || pkg.id;
 
  return (
  <div
  key={pkg.id}
- className="p-5 rounded-lg bg-card space-y-4 flex flex-col justify-between hover:border-foreground/20 transition-colors duration-200 group"
+ className="rounded-xl bg-card border border-border/60 overflow-hidden flex flex-col justify-between hover:border-foreground/20 transition-colors duration-200 group"
  >
+ {pkg.cover_image_url && (
+ <Link to="/pacotes/$slug" params={{ slug: detailSlug }} className="block aspect-video w-full bg-muted relative overflow-hidden">
+ <img
+ src={pkg.cover_image_url}
+ alt={pkg.title}
+ className="size-full object-cover group-hover:scale-105 transition-transform duration-300"
+ />
+ {discountPct > 0 && (
+ <Badge className="absolute top-3 left-3 bg-primary text-primary-foreground text-2xs font-mono font-bold px-2 py-1">
+ -{discountPct}%
+ </Badge>
+ )}
+ {canSub && (
+ <Badge className="absolute top-3 right-3 bg-background/90 text-foreground text-2xs font-mono font-bold px-2 py-1 flex items-center gap-1">
+ <Repeat className="size-3 text-primary" /> Assinatura
+ </Badge>
+ )}
+ </Link>
+ )}
+
+ <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
  <div className="space-y-3">
  {/* Header com Loja e Badges */}
- <div className="flex items-center justify-between">
- <div className="flex items-center gap-3">
+ <div className="flex items-center justify-between gap-2">
+ <div className="flex items-center gap-3 min-w-0">
  {store?.avatar_url ? (
  <img
  src={store.avatar_url}
  alt={store.name}
- className="size-7 rounded-full object-cover "
+ className="size-7 rounded-full object-cover shrink-0"
  />
  ) : (
- <div className="size-7 rounded-full bg-muted flex items-center justify-center text-2xs font-bold">
+ <div className="size-7 rounded-full bg-muted flex items-center justify-center text-2xs font-bold shrink-0">
  {store?.name?.substring(0, 2).toUpperCase()}
  </div>
  )}
- <span className="text-xs font-bold text-foreground leading-none">
+ <span className="text-xs font-bold text-foreground leading-none truncate">
  {store?.name}
  </span>
  </div>
 
- <Badge className="bg-primary/10 text-primary border-primary/20 text-2xs font-mono font-bold px-2 py-1">
- {pkg.total_credits} {pkg.total_credits === 1 ? "Aula" : "Aulas/Sessões"}
+ <Badge className="bg-primary/10 text-primary border-primary/20 text-2xs font-mono font-bold px-2 py-1 shrink-0">
+ {itemsCount > 1 ? `${itemsCount} itens` : `${pkg.total_credits} ${pkg.total_credits === 1 ? "Sessão" : "Sessões"}`}
  </Badge>
  </div>
 
  <div>
- <h3 className="text-base font-bold text-foreground group-hover:text-primary transition-colors">
+ <Link to="/pacotes/$slug" params={{ slug: detailSlug }} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
+ <h3 className="text-base font-bold text-foreground group-hover:text-primary transition-colors break-words">
  {pkg.title}
  </h3>
+ </Link>
  <span className="text-2xs text-muted-foreground font-medium block mt-1">
- {service?.title} ({service?.duration_minutes || 60} min/sessão)
+ {itemsCount > 1
+   ? `Combo completo com ${itemsCount} itens inclusos`
+   : `${service?.title || "Pacote de serviços"}${service?.duration_minutes ? ` (${service.duration_minutes} min/sessão)` : ""}`}
  </span>
  </div>
 
@@ -127,17 +159,24 @@ export function ServicePackagesRail({
  )}
 
  {/* Preço e Validade */}
- <div className="p-3 rounded-lg bg-muted/30 flex items-center justify-between font-mono">
+ <div className="p-3 rounded-lg bg-muted/40 flex items-center justify-between font-mono">
  <div>
- <span className="text-3xs uppercase font-bold text-muted-foreground block">
- Valor do Pacote
+ <span className="text-2xs uppercase font-bold text-muted-foreground block">
+ {canSub ? "A partir de" : "Valor do Combo"}
  </span>
+ <div className="flex items-baseline gap-2">
  <span className="text-base font-black text-foreground">
  {formatMoney(pkg.price_cents)}
  </span>
+ {hasDiscount && (
+ <span className="text-2xs text-muted-foreground line-through">
+ {formatMoney(pkg.original_price_cents)}
+ </span>
+ )}
+ </div>
  </div>
  <div className="text-right">
- <span className="text-3xs uppercase font-bold text-muted-foreground block">
+ <span className="text-2xs uppercase font-bold text-muted-foreground block">
  Validade
  </span>
  <span className="text-xs font-bold text-foreground">
@@ -147,17 +186,17 @@ export function ServicePackagesRail({
  </div>
  </div>
 
- <div className="pt-2 ">
+ <div className="pt-2 flex items-center gap-2">
  <Button
- onClick={() => {
- setSelectedPackage(pkg);
- setIsBuyModalOpen(true);
- }}
- className="w-full rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 "
+ asChild
+ className="flex-1 h-11 min-h-11 rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-primary"
  >
+ <Link to="/pacotes/$slug" params={{ slug: detailSlug }}>
  <Ticket className="size-3.5 mr-2" />
- Comprar Pacote
+ Ver Combo e Assinar
+ </Link>
  </Button>
+ </div>
  </div>
  </div>
  );

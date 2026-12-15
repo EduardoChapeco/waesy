@@ -143,19 +143,16 @@ async function resolveOnboardingSourceMedia(
       const norm = normalizeMultimodalMedia({ base64, mimeType });
       allOriginalMedia.push({ mimeType: norm.mimeType, base64: norm.base64 });
       if (norm.isPdf) {
-        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-        const mech = await extractDocumentMechanically({
-          base64: norm.base64,
-          mimeType: "application/pdf",
-          name: norm.filename,
-        });
-        if (isMechanicalTextDenseEnough(mech, 30)) {
-          textParts.push(mech.text.trim());
-        } else {
-          if (mech.text && mech.text.trim().length >= 20) {
-            textParts.push(mech.text.trim());
-          }
-          images.push({ mimeType: "application/pdf", base64: norm.base64 });
+        const { prepareHybridDocument } = await import("./hybrid-document-ocr.server");
+        const prepared = await prepareHybridDocument(
+          { base64: norm.base64, mimeType: "application/pdf", fileName: norm.filename },
+          { minCharsSinglePage: 30 },
+        );
+        if (prepared.mechanicalText.trim().length >= 20) {
+          textParts.push(prepared.mechanicalText.trim());
+        }
+        if (!prepared.hasReliableMechanicalText) {
+          images.push(...prepared.primaryVisionPayloads);
         }
       } else {
         images.push({ mimeType: norm.mimeType, base64: norm.base64 });

@@ -25,6 +25,8 @@ import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
   getMyCustomerPasses,
+  getMyPackageRecurrences,
+  manageCustomerSubscription,
   bookAppointmentWithPass,
   cancelAppointmentAndRefundPass,
   CustomerPassEnrichedDTO,
@@ -57,6 +59,25 @@ function CustomerPassesPage() {
   const { data: passes = [], isLoading } = useQuery({
     queryKey: ["my-customer-passes"],
     queryFn: () => getMyCustomerPasses(),
+  });
+
+  const { data: recurrences = [] } = useQuery({
+    queryKey: ["my-package-recurrences"],
+    queryFn: () => getMyPackageRecurrences(),
+  });
+
+  const subActionMutation = useMutation({
+    mutationFn: async (vars: { recurrence_id: string; action: "pause" | "resume" | "cancel" }) => {
+      return await manageCustomerSubscription({ data: vars });
+    },
+    onSuccess: () => {
+      toast.success("Assinatura atualizada com sucesso.");
+      queryClient.invalidateQueries({ queryKey: ["my-package-recurrences"] });
+      queryClient.invalidateQueries({ queryKey: ["my-customer-passes"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao atualizar assinatura.");
+    },
   });
 
   // KPI Calculations
@@ -242,6 +263,73 @@ function CustomerPassesPage() {
           <span className="text-xs text-muted-foreground block mt-1">Presenças validadas</span>
         </div>
       </div>
+
+      {/* ── 2.5. Assinaturas Mensais Ativas / Pausadas ── */}
+      {recurrences.length > 0 && (
+        <section className="px-2 sm:px-0 space-y-3">
+          <h2 className="text-sm font-bold text-foreground">Assinaturas Recorrentes ({recurrences.length})</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {recurrences.map((rec: any) => (
+              <div key={rec.id} className="p-4 rounded-xl bg-card border border-border/60 flex flex-col justify-between gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground">
+                      {rec.service_packages?.title || "Assinatura"}
+                    </h3>
+                    <span className="text-2xs text-muted-foreground font-mono block">
+                      {rec.stores?.name} • Ciclo: {rec.billing_interval} • {rec.payment_method?.toUpperCase()}
+                    </span>
+                    <span className="text-2xs text-muted-foreground font-mono block mt-1">
+                      Próxima cobrança:{" "}
+                      {rec.next_billing_date
+                        ? format(new Date(rec.next_billing_date), "dd/MM/yyyy", { locale: ptBR })
+                        : "-"}
+                    </span>
+                  </div>
+                  <Badge variant={rec.status === "active" ? "default" : "secondary"} className="text-2xs font-mono uppercase">
+                    {rec.status}
+                  </Badge>
+                </div>
+
+                {rec.status !== "cancelled" && (
+                  <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+                    {rec.status === "active" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={subActionMutation.isPending}
+                        onClick={() => subActionMutation.mutate({ recurrence_id: rec.id, action: "pause" })}
+                        className="h-11 min-h-11 text-xs font-semibold"
+                      >
+                        Pausar
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={subActionMutation.isPending}
+                        onClick={() => subActionMutation.mutate({ recurrence_id: rec.id, action: "resume" })}
+                        className="h-11 min-h-11 text-xs font-semibold"
+                      >
+                        Retomar
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={subActionMutation.isPending}
+                      onClick={() => subActionMutation.mutate({ recurrence_id: rec.id, action: "cancel" })}
+                      className="h-11 min-h-11 text-xs font-semibold text-destructive"
+                    >
+                      Cancelar Assinatura
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── 3. Segmented Tabs Filter (B.39 - Linha Única Horizontal) ── */}
       <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar px-2 sm:px-0">

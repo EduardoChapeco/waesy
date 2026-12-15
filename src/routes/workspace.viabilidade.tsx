@@ -22,7 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formatMoney as formatBrlFromCents } from "@/lib/money";
+import { formatMoney as formatBrlFromCents, parseReaisToCents } from "@/lib/money";
 import { getStoreSettings } from "@/services/store.functions";
 import { getUserSession } from "@/services/auth.functions";
 import {
@@ -495,13 +495,13 @@ function WorkspaceViabilityAuthorizedView({
       const baseTicketCents = Math.max(
         500,
         Math.round(
-          (parseFloat(ticketStr.replace(",", ".")) || Number(defaults.baseTicketBrl)) * 100,
+          parseReaisToCents(ticketStr) ?? Math.round(Number(defaults.baseTicketBrl) * 100),
         ),
       );
       const estimatedRentCents = Math.max(
         0,
         Math.round(
-          (parseFloat(rentStr.replace(",", ".")) || Number(defaults.estimatedRentBrl)) * 100,
+          parseReaisToCents(rentStr) ?? Math.round(Number(defaults.estimatedRentBrl) * 100),
         ),
       );
 

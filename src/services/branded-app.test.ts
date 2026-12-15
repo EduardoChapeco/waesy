@@ -1643,6 +1643,7 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
     ).rejects.toThrow(/check constraint violation/i);
 
     // Sanitização PostgREST .or() em getBrandedAppInfiniteCatalogFn
+    orCalls.length = 0;
     await getBrandedAppInfiniteCatalogFn({
       data: {
         storeId: storeA,

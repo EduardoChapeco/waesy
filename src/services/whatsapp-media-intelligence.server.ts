@@ -625,18 +625,19 @@ export async function extractMediaAndChatToLeadAndKnowledge(params: {
   let effectiveVisionImages: Array<{ mimeType: string; base64: string }> = [];
   if (effectiveBase64 && (effectiveMime === "application/pdf" || effectiveMime.includes("pdf") || effectiveMime.includes("wordprocessingml"))) {
     try {
-      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-      const { isMechanicalTextDenseEnough } = await import("./hybrid-document-ocr.server");
-      const mech = await extractDocumentMechanically({
-        base64: effectiveBase64,
-        mimeType: effectiveMime.includes("wordprocessingml") ? effectiveMime : "application/pdf",
-      });
-      if (isMechanicalTextDenseEnough(mech, 25)) {
-        pdfExtractedText = mech.text.trim().slice(0, 20000);
+      const { prepareHybridDocument } = await import("./hybrid-document-ocr.server");
+      const prepared = await prepareHybridDocument(
+        {
+          base64: effectiveBase64,
+          mimeType: effectiveMime.includes("wordprocessingml") ? effectiveMime : "application/pdf",
+        },
+        { minCharsSinglePage: 25 },
+      );
+      if (prepared.hasReliableMechanicalText) {
+        pdfExtractedText = prepared.mechanicalText.trim().slice(0, 20000);
         effectiveBase64 = "";
-      } else if (mech?.text && mech.text.trim().length >= 20) {
-        pdfExtractedText = mech.text.trim().slice(0, 12000);
-        // Mantém o PDF original para Visão IA ler tabelas/imagens sem substituir por logo embutido
+      } else if (prepared.mechanicalText.trim().length >= 20) {
+        pdfExtractedText = prepared.mechanicalText.trim().slice(0, 12000);
       }
     } catch {
       // fallback para leitura multimodal
@@ -729,10 +730,11 @@ Nunca invente dados que não estejam visíveis ou escritos.`,
   }
 
   const { extractJsonFromAiText } = await import("@/lib/ai/multimodal-payload");
+  const { sanitizeOcrPayloadDeep } = await import("@/lib/ai/ocr-payload-sanitizer");
   const extractedObj = extractJsonFromAiText(aiResult.content);
   const parsed: Record<string, any> =
     extractedObj && typeof extractedObj === "object" && !Array.isArray(extractedObj)
-      ? (extractedObj as Record<string, any>)
+      ? (sanitizeOcrPayloadDeep(extractedObj) as Record<string, any>)
       : {
           summary: aiResult.content.trim().slice(0, 600),
           detected_niche: canonicalNiche,

@@ -279,7 +279,7 @@ export const listPickingBatches = createServerFn({ method: "GET" })
  let query = db
  .from("wms_picking_batches")
  .select(
- "*, sessions:wms_picking_sessions(id, order_id, status, items:wms_picking_items(id, qty_expected, qty_picked, barcode, order_item:order_items(id, product_title, variant_sku, variant_attributes, variant_id, item_id, product_variants:variant_id(sku, barcode, weight_kg, width_cm, height_cm, length_cm, products:product_id(name, sku, ean, weight_kg, width_cm, height_cm, length_cm, attributes)))))",
+ "*, sessions:wms_picking_sessions(id, order_id, status, items:wms_picking_items(id, qty_expected, qty_picked, barcode, order_item:order_items(id, product_title, variant_sku, variant_attributes, variant_id, item_id, product_variants:variant_id(sku, barcode, weight_kg, width_cm, height_cm, length_cm, products:product_id(name:title, ean, weight_kg, width_cm, height_cm, length_cm, attributes)))))",
  )
  .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
@@ -309,7 +309,7 @@ export const scanBarcodePickItem = createServerFn({ method: "POST" })
  const { data: items, error } = await db
  .from("wms_picking_items")
  .select(
- "*, order_item:order_items(id, variant_id, product_title, variant_sku, variant_attributes, product_variants:variant_id(sku, barcode, weight_kg, width_cm, height_cm, length_cm, products:product_id(name, sku, ean, weight_kg, width_cm, height_cm, length_cm, attributes)))",
+ "*, order_item:order_items(id, variant_id, product_title, variant_sku, variant_attributes, product_variants:variant_id(sku, barcode, weight_kg, width_cm, height_cm, length_cm, products:product_id(name:title, ean, weight_kg, width_cm, height_cm, length_cm, attributes)))",
  )
  .eq("session_id", data.sessionId);
 

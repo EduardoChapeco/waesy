@@ -646,7 +646,7 @@ describe("Extensions End-to-End Integration", () => {
 
       // miner.mjs envia schema canônico (não mais externalReservationCode/valorTotalRaw)
       expect(minerSrc).toContain("operatorCode:");
-      expect(minerSrc).toContain("sourceKind: 'local_miner'");
+      expect(minerSrc).toMatch(/sourceKind:\s*["']local_miner["']/);
       expect(minerSrc).toContain("passageiros:");
       expect(minerSrc).not.toContain("externalReservationCode");
 

@@ -146,7 +146,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
           id, classified_id, name, phone, email, feedback_notes, cover_letter, status, applied_at,
           classified:classifieds (
             id, title, category, location_name, images, attributes,
-            profiles(full_name, phone)
+            profiles!author_profile_id(full_name, phone)
           )
         `)
         .neq("status", "vote_cast")
@@ -384,7 +384,7 @@ export const getEventTicketDetails = createServerFn({ method: "GET" })
         id, classified_id, name, phone, email, feedback_notes, cover_letter, status, applied_at,
         classified:classifieds (
           id, title, content, location_name, images, attributes,
-          profiles(full_name, phone, avatar_url)
+          profiles!author_profile_id(full_name, phone, avatar_url)
         )
       `)
       .eq("id", ticketId)

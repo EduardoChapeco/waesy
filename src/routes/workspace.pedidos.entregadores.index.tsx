@@ -12,7 +12,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { listCouriers, updateCourier, type CourierSummaryDTO } from "@/services/fleet.functions";
 import { listDispatches, type DispatchRecord } from "@/services/dispatch.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar, type WorkspaceToolbarTab } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
@@ -154,7 +154,7 @@ function CouriersListPage() {
     e.preventDefault();
     if (!valeCourier) return;
 
-    const parsed = Math.round(parseFloat(valeAmount.replace(",", ".")) * 100);
+    const parsed = parseReaisToCents(valeAmount) ?? NaN;
     const amountCents = isNaN(parsed) || parsed < 0 ? 0 : parsed;
 
     const updated = {

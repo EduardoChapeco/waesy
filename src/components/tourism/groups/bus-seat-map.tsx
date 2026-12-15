@@ -1,287 +1,655 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { BusSeatDTO } from "@/services/group-tours.functions";
+import type { SeatCell } from "@/services/vehicle-layouts.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Users, User, Trash, Check, Lock, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { AlertTriangle, Eye, Loader2, Search, Users } from "lucide-react";
+import { toast } from "sonner";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
+import { BusSeatMap2D } from "./bus-seat-map-2d";
+import { GroupTourVoucherDialog } from "./group-tour-workspace-panels";
+import {
+  GroupTourPassenger360Dialog,
+  type Passenger360FormState,
+} from "./group-tour-passenger-360-dialog";
+import {
+  buildFallbackSnapshotFromLegacySeats,
+  computeDocumentValidityStatus,
+  resolveSeatFeeCents,
+  type SeatPricingPolicy,
+  type SeatReservationRecord,
+  type SeatViewerRole,
+  type TransportMode,
+  type VehicleLayoutSnapshot,
+} from "@/lib/tourism/bus-seat-engine";
+import {
+  cancelGroupTourSeatReservationFn,
+  createManualSeatReservationFn,
+  listGroupTourSeatReservationsFn,
+} from "@/services/group-tour-seats-and-closing.functions";
 
 interface BusSeatMapProps {
- seats: BusSeatDTO[];
- onSeatsChange: (updatedSeats: BusSeatDTO[]) => void;
- readOnly?: boolean;
+  tourId?: string;
+  tourTitle?: string;
+  destination?: string;
+  departureDate?: string | null;
+  departureTime?: string | null;
+  returnDate?: string | null;
+  transportMode?: TransportMode;
+  priceCents?: number;
+  seats: BusSeatDTO[];
+  layoutSnapshot?: VehicleLayoutSnapshot | null;
+  pricingPolicy?: Partial<SeatPricingPolicy> | null;
+  viewerRole?: SeatViewerRole;
+  onSeatsChange: (updatedSeats: BusSeatDTO[]) => void;
+  readOnly?: boolean;
+  toolbarAction?: React.ReactNode;
 }
 
-export function BusSeatMap({ seats, onSeatsChange, readOnly = false }: BusSeatMapProps) {
- const [selectedSeat, setSelectedSeat] = useState<BusSeatDTO | null>(null);
- const [passengerName, setPassengerName] = useState("");
- const [passengerDoc, setPassengerDoc] = useState("");
- const [passengerPhone, setPassengerPhone] = useState("");
- const [boardingPoint, setBoardingPoint] = useState("");
+export function BusSeatMap({
+  tourId,
+  tourTitle = "Excursão",
+  destination = "",
+  departureDate = null,
+  departureTime = null,
+  returnDate = null,
+  transportMode = "bus",
+  priceCents = 0,
+  seats,
+  layoutSnapshot,
+  pricingPolicy,
+  viewerRole = "manager",
+  onSeatsChange,
+  readOnly = false,
+  toolbarAction,
+}: BusSeatMapProps) {
+  const [serverReservations, setServerReservations] = useState<SeatReservationRecord[]>([]);
+  const [effectiveRole, setEffectiveRole] = useState<SeatViewerRole>(viewerRole);
+  const [loadingServer, setLoadingServer] = useState(false);
+  const [seatSearch, setSeatSearch] = useState("");
+  const [seatFilter, setSeatFilter] = useState<"all" | "occupied" | "free" | "doc_alert" | "pending_pay">("all");
+  const [focusedSeatNum, setFocusedSeatNum] = useState<number | null>(null);
 
- const handleSeatClick = (seat: BusSeatDTO) => {
- if (readOnly) return;
- setSelectedSeat(seat);
- setPassengerName(seat.passenger_name || "");
- setPassengerDoc(seat.passenger_document || "");
- setPassengerPhone(seat.passenger_phone || "");
- setBoardingPoint(seat.boarding_point || "");
- };
+  // Modal 360° de Reserva / Documentos / WhatsApp
+  const [selectedSeatNum, setSelectedSeatNum] = useState<number | null>(null);
+  const [selectedCell, setSelectedCell] = useState<SeatCell | null>(null);
+  const [selectedReservation, setSelectedReservation] = useState<SeatReservationRecord | null>(null);
+  const [selectedFeeCents, setSelectedFeeCents] = useState(0);
 
- const handleSaveAllocation = () => {
- if (!selectedSeat) return;
+  const [passengerName, setPassengerName] = useState("");
+  const [passengerDoc, setPassengerDoc] = useState("");
+  const [passengerPhone, setPassengerPhone] = useState("");
+  const [passengerEmail, setPassengerEmail] = useState("");
+  const [passengerBirthDate, setPassengerBirthDate] = useState("");
+  const [documentType, setDocumentType] = useState("rg");
+  const [documentExpiry, setDocumentExpiry] = useState("");
+  const [documentStatus, setDocumentStatus] = useState<"missing" | "valid" | "warning_6m" | "expired">("missing");
+  const [boardingPoint, setBoardingPoint] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card" | "cash" | "carne">("pix");
+  const [paymentStatus, setPaymentStatus] = useState<"paid" | "deposit_paid" | "pending">("paid");
+  const [amountPaidReais, setAmountPaidReais] = useState("");
+  const [chargeSeatFee, setChargeSeatFee] = useState(true);
+  const [syncWithCentralCash, setSyncWithCentralCash] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
- const isOccupied = Boolean(passengerName.trim());
- const updated = seats.map((s) => {
- if (s.seat_number === selectedSeat.seat_number) {
- return {
- ...s,
- status: (isOccupied ? "reserved" : "free") as any,
- passenger_name: passengerName.trim() || null,
- passenger_document: passengerDoc.trim() || null,
- passenger_phone: passengerPhone.trim() || null,
- boarding_point: boardingPoint.trim() || null,
- };
- }
- return s;
- });
+  // Modal de Voucher emitido
+  const [activeVoucher, setActiveVoucher] = useState<any>(null);
 
- onSeatsChange(updated);
- setSelectedSeat(null);
- };
+  const loadServerReservations = useCallback(async () => {
+    if (!tourId) return;
+    try {
+      setLoadingServer(true);
+      const res = await listGroupTourSeatReservationsFn({
+        data: { tourId, scope: "workspace" },
+      });
+      setServerReservations(res.reservations || []);
+      setEffectiveRole(res.viewerRole);
+    } catch {
+      // Fallback silencioso para modo offline/legado sem quebrar o mapa
+    } finally {
+      setLoadingServer(false);
+    }
+  }, [tourId]);
 
- const handleClearSeat = () => {
- if (!selectedSeat) return;
+  useEffect(() => {
+    void loadServerReservations();
+  }, [loadServerReservations]);
 
- const updated = seats.map((s) => {
- if (s.seat_number === selectedSeat.seat_number) {
- return {
- ...s,
- status: "free" as any,
- passenger_name: null,
- passenger_document: null,
- passenger_phone: null,
- boarding_point: null,
- };
- }
- return s;
- });
+  // Snapshot 2D efetivo: usa snapshot real da frota ou converte assentos legados
+  const resolvedLayout: VehicleLayoutSnapshot = useMemo(() => {
+    if (layoutSnapshot && Array.isArray(layoutSnapshot.seat_map) && layoutSnapshot.seat_map.length > 0) {
+      return layoutSnapshot;
+    }
+    return buildFallbackSnapshotFromLegacySeats(seats);
+  }, [layoutSnapshot, seats]);
 
- onSeatsChange(updated);
- setSelectedSeat(null);
- };
+  // Combina reservas do servidor com assentos legados ainda não migrados
+  const mergedReservations: SeatReservationRecord[] = useMemo(() => {
+    const bySeat = new Map<number, SeatReservationRecord>();
+    for (const r of serverReservations) {
+      bySeat.set(r.seat_number, r);
+    }
+    for (const s of seats) {
+      if (s.status === "reserved" && !bySeat.has(s.seat_number)) {
+        bySeat.set(s.seat_number, {
+          id: `legacy-${s.seat_number}`,
+          seat_number: s.seat_number,
+          seat_label: `P-${String(s.seat_number).padStart(2, "0")}`,
+          deck: s.floor || 1,
+          seat_fee_cents: 0,
+          package_price_cents: priceCents,
+          total_amount_cents: priceCents,
+          amount_paid_cents: 0,
+          status: "confirmed",
+          payment_status: "pending",
+          booking_source: "manual_seller",
+          passenger_name: effectiveRole === "seller" ? null : s.passenger_name || "Ocupada",
+          passenger_document: effectiveRole === "seller" ? null : s.passenger_document || null,
+          passenger_phone: effectiveRole === "seller" ? null : s.passenger_phone || null,
+          boarding_point: effectiveRole === "seller" ? null : s.boarding_point || null,
+          masked_for_seller: effectiveRole === "seller",
+        });
+      }
+    }
+    return Array.from(bySeat.values());
+  }, [serverReservations, seats, priceCents, effectiveRole]);
 
- // Detecta se há múltiplos pisos (Double Decker)
- const availableFloors = Array.from(new Set(seats.map((s: any) => Number(s.floor || 1)))).sort((a, b) => a - b);
- const [activeFloor, setActiveFloor] = useState<number>(availableFloors[0] || 1);
- const floorSeats = availableFloors.length > 1
-   ? seats.filter((s: any) => Number(s.floor || 1) === activeFloor)
-   : seats;
+  const handleInspectSeat = (
+    seatNumber: number,
+    cell: SeatCell,
+    reservation: SeatReservationRecord | null,
+    feeCents: number,
+  ) => {
+    if (readOnly) return;
+    if (reservation?.masked_for_seller) {
+      toast.info("Esta poltrona está ocupada por outro consultor.");
+      return;
+    }
 
- // Agrupa os assentos por fileira (row) do piso ativo
- const rowsMap = new Map<number, { A?: BusSeatDTO; B?: BusSeatDTO; C?: BusSeatDTO; D?: BusSeatDTO }>();
- floorSeats.forEach((seat) => {
- if (!rowsMap.has(seat.row)) {
- rowsMap.set(seat.row, {});
- }
- rowsMap.get(seat.row)![seat.column] = seat;
- });
+    setSelectedSeatNum(seatNumber);
+    setFocusedSeatNum(seatNumber);
+    setSelectedCell(cell);
+    setSelectedReservation(reservation);
+    setSelectedFeeCents(feeCents);
 
- const sortedRows = Array.from(rowsMap.entries()).sort(([a], [b]) => a - b);
- const occupiedCount = seats.filter((s) => s.status === "reserved").length;
+    const legacySeat = seats.find((s) => s.seat_number === seatNumber);
+    const resolvedDoc = reservation?.passenger_document || legacySeat?.passenger_document || "";
+    const resolvedExpiry = reservation?.document_expiry || "";
+    setPassengerName(reservation?.passenger_name || legacySeat?.passenger_name || "");
+    setPassengerDoc(resolvedDoc);
+    setPassengerPhone(reservation?.passenger_phone || legacySeat?.passenger_phone || "");
+    setPassengerEmail(reservation?.passenger_email || "");
+    setPassengerBirthDate(reservation?.passenger_birth_date || "");
+    setDocumentType(reservation?.document_type || "rg");
+    setDocumentExpiry(resolvedExpiry);
+    setDocumentStatus(
+      reservation?.document_status ||
+        computeDocumentValidityStatus(resolvedDoc, resolvedExpiry, returnDate || departureDate),
+    );
+    setBoardingPoint(reservation?.boarding_point || legacySeat?.boarding_point || "");
+    setChargeSeatFee(feeCents > 0);
+    const defaultTotal = priceCents + feeCents;
+    const paid = reservation?.amount_paid_cents ?? defaultTotal;
+    setAmountPaidReais(paid > 0 ? (paid / 100).toFixed(2) : "");
+    setPaymentStatus((reservation?.payment_status as any) || "paid");
+    setPaymentMethod((reservation?.payment_method as any) || "pix");
+  };
 
- return (
- <div className="space-y-4">
- {availableFloors.length > 1 && (
- <div className="flex items-center gap-2">
- {availableFloors.map((floorNum) => (
- <Button
- key={floorNum}
- type="button"
- variant={activeFloor === floorNum ? "default" : "outline"}
- onClick={() => setActiveFloor(floorNum)}
- className="h-11 min-h-11 px-4 text-xs font-bold"
- >
- Piso {floorNum}
- </Button>
- ))}
- </div>
- )}
- {/* Resumo de Ocupação */}
- <div className="flex items-center justify-between p-3 rounded-2xl bg-card border border-border/80 text-xs">
- <div className="flex items-center gap-2">
- <Users className="size-4 text-primary" />
- <span className="font-bold text-foreground">
- Ocupação: {occupiedCount} de {seats.length} poltronas
- </span>
- </div>
+  const handleSaveManualReservation = async () => {
+    if (!selectedSeatNum) return;
+    if (!passengerName.trim()) {
+      toast.error("Informe o nome do passageiro.");
+      return;
+    }
 
- <div className="flex items-center gap-3 text-2xs">
- <span className="flex items-center gap-1">
- <span className="size-2.5 rounded-full bg-emerald-500" /> Livre
- </span>
- <span className="flex items-center gap-1">
- <span className="size-2.5 rounded-full bg-slate-900" /> Ocupada
- </span>
- </div>
- </div>
+    const amountPaidCents = Math.max(
+      0,
+      parseReaisToCents(String(amountPaidReais || "0"), true) ?? 0,
+    );
 
- {/* Carcaça Visual do Ônibus */}
- <div className="p-5 rounded-3xl bg-muted/60 border border-border max-w-sm mx-auto space-y-3">
- {/* Cabine do Motorista & Entrada */}
- <div className="flex items-center justify-between pb-3 border-b-2 border-dashed border-slate-300 text-2xs font-mono font-bold text-slate-500 uppercase">
- <div className="flex items-center gap-1">
- <div className="size-7 rounded-lg bg-slate-300 flex items-center justify-center text-slate-700">
- 
- </div>
- <span>Motorista</span>
- </div>
+    if (tourId) {
+      try {
+        setSubmitting(true);
+        const res = await createManualSeatReservationFn({
+          data: {
+            tourId,
+            seatNumber: selectedSeatNum,
+            seatLabel: `P-${String(selectedSeatNum).padStart(2, "0")}`,
+            deck: selectedCell?.deck === 2 ? 2 : 1,
+            seatCategory: selectedCell?.category || "executivo",
+            passengerName: passengerName.trim(),
+            passengerDocument: passengerDoc.trim() || null,
+            passengerPhone: passengerPhone.trim() || null,
+            passengerEmail: passengerEmail.trim() || null,
+            passengerBirthDate: passengerBirthDate.trim() || null,
+            documentType: documentType || "rg",
+            documentExpiry: documentExpiry.trim() || null,
+            documentStatus: computeDocumentValidityStatus(
+              passengerDoc,
+              documentExpiry,
+              returnDate || departureDate,
+            ),
+            boardingPoint: boardingPoint.trim() || null,
+            paymentMethod,
+            paymentStatus,
+            amountPaidCents,
+            chargeSeatFee,
+            syncWithCentralCash,
+          },
+        });
 
- <div className="px-2 py-1 rounded bg-slate-200 text-slate-600">
-  Entrada
- </div>
- </div>
+        await loadServerReservations();
 
- {/* Grade de Fileiras 2x2 com Corredor Central */}
- <div className="space-y-2">
- {sortedRows.map(([rowNum, rowSeats]) => (
- <div key={rowNum} className="flex items-center justify-between gap-1">
- {/* Lado Esquerdo: Coluna A e B */}
- <div className="flex items-center gap-1">
- {rowSeats.A && (
- <SeatButton seat={rowSeats.A} onClick={() => handleSeatClick(rowSeats.A!)} />
- )}
- {rowSeats.B && (
- <SeatButton seat={rowSeats.B} onClick={() => handleSeatClick(rowSeats.B!)} />
- )}
- </div>
+        // Sincroniza estado local da tela
+        const updated = seats.map((s) =>
+          s.seat_number === selectedSeatNum
+            ? {
+                ...s,
+                status: "reserved" as const,
+                passenger_name: passengerName.trim(),
+                passenger_document: passengerDoc.trim() || null,
+                passenger_phone: passengerPhone.trim() || null,
+                boarding_point: boardingPoint.trim() || null,
+              }
+            : s,
+        );
+        onSeatsChange(updated);
 
- {/* Corredor Central com Número da Fileira */}
- <span className="text-3xs font-mono text-slate-400 font-bold px-1">
- {rowNum}
- </span>
+        toast.success(`Poltrona P-${String(selectedSeatNum).padStart(2, "0")} reservada e voucher emitido!`);
+        setActiveVoucher({
+          voucherCode: res.voucherCode,
+          passengerName: passengerName.trim(),
+          passengerDocument: passengerDoc.trim() || null,
+          seatLabel: `P-${String(selectedSeatNum).padStart(2, "0")}`,
+          deck: selectedCell?.deck || 1,
+          boardingPoint: boardingPoint.trim() || null,
+          tourTitle,
+          destination,
+          departureDate,
+          departureTime,
+          transportMode,
+          amountPaidCents,
+        });
+        setSelectedSeatNum(null);
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao registrar reserva manual.");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
- {/* Lado Direito: Coluna C e D */}
- <div className="flex items-center gap-1">
- {rowSeats.C && (
- <SeatButton seat={rowSeats.C} onClick={() => handleSeatClick(rowSeats.C!)} />
- )}
- {rowSeats.D && (
- <SeatButton seat={rowSeats.D} onClick={() => handleSeatClick(rowSeats.D!)} />
- )}
- </div>
- </div>
- ))}
- </div>
+    // Fallback puramente local se usado sem tourId
+    const updated = seats.map((s) =>
+      s.seat_number === selectedSeatNum
+        ? {
+            ...s,
+            status: "reserved" as const,
+            passenger_name: passengerName.trim(),
+            passenger_document: passengerDoc.trim() || null,
+            passenger_phone: passengerPhone.trim() || null,
+            boarding_point: boardingPoint.trim() || null,
+          }
+        : s,
+    );
+    onSeatsChange(updated);
+    setSelectedSeatNum(null);
+  };
 
- {/* Fundo do Ônibus (Banheiro & Frigobar) */}
- <div className="flex items-center justify-between pt-3 border-t-2 border-dashed border-slate-300 text-2xs font-mono font-bold text-slate-500 uppercase">
- <div className="px-2 py-1 rounded bg-slate-200 text-slate-600">
-  Frigobar
- </div>
- <div className="px-2 py-1 rounded bg-slate-200 text-slate-600">
-  Banheiro
- </div>
- </div>
- </div>
+  const handleReleaseSeat = async () => {
+    if (!selectedSeatNum) return;
 
- {/* Modal de Alocação de Passageiro */}
- <Dialog open={Boolean(selectedSeat)} onOpenChange={(open) => !open && setSelectedSeat(null)}>
- <DialogContent className="sm:max-w-md sm:rounded-lg p-6 bg-card border-border">
- <DialogHeader className="space-y-1">
- <DialogTitle className="text-base font-bold text-foreground">
- Poltrona #{selectedSeat?.seat_number} ({selectedSeat?.column})
- </DialogTitle>
- </DialogHeader>
+    if (tourId && selectedReservation && !selectedReservation.id.startsWith("legacy-")) {
+      try {
+        setSubmitting(true);
+        await cancelGroupTourSeatReservationFn({
+          data: {
+            tourId,
+            reservationId: selectedReservation.id,
+            seatNumber: selectedSeatNum,
+          },
+        });
+        await loadServerReservations();
+        toast.success(`Poltrona P-${String(selectedSeatNum).padStart(2, "0")} liberada!`);
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao liberar poltrona.");
+        return;
+      } finally {
+        setSubmitting(false);
+      }
+    }
 
- <div className="space-y-4 pt-2 text-xs">
- <div className="space-y-1">
- <Label className="text-xs font-bold">Nome do Passageiro</Label>
- <Input
- placeholder="Nome completo"
- value={passengerName}
- onChange={(e) => setPassengerName(e.target.value)}
- className="h-10 text-xs rounded-lg"
- />
- </div>
+    const updated = seats.map((s) =>
+      s.seat_number === selectedSeatNum
+        ? {
+            ...s,
+            status: "free" as const,
+            passenger_name: null,
+            passenger_document: null,
+            passenger_phone: null,
+            boarding_point: null,
+          }
+        : s,
+    );
+    onSeatsChange(updated);
+    setSelectedSeatNum(null);
+  };
 
- <div className="grid grid-cols-2 gap-2">
- <div className="space-y-1">
- <Label className="text-xs font-bold">Documento (RG/CPF)</Label>
- <Input
- placeholder="000.000.000-00"
- value={passengerDoc}
- onChange={(e) => setPassengerDoc(e.target.value)}
- className="h-10 text-xs rounded-lg font-mono"
- />
- </div>
+  const seatCellsList = useMemo(() => {
+    const cells = resolvedLayout.seat_map.filter((c) => c.type === "seat");
+    const bySeat = new Map<number, SeatReservationRecord>();
+    for (const r of mergedReservations) {
+      if (r.status !== "cancelled" && r.status !== "expired") {
+        bySeat.set(r.seat_number, r);
+      }
+    }
+    return cells
+      .map((cell, idx) => {
+        const digits = String(cell.label || "").replace(/\D+/g, "");
+        const seatNumber = Number(digits) > 0 ? Number(digits) : idx + 1;
+        const reservation = bySeat.get(seatNumber) || null;
+        const feeCents = resolveSeatFeeCents(cell, pricingPolicy);
+        const isOccupied =
+          reservation?.status === "confirmed" ||
+          reservation?.status === "boarded" ||
+          reservation?.status === "held";
+        return { cell, seatNumber, reservation, feeCents, isOccupied };
+      })
+      .sort((a, b) => a.seatNumber - b.seatNumber);
+  }, [resolvedLayout.seat_map, mergedReservations, pricingPolicy]);
 
- <div className="space-y-1">
- <Label className="text-xs font-bold">Telefone / WhatsApp</Label>
- <Input
- placeholder="(49) 99999-9999"
- value={passengerPhone}
- onChange={(e) => setPassengerPhone(e.target.value)}
- className="h-10 text-xs rounded-lg"
- />
- </div>
- </div>
+  const filteredSeatList = useMemo(() => {
+    const q = seatSearch.trim().toLowerCase();
+    return seatCellsList.filter((item) => {
+      const docSt =
+        item.reservation?.document_status ||
+        computeDocumentValidityStatus(
+          item.reservation?.passenger_document,
+          item.reservation?.document_expiry,
+          returnDate || departureDate,
+        );
+      const hasDocAlert =
+        item.isOccupied &&
+        !item.reservation?.masked_for_seller &&
+        (docSt === "missing" || docSt === "expired" || docSt === "warning_6m");
+      const hasPendingPay =
+        item.isOccupied &&
+        !item.reservation?.masked_for_seller &&
+        item.reservation?.payment_status !== "paid" &&
+        item.reservation?.payment_status !== "exempt";
 
- <div className="space-y-1">
- <Label className="text-xs font-bold">Ponto de Embarque</Label>
- <Input
- placeholder="Ex: Rodoviária Central ou Posto BR"
- value={boardingPoint}
- onChange={(e) => setBoardingPoint(e.target.value)}
- className="h-10 text-xs rounded-lg"
- />
- </div>
+      if (seatFilter === "occupied" && !item.isOccupied) return false;
+      if (seatFilter === "free" && item.isOccupied) return false;
+      if (seatFilter === "doc_alert" && !hasDocAlert) return false;
+      if (seatFilter === "pending_pay" && !hasPendingPay) return false;
+      if (!q) return true;
+      const seatCode = `p-${String(item.seatNumber).padStart(2, "0")}`;
+      const paxName = (item.reservation?.passenger_name || "").toLowerCase();
+      const doc = (item.reservation?.passenger_document || "").toLowerCase();
+      return seatCode.includes(q) || String(item.seatNumber).includes(q) || paxName.includes(q) || doc.includes(q);
+    });
+  }, [seatCellsList, seatFilter, seatSearch, returnDate, departureDate]);
 
- <div className="flex items-center gap-2 pt-2">
- {selectedSeat?.passenger_name && (
- <Button
- type="button"
- variant="outline"
- onClick={handleClearSeat}
- className="flex-1 rounded-lg text-xs font-bold h-11 text-destructive hover:bg-destructive/10"
- >
- <Trash className="size-4 mr-1" /> Liberar Poltrona
- </Button>
- )}
+  const occupiedCount = seatCellsList.filter((s) => s.isOccupied).length;
+  const docAlertCount = seatCellsList.filter((s) => {
+    if (!s.isOccupied || s.reservation?.masked_for_seller) return false;
+    const st =
+      s.reservation?.document_status ||
+      computeDocumentValidityStatus(
+        s.reservation?.passenger_document,
+        s.reservation?.document_expiry,
+        returnDate || departureDate,
+      );
+    return st === "missing" || st === "expired" || st === "warning_6m";
+  }).length;
+  const totalSeatsCount = seatCellsList.length;
+  const occupancyPct = totalSeatsCount > 0 ? Math.round((occupiedCount / totalSeatsCount) * 100) : 0;
 
- <Button
- type="button"
- onClick={handleSaveAllocation}
- className="flex-1 rounded-lg text-xs font-bold h-11 bg-foreground text-background"
- >
- <Check className="size-4 mr-1" /> Salvar Passageiro
- </Button>
- </div>
- </div>
- </DialogContent>
- </Dialog>
- </div>
- );
-}
+  const workspaceSidebar = !readOnly ? (
+    <div className="rounded-xl border border-border bg-card overflow-hidden">
+      <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Users className="size-4 text-primary" />
+            <h3 className="text-sm font-bold text-foreground">Passageiros & Poltronas</h3>
+            <Badge variant="outline" className="text-2xs font-mono">
+              {occupiedCount}/{totalSeatsCount} ({occupancyPct}%)
+            </Badge>
+            {docAlertCount > 0 && (
+              <Badge variant="destructive" className="text-2xs gap-1">
+                <AlertTriangle className="size-3" /> {docAlertCount} doc
+              </Badge>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Clique no cliente para destacar a poltrona no mapa ou abra o Painel 360°.
+          </p>
+        </div>
+        {toolbarAction}
+      </div>
 
-function SeatButton({ seat, onClick }: { seat: BusSeatDTO; onClick: () => void }) {
- const isOccupied = seat.status === "reserved";
+      <div className="p-3 border-b border-border bg-muted/20 space-y-2">
+        <div className="relative">
+          <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            value={seatSearch}
+            onChange={(e) => setSeatSearch(e.target.value)}
+            placeholder="Buscar cliente, poltrona (P-14) ou CPF..."
+            className="h-11 pl-9 text-xs rounded-lg bg-background"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {(
+            [
+              { id: "all", label: "Todas" },
+              { id: "occupied", label: "Ocupadas" },
+              { id: "free", label: "Livres" },
+              { id: "doc_alert", label: `Docs (${docAlertCount})` },
+              { id: "pending_pay", label: "Pgto Pend." },
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.id}
+              type="button"
+              variant={seatFilter === tab.id ? "default" : "outline"}
+              onClick={() => setSeatFilter(tab.id)}
+              className="h-11 min-h-11 px-3 text-2xs font-semibold rounded-lg focus-visible:ring-2"
+            >
+              {tab.label}
+            </Button>
+          ))}
+        </div>
+      </div>
 
- return (
- <button
- type="button"
- onClick={onClick}
- className={`size-11 rounded-lg flex flex-col items-center justify-center font-mono transition-colors duration-200 cursor-pointer shadow-xs ${
- isOccupied
- ? "bg-slate-900 text-foreground font-black ring-1 ring-slate-800"
- : "bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-bold border border-emerald-300"
- } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
- title={isOccupied ? `Ocupado: ${seat.passenger_name}` : `Poltrona ${seat.seat_number} Livre`}
- >
- <span className="text-xs font-black">{seat.seat_number}</span>
- <span className="text-xs opacity-70 uppercase truncate max-w-10">
- {isOccupied ? seat.passenger_name?.split(" ")[0] : seat.column}
- </span>
- </button>
- );
+      <div className="max-h-96 overflow-y-auto divide-y divide-border">
+        {filteredSeatList.length === 0 ? (
+          <div className="py-10 px-4 text-center text-xs text-muted-foreground">
+            Nenhuma poltrona encontrada para o filtro atual.
+          </div>
+        ) : (
+          filteredSeatList.map((item) => {
+            const seatLabel = `P-${String(item.seatNumber).padStart(2, "0")}`;
+            const isMasked = Boolean(item.reservation?.masked_for_seller);
+            const isFocused = focusedSeatNum === item.seatNumber;
+            const docSt =
+              item.reservation?.document_status ||
+              computeDocumentValidityStatus(
+                item.reservation?.passenger_document,
+                item.reservation?.document_expiry,
+                returnDate || departureDate,
+              );
+            const hasDocIssue =
+              item.isOccupied &&
+              !isMasked &&
+              (docSt === "missing" || docSt === "expired" || docSt === "warning_6m");
+
+            return (
+              <div
+                key={item.seatNumber}
+                className={
+                  isFocused
+                    ? "px-3 py-2 flex items-center justify-between gap-2 bg-primary/10 transition-colors"
+                    : "px-3 py-2 flex items-center justify-between gap-2 hover:bg-muted/40 transition-colors"
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => setFocusedSeatNum(item.seatNumber)}
+                  className="flex-1 min-w-0 min-h-11 flex items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg px-1"
+                >
+                  <span
+                    className={
+                      isFocused
+                        ? "inline-flex items-center justify-center w-11 h-8 rounded-md font-mono text-xs font-bold bg-primary text-primary-foreground shrink-0"
+                        : item.isOccupied
+                          ? "inline-flex items-center justify-center w-11 h-8 rounded-md font-mono text-xs font-bold bg-foreground text-background shrink-0"
+                          : "inline-flex items-center justify-center w-11 h-8 rounded-md font-mono text-xs font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/40 shrink-0"
+                    }
+                  >
+                    {seatLabel}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground truncate flex items-center gap-1">
+                      <span className="truncate">
+                        {item.isOccupied
+                          ? isMasked
+                            ? "Ocupada por outro consultor"
+                            : item.reservation?.passenger_name || "Ocupada"
+                          : "Poltrona livre"}
+                      </span>
+                      {hasDocIssue && (
+                        <AlertTriangle className="size-3 text-warning-strong shrink-0" />
+                      )}
+                    </p>
+                    <p className="text-2xs text-muted-foreground truncate">
+                      {item.isOccupied && !isMasked
+                        ? item.reservation?.boarding_point ||
+                          item.reservation?.passenger_phone ||
+                          (docSt === "missing" ? "Sem documento cadastrado" : "Ver detalhes 360°")
+                        : item.feeCents > 0
+                          ? `Taxa: +${formatMoney(item.feeCents)}`
+                          : "Disponível para reserva"}
+                    </p>
+                  </div>
+                </button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    handleInspectSeat(item.seatNumber, item.cell, item.reservation, item.feeCents)
+                  }
+                  className="h-11 min-h-11 px-3 text-2xs font-bold rounded-lg shrink-0 gap-1 focus-visible:ring-2"
+                >
+                  <Eye className="size-3" />
+                  <span>{item.isOccupied ? "360°" : "Reservar"}</span>
+                </Button>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  ) : undefined;
+
+  const formState: Passenger360FormState = {
+    passengerName,
+    passengerDoc,
+    passengerPhone,
+    passengerEmail,
+    passengerBirthDate,
+    documentType,
+    documentExpiry,
+    documentStatus,
+    boardingPoint,
+    paymentMethod,
+    paymentStatus,
+    amountPaidReais,
+    chargeSeatFee,
+    syncWithCentralCash,
+  };
+
+  const handlePatchForm = (patch: Partial<Passenger360FormState>) => {
+    if (patch.passengerName !== undefined) setPassengerName(patch.passengerName);
+    if (patch.passengerDoc !== undefined) setPassengerDoc(patch.passengerDoc);
+    if (patch.passengerPhone !== undefined) setPassengerPhone(patch.passengerPhone);
+    if (patch.passengerEmail !== undefined) setPassengerEmail(patch.passengerEmail);
+    if (patch.passengerBirthDate !== undefined) setPassengerBirthDate(patch.passengerBirthDate);
+    if (patch.documentType !== undefined) setDocumentType(patch.documentType);
+    if (patch.documentExpiry !== undefined) setDocumentExpiry(patch.documentExpiry);
+    if (patch.documentStatus !== undefined) setDocumentStatus(patch.documentStatus);
+    if (patch.boardingPoint !== undefined) setBoardingPoint(patch.boardingPoint);
+    if (patch.paymentMethod !== undefined) setPaymentMethod(patch.paymentMethod);
+    if (patch.paymentStatus !== undefined) setPaymentStatus(patch.paymentStatus);
+    if (patch.amountPaidReais !== undefined) setAmountPaidReais(patch.amountPaidReais);
+    if (patch.chargeSeatFee !== undefined) setChargeSeatFee(patch.chargeSeatFee);
+    if (patch.syncWithCentralCash !== undefined) setSyncWithCentralCash(patch.syncWithCentralCash);
+  };
+
+  return (
+    <div className="space-y-4">
+      {loadingServer && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+          <span>Sincronizando reservas e bloqueios temporários...</span>
+        </div>
+      )}
+
+      <BusSeatMap2D
+        layout={resolvedLayout}
+        reservations={mergedReservations}
+        mode={readOnly ? "readonly" : "workspace"}
+        viewerRole={effectiveRole}
+        pricingPolicy={pricingPolicy}
+        highlightedSeatNumbers={focusedSeatNum ? [focusedSeatNum] : []}
+        sidebar={workspaceSidebar}
+        sidebarPosition="left"
+        onInspectSeat={handleInspectSeat}
+      />
+
+      <GroupTourPassenger360Dialog
+        open={selectedSeatNum !== null}
+        onOpenChange={(open) => !open && setSelectedSeatNum(null)}
+        tourId={tourId}
+        tourTitle={tourTitle}
+        destination={destination}
+        departureDate={departureDate}
+        departureTime={departureTime}
+        returnDate={returnDate}
+        priceCents={priceCents}
+        selectedSeatNum={selectedSeatNum}
+        selectedCell={selectedCell}
+        selectedReservation={selectedReservation}
+        selectedFeeCents={selectedFeeCents}
+        form={formState}
+        onChangeForm={handlePatchForm}
+        submitting={submitting}
+        onSave={handleSaveManualReservation}
+        onRelease={handleReleaseSeat}
+        onOpenVoucher={() => {
+          if (!selectedReservation?.voucher_code) return;
+          setActiveVoucher({
+            voucherCode: selectedReservation.voucher_code,
+            passengerName: selectedReservation.passenger_name || passengerName,
+            passengerDocument: selectedReservation.passenger_document || passengerDoc,
+            seatLabel: selectedReservation.seat_label,
+            deck: selectedReservation.deck,
+            boardingPoint: selectedReservation.boarding_point || boardingPoint,
+            tourTitle,
+            destination,
+            departureDate,
+            departureTime,
+            transportMode,
+            amountPaidCents: selectedReservation.amount_paid_cents,
+          });
+        }}
+      />
+
+      <GroupTourVoucherDialog
+        open={Boolean(activeVoucher)}
+        onOpenChange={(open) => !open && setActiveVoucher(null)}
+        voucher={activeVoucher}
+      />
+    </div>
+  );
 }

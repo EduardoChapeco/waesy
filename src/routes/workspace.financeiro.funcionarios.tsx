@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { EmptyState } from "@/components/state/states";
 import {
@@ -383,13 +383,13 @@ function HrFinancePage() {
     setIsSavingBatchDept(true);
     try {
       const vtCents = batchDeptForm.transportVoucherCostReais
-        ? Math.round(parseFloat(batchDeptForm.transportVoucherCostReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(batchDeptForm.transportVoucherCostReais, true) ?? undefined)
         : undefined;
       const vrCents = batchDeptForm.mealVoucherCopayReais
-        ? Math.round(parseFloat(batchDeptForm.mealVoucherCopayReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(batchDeptForm.mealVoucherCopayReais, true) ?? undefined)
         : undefined;
       const healthCents = batchDeptForm.healthPlanCopayReais
-        ? Math.round(parseFloat(batchDeptForm.healthPlanCopayReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(batchDeptForm.healthPlanCopayReais, true) ?? undefined)
         : undefined;
       const percent = batchDeptForm.baseSalaryIncreasePercent
         ? parseFloat(batchDeptForm.baseSalaryIncreasePercent.replace(",", "."))
@@ -515,10 +515,10 @@ function HrFinancePage() {
       return;
     }
 
-    const salaryCents = Math.round(parseFloat(employeeFormData.baseSalaryReais.replace(",", ".")) * 100) || 0;
-    const vtCents = Math.round(parseFloat(employeeFormData.transportVoucherCostReais.replace(",", ".")) * 100) || 0;
-    const vrCents = Math.round(parseFloat(employeeFormData.mealVoucherCopayReais.replace(",", ".")) * 100) || 0;
-    const healthCents = Math.round(parseFloat(employeeFormData.healthPlanCopayReais.replace(",", ".")) * 100) || 0;
+    const salaryCents = parseReaisToCents(employeeFormData.baseSalaryReais, true) ?? 0;
+    const vtCents = parseReaisToCents(employeeFormData.transportVoucherCostReais, true) ?? 0;
+    const vrCents = parseReaisToCents(employeeFormData.mealVoucherCopayReais, true) ?? 0;
+    const healthCents = parseReaisToCents(employeeFormData.healthPlanCopayReais, true) ?? 0;
 
     setIsSavingEmployee(true);
     try {
@@ -593,7 +593,7 @@ function HrFinancePage() {
   };
 
   const handleSubmitManual = async () => {
-    const amountCents = Math.round(parseFloat(manualFormData.amount.replace(",", ".")) * 100);
+    const amountCents = parseReaisToCents(manualFormData.amount) ?? NaN;
     if (isNaN(amountCents) || amountCents <= 0) {
       toast.error("Insira um valor válido maior que zero.");
       return;
@@ -650,7 +650,7 @@ function HrFinancePage() {
 
   const severanceResult = useMemo(() => {
     if (!selectedSimEmployee) return null;
-    const fgtsCents = Math.round(parseFloat(rescisaoForm.fgtsBalanceReais.replace(",", ".")) * 100) || 0;
+    const fgtsCents = parseReaisToCents(rescisaoForm.fgtsBalanceReais, true) ?? 0;
     return calculateTerminationSeverance({
       baseSalaryCents: selectedSimEmployee.base_salary_cents,
       hireDate: selectedSimEmployee.hire_date,

@@ -55,7 +55,7 @@ import {
   updateOrderShippingQuote,
 } from "@/services/order.functions";
 import { DispatchDeliveryModal } from "@/components/delivery/dispatch-delivery-modal";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatCep } from "@/lib/document-validator";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/datetime";
@@ -157,7 +157,7 @@ function FretesCotacoesPage() {
       return;
     }
 
-    const shippingCents = Math.round(parseFloat(rawVal.replace(",", ".")) * 100);
+    const shippingCents = parseReaisToCents(rawVal) ?? NaN;
     setSavingOrderId(orderId);
     try {
       await updateOrderShippingQuote({
@@ -256,7 +256,7 @@ function FretesCotacoesPage() {
       return;
     }
 
-    const priceCents = Math.round(parseFloat(ratePrice.replace(",", ".")) * 100);
+    const priceCents = parseReaisToCents(ratePrice) ?? NaN;
     if (isNaN(priceCents) || priceCents < 0) {
       toast.error("Informe um valor de frete válido (R$).");
       return;

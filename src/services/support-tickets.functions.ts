@@ -564,13 +564,21 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
    }
    const { data: pMsgs } = await db
      .from("ticket_messages")
-     .select("id, ticket_id, sender_id, content, attachments_jsonb, is_internal_note, created_at, profiles:sender_id(full_name)")
+     .select("id, ticket_id, sender_id, content, attachments_jsonb, is_internal_note, created_at")
      .eq("ticket_id", data.ticket_id)
      .order("created_at", { ascending: true });
 
-   const { data: custProf } = portalTicket.customer_id
-     ? await db.from("profiles").select("full_name, email, phone, avatar_url").eq("id", portalTicket.customer_id).maybeSingle()
-     : { data: null };
+   const senderIds = Array.from(
+     new Set([
+       ...(portalTicket.customer_id ? [portalTicket.customer_id] : []),
+       ...(pMsgs || []).map((m: any) => m.sender_id).filter(Boolean),
+     ]),
+   );
+   const { data: profRows } = senderIds.length > 0
+     ? await db.from("profiles").select("id, full_name, phone, avatar_url").in("id", senderIds)
+     : { data: [] as any[] };
+   const profMap = new Map<string, any>((profRows || []).map((p: any) => [String(p.id), p]));
+   const custProf = portalTicket.customer_id ? profMap.get(String(portalTicket.customer_id)) || null : null;
 
    return {
      ticket: {
@@ -605,7 +613,7 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
        id: m.id,
        ticket_id: m.ticket_id,
        sender_profile_id: m.sender_id,
-       author_name: m.profiles?.full_name || null,
+       author_name: (m.sender_id ? profMap.get(String(m.sender_id))?.full_name : null) || null,
        is_staff_reply: m.sender_id !== portalTicket.customer_id,
        is_internal: Boolean(m.is_internal_note),
        message: m.content,
@@ -1713,9 +1721,7 @@ export const listAdminTickets = createServerFn({ method: "GET" })
 
     let query = supabase
       .from("support_tickets")
-      .select(
-        "id, customer_id, subject, status, context_type, context_id, created_at, updated_at, profiles:customer_id(full_name, email, phone)",
-      )
+      .select("id, customer_id, subject, status, context_type, context_id, created_at, updated_at")
       .order("updated_at", { ascending: false });
 
     if (targetStoreId) {
@@ -1731,11 +1737,21 @@ export const listAdminTickets = createServerFn({ method: "GET" })
       throw new Error(`Erro ao listar tickets administrativos: ${error.message}`);
     }
 
-    return (tickets || []).map((t: any) => ({
-      ...t,
-      customerName: t.profiles?.full_name || "Cliente",
-      customerEmail: t.profiles?.email || "",
-    }));
+    const customerIds = Array.from(new Set((tickets || []).map((t: any) => t.customer_id).filter(Boolean)));
+    const { data: custProfiles } = customerIds.length > 0
+      ? await supabase.from("profiles").select("id, full_name, phone").in("id", customerIds)
+      : { data: [] as any[] };
+    const custMap = new Map<string, any>((custProfiles || []).map((p: any) => [String(p.id), p]));
+
+    return (tickets || []).map((t: any) => {
+      const prof = t.customer_id ? custMap.get(String(t.customer_id)) : null;
+      return {
+        ...t,
+        profiles: prof || null,
+        customerName: prof?.full_name || "Cliente",
+        customerEmail: "",
+      };
+    });
   });
 
 export const listCustomerTickets = createServerFn({ method: "GET" }).handler(async () => {
@@ -1779,9 +1795,16 @@ export const createCustomerTicket = createServerFn({ method: "POST" })
 
     if (!identity.id) throw new Error("Você precisa estar autenticado para abrir um chamado.");
 
-    // O tenant precisa vir do payload explícito ou do contexto resolvido.
-    // Nunca inferir uma loja arbitrária para um usuário autenticado.
-    const effectiveStoreId = storeId || identity.store_id;
+    // Resolve storeId: 1) payload explícito; 2) contexto do pedido; 3) loja da identidade
+    let effectiveStoreId = storeId || identity.store_id || null;
+    if (!effectiveStoreId && contextType === "order" && contextId) {
+      const { data: ord } = await supabase
+        .from("orders")
+        .select("store_id")
+        .eq("id", contextId)
+        .maybeSingle();
+      effectiveStoreId = ord?.store_id || null;
+    }
     if (!effectiveStoreId) {
       throw new Error("Loja de destino não identificada.");
     }
@@ -1854,7 +1877,7 @@ export const getTicketThread = createServerFn({ method: "GET" })
     // 2. Buscar mensagens (cliente NUNCA recebe is_internal_note = true)
     let msgQuery = supabase
       .from("ticket_messages")
-      .select("id, sender_id, content, attachments_jsonb, is_internal_note, created_at, profiles:sender_id(full_name, avatar_url)")
+      .select("id, sender_id, content, attachments_jsonb, is_internal_note, created_at")
       .eq("ticket_id", ticketId)
       .order("created_at", { ascending: true });
 
@@ -1868,6 +1891,12 @@ export const getTicketThread = createServerFn({ method: "GET" })
     const safeMessages = isStoreStaff
       ? (messages || [])
       : filterPublicSupportMessages((messages || []) as any[]);
+
+    const msgSenderIds = Array.from(new Set(safeMessages.map((m: any) => m.sender_id).filter(Boolean)));
+    const { data: senderProfiles } = msgSenderIds.length > 0
+      ? await supabase.from("profiles").select("id, full_name, avatar_url").in("id", msgSenderIds)
+      : { data: [] as any[] };
+    const senderProfMap = new Map<string, any>((senderProfiles || []).map((p: any) => [String(p.id), p]));
 
     return {
       ticketId: ticket.id,
@@ -1890,7 +1919,9 @@ export const getTicketThread = createServerFn({ method: "GET" })
         isInternal: Boolean(m.is_internal_note),
         createdAt: m.created_at,
         isMe: m.sender_id === identity.id,
-        senderName: m.profiles?.full_name || (m.sender_id === ticket.customer_id ? "Você" : "Atendimento"),
+        senderName:
+          (m.sender_id ? senderProfMap.get(String(m.sender_id))?.full_name : null) ||
+          (m.sender_id === ticket.customer_id ? "Você" : "Atendimento"),
       })),
     };
   });
@@ -3300,6 +3331,40 @@ export const postPublicPortalTicketMessage = createServerFn({ method: "POST" })
       }
     }
 
+    if (isUuid(ticketId)) {
+      const { data: supTicket } = await db
+        .from("support_tickets")
+        .select("id, store_id, customer_id")
+        .eq("id", ticketId)
+        .maybeSingle();
+
+      if (supTicket) {
+        const { data: insertedMsg, error: supMsgErr } = await db
+          .from("ticket_messages")
+          .insert({
+            ticket_id: supTicket.id,
+            sender_id: identity?.id || supTicket.customer_id || null,
+            content: message,
+            is_internal_note: false,
+            created_at: nowIso,
+          })
+          .select()
+          .single();
+
+        if (supMsgErr) {
+          throw new Error("Erro ao registrar mensagem no chamado: " + supMsgErr.message);
+        }
+
+        await db
+          .from("support_tickets")
+          .update({ status: "open", updated_at: nowIso })
+          .eq("id", supTicket.id)
+          .then(() => null, () => null);
+
+        return { message: insertedMsg, table: "support_tickets" };
+      }
+    }
+
     throw new Error("Chamado não encontrado para envio de mensagem.");
   });
 
@@ -3336,6 +3401,25 @@ export const submitUnifiedPublicTicketCsat = createServerFn({ method: "POST" })
             updated_at: nowIso,
           })
           .eq("id", opTicket.id)
+          .then(() => null, () => null);
+        return { reopened: !problemResolved, csat };
+      }
+
+      const { data: supTicket } = await db
+        .from("support_tickets")
+        .select("id, status")
+        .eq("id", ticketId)
+        .maybeSingle();
+
+      if (supTicket) {
+        const nextStatus = problemResolved ? "resolved" : "open";
+        await db
+          .from("support_tickets")
+          .update({
+            status: nextStatus,
+            updated_at: nowIso,
+          })
+          .eq("id", supTicket.id)
           .then(() => null, () => null);
         return { reopened: !problemResolved, csat };
       }

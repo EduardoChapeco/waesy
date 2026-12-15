@@ -312,7 +312,7 @@ export const getOrderByToken = createServerFn({ method: "GET" })
  const { data } = await db
  .from("orders")
  .select(
- "id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, discount_cents, customer_snapshot, shipping_method, shipping_address, notes, custom_fields, cpf_on_receipt, substitution_policy, receiver_info, checkout_niche_metadata, created_at, stores(id, name, settings), payments(method, status, provider_name), order_items(id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, notes)",
+ "id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, discount_cents, customer_snapshot, shipping_method, shipping_address, notes, custom_fields, cpf_on_receipt, substitution_policy, receiver_info, checkout_niche_metadata, created_at, stores(id, name, settings), payments(method, status, provider_name, gateway_payload), order_items(id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, notes)",
  )
  .eq("public_token", token)
  .single();
@@ -689,12 +689,16 @@ export const processCheckout = createServerFn({ method: "POST" })
           try {
             const { data: bumpVariant } = await db
               .from("product_variants")
-              .select("id, price_cents, products(store_id, title)")
+              .select("id, price_override_cents, products(store_id, title, price_cents)")
               .eq("id", params.orderBump.variantId)
               .maybeSingle();
 
             const bumpStoreId = (bumpVariant as any)?.products?.store_id;
-            const verifiedBumpPriceCents = Number(bumpVariant?.price_cents || 0);
+            const verifiedBumpPriceCents = Number(
+              (bumpVariant as any)?.price_override_cents ??
+                (bumpVariant as any)?.products?.price_cents ??
+                0,
+            );
             if (bumpVariant && bumpStoreId === ownedCart.store_id && verifiedBumpPriceCents > 0) {
               const { error: bumpInsertErr } = await db.from('order_items').insert({
                 order_id: result.orderId,

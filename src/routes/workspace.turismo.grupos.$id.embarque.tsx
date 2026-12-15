@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getGroupTourById } from "@/services/group-tours.functions";
 import { getTourBoardingOverview, togglePassengerCheckin, createTourBoardingPoint, deleteTourBoardingPoint } from "@/services/group-tour-boarding.functions";
+import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/$id/embarque")({
  staleTime: 60_000,
@@ -250,6 +251,36 @@ function GroupTourBoardingPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              const seats = overview?.reservedSeats || [];
+              const missingDoc = seats.filter((s: any) => !s.passenger_document || s.document_status === "missing" || s.document_status === "expired");
+              const msg = `Aviso de Embarque — ${tour.title} (${tour.destination})\nSaída: ${tour.departure_date} às ${tour.departure_time}.\nLembre-se de levar documento oficial original com foto (RG ou CNH) e seu voucher digital para o check-in no ônibus.`;
+              const firstPhone = seats.find((s: any) => s.passenger_phone)?.passenger_phone;
+              if (missingDoc.length > 0 && missingDoc[0]?.passenger_phone) {
+                trackAndOpenWhatsApp({
+                  phone: String(missingDoc[0].passenger_phone).replace(/\D+/g, ""),
+                  message: msg,
+                  entityType: "tourism",
+                  entityId: tour.id,
+                  entityTitle: tour.title,
+                  storeId: tour.store_id || "",
+                });
+              } else if (firstPhone && typeof navigator !== "undefined" && navigator.clipboard) {
+                navigator.clipboard.writeText(msg);
+                toast.success("Aviso de documentação e embarque copiado para enviar ao grupo no WhatsApp!");
+              } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+                navigator.clipboard.writeText(msg);
+                toast.success("Aviso de documentação copiado!");
+              }
+            }}
+            className="h-11 sm:h-10 px-4 sm:px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+          >
+            <AlertTriangle className="size-4 sm:size-3.5 text-warning-strong" /> Avisar Documentação
+          </Button>
+
           <Button
             type="button"
             variant="outline"

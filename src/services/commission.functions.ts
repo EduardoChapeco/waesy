@@ -12,7 +12,7 @@ export const listCommissions = createServerFn({ method: "GET" }).handler(async (
  let query = supabase
  .from("commissions")
  .select(
- "*, orders(public_token, total_cents), profiles!commissions_employee_id_fkey(full_name)",
+ "*, orders(public_token, total_cents)",
  )
  .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
@@ -25,15 +25,27 @@ export const listCommissions = createServerFn({ method: "GET" }).handler(async (
  const { data: commissions, error } = await query;
  if (error) throw new Error("Erro ao buscar comissões");
 
+ const employeeIds = Array.from(new Set((commissions || []).map((c: any) => c.employee_id).filter(Boolean)));
+ const profileMap = new Map<string, string>();
+ if (employeeIds.length > 0) {
+ const { data: profiles } = await supabase
+ .from("profiles")
+ .select("id, full_name")
+ .in("id", employeeIds);
+ for (const p of profiles || []) {
+ if (p.full_name) profileMap.set(p.id, p.full_name);
+ }
+ }
+
  return commissions.map((c) => ({
  id: c.id,
- amountCents: c.amount_cents,
+ amountCents: Number((c as any).commission_amount_cents ?? (c as any).amount_cents ?? 0),
  status: c.status,
  createdAt: c.created_at,
  paidAt: c.paid_at,
  orderToken: c.orders?.public_token,
  orderTotal: c.orders?.total_cents,
- sellerName: c.profiles?.full_name || "Vendedor desconhecido",
+ sellerName: (c.employee_id && profileMap.get(c.employee_id)) || "Vendedor desconhecido",
  }));
 });
 
@@ -48,7 +60,7 @@ export const payCommission = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
 
- const { error } = await supabase
+ const { data: updatedRow, error } = await supabase
  .from("commissions")
  .update({
  status: "paid",
@@ -56,9 +68,24 @@ export const payCommission = createServerFn({ method: "POST" })
  })
  .eq("id", commissionId)
  .eq("store_id", identity.store_id)
- .eq("status", "pending");
+ .eq("status", "pending")
+ .select("id, commission_amount_cents")
+ .maybeSingle();
 
  if (error) throw new Error("Erro ao pagar comissão");
+
+  const paidAmountCents = Number((updatedRow as any)?.commission_amount_cents ?? 0);
+  if (updatedRow && paidAmountCents > 0) {
+    await supabase.from("financial_transactions").insert({
+      store_id: identity.store_id,
+      type: "expense_other",
+      amount_cents: -paidAmountCents,
+      category: "comissao_vendas",
+      description: `Pagamento de comissão comercial (${commissionId.slice(0, 8)})`,
+      reference_date: new Date().toISOString().slice(0, 10),
+      created_by: identity.id,
+    });
+  }
 
   // ── Ledger Criptográfico SHA-256 — Desembolso de Comissão ──
   try {
@@ -98,14 +125,27 @@ export const payAllPendingCommissionsForSeller = createServerFn({ method: "POST"
       .eq("employee_id", sellerId)
       .eq("store_id", identity.store_id)
       .eq("status", "pending")
-      .select("id, amount_cents");
+      .select("id, commission_amount_cents");
 
     if (error) throw new Error("Erro ao quitar comissões do vendedor: " + error.message);
     const count = updated?.length || 0;
-    const totalSettledCents = (updated || []).reduce((sum, item) => sum + (item.amount_cents || 0), 0);
+    const totalSettledCents = (updated || []).reduce(
+      (sum, item: any) => sum + Number(item.commission_amount_cents ?? 0),
+      0,
+    );
 
     // ── Ledger Criptográfico SHA-256 — Lote de Comissões Quitadas ──
     if (totalSettledCents > 0) {
+      await supabase.from("financial_transactions").insert({
+        store_id: identity.store_id,
+        type: "expense_other",
+        amount_cents: -totalSettledCents,
+        category: "comissao_vendas",
+        description: `Quitação em lote de ${count} comissão(ões) — Vendedor ${sellerId.slice(0, 8)}`,
+        reference_date: new Date().toISOString().slice(0, 10),
+        created_by: identity.id,
+      });
+
       try {
         await recordLedgerEntryCore({
           transactionType: "commission_payout",
@@ -209,19 +249,28 @@ export const getTripCommissionDetails = createServerFn({ method: "GET" })
 export const saveTripCommission = createServerFn({ method: "POST" })
   .validator(z.object({
     tripId: z.string(),
-    payload: z.record(z.any()),
+    payload: z.object({
+      commission_rate: z.number().min(0).max(100).optional(),
+      commission_cents: z.number().int().min(0).optional(),
+      commission_amount_cents: z.number().int().min(0).optional(),
+      status: z.enum(["pending", "approved", "paid", "cancelled"]).optional(),
+      supplier_id: z.string().uuid().optional().nullable(),
+      notes: z.string().max(2000).optional().nullable(),
+      metadata: z.record(z.any()).optional(),
+    }),
   }))
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+    const safePayload = { ...data.payload };
     const { data: existing } = await supabase.from("trip_commissions").select("id").eq("trip_id", data.tripId).eq("store_id", identity.store_id).maybeSingle();
     if (existing) {
-      const { data: updated, error } = await supabase.from("trip_commissions").update(data.payload).eq("id", existing.id).eq("store_id", identity.store_id).select().single();
+      const { data: updated, error } = await supabase.from("trip_commissions").update(safePayload).eq("id", existing.id).eq("store_id", identity.store_id).select().single();
       if (error) throw error;
       return updated;
     } else {
-      const { data: created, error } = await supabase.from("trip_commissions").insert({ ...data.payload, trip_id: data.tripId, store_id: identity.store_id }).select().single();
+      const { data: created, error } = await supabase.from("trip_commissions").insert({ ...safePayload, trip_id: data.tripId, store_id: identity.store_id }).select().single();
       if (error) throw error;
       return created;
     }

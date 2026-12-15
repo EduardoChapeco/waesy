@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,6 +17,10 @@ import {
   History,
   AlertTriangle,
   ArrowRight,
+  Package,
+  ExternalLink,
+  CreditCard,
+  ImagePlus,
 } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale/pt-BR";
@@ -26,7 +30,9 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { MediaUploader } from "@/components/ui/media-uploader";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +41,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   listWorkspacePackages,
+  listWorkspaceProductsForCombo,
+  listPackageRecurrences,
   saveServicePackage,
   deleteServicePackage,
   listWorkspaceCustomerPasses,
@@ -52,9 +60,12 @@ export const Route = createFileRoute("/workspace/pacotes/")({
 
 function WorkspacePackagesPage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"pacotes" | "passes" | "ledger">("pacotes");
+  const [activeTab, setActiveTab] = useState<"pacotes" | "passes" | "assinaturas" | "ledger">("pacotes");
+  const [editorTab, setEditorTab] = useState<"geral" | "itens" | "personalizacao" | "pagamento">("geral");
   const [isOpen, setIsOpen] = useState(false);
   const [editingPkg, setEditingPkg] = useState<any | null>(null);
+  const [newItemType, setNewItemType] = useState<"service" | "product">("service");
+  const [newItemRefId, setNewItemRefId] = useState<string>("");
 
   // Modal de Ajuste de Crédito
   const [adjustModalPass, setAdjustModalPass] = useState<any | null>(null);
@@ -78,9 +89,20 @@ function WorkspacePackagesPage() {
     enabled: activeTab === "ledger",
   });
 
+  const { data: recurrences = [], isLoading: isLoadingRecurrences } = useQuery({
+    queryKey: ["workspace-package-recurrences"],
+    queryFn: () => listPackageRecurrences({ data: {} }),
+    enabled: activeTab === "assinaturas",
+  });
+
   const { data: servicesRes } = useQuery({
     queryKey: ["booking-services-list"],
     queryFn: () => listBookingServices(),
+  });
+
+  const { data: storeProducts = [] } = useQuery({
+    queryKey: ["workspace-products-for-combo"],
+    queryFn: () => listWorkspaceProductsForCombo(),
   });
 
   const services = servicesRes?.data || [];
@@ -137,15 +159,26 @@ function WorkspacePackagesPage() {
   });
 
   const handleOpenNew = () => {
+    setEditorTab("geral");
     setEditingPkg({
+      package_type: "combo",
       title: "",
       description: "",
-      service_id: services[0]?.id || "",
-      total_credits: 10,
+      service_id: services[0]?.id || null,
+      cover_image_url: null,
+      gallery_urls: [],
+      video_url: "",
+      total_credits: 4,
+      original_price_cents: 0,
       price_cents: 15000,
       validity_days: 30,
       is_recurring: false,
+      allow_subscription: false,
       recurrence_interval: "monthly",
+      subscription_billing_cycle: "monthly",
+      allowed_payment_methods: ["pix", "credit_card"],
+      customization_groups: [],
+      items: [],
       max_reschedules_per_credit: 2,
       is_active: true,
     });
@@ -153,7 +186,38 @@ function WorkspacePackagesPage() {
   };
 
   const handleOpenEdit = (pkg: any) => {
-    setEditingPkg({ ...pkg });
+    setEditorTab("geral");
+    const mappedItems = Array.isArray(pkg.service_package_items)
+      ? pkg.service_package_items.map((it: any, idx: number) => ({
+          id: it.id,
+          item_type: it.item_type,
+          service_id: it.service_id || null,
+          product_id: it.product_id || null,
+          custom_title: it.custom_title || it.booking_services?.title || it.products?.title || it.products?.name || "",
+          custom_image_url:
+            it.custom_image_url ||
+            it.booking_services?.image_url ||
+            (Array.isArray(it.products?.images) ? it.products.images[0] : null) ||
+            null,
+          quantity: it.quantity || 1,
+          original_price_cents: it.original_price_cents || 0,
+          combo_price_cents: it.combo_price_cents || 0,
+          sort_order: typeof it.sort_order === "number" ? it.sort_order : idx,
+        }))
+      : [];
+    setEditingPkg({
+      ...pkg,
+      package_type: pkg.package_type || "credits",
+      gallery_urls: Array.isArray(pkg.gallery_urls) ? pkg.gallery_urls : [],
+      allowed_payment_methods:
+        Array.isArray(pkg.allowed_payment_methods) && pkg.allowed_payment_methods.length > 0
+          ? pkg.allowed_payment_methods
+          : ["pix", "credit_card"],
+      customization_groups: Array.isArray(pkg.customization_groups) ? pkg.customization_groups : [],
+      allow_subscription: Boolean(pkg.allow_subscription || pkg.is_recurring),
+      subscription_billing_cycle: pkg.subscription_billing_cycle || pkg.recurrence_interval || "monthly",
+      items: mappedItems,
+    });
     setIsOpen(true);
   };
 
@@ -198,6 +262,18 @@ function WorkspacePackagesPage() {
           }`}
         >
           <Users size={16} /> Passes de Clientes
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("assinaturas")}
+          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-primary ${
+            activeTab === "assinaturas"
+              ? "bg-foreground text-background"
+              : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
+          }`}
+        >
+          <Repeat size={16} /> Assinaturas Mensais
         </button>
 
         <button
@@ -257,12 +333,29 @@ function WorkspacePackagesPage() {
                       </Badge>
                     </div>
 
+                    {pkg.cover_image_url && (
+                      <div className="aspect-video w-full rounded-lg overflow-hidden bg-muted">
+                        <img src={pkg.cover_image_url} alt={pkg.title} className="size-full object-cover" />
+                      </div>
+                    )}
+
                     <div>
-                      <h3 className="text-base font-bold text-foreground break-words text-wrap leading-tight">
-                        {pkg.title}
-                      </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-base font-bold text-foreground break-words text-wrap leading-tight">
+                          {pkg.title}
+                        </h3>
+                        <Link
+                          to="/pacotes/$slug"
+                          params={{ slug: pkg.slug || pkg.id }}
+                          className="text-primary hover:underline text-2xs font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          Página <ExternalLink className="size-3" />
+                        </Link>
+                      </div>
                       <span className="text-xs text-muted-foreground font-medium block mt-1">
-                        Serviço: {pkg.booking_services?.title || "Geral"}
+                        {Array.isArray(pkg.service_package_items) && pkg.service_package_items.length > 0
+                          ? `Combo com ${pkg.service_package_items.length} itens inclusos`
+                          : `Serviço: ${pkg.booking_services?.title || "Geral"}`}
                       </span>
                     </div>
 
@@ -277,9 +370,16 @@ function WorkspacePackagesPage() {
                         <span className="text-xs text-muted-foreground uppercase block font-semibold">
                           Preço do Pacote
                         </span>
-                        <span className="text-sm font-black text-foreground">
-                          {formatMoney(pkg.price_cents)}
-                        </span>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-sm font-black text-foreground">
+                            {formatMoney(pkg.price_cents)}
+                          </span>
+                          {pkg.original_price_cents > pkg.price_cents && (
+                            <span className="text-2xs text-muted-foreground line-through">
+                              {formatMoney(pkg.original_price_cents)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="text-right">
                         <span className="text-xs text-muted-foreground uppercase block font-semibold">
@@ -476,7 +576,71 @@ function WorkspacePackagesPage() {
         </div>
       )}
 
-      {/* ── Sheet Lateral de Criação / Edição de Pacote ── */}
+      {/* ── ABA 3: Assinaturas Mensais / Recorrentes ── */}
+      {activeTab === "assinaturas" && (
+        <div className="space-y-4">
+          {isLoadingRecurrences ? (
+            <div className="p-8 text-center text-xs text-muted-foreground">Carregando assinaturas...</div>
+          ) : recurrences.length === 0 ? (
+            <EmptyState
+              title="Nenhuma assinatura ativa"
+              description="Assinaturas mensais e recorrentes contratadas pelos clientes aparecerão aqui."
+            />
+          ) : (
+            <div className="rounded-xl border border-border/60 bg-card">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground font-bold uppercase text-2xs">
+                    <th className="p-3">Cliente</th>
+                    <th className="p-3">Pacote / Plano</th>
+                    <th className="p-3">Ciclo</th>
+                    <th className="p-3">Pagamento</th>
+                    <th className="p-3">Próxima Cobrança</th>
+                    <th className="p-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
+                  {recurrences.map((rec: any) => (
+                    <tr key={rec.id} className="hover:bg-muted/20">
+                      <td className="p-3 font-semibold text-foreground">
+                        {rec.profiles?.full_name || "Cliente"}
+                        {rec.profiles?.phone && (
+                          <span className="block text-2xs text-muted-foreground font-mono">{rec.profiles.phone}</span>
+                        )}
+                      </td>
+                      <td className="p-3 font-medium text-foreground">
+                        {rec.service_packages?.title || "Assinatura"}
+                        {rec.service_packages?.price_cents != null && (
+                          <span className="block text-2xs font-mono text-muted-foreground">
+                            {formatMoney(rec.service_packages.price_cents)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3 font-mono uppercase">{rec.billing_interval}</td>
+                      <td className="p-3 font-mono uppercase">{rec.payment_method || "pix"}</td>
+                      <td className="p-3 font-mono">
+                        {rec.next_billing_date
+                          ? format(new Date(rec.next_billing_date), "dd/MM/yyyy", { locale: ptBR })
+                          : "-"}
+                      </td>
+                      <td className="p-3">
+                        <Badge
+                          variant={rec.status === "active" ? "default" : "secondary"}
+                          className="text-2xs font-mono uppercase"
+                        >
+                          {rec.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Sheet Lateral de Criação / Edição de Pacote / Combo / Assinatura ── */}
       <Sheet open={isOpen} onOpenChange={setIsOpen}>
         <SheetContent
           side="right"
@@ -486,118 +650,650 @@ function WorkspacePackagesPage() {
           <div className="p-6 space-y-4">
             <SheetHeader className="pb-3 border-b border-border/60">
               <SheetTitle className="text-base font-bold text-foreground">
-                {editingPkg?.id ? "Editar Pacote" : "Novo Pacote"}
+                {editingPkg?.id ? "Editar Pacote / Combo" : "Novo Pacote / Combo / Assinatura"}
               </SheetTitle>
             </SheetHeader>
 
             {editingPkg && (
-              <div className="space-y-4 py-2">
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Serviço Vinculado *</Label>
-                  <Select
-                    value={editingPkg.service_id}
-                    onValueChange={(val) => setEditingPkg({ ...editingPkg, service_id: val })}
-                  >
-                    <SelectTrigger className="rounded-lg h-11 min-h-11 text-xs">
-                      <SelectValue placeholder="Selecione o serviço..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {services.map((s: any) => (
-                        <SelectItem key={s.id} value={s.id} className="text-xs">
-                          {s.title} ({s.duration_minutes} min)
-                        </SelectItem>
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-border/40">
+                  {[
+                    { id: "geral", label: "Geral & Mídia" },
+                    { id: "itens", label: `Itens (${editingPkg.items?.length || 0})` },
+                    { id: "personalizacao", label: "Personalização" },
+                    { id: "pagamento", label: "Pagamento & Assinatura" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setEditorTab(tab.id as any)}
+                      className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-primary ${
+                        editorTab === tab.id
+                          ? "bg-foreground text-background"
+                          : "bg-muted/50 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {editorTab === "geral" && (
+                  <div className="space-y-4 py-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Tipo de Oferta</Label>
+                        <Select
+                          value={editingPkg.package_type || "combo"}
+                          onValueChange={(val) => setEditingPkg({ ...editingPkg, package_type: val })}
+                        >
+                          <SelectTrigger className="rounded-lg h-11 min-h-11 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="combo" className="text-xs">Combo / Kit (Serviços + Produtos)</SelectItem>
+                            <SelectItem value="credits" className="text-xs">Pacote de Sessões / Aulas</SelectItem>
+                            <SelectItem value="subscription" className="text-xs">Clube de Assinatura Mensal</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Serviço Principal (opcional)</Label>
+                        <Select
+                          value={editingPkg.service_id || "none"}
+                          onValueChange={(val) =>
+                            setEditingPkg({ ...editingPkg, service_id: val === "none" ? null : val })
+                          }
+                        >
+                          <SelectTrigger className="rounded-lg h-11 min-h-11 text-xs">
+                            <SelectValue placeholder="Selecione o serviço..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none" className="text-xs">Combo Multi-Item / Sem vínculo único</SelectItem>
+                            {services.map((s: any) => (
+                              <SelectItem key={s.id} value={s.id} className="text-xs">
+                                {s.title} ({s.duration_minutes} min)
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold">Título do Pacote / Combo *</Label>
+                      <Input
+                        placeholder="ex: Combo Corte + Barba + Pomada, Clube Mensal Beleza"
+                        value={editingPkg.title || ""}
+                        onChange={(e) => setEditingPkg({ ...editingPkg, title: e.target.value })}
+                        className="rounded-lg h-11 min-h-11 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold">Descrição Completa & Benefícios</Label>
+                      <Textarea
+                        rows={3}
+                        placeholder="Descreva tudo o que está incluso, regras de uso e diferenciais..."
+                        value={editingPkg.description || ""}
+                        onChange={(e) => setEditingPkg({ ...editingPkg, description: e.target.value })}
+                        className="rounded-lg text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold flex items-center gap-2">
+                        <ImagePlus className="size-3.5" /> Fotos do Combo (1ª foto é a capa)
+                      </Label>
+                      <MediaUploader
+                        accept="image"
+                        maxFiles={6}
+                        folder="packages"
+                        value={[
+                          ...(editingPkg.cover_image_url ? [editingPkg.cover_image_url] : []),
+                          ...((editingPkg.gallery_urls || []).filter((u: string) => u !== editingPkg.cover_image_url)),
+                        ]}
+                        onChange={(urls) =>
+                          setEditingPkg({
+                            ...editingPkg,
+                            cover_image_url: urls[0] || null,
+                            gallery_urls: urls,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold">Vídeo de Divulgação (MP4/WebM opcional)</Label>
+                      <MediaUploader
+                        accept="video"
+                        maxFiles={1}
+                        folder="packages"
+                        value={editingPkg.video_url ? [editingPkg.video_url] : []}
+                        onChange={(urls) =>
+                          setEditingPkg({ ...editingPkg, video_url: urls[0] || null })
+                        }
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Créditos / Sessões *</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={editingPkg.total_credits || 1}
+                          onChange={(e) =>
+                            setEditingPkg({ ...editingPkg, total_credits: parseInt(e.target.value) || 1 })
+                          }
+                          className="rounded-lg h-11 min-h-11 text-xs font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Preço Original (De)</Label>
+                        <CurrencyField
+                          value={editingPkg.original_price_cents || 0}
+                          onChange={(cents) => setEditingPkg({ ...editingPkg, original_price_cents: cents })}
+                          className="rounded-lg h-11 min-h-11 text-xs font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Preço no Combo (Por) *</Label>
+                        <CurrencyField
+                          value={editingPkg.price_cents || 0}
+                          onChange={(cents) => setEditingPkg({ ...editingPkg, price_cents: cents })}
+                          className="rounded-lg h-11 min-h-11 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Validade (dias corridos) *</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={editingPkg.validity_days || 30}
+                          onChange={(e) =>
+                            setEditingPkg({ ...editingPkg, validity_days: parseInt(e.target.value) || 30 })
+                          }
+                          className="rounded-lg h-11 min-h-11 text-xs font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold">Remarcações por Aula</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={editingPkg.max_reschedules_per_credit || 2}
+                          onChange={(e) =>
+                            setEditingPkg({
+                              ...editingPkg,
+                              max_reschedules_per_credit: parseInt(e.target.value) || 0,
+                            })
+                          }
+                          className="rounded-lg h-11 min-h-11 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold">Diferenciais / Destaques (1 por linha)</Label>
+                      <Textarea
+                        rows={3}
+                        placeholder="Ex:&#10;Atendimento prioritário&#10;Inclui kit pós-procedimento&#10;Reagendamento grátis"
+                        value={Array.isArray(editingPkg.highlights) ? editingPkg.highlights.join("\n") : ""}
+                        onChange={(e) =>
+                          setEditingPkg({
+                            ...editingPkg,
+                            highlights: e.target.value
+                              .split("\n")
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        className="rounded-lg text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold">Regras de Utilização & Agendamento</Label>
+                      <Textarea
+                        rows={2}
+                        placeholder="Ex: Válido de terça a sábado. Cancelamento sem taxa até 12h antes."
+                        value={editingPkg.rules_summary || ""}
+                        onChange={(e) => setEditingPkg({ ...editingPkg, rules_summary: e.target.value })}
+                        className="rounded-lg text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold">Perguntas Frequentes (FAQ)</Label>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const next = [
+                              ...(Array.isArray(editingPkg.faq_items) ? editingPkg.faq_items : []),
+                              { question: "", answer: "" },
+                            ];
+                            setEditingPkg({ ...editingPkg, faq_items: next });
+                          }}
+                          className="h-11 min-h-11 text-xs font-semibold"
+                        >
+                          <Plus className="size-3.5 mr-1" /> Adicionar FAQ
+                        </Button>
+                      </div>
+                      {(Array.isArray(editingPkg.faq_items) ? editingPkg.faq_items : []).map((faq: any, fIdx: number) => (
+                        <div key={fIdx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <Input
+                              placeholder="Pergunta"
+                              value={faq.question || ""}
+                              onChange={(e) => {
+                                const next = [...(editingPkg.faq_items || [])];
+                                next[fIdx] = { ...next[fIdx], question: e.target.value };
+                                setEditingPkg({ ...editingPkg, faq_items: next });
+                              }}
+                              className="h-11 min-h-11 text-xs flex-1"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              onClick={() => {
+                                const next = (editingPkg.faq_items || []).filter((_: any, i: number) => i !== fIdx);
+                                setEditingPkg({ ...editingPkg, faq_items: next });
+                              }}
+                              className="h-11 min-h-11 px-2 text-destructive"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                          <Textarea
+                            rows={2}
+                            placeholder="Resposta"
+                            value={faq.answer || ""}
+                            onChange={(e) => {
+                              const next = [...(editingPkg.faq_items || [])];
+                              next[fIdx] = { ...next[fIdx], answer: e.target.value };
+                              setEditingPkg({ ...editingPkg, faq_items: next });
+                            }}
+                            className="text-xs"
+                          />
+                        </div>
                       ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                    </div>
 
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Título do Pacote *</Label>
-                  <Input
-                    placeholder="ex: Combo 10 Aulas de Pilates, Plano Mensal 2x/Semana"
-                    value={editingPkg.title || ""}
-                    onChange={(e) => setEditingPkg({ ...editingPkg, title: e.target.value })}
-                    className="rounded-lg h-11 min-h-11 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Descrição / Benefícios</Label>
-                  <Input
-                    placeholder="ex: Acesso flexível com agendamento livre"
-                    value={editingPkg.description || ""}
-                    onChange={(e) => setEditingPkg({ ...editingPkg, description: e.target.value })}
-                    className="rounded-lg h-11 min-h-11 text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label className="text-xs font-semibold">Quantidade de Sessões / Aulas *</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={editingPkg.total_credits || 1}
-                      onChange={(e) =>
-                        setEditingPkg({ ...editingPkg, total_credits: parseInt(e.target.value) || 1 })
-                      }
-                      className="rounded-lg h-11 min-h-11 text-xs font-mono"
-                    />
+                    <div className="pt-2 flex items-center justify-between border-t border-border/40">
+                      <div>
+                        <span className="text-xs font-semibold block text-foreground">Pacote Ativo</span>
+                        <span className="text-2xs text-muted-foreground block">
+                          Visível para compra na vitrine pública e página /pacotes
+                        </span>
+                      </div>
+                      <Switch
+                        checked={editingPkg.is_active}
+                        onCheckedChange={(checked) => setEditingPkg({ ...editingPkg, is_active: checked })}
+                      />
+                    </div>
                   </div>
+                )}
 
-                  <div className="space-y-2">
-                    <Label className="text-xs font-semibold">Preço Total do Pacote *</Label>
-                    <CurrencyField
-                      value={editingPkg.price_cents || 0}
-                      onChange={(cents) => setEditingPkg({ ...editingPkg, price_cents: cents })}
-                      className="rounded-lg h-11 min-h-11 text-xs font-mono"
-                    />
-                  </div>
-                </div>
+                {editorTab === "itens" && (
+                  <div className="space-y-4 py-1">
+                    <div className="p-4 rounded-xl border border-border/60 bg-muted/30 space-y-3">
+                      <Label className="text-xs font-bold block">Adicionar Serviço ou Produto ao Combo</Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <Select
+                          value={newItemType}
+                          onValueChange={(val: "service" | "product") => {
+                            setNewItemType(val);
+                            setNewItemRefId("");
+                          }}
+                        >
+                          <SelectTrigger className="h-11 min-h-11 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="service" className="text-xs">Serviço da Agenda</SelectItem>
+                            <SelectItem value="product" className="text-xs">Produto do Catálogo</SelectItem>
+                          </SelectContent>
+                        </Select>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label className="text-xs font-semibold">Validade (dias corridos) *</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={editingPkg.validity_days || 30}
-                      onChange={(e) =>
-                        setEditingPkg({ ...editingPkg, validity_days: parseInt(e.target.value) || 30 })
-                      }
-                      className="rounded-lg h-11 min-h-11 text-xs font-mono"
-                    />
-                  </div>
+                        <Select value={newItemRefId} onValueChange={setNewItemRefId}>
+                          <SelectTrigger className="h-11 min-h-11 text-xs sm:col-span-2">
+                            <SelectValue placeholder={newItemType === "service" ? "Escolha um serviço..." : "Escolha um produto..."} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(newItemType === "service" ? services : storeProducts).map((ref: any) => (
+                              <SelectItem key={ref.id} value={ref.id} className="text-xs">
+                                {ref.title || ref.name} ({formatMoney(ref.price_cents || 0)})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
 
-                  <div className="space-y-2">
-                    <Label className="text-xs font-semibold">Remarcações por Aula</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={editingPkg.max_reschedules_per_credit || 2}
-                      onChange={(e) =>
-                        setEditingPkg({
-                          ...editingPkg,
-                          max_reschedules_per_credit: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      className="rounded-lg h-11 min-h-11 text-xs font-mono"
-                    />
-                  </div>
-                </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!newItemRefId}
+                        onClick={() => {
+                          const list = newItemType === "service" ? services : storeProducts;
+                          const found = list.find((x: any) => x.id === newItemRefId);
+                          if (!found) return;
+                          const orig = Number(found.price_cents || 0);
+                          const newItem = {
+                            item_type: newItemType,
+                            service_id: newItemType === "service" ? found.id : null,
+                            product_id: newItemType === "product" ? found.id : null,
+                            custom_title: found.title || found.name,
+                            custom_image_url:
+                              found.image_url || (Array.isArray(found.images) ? found.images[0] : null) || null,
+                            quantity: 1,
+                            original_price_cents: orig,
+                            combo_price_cents: orig,
+                            sort_order: (editingPkg.items || []).length,
+                          };
+                          const updatedItems = [...(editingPkg.items || []), newItem];
+                          const sumOrig = updatedItems.reduce(
+                            (acc: number, it: any) => acc + Number(it.original_price_cents || 0) * Number(it.quantity || 1),
+                            0,
+                          );
+                          setEditingPkg({
+                            ...editingPkg,
+                            items: updatedItems,
+                            original_price_cents: sumOrig,
+                          });
+                          setNewItemRefId("");
+                        }}
+                        className="h-11 min-h-11 w-full text-xs font-bold"
+                      >
+                        <Plus className="size-4 mr-2" /> Incluir Item no Combo
+                      </Button>
+                    </div>
 
-                <div className="pt-2 flex items-center justify-between border-t border-border/40">
-                  <div>
-                    <span className="text-xs font-semibold block text-foreground">Pacote Ativo</span>
-                    <span className="text-2xs text-muted-foreground block">
-                      Visível para compra pelos clientes na vitrine pública
-                    </span>
+                    {(editingPkg.items || []).length === 0 ? (
+                      <div className="p-6 text-center text-xs text-muted-foreground border border-dashed rounded-xl">
+                        Nenhum item composto adicionado ainda. Adicione serviços e/ou produtos para exibir cards lado a lado na página do combo.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {(editingPkg.items || []).map((item: any, idx: number) => (
+                          <div key={idx} className="p-3 rounded-xl border border-border/60 bg-background space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Badge variant="outline" className="text-2xs font-mono shrink-0">
+                                  {item.item_type === "product" ? "Produto" : "Serviço"}
+                                </Badge>
+                                <span className="text-xs font-bold truncate">{item.custom_title}</span>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  const next = (editingPkg.items || []).filter((_: any, i: number) => i !== idx);
+                                  setEditingPkg({ ...editingPkg, items: next });
+                                }}
+                                className="h-11 min-h-11 px-2 text-destructive"
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div className="space-y-1">
+                                <Label className="text-2xs text-muted-foreground">Qtd</Label>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  value={item.quantity || 1}
+                                  onChange={(e) => {
+                                    const next = [...editingPkg.items];
+                                    next[idx] = { ...next[idx], quantity: Math.max(1, parseInt(e.target.value) || 1) };
+                                    setEditingPkg({ ...editingPkg, items: next });
+                                  }}
+                                  className="h-11 min-h-11 text-xs font-mono"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-2xs text-muted-foreground">Original (un)</Label>
+                                <CurrencyField
+                                  value={item.original_price_cents || 0}
+                                  onChange={(cents) => {
+                                    const next = [...editingPkg.items];
+                                    next[idx] = { ...next[idx], original_price_cents: cents };
+                                    setEditingPkg({ ...editingPkg, items: next });
+                                  }}
+                                  className="h-11 min-h-11 text-xs font-mono"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-2xs text-muted-foreground">No Combo (un)</Label>
+                                <CurrencyField
+                                  value={item.combo_price_cents || 0}
+                                  onChange={(cents) => {
+                                    const next = [...editingPkg.items];
+                                    next[idx] = { ...next[idx], combo_price_cents: cents };
+                                    setEditingPkg({ ...editingPkg, items: next });
+                                  }}
+                                  className="h-11 min-h-11 text-xs font-mono"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <Switch
-                    checked={editingPkg.is_active}
-                    onCheckedChange={(checked) => setEditingPkg({ ...editingPkg, is_active: checked })}
-                  />
-                </div>
+                )}
+
+                {editorTab === "personalizacao" && (
+                  <div className="space-y-4 py-1">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-bold block">Grupos de Personalização</span>
+                        <span className="text-2xs text-muted-foreground">
+                          Permita que o cliente escolha variações ou adicionais do combo.
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          const next = [
+                            ...(editingPkg.customization_groups || []),
+                            {
+                              id: `grp-${Date.now()}`,
+                              title: "Escolha uma opção",
+                              required: false,
+                              max_select: 1,
+                              options: [{ id: `opt-${Date.now()}`, label: "Padrão", price_delta_cents: 0 }],
+                            },
+                          ];
+                          setEditingPkg({ ...editingPkg, customization_groups: next });
+                        }}
+                        className="h-11 min-h-11 text-xs font-bold"
+                      >
+                        <Plus className="size-4 mr-1" /> Novo Grupo
+                      </Button>
+                    </div>
+
+                    {(editingPkg.customization_groups || []).map((grp: any, gIdx: number) => (
+                      <div key={grp.id} className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={grp.title}
+                            onChange={(e) => {
+                              const next = [...editingPkg.customization_groups];
+                              next[gIdx] = { ...next[gIdx], title: e.target.value };
+                              setEditingPkg({ ...editingPkg, customization_groups: next });
+                            }}
+                            placeholder="Título do grupo (ex: Acabamento)"
+                            className="h-11 min-h-11 text-xs font-semibold flex-1"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              const next = editingPkg.customization_groups.filter((_: any, i: number) => i !== gIdx);
+                              setEditingPkg({ ...editingPkg, customization_groups: next });
+                            }}
+                            className="h-11 min-h-11 px-3 text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {(grp.options || []).map((opt: any, oIdx: number) => (
+                            <div key={opt.id} className="flex items-center gap-2">
+                              <Input
+                                value={opt.label}
+                                onChange={(e) => {
+                                  const next = [...editingPkg.customization_groups];
+                                  const opts = [...next[gIdx].options];
+                                  opts[oIdx] = { ...opts[oIdx], label: e.target.value };
+                                  next[gIdx] = { ...next[gIdx], options: opts };
+                                  setEditingPkg({ ...editingPkg, customization_groups: next });
+                                }}
+                                placeholder="Opção"
+                                className="h-11 min-h-11 text-xs flex-1"
+                              />
+                              <CurrencyField
+                                value={opt.price_delta_cents || 0}
+                                onChange={(cents) => {
+                                  const next = [...editingPkg.customization_groups];
+                                  const opts = [...next[gIdx].options];
+                                  opts[oIdx] = { ...opts[oIdx], price_delta_cents: cents };
+                                  next[gIdx] = { ...next[gIdx], options: opts };
+                                  setEditingPkg({ ...editingPkg, customization_groups: next });
+                                }}
+                                className="h-11 min-h-11 w-32 text-xs font-mono"
+                              />
+                            </div>
+                          ))}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                              const next = [...editingPkg.customization_groups];
+                              next[gIdx] = {
+                                ...next[gIdx],
+                                options: [
+                                  ...(next[gIdx].options || []),
+                                  { id: `opt-${Date.now()}`, label: "Nova opção", price_delta_cents: 0 },
+                                ],
+                              };
+                              setEditingPkg({ ...editingPkg, customization_groups: next });
+                            }}
+                            className="h-11 min-h-11 text-xs font-semibold"
+                          >
+                            <Plus className="size-3.5 mr-1" /> Adicionar Opção
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {editorTab === "pagamento" && (
+                  <div className="space-y-5 py-1">
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold block">Formas de Pagamento Aceitas</Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          { id: "pix", label: "Pix Instantâneo" },
+                          { id: "credit_card", label: "Cartão de Crédito" },
+                          { id: "cash", label: "Pagar na Loja" },
+                          { id: "carne", label: "Carnê da Loja" },
+                        ].map((pm) => {
+                          const enabled = (editingPkg.allowed_payment_methods || []).includes(pm.id);
+                          return (
+                            <button
+                              key={pm.id}
+                              type="button"
+                              onClick={() => {
+                                const cur: string[] = editingPkg.allowed_payment_methods || [];
+                                const next = enabled ? cur.filter((x) => x !== pm.id) : [...cur, pm.id];
+                                setEditingPkg({
+                                  ...editingPkg,
+                                  allowed_payment_methods: next.length > 0 ? next : ["pix"],
+                                });
+                              }}
+                              className={`h-11 min-h-11 px-3 rounded-lg border text-xs font-bold flex items-center gap-2 transition-colors focus-visible:ring-2 focus-visible:ring-primary ${
+                                enabled
+                                  ? "border-primary bg-primary/10 text-primary"
+                                  : "border-border bg-background text-muted-foreground"
+                              }`}
+                            >
+                              <CreditCard className="size-4" />
+                              <span>{pm.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-xs font-bold block text-foreground">
+                            Permitir Assinatura Mensal / Recorrente
+                          </span>
+                          <span className="text-2xs text-muted-foreground block">
+                            Cliente renova créditos automaticamente conforme o ciclo escolhido.
+                          </span>
+                        </div>
+                        <Switch
+                          checked={Boolean(editingPkg.allow_subscription)}
+                          onCheckedChange={(checked) =>
+                            setEditingPkg({
+                              ...editingPkg,
+                              allow_subscription: checked,
+                              is_recurring: checked,
+                            })
+                          }
+                        />
+                      </div>
+
+                      {editingPkg.allow_subscription && (
+                        <div className="space-y-2">
+                          <Label className="text-xs font-semibold">Ciclo de Cobrança da Assinatura</Label>
+                          <Select
+                            value={editingPkg.subscription_billing_cycle || "monthly"}
+                            onValueChange={(val) =>
+                              setEditingPkg({
+                                ...editingPkg,
+                                subscription_billing_cycle: val,
+                                recurrence_interval:
+                                  val === "weekly" || val === "biweekly" || val === "monthly" ? val : "monthly",
+                              })
+                            }
+                          >
+                            <SelectTrigger className="h-11 min-h-11 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="weekly" className="text-xs">Semanal</SelectItem>
+                              <SelectItem value="biweekly" className="text-xs">Quinzenal</SelectItem>
+                              <SelectItem value="monthly" className="text-xs">Mensal</SelectItem>
+                              <SelectItem value="quarterly" className="text-xs">Trimestral</SelectItem>
+                              <SelectItem value="yearly" className="text-xs">Anual</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -611,11 +1307,11 @@ function WorkspacePackagesPage() {
               Cancelar
             </Button>
             <Button
-              disabled={saveMutation.isPending || !editingPkg?.title || !editingPkg?.service_id}
+              disabled={saveMutation.isPending || !editingPkg?.title}
               onClick={() => saveMutation.mutate(editingPkg)}
               className="h-11 min-h-11 px-6 rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
             >
-              {saveMutation.isPending ? "Salvando..." : "Salvar Pacote"}
+              {saveMutation.isPending ? "Salvando..." : "Salvar Pacote / Combo"}
             </Button>
           </div>
         </SheetContent>

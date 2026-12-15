@@ -274,17 +274,39 @@ export const getClaimIntelligence = createServerFn({ method: 'GET' })
 export const createConsumerClaim = createServerFn({ method: 'POST' })
   .validator(CreateConsumerClaimSchema)
   .handler(async ({ data }): Promise<{ success: boolean; claim: ConsumerClaim }> => {
-    const identity = await getServerIdentity();
-    assertStoreAccess(identity);
-    if (data.storeId !== identity.store_id && !identity.isPlatformAdmin) {
-      throw new Error('Acesso não autorizado para esta organização.');
+    const db = getServerClient();
+    const NIL_UUID = '00000000-0000-0000-0000-000000000000';
+    let targetStoreId = data.storeId && data.storeId !== NIL_UUID ? data.storeId : null;
+
+    if (!targetStoreId && data.targetEntityName) {
+      const { data: matchedStore } = await db
+        .from('stores')
+        .select('id')
+        .ilike('name', `%${data.targetEntityName.trim()}%`)
+        .limit(1)
+        .maybeSingle();
+      targetStoreId = matchedStore?.id || null;
     }
 
-    const db = getServerClient();
+    if (!targetStoreId) {
+      const { data: platformStore } = await db
+        .from('stores')
+        .select('id')
+        .or('slug.eq.waesy,slug.eq.usewaesy,is_active.eq.true')
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      targetStoreId = platformStore?.id || null;
+    }
+
+    if (!targetStoreId) {
+      throw new Error('Não foi possível identificar a organização de destino para a reclamação.');
+    }
+
     const { data: inserted, error } = await db
       .from('consumer_claims')
       .insert({
-        store_id: data.storeId,
+        store_id: targetStoreId,
         consumer_name: data.consumerName,
         consumer_email: data.consumerEmail,
         consumer_document: data.consumerDocument || null,

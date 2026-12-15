@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { getLinkInBio } from "@/services/cms.functions";
+import { getPublicExperienceDocumentBySlug } from "@/services/builder.functions";
+import { OmniPageRenderer } from "@/components/builder/OmniPageRenderer";
+import { ExperienceRenderer } from "@/components/commerce/experience-renderer";
 import { recordWhatsAppLead } from "@/services/whatsapp-leads.functions";
 import { buildBiolinkSeoHead } from "@/lib/seo/universal-seo-head";
 
@@ -13,8 +16,26 @@ export const Route = createFileRoute("/_store/bio/$slug")({
   loader: async ({ params }) => {
     try {
       const res = await getLinkInBio({ data: { slug: params.slug } }).catch(() => null);
-      if (!res || res.status === "unconfigured") throw notFound();
-      return res;
+      if (res && res.status !== "unconfigured") {
+        return res;
+      }
+
+      // Fallback unificado: Biolinks publicados no OmniEditor (experience_documents)
+      const expRes = await getPublicExperienceDocumentBySlug({
+        data: { slug: params.slug, document_type: "biolink" },
+      }).catch(() => null);
+
+      if (expRes && expRes.status === "ok" && expRes.data?.document) {
+        return {
+          status: "experience_biolink" as const,
+          document: expRes.data.document,
+          tree: expRes.data.tree,
+          title: expRes.data.document.title || params.slug,
+          slug: params.slug,
+        };
+      }
+
+      throw notFound();
     } catch (err) {
       console.error("[loader:_store.bio.$slug] Unhandled loader error:", err);
       return null as any;
@@ -91,6 +112,15 @@ function BiolinkPage() {
  const [leadSubmitted, setLeadSubmitted] = useState(false);
 
  if (!bio) return null;
+
+ if ((bio as any).status === "experience_biolink" && (bio as any).document) {
+   const doc = (bio as any).document;
+   const omniDoc = doc?.settings?.omni_page_published || doc?.settings?.omni_page_draft;
+   if (omniDoc) {
+     return <OmniPageRenderer document={omniDoc} />;
+   }
+   return <ExperienceRenderer nodes={(bio as any).tree || []} />;
+ }
 
  const themeKey = (bio.theme as string) || "clean";
  const theme = THEME_STYLES[themeKey] || THEME_STYLES.clean;

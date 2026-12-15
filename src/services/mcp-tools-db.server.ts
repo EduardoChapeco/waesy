@@ -1852,7 +1852,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
           .maybeSingle(),
         ctx.supabase
           .from("travel_document_ingestions")
-          .select("id, source_kind, operator_code, stable_external_id, extraction_status, created_at")
+          .select("id, source_kind, operator_code, content_sha256, normalized_payload, extraction_status, created_at")
           .eq("store_id", args.storeId)
           .order("created_at", { ascending: false })
           .limit(20),
@@ -1917,7 +1917,12 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         ingestionId: i.id,
         sourceKind: i.source_kind,
         operatorCode: i.operator_code,
-        stableExternalId: i.stable_external_id,
+        stableExternalId:
+          i.stable_external_id ||
+          i.normalized_payload?.stable_external_id ||
+          i.normalized_payload?.stableExternalId ||
+          i.content_sha256 ||
+          null,
         createdAt: i.created_at,
       })),
     };
@@ -2393,7 +2398,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const storeId = ctx.storeId || ctx.identity?.store_id;
       let query = ctx.supabase
         .from("audit_logs")
-        .select("id, action, entity_type, entity_id, payload_snapshot, created_at, profiles:user_id(full_name)")
+        .select("id, user_id, action, entity_type, entity_id, payload_snapshot, created_at")
         .eq("entity_type", args.entityType)
         .eq("entity_id", args.entityId)
         .order("created_at", { ascending: false })
@@ -2406,16 +2411,29 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const { data, error } = await query;
       if (error) throw error;
 
+      const rows = data || [];
+      const userIds = Array.from(new Set(rows.map((e: any) => e.user_id).filter(Boolean)));
+      const profileMap = new Map<string, string>();
+      if (userIds.length > 0) {
+        const { data: profiles } = await ctx.supabase
+          .from("profiles")
+          .select("id, full_name")
+          .in("id", userIds);
+        for (const p of profiles || []) {
+          if (p.full_name) profileMap.set(p.id, p.full_name);
+        }
+      }
+
       return {
         entityType: args.entityType,
         entityId: args.entityId,
-        totalEvents: (data || []).length,
-        events: (data || []).map((e: any) => ({
+        totalEvents: rows.length,
+        events: rows.map((e: any) => ({
           id: e.id,
           action: e.action,
           title: e.payload_snapshot?.title || e.action,
           description: e.payload_snapshot?.description || "",
-          actor: e.profiles?.full_name || "Sistema",
+          actor: (e.user_id ? profileMap.get(e.user_id) : null) || "Sistema",
           timestamp: e.created_at,
           metadata: e.payload_snapshot?.metadata || {},
         })),
@@ -2425,29 +2443,37 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const estimatedValueCents = args.estimatedBudget
         ? Math.max(0, Math.round(Number(args.estimatedBudget) * 100))
         : 0;
-      const { data, error } = await ctx.supabase
-        .from("leads_crm")
-        .insert({
-          store_id: args.storeId,
-          full_name: args.name,
-          phone: args.phone || null,
-          email: args.email || null,
-          destination: args.destination || null,
-          estimated_value_cents: estimatedValueCents,
-          budget_cents: estimatedValueCents || null,
-          notes: args.notes || null,
-          tags: args.tags || [],
-          status: "new",
-        })
-        .select()
-        .single();
+      const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+      const ingested = await ingestOmnichannelLead(ctx.supabase, {
+        storeId: args.storeId,
+        source: "site",
+        sourceDetail: "MCP Tool",
+        fullName: args.name,
+        phone: args.phone || null,
+        email: args.email || null,
+        destination: args.destination || null,
+        estimatedValueCents,
+        notes: args.notes || null,
+        status: "new",
+        customFields: Array.isArray(args.tags) && args.tags.length > 0 ? { tags: args.tags } : undefined,
+      });
 
-      if (error) throw new Error(error.message);
+      if (!ingested.success || !ingested.leadId) {
+        throw new Error(ingested.reason || "Falha ao criar lead via MCP.");
+      }
+
+      if (Array.isArray(args.tags) && args.tags.length > 0) {
+        await ctx.supabase
+          .from("leads_crm")
+          .update({ tags: args.tags, budget_cents: estimatedValueCents || null })
+          .eq("id", ingested.leadId)
+          .eq("store_id", args.storeId);
+      }
 
       await publishDomainEvent({
         eventName: "lead.created",
         entityType: "lead",
-        entityId: data.id,
+        entityId: ingested.leadId,
         storeId: args.storeId,
         title: `Lead capturado: ${args.name}`,
         description: args.destination ? `Interesse em ${args.destination}` : undefined,
@@ -2456,9 +2482,9 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
 
       return {
         success: true,
-        leadId: data.id,
-        name: data.full_name || args.name,
-        status: data.status,
+        leadId: ingested.leadId,
+        name: args.name,
+        status: "new",
       };
     },
   crm_get_customer_360: async (ctx, args) => {

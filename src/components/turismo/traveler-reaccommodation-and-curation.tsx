@@ -18,7 +18,17 @@ import {
   Plane,
   ShieldCheck,
   Upload,
+  ScanLine,
+  Send,
 } from "lucide-react";
+import { readFileAsDataUrl } from "@/lib/media-utils";
+import { uploadTravelerTripAttachment } from "@/services/storage.functions";
+import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions";
+import {
+  submitTravelerProcedureAttachmentFn,
+  toggleTravelerBoardingChecklistItemFn,
+  sendTripSupportMessageFn,
+} from "@/services/travel-lifecycle.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -35,8 +45,6 @@ import {
   updateTravelerPortalOperationalItemFn,
   addTripGroupMemoryMedia,
 } from "@/services/travel-lifecycle.functions";
-import { uploadTravelerTripAttachment } from "@/services/storage.functions";
-import { readFileAsDataUrl } from "@/lib/media-utils";
 import {
   SectionPolicyInfoButton,
   TripPoliciesAndPenaltyModal,
@@ -1113,6 +1121,16 @@ export function AppTravelerFullTripDialog({
 }) {
   const [tab, setTab] = useState<PwaTripTab>("resumo");
   const [activePolicy, setActivePolicy] = useState<SectionPolicyPayload | null>(null);
+  const [appChecklist, setAppChecklist] = useState<any[]>(() =>
+    Array.isArray(trip?.boarding_checklist) ? trip.boarding_checklist : [],
+  );
+  const [appProcedures, setAppProcedures] = useState<any[]>(() =>
+    Array.isArray(trip?.portal_content?.required_procedures) ? trip.portal_content.required_procedures : [],
+  );
+  const [uploadingProcId, setUploadingProcId] = useState<string | null>(null);
+  const [quickSubject, setQuickSubject] = useState("");
+  const [quickMessage, setQuickMessage] = useState("");
+  const [isSendingQuickMsg, setIsSendingQuickMsg] = useState(false);
 
   if (!trip) return null;
 
@@ -1244,16 +1262,43 @@ export function AppTravelerFullTripDialog({
                   <span className="font-bold text-foreground">Status em Embarques</span>
                   <Badge variant="secondary">{trip.boarding_card?.stage || "Reserva Confirmada"}</Badge>
                 </div>
-                {Array.isArray(trip.boarding_checklist) && trip.boarding_checklist.length > 0 && (
+                {appChecklist.length > 0 && (
                   <ul className="space-y-2 pt-2">
-                    {trip.boarding_checklist.map((chk: any) => (
-                      <li key={chk.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-muted/30">
-                        <span className={chk.is_completed ? "line-through text-muted-foreground" : "text-foreground"}>
-                          {chk.label}
-                        </span>
-                        <Badge variant="outline" className="text-2xs shrink-0">
-                          {chk.is_completed ? "Concluído" : "Pendente"}
-                        </Badge>
+                    {appChecklist.map((chk: any) => (
+                      <li key={chk.id}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextVal = !chk.is_completed;
+                            setAppChecklist((prev) =>
+                              prev.map((item) => (item.id === chk.id ? { ...item, is_completed: nextVal } : item)),
+                            );
+                            try {
+                              await toggleTravelerBoardingChecklistItemFn({
+                                data: {
+                                  tripId: trip.id,
+                                  itemId: chk.id,
+                                  isCompleted: nextVal,
+                                  portalToken: trip.portal_token || null,
+                                },
+                              });
+                              toast.success(nextVal ? "Checklist atualizado!" : "Item reaberto.");
+                            } catch (err: any) {
+                              setAppChecklist((prev) =>
+                                prev.map((item) => (item.id === chk.id ? { ...item, is_completed: !nextVal } : item)),
+                              );
+                              toast.error(err?.message || "Erro ao atualizar checklist.");
+                            }
+                          }}
+                          className="w-full min-h-11 flex items-center justify-between gap-2 p-3 rounded-lg bg-muted/30 hover:bg-muted/50 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className={chk.is_completed ? "line-through text-muted-foreground" : "text-foreground font-medium"}>
+                            {chk.label}
+                          </span>
+                          <Badge variant={chk.is_completed ? "secondary" : "outline"} className="text-2xs shrink-0">
+                            {chk.is_completed ? "Concluído" : "Pendente"}
+                          </Badge>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -1277,20 +1322,15 @@ export function AppTravelerFullTripDialog({
                 </div>
               )}
 
-              {Array.isArray(portalContent.required_procedures) &&
-                portalContent.required_procedures.filter((p: any) => p.enabled !== false).length > 0 && (
-                  <div className="p-4 rounded-xl border border-border bg-card space-y-2">
-                    <span className="font-bold text-foreground block">Requisitos & Documentos da Viagem</span>
-                    {portalContent.required_procedures
-                      .filter((p: any) => p.enabled !== false)
-                      .map((proc: any) => (
-                        <div key={proc.id} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="font-semibold text-foreground block truncate">{proc.title}</span>
-                            {proc.instructions && (
-                              <span className="text-muted-foreground block truncate">{proc.instructions}</span>
-                            )}
-                          </div>
+              {appProcedures.filter((p: any) => p.enabled !== false).length > 0 && (
+                <div className="p-4 rounded-xl border border-border bg-card space-y-3">
+                  <span className="font-bold text-foreground block">Requisitos & Documentos (Anexo + OCR)</span>
+                  {appProcedures
+                    .filter((p: any) => p.enabled !== false)
+                    .map((proc: any) => (
+                      <div key={proc.id} className="p-3 rounded-lg bg-muted/30 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground truncate">{proc.title}</span>
                           <Badge variant="outline" className="shrink-0">
                             {proc.status === "visto_emitido"
                               ? "Visto Emitido"
@@ -1301,9 +1341,76 @@ export function AppTravelerFullTripDialog({
                                   : "Pendente"}
                           </Badge>
                         </div>
-                      ))}
-                  </div>
-                )}
+                        {proc.instructions && (
+                          <p className="text-muted-foreground">{proc.instructions}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="h-11 min-h-11 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                            <ScanLine className="size-4" />
+                            <span>{uploadingProcId === proc.id ? "Analisando..." : "Enviar Anexo + OCR"}</span>
+                            <input
+                              type="file"
+                              accept="image/*,application/pdf"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                setUploadingProcId(proc.id);
+                                try {
+                                  const dataUrl = await readFileAsDataUrl(file);
+                                  const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] || "" : dataUrl;
+                                  const [uploaded, ocrRes] = await Promise.all([
+                                    uploadTravelerTripAttachment({
+                                      data: {
+                                        tripId: trip.id,
+                                        kind: "document",
+                                        fileName: file.name,
+                                        fileType: file.type || "application/pdf",
+                                        base64Data: dataUrl,
+                                        portalToken: trip.portal_token || null,
+                                      },
+                                    }),
+                                    extractIdentityDocumentOcr({
+                                      data: {
+                                        base64,
+                                        mimeType: file.type || "image/jpeg",
+                                        fileName: file.name,
+                                        tripId: trip.id,
+                                        portalToken: trip.portal_token || null,
+                                      },
+                                    }).catch(() => null),
+                                  ]);
+                                  const res = await submitTravelerProcedureAttachmentFn({
+                                    data: {
+                                      tripId: trip.id,
+                                      procedureId: proc.id,
+                                      proofUrl: uploaded.url,
+                                      ocrData: ocrRes || undefined,
+                                      portalToken: trip.portal_token || null,
+                                    },
+                                  });
+                                  setAppProcedures(res.procedures || []);
+                                  toast.success("Documento enviado e validado via OCR!");
+                                } catch (err: any) {
+                                  toast.error(err?.message || "Erro ao enviar documento.");
+                                } finally {
+                                  setUploadingProcId(null);
+                                }
+                              }}
+                            />
+                          </label>
+                          {proc.proof_url && (
+                            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-lg text-xs">
+                              <a href={proc.proof_url} target="_blank" rel="noopener noreferrer">
+                                Ver Anexo
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1495,6 +1602,53 @@ export function AppTravelerFullTripDialog({
 
           {tab === "ajuda" && (
             <div className="space-y-4">
+              <div className="p-4 rounded-xl border border-border bg-card space-y-3 text-xs">
+                <span className="font-bold text-foreground block">Falar com a Equipe (Abrir Ticket)</span>
+                <Input
+                  value={quickSubject}
+                  onChange={(e) => setQuickSubject(e.target.value)}
+                  placeholder="Assunto (Ex: Visto, Embarque, Alteração)"
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Input
+                  value={quickMessage}
+                  onChange={(e) => setQuickMessage(e.target.value)}
+                  placeholder="Digite sua dúvida ou solicitação..."
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Button
+                  type="button"
+                  disabled={isSendingQuickMsg}
+                  onClick={async () => {
+                    if (!quickSubject.trim() || !quickMessage.trim()) {
+                      toast.info("Preencha assunto e mensagem.");
+                      return;
+                    }
+                    setIsSendingQuickMsg(true);
+                    try {
+                      await sendTripSupportMessageFn({
+                        data: {
+                          tripId: trip.id,
+                          subject: quickSubject.trim(),
+                          message: quickMessage.trim(),
+                          portalToken: trip.portal_token || null,
+                        },
+                      });
+                      setQuickSubject("");
+                      setQuickMessage("");
+                      toast.success("Ticket enviado para a equipe da agência!");
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao enviar ticket.");
+                    } finally {
+                      setIsSendingQuickMsg(false);
+                    }
+                  }}
+                  className="h-11 min-h-11 w-full rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                >
+                  <Send className="size-4" />
+                  <span>{isSendingQuickMsg ? "Enviando..." : "Enviar Mensagem para Equipe"}</span>
+                </Button>
+              </div>
               <TravelerAgencyCurationAndMapSection
                 destination={trip.destination || storeName}
                 portalContent={{ local_contacts: portalContent.local_contacts || [] }}
@@ -1503,6 +1657,7 @@ export function AppTravelerFullTripDialog({
               {onOpenSupport && (
                 <Button
                   type="button"
+                  variant="outline"
                   onClick={() => {
                     onOpenChange(false);
                     onOpenSupport(`Suporte 24h: ${trip.title || "Viagem"}`);
@@ -1510,7 +1665,7 @@ export function AppTravelerFullTripDialog({
                   className="h-11 min-h-11 w-full rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <LifeBuoy className="size-4" />
-                  <span>Abrir Chamado de Emergência 24h</span>
+                  <span>Ver Todos os Tickets no Portal</span>
                 </Button>
               )}
             </div>

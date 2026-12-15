@@ -2790,7 +2790,7 @@ export const listBoostPayments = createServerFn({ method: "GET" })
         expires_at,
         failure_reason,
         created_at,
-        profiles!profile_id(id, name, username, avatar_url),
+        profiles!profile_id(id, name:full_name, username, avatar_url),
         classifieds!classified_id(id, title, category)
       `,
       )
@@ -4056,6 +4056,8 @@ export const linkClassifiedToStore = createServerFn({ method: "POST" })
 // FASE 1: Cron / Server Action de Expiração Automática de Anúncios
 // ---------------------------------------------------------------------------
 export const checkAndExpireClassifieds = createServerFn({ method: "POST" }).handler(async () => {
+  const { requirePlatformAdmin } = await import("@/lib/server-access");
+  await requirePlatformAdmin();
   const supabase = getServerClient();
   const { data, error } = await supabase.rpc("expire_classifieds_cron");
   if (error) {

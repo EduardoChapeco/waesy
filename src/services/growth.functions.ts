@@ -298,7 +298,7 @@ export const listCommissionRules = createServerFn({ method: "GET" }).handler(asy
  .select(
  `
  id, rate_percentage, status, valid_until, seller_id, product_id,
- seller:profiles!dynamic_commission_rules_seller_id_fkey(name, email),
+ seller:profiles!dynamic_commission_rules_seller_id_fkey(name:full_name, username),
  product:products!dynamic_commission_rules_product_id_fkey(title)
  `,
  )

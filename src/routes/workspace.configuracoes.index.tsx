@@ -667,6 +667,9 @@ function WorkspaceConfiguracoesContent({
 
   // Formas de Pagamento & Gateway
   const [pixKey, setPixKey] = useState(store?.pix_key || "");
+  const [whatsappPhone, setWhatsappPhone] = useState(
+    store?.settings?.whatsapp_phone || store?.phone || "",
+  );
   const [paymentInstructions, setPaymentInstructions] = useState(store?.payment_instructions || "");
   const [paymentProcessingMode, setPaymentProcessingMode] = useState<"platform_gateway" | "direct_store">(
     store?.payment_processing_mode || store?.settings?.payment_processing_mode || "platform_gateway"
@@ -937,6 +940,7 @@ function WorkspaceConfiguracoesContent({
           bannerUrl: bannerUrl.trim() || undefined,
           faviconUrl: faviconUrl.trim() || undefined,
           phone: phone.trim() || undefined,
+          whatsapp_phone: whatsappPhone.trim() || null,
           email: email.trim() || undefined,
           cnpj: cnpj.trim() || undefined,
           corporate_name: corporateName.trim() || undefined,
@@ -1553,15 +1557,28 @@ function WorkspaceConfiguracoesContent({
  </p>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
  <div className="space-y-2">
  <Label className="text-xs font-bold text-foreground flex items-center gap-1">
  <Phone className="size-3 text-primary" />
- WhatsApp Comercial
+ Telefone Comercial
  </Label>
  <Input
  value={phone}
  onChange={(e) => setPhone(e.target.value)}
+ placeholder="(49) 3622-0000"
+ className="rounded-lg text-xs h-11 min-h-11"
+ />
+ </div>
+
+ <div className="space-y-2">
+ <Label className="text-xs font-bold text-foreground flex items-center gap-1">
+ <Phone className="size-3 text-success" />
+ WhatsApp Oficial de Vendas
+ </Label>
+ <Input
+ value={whatsappPhone}
+ onChange={(e) => setWhatsappPhone(e.target.value)}
  placeholder="(49) 99999-9999"
  className="rounded-lg text-xs h-11 min-h-11"
  />

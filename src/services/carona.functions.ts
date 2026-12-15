@@ -69,94 +69,6 @@ export interface IntercityBusScheduleDTO {
   occupied_seats: number[];
 }
 
-const DEFAULT_BUS_SCHEDULES: Omit<
-  IntercityBusScheduleDTO,
-  "matched_boarding_city" | "matched_alighting_city" | "matched_departure_time" | "matched_price_cents" | "occupied_seats"
->[] = [
-  {
-    id: "00000000-0000-4000-8000-000000000201",
-    operator_name: "Reunidas",
-    operator_slug: "reunidas",
-    origin_city: "São Miguel do Oeste",
-    origin_state: "SC",
-    destination_city: "Chapecó",
-    destination_state: "SC",
-    departure_time: "07:00",
-    arrival_time: "09:30",
-    duration_minutes: 150,
-    service_class: "Executivo",
-    price_cents: 6490,
-    total_seats: 42,
-    intermediate_stops: [
-      { city: "Maravilha", time: "08:05", price_cents: 2990 },
-      { city: "Pinhalzinho", time: "08:35", price_cents: 4290 },
-    ],
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000202",
-    operator_name: "Reunidas",
-    operator_slug: "reunidas",
-    origin_city: "Chapecó",
-    origin_state: "SC",
-    destination_city: "Florianópolis",
-    destination_state: "SC",
-    departure_time: "08:00",
-    arrival_time: "17:30",
-    duration_minutes: 570,
-    service_class: "Semi-Leito",
-    price_cents: 21990,
-    total_seats: 42,
-    intermediate_stops: [
-      { city: "Concórdia", time: "09:40", price_cents: 4800 },
-      { city: "Joaçaba", time: "11:10", price_cents: 8500 },
-      { city: "Lages", time: "14:15", price_cents: 14900 },
-      { city: "São José", time: "17:10", price_cents: 20900 },
-    ],
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000203",
-    operator_name: "Planalto",
-    operator_slug: "planalto",
-    origin_city: "Chapecó",
-    origin_state: "SC",
-    destination_city: "Porto Alegre",
-    destination_state: "RS",
-    departure_time: "21:30",
-    arrival_time: "05:00",
-    duration_minutes: 450,
-    service_class: "Leito Total",
-    price_cents: 18990,
-    total_seats: 36,
-    intermediate_stops: [
-      { city: "Iraí", time: "22:50", price_cents: 4500 },
-      { city: "Carazinho", time: "00:45", price_cents: 9800 },
-      { city: "Lajeado", time: "03:15", price_cents: 15500 },
-    ],
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000204",
-    operator_name: "Unesul",
-    operator_slug: "unesul",
-    origin_city: "São Miguel do Oeste",
-    origin_state: "SC",
-    destination_city: "Florianópolis",
-    destination_state: "SC",
-    departure_time: "19:00",
-    arrival_time: "06:30",
-    duration_minutes: 690,
-    service_class: "Semi-Leito",
-    price_cents: 25990,
-    total_seats: 42,
-    intermediate_stops: [
-      { city: "Maravilha", time: "20:05", price_cents: 3200 },
-      { city: "Chapecó", time: "21:40", price_cents: 6500 },
-      { city: "Concórdia", time: "23:15", price_cents: 10900 },
-      { city: "Lages", time: "02:45", price_cents: 18500 },
-      { city: "São José", time: "06:05", price_cents: 24900 },
-    ],
-  },
-];
-
 // ============================================================
 // 1. LISTAR CARONAS MULTI-TRECHO (MATCHING DE GRAFO BLABLACAR)
 // ============================================================
@@ -732,25 +644,35 @@ export const listIntercityBusSchedules = createServerFn({ method: "GET" })
       .eq("is_active", true)
       .order("departure_time", { ascending: true });
 
-    const rawSchedules =
-      rows && rows.length > 0
-        ? rows.map((r: any) => ({
-            id: r.id,
-            operator_name: r.operator_name,
-            operator_slug: r.operator_slug,
-            origin_city: r.origin_city,
-            origin_state: r.origin_state || "SC",
-            destination_city: r.destination_city,
-            destination_state: r.destination_state || "SC",
-            departure_time: r.departure_time,
-            arrival_time: r.arrival_time,
-            duration_minutes: Number(r.duration_minutes || 240),
-            service_class: r.service_class || "Executivo",
-            price_cents: Number(r.price_cents || 5000),
-            total_seats: Number(r.total_seats || 42),
-            intermediate_stops: Array.isArray(r.intermediate_stops) ? r.intermediate_stops : [],
-          }))
-        : DEFAULT_BUS_SCHEDULES;
+    // Somente horários cadastrados com dados completos; sem cadastro, a lista fica vazia.
+    const rawSchedules = (rows || [])
+      .filter(
+        (r: any) =>
+          r.id &&
+          r.origin_city &&
+          r.destination_city &&
+          r.departure_time &&
+          r.arrival_time &&
+          Number(r.price_cents) > 0 &&
+          Number(r.total_seats) > 0,
+      )
+      .map((r: any) => ({
+        id: r.id,
+        operator_name: r.operator_name,
+        operator_slug: r.operator_slug,
+        origin_city: r.origin_city,
+        origin_state: r.origin_state || "",
+        destination_city: r.destination_city,
+        destination_state: r.destination_state || "",
+        departure_time: r.departure_time,
+        arrival_time: r.arrival_time,
+        duration_minutes: Number(r.duration_minutes || 0),
+        service_class: r.service_class || "",
+        price_cents: Number(r.price_cents),
+        total_seats: Number(r.total_seats),
+        intermediate_stops: Array.isArray(r.intermediate_stops) ? r.intermediate_stops : [],
+      }));
+    if (rawSchedules.length === 0) return [];
 
     // Consulta poltronas já reservadas na data selecionada
     const scheduleIds = rawSchedules.map((s) => s.id);
@@ -865,6 +787,28 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
     }
 
     const db = getServerClient();
+    const { data: scheduleRow } = await db
+      .from("bus_routes_schedules")
+      .select("id, total_seats, is_active")
+      .eq("id", scheduleId)
+      .maybeSingle();
+    if (!scheduleRow || scheduleRow.is_active === false) {
+      throw new Error("Horário não encontrado ou indisponível.");
+    }
+    if (seatNumber > Number(scheduleRow.total_seats || 0)) {
+      throw new Error("Poltrona inexistente neste veículo.");
+    }
+    const { data: seatTaken } = await db
+      .from("bus_ticket_bookings")
+      .select("id")
+      .eq("schedule_id", scheduleId)
+      .eq("travel_date", travelDate)
+      .eq("seat_number", seatNumber)
+      .neq("status", "cancelled")
+      .maybeSingle();
+    if (seatTaken?.id) {
+      throw new Error("Poltrona já ocupada nesta data.");
+    }
     const issuedAt = new Date().toISOString();
     const rawTicketData = `${scheduleId}|${identity.id}|${travelDate}|${seatNumber}|${boardingCity}|${alightingCity}|${issuedAt}`;
     const signature = signBusTicketPayload(rawTicketData);
@@ -891,31 +835,10 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
       .maybeSingle();
 
     if (error) {
-      // Se o scheduleId for de demonstração e não existir na tabela física ainda, retorna o bilhete assinado em memória
-      const fallbackSched = DEFAULT_BUS_SCHEDULES.find((s) => s.id === scheduleId);
-      if (fallbackSched) {
-        return {
-          success: true,
-          ticket: {
-            id: crypto.randomUUID(),
-            schedule_id: scheduleId,
-            passenger_id: identity.id,
-            passenger_name: passengerName.trim(),
-            passenger_document: passengerDocument.trim(),
-            travel_date: travelDate,
-            seat_number: seatNumber,
-            boarding_city: boardingCity,
-            alighting_city: alightingCity,
-            price_paid_cents: pricePaidCents,
-            qr_code_payload: qrCodePayload,
-            ticket_signature: signature,
-            status: "issued",
-            created_at: issuedAt,
-            bus_routes_schedules: fallbackSched,
-          },
-        };
-      }
       throw new Error(`Não foi possível emitir a passagem: ${error.message}`);
+    }
+    if (!inserted) {
+      throw new Error("Não foi possível emitir a passagem: registro não gravado.");
     }
 
     return {

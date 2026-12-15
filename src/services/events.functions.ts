@@ -1030,7 +1030,7 @@ async function _listEventTickets(eventId: string) {
  checkin_at,
  created_at,
  ticket_lots(id, name, price_cents),
- profiles!tickets_owner_profile_id_fkey(id, full_name, tax_id, phone, email)
+ profiles!tickets_owner_profile_id_fkey(id, full_name, tax_id, phone)
  `)
  .eq("event_id", eventId)
  .order("created_at", { ascending: false });
@@ -1050,7 +1050,7 @@ async function _listEventTickets(eventId: string) {
        checkin_at,
        created_at,
        ticket_lots(id, name, price_cents),
-       profiles(id, full_name, tax_id, phone)
+       profiles!owner_profile_id(id, full_name, tax_id, phone)
      `)
      .eq("event_id", eventId)
      .order("created_at", { ascending: false });
@@ -1248,7 +1248,7 @@ async function _validateTicketCheckin(
   let query = supabase
     .from("tickets")
     .select(
-      "id, event_id, lot_id, owner_profile_id, status, qr_hash, human_code, hmac_signature, issued_at_epoch, recipient_name, checkin_at, updated_at, profiles(full_name, tax_id, phone), ticket_lots(name)"
+      "id, event_id, lot_id, owner_profile_id, status, qr_hash, human_code, hmac_signature, issued_at_epoch, recipient_name, checkin_at, updated_at, profiles!tickets_owner_profile_id_fkey(full_name, tax_id, phone), ticket_lots(name)"
     )
     .eq("event_id", eventId);
 

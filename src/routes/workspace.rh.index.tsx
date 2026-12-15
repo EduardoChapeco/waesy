@@ -25,12 +25,11 @@ import {
   BadgeAlert,
   ChevronRight,
   Layers,
+  BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
@@ -167,165 +166,181 @@ function WorkspaceRHHubPage() {
         openIssuesCount={(metrics?.alerts?.expiringAsoCount || 0) + (metrics?.alerts?.pendingCertificatesCount || 0)}
       />
 
-      <PageHeader
-        title="Equipe e RH"
-        description="Quadro de colaboradores, setores operacionais, jornada de hoje e conformidade."
-        actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleRefreshAll}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-xl text-xs font-semibold gap-2 border-border/70 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              title="Atualizar dados de RH"
-            >
-              <RefreshCw className="size-4" />
-              <span className="hidden sm:inline">Atualizar</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleOpenAdmit}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-xl text-xs font-bold gap-2 bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              <UserPlus className="size-4" />
-              <span>Admitir Colaborador</span>
-            </Button>
-          </div>
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "overview", label: "Dashboard", icon: BarChart3 },
+          { id: "colaboradores", label: "Colaboradores", icon: Users, count: employees.length },
+          { id: "setores", label: "Setores", icon: Building2, count: departments.length },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as any)}
+        onOpenDashboard={activeTab !== "overview" ? () => setActiveTab("overview") : undefined}
+        dashboardLabel="Dashboard"
+        searchValue={activeTab === "colaboradores" ? searchTerm : undefined}
+        onSearchChange={activeTab === "colaboradores" ? setSearchTerm : undefined}
+        searchPlaceholder="Buscar por nome, CPF ou cargo..."
+        filters={
+          activeTab === "colaboradores"
+            ? [
+                {
+                  id: "department",
+                  label: "Setor",
+                  value: filterDepartment,
+                  defaultValue: "all",
+                  options: [
+                    { label: "Todos os Setores", value: "all" },
+                    ...departments.map((d: StoreDepartmentItemDTO) => ({
+                      label: d.name,
+                      value: d.id,
+                    })),
+                  ],
+                  onChange: setFilterDepartment,
+                },
+                {
+                  id: "status",
+                  label: "Status",
+                  value: filterStatus,
+                  defaultValue: "all",
+                  options: [
+                    { label: "Todos os Status", value: "all" },
+                    { label: "Ativos", value: "active" },
+                    { label: "Em Férias", value: "vacation" },
+                    { label: "Afastados", value: "on_leave" },
+                    { label: "Desligados", value: "terminated" },
+                  ],
+                  onChange: setFilterStatus,
+                },
+                {
+                  id: "regime",
+                  label: "Regime",
+                  value: filterRegime,
+                  defaultValue: "all",
+                  options: [
+                    { label: "Todos os Regimes", value: "all" },
+                    { label: "CLT", value: "clt" },
+                    { label: "PJ / MEI", value: "pj" },
+                    { label: "Salão Parceiro", value: "partner" },
+                    { label: "Estágio", value: "internship" },
+                  ],
+                  onChange: setFilterRegime,
+                },
+              ]
+            : undefined
         }
+        secondaryActions={[
+          {
+            label: "Atualizar",
+            icon: RefreshCw,
+            onClick: () => void handleRefreshAll(),
+          },
+        ]}
+        primaryAction={{
+          label: "Admitir Colaborador",
+          icon: UserPlus,
+          onClick: handleOpenAdmit,
+        }}
       />
-
-      {/* ── CARDS DE MÉTRICAS EXECUTIVAS 360° ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Card 1: Headcount */}
-        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold uppercase tracking-wider">Colaboradores</span>
-            <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Users className="size-4" />
-            </span>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
-              {activeEmployeesCount}
-            </span>
-            <span className="text-xs text-muted-foreground font-medium">ativos na empresa</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border/50 tabular-nums">
-            <span>{employees.length} no quadro geral</span>
-            <span>·</span>
-            <span>{departments.length} setores</span>
-          </div>
-        </div>
-
-        {/* Card 2: Ponto Eletrônico de Hoje */}
-        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold uppercase tracking-wider">Ponto de Hoje</span>
-            <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
-              <Clock className="size-4" />
-            </span>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
-              {metrics?.todayClock?.clockedIn || 0}
-            </span>
-            <span className="text-xs text-emerald-600 font-semibold">presentes agora</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border/50 tabular-nums">
-            <span>{metrics?.todayClock?.atLunch || 0} almoçando</span>
-            <span>·</span>
-            <span>{metrics?.todayClock?.absent || 0} ausentes</span>
-          </div>
-        </div>
-
-        {/* Card 3: Custo de Folha Base */}
-        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold uppercase tracking-wider">Folha Mensal Base</span>
-            <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Wallet className="size-4" />
-            </span>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight font-mono tabular-nums">
-              {formatMoney(totalPayrollCents)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/50">
-            <span>Salários contratuais</span>
-            <Link
-              to="/workspace/rh/folha"
-              className="text-primary hover:underline inline-flex items-center gap-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-            >
-              <span>Ver Holerites</span>
-              <ChevronRight className="size-3.5" />
-            </Link>
-          </div>
-        </div>
-
-        {/* Card 4: Alertas Regulatórios & Compliance */}
-        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold uppercase tracking-wider">Compliance & ASOs</span>
-            <span className="size-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
-              <HeartPulse className="size-4" />
-            </span>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
-              {(metrics?.alerts?.expiringAsoCount || 0) + (metrics?.alerts?.pendingCertificatesCount || 0)}
-            </span>
-            <span className="text-xs text-muted-foreground font-medium">pendências ativas</span>
-          </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/50">
-            <span className="tabular-nums">{metrics?.alerts?.expiringAsoCount || 0} ASOs vencendo</span>
-            <Link
-              to="/workspace/rh/compliance"
-              className="text-primary hover:underline inline-flex items-center gap-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-            >
-              <span>Auditoria</span>
-              <ChevronRight className="size-3.5" />
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* ── BARRA DE ABAS INTERNAS DO PAINEL ── */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="waesy-tab-strip inline-flex items-center gap-1 bg-muted/60 p-1 rounded-xl border border-border/60 max-w-full overflow-x-auto no-scrollbar">
-          {[
-            { id: "overview", label: "Visão Geral", icon: Layers },
-            { id: "colaboradores", label: `Colaboradores (${employees.length})`, icon: Users },
-            { id: "setores", label: `Setores & Departamentos (${departments.length})`, icon: Building2 },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as any)}
-                className={cn(
-                  "h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isActive
-                    ? "bg-background text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <Icon className="size-4" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       {/* ── CONTEÚDO DAS ABAS ── */}
 
-      {/* ABA 1: VISÃO GERAL */}
+      {/* ABA 1: DASHBOARD DE RH */}
       {activeTab === "overview" && (
         <div className="space-y-6">
+          {/* ── CARDS DE MÉTRICAS EXECUTIVAS 360° (Exclusivos do Dashboard RH) ── */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {/* Card 1: Headcount */}
+            <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-bold uppercase tracking-wider">Colaboradores</span>
+                <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <Users className="size-4" />
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+                  {activeEmployeesCount}
+                </span>
+                <span className="text-xs text-muted-foreground font-medium">ativos na empresa</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border/50 tabular-nums">
+                <span>{employees.length} no quadro geral</span>
+                <span>·</span>
+                <span>{departments.length} setores</span>
+              </div>
+            </div>
+
+            {/* Card 2: Ponto Eletrônico de Hoje */}
+            <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-bold uppercase tracking-wider">Ponto de Hoje</span>
+                <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Clock className="size-4" />
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+                  {metrics?.todayClock?.clockedIn || 0}
+                </span>
+                <span className="text-xs text-emerald-600 font-semibold">presentes agora</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border/50 tabular-nums">
+                <span>{metrics?.todayClock?.atLunch || 0} almoçando</span>
+                <span>·</span>
+                <span>{metrics?.todayClock?.absent || 0} ausentes</span>
+              </div>
+            </div>
+
+            {/* Card 3: Custo de Folha Base */}
+            <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-bold uppercase tracking-wider">Folha Mensal Base</span>
+                <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <Wallet className="size-4" />
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight font-mono tabular-nums">
+                  {formatMoney(totalPayrollCents)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/50">
+                <span>Salários contratuais</span>
+                <Link
+                  to="/workspace/rh/folha"
+                  className="text-primary hover:underline inline-flex items-center gap-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  <span>Ver Holerites</span>
+                  <ChevronRight className="size-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Card 4: Alertas Regulatórios & Compliance */}
+            <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-bold uppercase tracking-wider">Compliance & ASOs</span>
+                <span className="size-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
+                  <HeartPulse className="size-4" />
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+                  {(metrics?.alerts?.expiringAsoCount || 0) + (metrics?.alerts?.pendingCertificatesCount || 0)}
+                </span>
+                <span className="text-xs text-muted-foreground font-medium">pendências ativas</span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/50">
+                <span className="tabular-nums">{metrics?.alerts?.expiringAsoCount || 0} ASOs vencendo</span>
+                <Link
+                  to="/workspace/rh/compliance"
+                  className="text-primary hover:underline inline-flex items-center gap-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  <span>Auditoria</span>
+                  <ChevronRight className="size-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* Coluna 1 & 2: Distribuição por Setor */}
             <div className="xl:col-span-8 space-y-6">
@@ -526,61 +541,6 @@ function WorkspaceRHHubPage() {
       {/* ABA 2: COLABORADORES */}
       {activeTab === "colaboradores" && (
         <div className="space-y-4">
-          {/* Barra de Filtros e Busca de Colaboradores */}
-          <div className="p-4 rounded-2xl border border-border/70 bg-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="flex-1 relative min-w-0">
-              <Search className="size-4 absolute left-3 top-3 text-muted-foreground" />
-              <Input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por nome, CPF ou cargo..."
-                className="h-11 pl-10 text-xs rounded-xl w-full"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <Select value={filterDepartment} onValueChange={setFilterDepartment}>
-                <SelectTrigger className="h-11 text-xs rounded-xl min-w-36">
-                  <SelectValue placeholder="Setor..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all" className="text-xs">Todos os Setores</SelectItem>
-                  {departments.map((d: StoreDepartmentItemDTO) => (
-                    <SelectItem key={d.id} value={d.id} className="text-xs">
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
-                <SelectTrigger className="h-11 text-xs rounded-xl min-w-32">
-                  <SelectValue placeholder="Status..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all" className="text-xs">Todos os Status</SelectItem>
-                  <SelectItem value="active" className="text-xs">Ativos</SelectItem>
-                  <SelectItem value="vacation" className="text-xs">Em Férias</SelectItem>
-                  <SelectItem value="on_leave" className="text-xs">Afastados</SelectItem>
-                  <SelectItem value="terminated" className="text-xs">Desligados</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Select value={filterRegime} onValueChange={setFilterRegime}>
-                <SelectTrigger className="h-11 text-xs rounded-xl min-w-32">
-                  <SelectValue placeholder="Regime..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all" className="text-xs">Todos os Regimes</SelectItem>
-                  <SelectItem value="clt" className="text-xs">CLT</SelectItem>
-                  <SelectItem value="pj" className="text-xs">PJ / MEI</SelectItem>
-                  <SelectItem value="partner" className="text-xs">Salão Parceiro</SelectItem>
-                  <SelectItem value="internship" className="text-xs">Estágio</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
           {/* Lista Mobile & Tabela Desktop de Colaboradores */}
           {filteredEmployees.length > 0 ? (
             <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">

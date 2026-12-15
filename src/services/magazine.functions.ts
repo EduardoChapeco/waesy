@@ -665,7 +665,7 @@ export const listWorkspaceSubscribers = createServerFn({ method: "GET" }).handle
     const supabase = getServerClient();
     const { data, error } = await supabase
       .from("news_reader_subscriptions")
-      .select("*, plan:news_subscription_plans(name), profile:profiles(full_name, email)")
+      .select("*, plan:news_subscription_plans(name), profile:profiles(full_name)")
       .eq("store_id", identity.store_id)
       .order("created_at", { ascending: false })
       .limit(100);

@@ -270,6 +270,15 @@ function QuoteBundleComparisonPage() {
       <ProposalWebShowcase
         proposal={activeProposal}
         whatsappHref={whatsappHref}
+        onAcceptClick={
+          whatsappHref
+            ? () => {
+                if (typeof window !== "undefined") {
+                  window.open(whatsappHref, "_blank", "noopener,noreferrer");
+                }
+              }
+            : undefined
+        }
       />
     </div>
   );

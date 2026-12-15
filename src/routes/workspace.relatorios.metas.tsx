@@ -335,7 +335,7 @@ function RevenueGoalsPage() {
     switch (data.status) {
       case "achieved":
         return (
-          <Badge className="bg-emerald-600 text-foreground font-bold text-xs gap-2 px-3 py-1">
+          <Badge className="bg-primary text-primary-foreground font-bold text-xs gap-2 px-3 py-1">
             <CheckCircle2 className="size-3.5" />
             Meta Mensal Atingida!
           </Badge>
@@ -619,7 +619,7 @@ function RevenueGoalsPage() {
       </div>
 
       {/* ── PROJEÇÃO ESTATÍSTICA REAL (P10 / P50 / P90 + IA) ── */}
-      <div className="p-6 rounded-lg bg-card border border-border/70 space-y-4">
+      <div className="pt-4 border-t border-border/70 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
           <div>
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
@@ -777,6 +777,7 @@ function RevenueGoalsPage() {
               <TableHead className="text-xs font-bold">Canal / Origem</TableHead>
               <TableHead className="text-xs font-bold font-mono">{data.is_tourism ? "Vendas" : "Pedidos"}</TableHead>
               {data.is_tourism && <TableHead className="text-xs font-bold font-mono">Leads / Conv.</TableHead>}
+              {data.is_tourism && <TableHead className="text-xs font-bold font-mono">Mídia / CPL</TableHead>}
               <TableHead className="text-xs font-bold font-mono">Faturamento Realizado</TableHead>
               <TableHead className="text-xs font-bold font-mono">Meta do Canal</TableHead>
               <TableHead className="text-xs font-bold text-right">% Atingido</TableHead>
@@ -797,6 +798,14 @@ function RevenueGoalsPage() {
                     {ch.leads_goal ? ` / ${ch.leads_goal}` : ""} ·{" "}
                     {ch.conversion_rate_pct ?? 0}%
                     {ch.benchmark_conversion_pct ? ` (alvo ${ch.benchmark_conversion_pct}%)` : ""}
+                  </TableCell>
+                )}
+                {data.is_tourism && (
+                  <TableCell className="text-xs font-mono text-muted-foreground">
+                    {ch.ad_spend_cents || ch.ad_spend_budget_cents
+                      ? `${formatMoney(ch.ad_spend_cents || 0)} / ${formatMoney(ch.ad_spend_budget_cents || 0)}`
+                      : "—"}
+                    {ch.cpl_cents ? ` · CPL ${formatMoney(ch.cpl_cents)}` : ""}
                   </TableCell>
                 )}
                 <TableCell className="text-xs font-mono font-bold text-foreground">
@@ -1021,27 +1030,43 @@ function RevenueGoalsPage() {
             {data.agents_breakdown.length > 0 && (
               <div className="space-y-3 pt-4 border-t border-border/60">
                 <Label className="text-xs font-bold text-foreground uppercase tracking-wider block">
-                  Metas Individuais por Consultor (Bruto)
+                  Metas Individuais por Consultor (Bruto e Receita Agência)
                 </Label>
                 <div className="space-y-2">
                   {data.agents_breakdown
                     .filter((ag) => Boolean(ag.profile_id))
                     .map((ag) => (
-                      <div key={ag.profile_id!} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-muted/20 border border-border/60">
-                        <span className="text-xs font-semibold text-foreground">
+                      <div key={ag.profile_id!} className="space-y-2 p-3 rounded-lg bg-muted/20 border border-border/60">
+                        <span className="text-xs font-semibold text-foreground block">
                           {ag.agent_name}
                         </span>
-                        <div className="w-40">
-                          <CurrencyField
-                            value={editAgentGoals[ag.profile_id!] || 0}
-                            onChange={(val) =>
-                              setEditAgentGoals((prev) => ({
-                                ...prev,
-                                [ag.profile_id!]: val ?? 0,
-                              }))
-                            }
-                            className="font-mono text-xs h-11 bg-background border-border/80 rounded-lg text-right"
-                          />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-xs text-muted-foreground block mb-1">Meta Bruta</span>
+                            <CurrencyField
+                              value={editAgentGoals[ag.profile_id!] || 0}
+                              onChange={(val) =>
+                                setEditAgentGoals((prev) => ({
+                                  ...prev,
+                                  [ag.profile_id!]: val ?? 0,
+                                }))
+                              }
+                              className="font-mono text-xs h-11 bg-background border-border/80 rounded-lg text-right"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground block mb-1">Meta Receita Agência</span>
+                            <CurrencyField
+                              value={editAgentRevenueGoals[ag.profile_id!] || 0}
+                              onChange={(val) =>
+                                setEditAgentRevenueGoals((prev) => ({
+                                  ...prev,
+                                  [ag.profile_id!]: val ?? 0,
+                                }))
+                              }
+                              className="font-mono text-xs h-11 bg-background border-border/80 rounded-lg text-right"
+                            />
+                          </div>
                         </div>
                       </div>
                     ))}

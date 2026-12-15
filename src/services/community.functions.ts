@@ -100,7 +100,7 @@ export const getCommunityBySlug = createServerFn({ method: "GET" })
         profile_id,
         profiles (
           id,
-          name,
+          name:full_name,
           username,
           avatar_url
         )
@@ -456,9 +456,9 @@ export const getCommunityFeed = createServerFn({ method: "GET" })
         post_attributes,
         status,
         created_at,
-        profiles (
+        profiles!author_profile_id (
           id,
-          name,
+          name:full_name,
           username,
           avatar_url,
           is_verified

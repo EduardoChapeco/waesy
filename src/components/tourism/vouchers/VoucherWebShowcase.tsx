@@ -440,7 +440,13 @@ export function VoucherWebShowcase({
                         color: theme.accentHex,
                       }}
                     >
-                      <a href={`/viajante/viagem/${linkedTripId}`}>
+                      <a
+                        href={
+                          (trip as any)?.portal_token
+                            ? `/viajante/viagem/${linkedTripId}?token=${encodeURIComponent(String((trip as any).portal_token))}`
+                            : `/viajante/viagem/${linkedTripId}`
+                        }
+                      >
                         <Smartphone className="size-4" />
                         <span>Minha Viagem (App)</span>
                       </a>

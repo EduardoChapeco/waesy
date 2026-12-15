@@ -71,6 +71,34 @@ export function isPlaceholderOcrString(val: unknown): boolean {
   return typeof val === "string" && PLACEHOLDER_STR_REGEX.test(val.trim());
 }
 
+export const OCR_PLACEHOLDER_CODES = new Set([
+  "ABC123",
+  "HTL-9988",
+  "TRF-123",
+  "LA3042",
+  "SWBDQT",
+]);
+
+/**
+ * Remove códigos placeholder conhecidos (ex: "ABC123") exceto quando presentes literalmente no texto original.
+ */
+export function sanitizePlaceholderCode(
+  val?: string | null,
+  sourceText?: string,
+): string | undefined {
+  if (!val || typeof val !== "string") return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  const upper = trimmed.toUpperCase();
+  if (
+    OCR_PLACEHOLDER_CODES.has(upper) &&
+    !(sourceText && sourceText.toUpperCase().includes(upper))
+  ) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 /**
  * Mescla resultados de duas camadas do motor híbrido (ex: IA Texto + IA Visão)
  * preservando os campos mais completos e nunca sobrescrevendo dados reais com
@@ -96,16 +124,19 @@ export function mergeHybridOcrPayloads(
       if (val.length === 0) continue;
       if (
         key === "hotels" &&
-        val.every((h: any) => !h?.hotel_name || isPlaceholderOcrString(h.hotel_name))
+        val.every((h: any) => {
+          const hotelLabel = h?.hotel_name || h?.name;
+          return !hotelLabel || isPlaceholderOcrString(hotelLabel);
+        })
       ) {
         continue;
       }
       if (
-        key === "flights" &&
+        (key === "flights" || key === "transfers" || key === "tours") &&
         Array.isArray(merged[key]) &&
         merged[key].length > val.length
       ) {
-        // Mantém o array com mais segmentos se o incoming perdeu trechos
+        // Mantém o array com mais itens se o incoming perdeu registros
         continue;
       }
       merged[key] = val;

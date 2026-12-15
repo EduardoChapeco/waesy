@@ -2020,7 +2020,7 @@ export function buildPriceObservation(offer: TravelOffer, supplierName?: string)
     destination: offer.destination.city || offer.destination.title,
     hotelId: primaryHotel?.hotelCatalogId || undefined,
     hotelRawName: primaryHotel?.hotelName || "Hospedagem",
-    roomType: primaryRoom?.roomTypeLabel || primaryHotel?.roomTypeLabel || "Standard",
+    roomType: primaryRoom?.roomTypeLabel || primaryHotel?.roomTypeLabel || "",
     mealPlan: primaryRoom?.boardBasisLabel || primaryHotel?.mealPlanLabel || "Não informado",
     partySignature: buildPartySignature(offer.party),
     roomsCount: Math.max(1, offer.rooms.length),
@@ -2303,8 +2303,7 @@ export function parseRawQuoteToTravelOffer(input: {
           {
             roomIndex: 1,
             roomTypeLabel:
-              input.roomTypeLabel ||
-              (adults === 1 ? "Apartamento Single" : adults === 2 ? "Apartamento Duplo" : "Apartamento Familiar"),
+              input.roomTypeLabel || `${adults} ${adults === 1 ? "adulto" : "adultos"}`,
             boardBasisLabel: mealPlan || undefined,
             adults,
             children,
@@ -2498,8 +2497,8 @@ export function parseRawQuoteToTravelOffer(input: {
               hotelName: hotelMatch.entity?.canonicalName || rawHotelName || "Hospedagem Selecionada",
               city: destinationCity,
               country: destinationCountry,
-              stars: hotelMatch.entity?.starRating || 4,
-              roomTypeLabel: rooms[0]?.roomTypeLabel || "Apartamento Duplo",
+              stars: hotelMatch.entity?.starRating || undefined,
+              roomTypeLabel: rooms[0]?.roomTypeLabel || "",
               mealPlanLabel: mealPlan,
               heroImageUrl: hotelMatch.entity?.heroImageUrl,
               matchConfidence: hotelMatch.confidence,

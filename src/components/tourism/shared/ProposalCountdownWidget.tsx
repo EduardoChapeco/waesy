@@ -146,6 +146,16 @@ export function ProposalCountdownWidget({
               </div>
             )}
             <div className="min-w-0">
+              {displayFormat === "banner_split" && (
+                <span
+                  className={cn(
+                    "inline-block text-2xs font-bold uppercase tracking-wider px-2 py-1 rounded-full mb-1",
+                    preset.timerClass,
+                  )}
+                >
+                  {preset.badgeText}
+                </span>
+              )}
               <p className="text-xs sm:text-sm font-bold leading-tight break-words">{titleText}</p>
               {config.subtitle && (
                 <p className="text-xs opacity-90 leading-snug break-words">{config.subtitle}</p>
@@ -237,7 +247,10 @@ export function ProposalCountdownWidget({
   const inlinePreviewModalCard = isStudioPreview ? (
     <div
       style={customStyle}
-      className="w-full max-w-md rounded-2xl border overflow-hidden"
+      className={cn(
+        "w-full max-w-md rounded-2xl border overflow-hidden",
+        !config.bg_color && preset.containerClass,
+      )}
     >
       {config.image_url && (
         <div className="w-full aspect-video overflow-hidden bg-muted">

@@ -242,7 +242,7 @@ function CustomerDetailPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => (typeof window !== "undefined" && window.history.length > 1 ? router.history.back() : router.navigate({ to: "/workspace/crm" }))}
+          onClick={() => (typeof window !== "undefined" && window.history.length > 1 ? router.history.back() : router.navigate({ to: "/workspace/crm", search: {} as any }))}
           className="cursor-pointer"
         >
           Voltar para Clientes
@@ -596,13 +596,15 @@ function CustomerDetailPage() {
             createdAt: data?.profile?.createdAt,
           }}
           metrics={{
-            ltvCents: data?.kpis?.ltvCents,
-            ordersCount: data?.kpis?.ordersCount,
-            pendingDebtCents: data?.kpis?.pendingDebtCents,
+            ltvCents: data?.totalLtvCents ?? data?.kpis?.ltvCents ?? 0,
+            ordersCount: data?.totalOrdersCount ?? data?.kpis?.ordersCount ?? 0,
+            pendingDebtCents: data?.kpis?.pendingDebtCents ?? 0,
           }}
           history={(data?.timeline || []).map((t: any) => ({
             id: t.id || String(Math.random()),
-            date: t.date || "Recente",
+            date: t.timestamp
+              ? new Date(t.timestamp).toLocaleDateString("pt-BR")
+              : t.date || "Recente",
             title: t.title || "Atendimento",
             type: t.type || "Geral",
             amountCents: t.amountCents,
@@ -1381,18 +1383,106 @@ function CustomerDetailPage() {
         </TabsContent>
 
         {/* ── Aba: Documentos Digitais ── */}
-        <TabsContent value="passes" className="space-y-4">
-          {(data.walletPasses?.length || 0) === 0 ? (
+        <TabsContent value="passes" className="space-y-6">
+          {/* Pacotes de Serviços & Combos do Cliente */}
+          {Array.isArray(data.servicePasses) && data.servicePasses.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-foreground">
+                  Pacotes, Combos & Créditos ({data.servicePasses.length})
+                </h3>
+                <Button asChild variant="outline" size="sm" className="h-11 min-h-11 text-xs font-semibold">
+                  <Link to="/workspace/pacotes">Gerenciar Pacotes</Link>
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {data.servicePasses.map((sp: any) => (
+                  <div key={sp.id} className="rounded-xl border border-border/60 bg-card p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant={sp.status === "active" ? "default" : "secondary"} className="text-2xs font-mono uppercase">
+                        {sp.status}
+                      </Badge>
+                      <span className="text-xs font-mono font-bold text-foreground">
+                        {sp.remaining_credits}/{sp.total_credits} créditos
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-bold text-foreground break-words">
+                      {sp.package_snapshot?.title || sp.service_packages?.title || "Pacote / Combo"}
+                    </h4>
+                    <span className="text-2xs text-muted-foreground font-mono block">
+                      Validade: {sp.expires_at ? new Date(sp.expires_at).toLocaleDateString("pt-BR") : "-"}
+                      {sp.auto_renew ? " • Renovação Automática" : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Assinaturas Mensais / Recorrentes */}
+          {Array.isArray(data.packageRecurrences) && data.packageRecurrences.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold text-foreground">
+                Assinaturas Recorrentes ({data.packageRecurrences.length})
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {data.packageRecurrences.map((rec: any) => (
+                  <div key={rec.id} className="rounded-xl border border-border/60 bg-card p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-foreground">
+                        {rec.service_packages?.title || "Assinatura"}
+                      </h4>
+                      <span className="text-2xs text-muted-foreground font-mono block">
+                        Ciclo: {rec.billing_interval} • {rec.payment_method?.toUpperCase()} • Próx:{" "}
+                        {rec.next_billing_date ? new Date(rec.next_billing_date).toLocaleDateString("pt-BR") : "-"}
+                      </span>
+                    </div>
+                    <Badge variant={rec.status === "active" ? "default" : "secondary"} className="text-2xs font-mono uppercase">
+                      {rec.status}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Transações Financeiras Vinculadas */}
+          {Array.isArray(data.financialTransactions) && data.financialTransactions.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold text-foreground">
+                Transações Financeiras ({data.financialTransactions.length})
+              </h3>
+              <div className="rounded-xl border border-border/60 bg-card divide-y divide-border/40">
+                {data.financialTransactions.slice(0, 10).map((tx: any) => (
+                  <div key={tx.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-foreground block truncate">{tx.description}</span>
+                      <span className="text-2xs text-muted-foreground font-mono">
+                        {tx.type || "receita"} • {tx.reference_date || (tx.created_at ? new Date(tx.created_at).toLocaleDateString("pt-BR") : "-")}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-foreground shrink-0">
+                      {formatMoney(tx.amount_cents || 0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(data.walletPasses?.length || 0) === 0 &&
+          (data.servicePasses?.length || 0) === 0 &&
+          (data.packageRecurrences?.length || 0) === 0 ? (
             <div className="bg-card rounded-lg border border-border/60 p-8 text-center space-y-3">
               <div className="size-12 rounded-lg bg-muted mx-auto flex items-center justify-center">
                 <QrCode className="size-6 text-muted-foreground" />
               </div>
               <h3 className="text-sm font-bold text-foreground">Nenhum documento digital ativo</h3>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                Cartões de embarque, vouchers de hotel, cartões de fidelidade e ingressos com QR Code aparecem aqui para consulta e embarque do passageiro.
+                Cartões de embarque, vouchers de hotel, pacotes de serviços, assinaturas e ingressos aparecem aqui.
               </p>
             </div>
-          ) : (
+          ) : (data.walletPasses?.length || 0) > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {data.walletPasses.map((pass: any) => (
                 <div
@@ -1421,7 +1511,7 @@ function CustomerDetailPage() {
                 </div>
               ))}
             </div>
-          )}
+          ) : null}
         </TabsContent>
 
         {/* ── Aba 3: Família / Acompanhantes (Pax dos Leads) ── */}

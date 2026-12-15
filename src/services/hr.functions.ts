@@ -687,7 +687,7 @@ export const getMyEmployeeRecord = createServerFn({ method: "GET" }).handler(asy
   const supabase = getServerClient();
   const { data: employee } = await supabase
     .from("employees")
-    .select("id, store_id, full_name, job_title, department_id, hire_date, stores(id, name, logo_url)")
+    .select("id, store_id, profile_id, full_name, job_title, department_id, hire_date, stores(id, name, logo_url)")
     .or(`profile_id.eq.${identity.id},email.eq.${identity.email || ""}`)
     .order("created_at", { ascending: false })
     .maybeSingle();
@@ -1219,6 +1219,15 @@ export const upsertStoreEmployee = createServerFn({ method: "POST" })
 
     if (data.profileId) {
       payload.profile_id = data.profileId;
+    } else if (data.email && data.email.trim()) {
+      const { data: matchedProfile } = await supabase
+        .from("profiles")
+        .select("id")
+        .ilike("email", data.email.trim())
+        .maybeSingle();
+      if (matchedProfile?.id) {
+        payload.profile_id = matchedProfile.id;
+      }
     } else if (data.email && data.email.trim().includes("@") && ["owner", "admin", "manager"].includes(String(identity.role))) {
       try {
         const { _inviteTeamMember } = await import("./admin-team.functions");
@@ -1872,6 +1881,15 @@ export const saveEmployeeFullProfile = createServerFn({ method: "POST" })
 
     if (data.profileId) {
       payload.profile_id = data.profileId;
+    } else if (data.email && data.email.trim()) {
+      const { data: matchedProfile } = await supabase
+        .from("profiles")
+        .select("id")
+        .ilike("email", data.email.trim())
+        .maybeSingle();
+      if (matchedProfile?.id) {
+        payload.profile_id = matchedProfile.id;
+      }
     }
 
     let savedEmployeeId = data.id;
@@ -1900,15 +1918,67 @@ export const saveEmployeeFullProfile = createServerFn({ method: "POST" })
     }
 
     // Se o colaborador tiver perfil comercial de vendedor com clientes vinculados, propaga para os leads/clientes
-    if (data.commercial?.assignedCustomerIds && data.commercial.assignedCustomerIds.length > 0 && data.profileId) {
+    const effectiveProfileId = payload.profile_id || data.profileId || null;
+    if (data.commercial?.assignedCustomerIds && data.commercial.assignedCustomerIds.length > 0 && effectiveProfileId) {
       try {
         await supabase
           .from("customers_crm")
-          .update({ assigned_to: data.profileId, updated_at: new Date().toISOString() })
+          .update({ assigned_to: effectiveProfileId, updated_at: new Date().toISOString() })
           .in("id", data.commercial.assignedCustomerIds)
           .eq("store_id", identity.store_id);
       } catch (custErr) {
         console.warn("[saveEmployeeFullProfile] Erro ao sincronizar carteira de clientes:", custErr);
+      }
+    }
+
+    // Sincronizar meta e regra comercial do RH com as tabelas SSOT (agency_agent_commission_profiles e agency_goal_targets)
+    if (effectiveProfileId && data.commercial?.isSeller) {
+      try {
+        const nowIso = new Date().toISOString();
+        const currentCompMonth = `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`;
+
+        if (data.commercial.commissionPct != null) {
+          const { data: existingRule } = await supabase
+            .from("agency_agent_commission_profiles")
+            .select("id")
+            .eq("store_id", identity.store_id)
+            .eq("profile_id", effectiveProfileId)
+            .maybeSingle();
+
+          await supabase.from("agency_agent_commission_profiles").upsert({
+            ...(existingRule?.id ? { id: existingRule.id } : {}),
+            store_id: identity.store_id,
+            profile_id: effectiveProfileId,
+            user_id: effectiveProfileId,
+            employee_id: savedEmployeeId || null,
+            agent_identifier: effectiveProfileId,
+            agent_name: data.fullName,
+            base_commission_pct: Number(data.commercial.commissionPct) || 0,
+            updated_at: nowIso,
+          });
+        }
+
+        if (data.commercial.monthlyGoalCents != null && Number(data.commercial.monthlyGoalCents) > 0) {
+          await supabase
+            .from("agency_goal_targets")
+            .delete()
+            .eq("store_id", identity.store_id)
+            .eq("competence_month", currentCompMonth)
+            .eq("target_scope", "agent")
+            .eq("agent_profile_id", effectiveProfileId);
+
+          await supabase.from("agency_goal_targets").insert({
+            store_id: identity.store_id,
+            competence_month: currentCompMonth,
+            target_scope: "agent",
+            agent_profile_id: effectiveProfileId,
+            gross_goal_cents: Math.max(0, Math.round(Number(data.commercial.monthlyGoalCents) || 0)),
+            created_by: identity.id,
+            updated_at: nowIso,
+          });
+        }
+      } catch (syncErr) {
+        console.warn("[saveEmployeeFullProfile] Aviso ao sincronizar regra/meta SSOT:", syncErr);
       }
     }
 

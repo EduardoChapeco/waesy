@@ -87,6 +87,10 @@ export interface CanonicalTravelBlueprint {
   }>;
   aiSalesAdvisorEnabled?: boolean;
   aiSalesAdvisorPrompt?: string | null;
+  policiesConfig?: Record<string, any> | null;
+  portalContent?: Record<string, any> | null;
+  allowSharedRooms?: boolean;
+  singleSupplementCents?: number;
   pricingTiers?: Array<{ name: string; price_cents?: number; price?: number; description?: string }>;
   extraOptions?: Array<{ name: string; price_cents?: number; price?: number; description?: string }>;
   busCompanyName?: string | null;
@@ -511,6 +515,10 @@ export function blueprintFromPackage(
     installmentsOptions,
     aiSalesAdvisorEnabled: pkg.ai_sales_advisor_enabled ?? true,
     aiSalesAdvisorPrompt: pkg.ai_sales_advisor_prompt || null,
+    policiesConfig: pkg.policies_config || null,
+    portalContent: pkg.portal_content || null,
+    allowSharedRooms: Boolean(pkg.allow_shared_rooms),
+    singleSupplementCents: Number(pkg.single_supplement_cents || 0),
     publicSeats: [],
     webPageConfig: pkg.web_page_config || null,
     agencyName: ctx?.agencyName || null,
@@ -651,6 +659,9 @@ export function blueprintToTravelProposalDTO(
     ...(blueprint.regulatoryCustomNote ? { regulatory_custom_note: blueprint.regulatoryCustomNote } : {}),
     ...(blueprint.regulatoryOverrides ? { regulatory_overrides: blueprint.regulatoryOverrides } : {}),
     ...(Array.isArray(blueprint.pets) && blueprint.pets.length > 0 ? { pets: blueprint.pets } : {}),
+    ...(blueprint.portalContent ? { portal_content: blueprint.portalContent } : {}),
+    ...(blueprint.allowSharedRooms ? { allow_shared_rooms: true } : {}),
+    ...(blueprint.singleSupplementCents ? { single_supplement_cents: blueprint.singleSupplementCents } : {}),
   };
 
   const boardingTaxCents = Number(blueprint.boardingTaxCents || 0);
@@ -741,10 +752,26 @@ export function blueprintToTravelProposalDTO(
   };
 
   if (blueprint.webPageConfig) {
-    baseProposal.web_page = blueprint.webPageConfig;
+    baseProposal.web_page = {
+      ...blueprint.webPageConfig,
+      ...(blueprint.policiesConfig
+        ? {
+            policies_config: {
+              ...(blueprint.webPageConfig.policies_config || {}),
+              ...blueprint.policiesConfig,
+            },
+          }
+        : {}),
+    };
   } else {
     const defaultPage = buildDefaultWebPageConfig(baseProposal);
     defaultPage.hero_media = blueprint.media.length > 0 ? blueprint.media : defaultPage.hero_media;
+    if (blueprint.policiesConfig) {
+      defaultPage.policies_config = {
+        ...(defaultPage.policies_config || {}),
+        ...blueprint.policiesConfig,
+      };
+    }
     baseProposal.web_page = defaultPage;
   }
 

@@ -330,9 +330,9 @@ describe("M4 Onboarding Contract & Error Propagation", () => {
       path.resolve(process.cwd(), "src/services/travel-proposal.functions.ts"),
       "utf8",
     );
-    expect(proposalFunctions).toContain("sp.boarding_rules");
-    expect(proposalFunctions).toContain("sp.quotation_policy");
-    expect(proposalFunctions).toContain("storePoliciesFallback");
+    expect(proposalFunctions).toContain("p.boarding_rules");
+    expect(proposalFunctions).toContain("p.quotation_policy");
+    expect(proposalFunctions).toContain("mapStorePoliciesToProposalPolicyConfig");
 
     const settingsRoute = fs.readFileSync(
       path.resolve(process.cwd(), "src/routes/workspace.configuracoes.index.tsx"),

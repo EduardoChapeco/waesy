@@ -75,6 +75,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { TravelerVerificationFlow } from "@/components/tourism/checkout/TravelerVerificationFlow";
 import { TourismPipeCardDossier } from "@/components/tourism/crm/TourismPipeCardDossier";
 import { toast } from "sonner";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import {
   listLeads,
   updateLeadStatus,
@@ -1762,7 +1763,7 @@ export default function WorkspaceTurismoCockpitPage() {
                           </Badge>
                           {d.return_date && (
                             <span className="block text-xs text-muted-foreground mt-1">
-                              Retorno: {new Date(d.return_date).toLocaleDateString("pt-BR")}
+                              Retorno: {formatIsoDatePtBr(d.return_date)}
                             </span>
                           )}
                         </div>

@@ -247,7 +247,7 @@ curl -sS -L -i -H "Accept: text/markdown" https://waesy.com.br/caminho-inexisten
             <h3 className="text-base font-semibold">Versionamento Semantico e Cabecalhos</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
               Todas as rotas sob <code>/api/v1/*</code> e <code>/api/mcp/v1/*</code> emitem os
-              cabecalhos <code>X-API-Version: 2026-10-29.v1</code>, <code>Deprecation: false</code> e
+              cabecalhos <code>X-API-Version: 2.2.0</code>, <code>Deprecation: false</code> e
               limites de taxa RFC (<code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code>,
               <code>RateLimit-Reset</code>, <code>RateLimit-Policy</code>).
             </p>

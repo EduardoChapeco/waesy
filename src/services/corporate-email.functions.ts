@@ -940,12 +940,16 @@ export async function ingestInboundCorporateEmail(params: {
   if (params.fromEmail) {
     const { data } = await db
       .from("leads_crm")
-      .select("id, full_name, email")
+      .select("id, full_name, email, custom_fields")
       .eq("store_id", storeId)
       .ilike("email", params.fromEmail.trim())
+      .not("status", "in", "(archived,ignored,disqualified)")
+      .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    matchedCustomer = data;
+    if (data?.id && (data.custom_fields as any)?.ignored_as_non_lead !== true) {
+      matchedCustomer = data;
+    }
   }
 
   let aiResult: Awaited<ReturnType<typeof classifyEmailContentWithAiCore>> | null = null;
@@ -1015,7 +1019,38 @@ export async function ingestInboundCorporateEmail(params: {
     if (error || !created) throw new Error(error?.message || "Falha ao criar thread inbound.");
     threadId = created.id;
     matchedThread = created;
-  } else {
+  }
+
+  const isAutomatedSender = /^(no-?reply|mailer-daemon|postmaster|bounce)@/i.test(params.fromEmail);
+  if (folder === "inbox" && !isAutomatedSender && params.fromEmail.includes("@")) {
+    try {
+      const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+      const emailLead = await ingestOmnichannelLead(db, {
+        storeId,
+        leadId: matchedCustomer?.id || null,
+        source: "email",
+        sourceDetail: cleanSubject || "E-mail Corporativo",
+        fullName: params.fromName?.trim() || params.fromEmail,
+        email: params.fromEmail.trim().toLowerCase(),
+        message: snippet,
+        customFields: {
+          email_thread_id: threadId,
+          mailbox_address: params.mailboxAddress || params.toEmails[0] || null,
+        },
+      });
+      if (emailLead.success && emailLead.customerId && !matchedCustomer?.id && threadId) {
+        await db
+          .from("corporate_email_threads")
+          .update({ customer_id: emailLead.customerId })
+          .eq("id", threadId)
+          .eq("store_id", storeId);
+      }
+    } catch (emailLeadErr) {
+      console.warn("[corporate-email] Aviso ao ingerir lead de e-mail:", emailLeadErr);
+    }
+  }
+
+  if (matchedThread && matchedThread.id === threadId && threadId && params.inReplyTo) {
     await db
       .from("corporate_email_threads")
       .update({
@@ -1918,20 +1953,34 @@ export async function runEmailAutomationsForStore(params: {
 
       const { data: bookings } = await db
         .from("travel_bookings")
-        .select("id, customer_id, passenger_name, customer_name, customer_email, destination, travel_date")
+        .select("id, customer_id, destination, travel_date, metadata")
         .eq("store_id", storeId)
         .gte("travel_date", start)
         .lte("travel_date", end)
         .limit(50);
 
+      const bookingCustIds = Array.from(new Set((bookings || []).map((b: any) => b.customer_id).filter(Boolean)));
+      const bookingCustMap = new Map<string, any>();
+      if (bookingCustIds.length > 0) {
+        const { data: custRows } = await db
+          .from("customers_crm")
+          .select("id, full_name, name, email")
+          .in("id", bookingCustIds);
+        for (const c of custRows || []) {
+          bookingCustMap.set(c.id, c);
+        }
+      }
+
       for (const b of bookings || []) {
-        const email = String((b as any).customer_email || "").trim();
+        const meta = ((b as any).metadata || {}) as Record<string, any>;
+        const cust = (b as any).customer_id ? bookingCustMap.get((b as any).customer_id) : null;
+        const email = String(meta.customer_email || cust?.email || "").trim();
         if (email && email.includes("@")) {
           candidates.push({
             customerId: (b as any).customer_id || null,
             email,
             vars: {
-              nome: (b as any).passenger_name || (b as any).customer_name || "Viajante",
+              nome: meta.passenger_name || meta.customer_name || cust?.full_name || cust?.name || "Viajante",
               destino: (b as any).destination || "seu destino",
               data_viagem: String((b as any).travel_date || "").slice(0, 10),
             },
@@ -1943,20 +1992,34 @@ export async function runEmailAutomationsForStore(params: {
       const yesterdayEnd = new Date(now.getTime() - 1 * 86400000).toISOString().slice(0, 10);
       const { data: bookings } = await db
         .from("travel_bookings")
-        .select("id, customer_id, passenger_name, customer_name, customer_email, destination, return_date")
+        .select("id, customer_id, destination, travel_date, metadata")
         .eq("store_id", storeId)
-        .gte("return_date", yesterdayStart)
-        .lte("return_date", yesterdayEnd)
+        .gte("metadata->>return_date", yesterdayStart)
+        .lte("metadata->>return_date", yesterdayEnd)
         .limit(50);
 
+      const returnCustIds = Array.from(new Set((bookings || []).map((b: any) => b.customer_id).filter(Boolean)));
+      const returnCustMap = new Map<string, any>();
+      if (returnCustIds.length > 0) {
+        const { data: custRows } = await db
+          .from("customers_crm")
+          .select("id, full_name, name, email")
+          .in("id", returnCustIds);
+        for (const c of custRows || []) {
+          returnCustMap.set(c.id, c);
+        }
+      }
+
       for (const b of bookings || []) {
-        const email = String((b as any).customer_email || "").trim();
+        const meta = ((b as any).metadata || {}) as Record<string, any>;
+        const cust = (b as any).customer_id ? returnCustMap.get((b as any).customer_id) : null;
+        const email = String(meta.customer_email || cust?.email || "").trim();
         if (email && email.includes("@")) {
           candidates.push({
             customerId: (b as any).customer_id || null,
             email,
             vars: {
-              nome: (b as any).passenger_name || (b as any).customer_name || "Viajante",
+              nome: meta.passenger_name || meta.customer_name || cust?.full_name || cust?.name || "Viajante",
               destino: (b as any).destination || "seu destino",
             },
           });
@@ -2475,40 +2538,31 @@ export const createLeadFromEmailThread = createServerFn({ method: "POST" })
     }
 
     const cleanEmail = String(thread.from_email || "").trim().toLowerCase();
-    const { data: existingLead } = await db
-      .from("leads_crm")
-      .select("id, full_name")
-      .eq("store_id", storeId)
-      .ilike("email", cleanEmail)
-      .limit(1)
-      .maybeSingle();
+    const displayName =
+      data.fullName?.trim() ||
+      String(thread.from_name || "").trim() ||
+      cleanEmail.split("@")[0] ||
+      "Contato E-mail";
 
-    let customerId = existingLead?.id || null;
-    if (!customerId) {
-      const displayName =
-        data.fullName?.trim() ||
-        String(thread.from_name || "").trim() ||
-        cleanEmail.split("@")[0] ||
-        "Contato E-mail";
+    const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+    const ingested = await ingestOmnichannelLead(db, {
+      storeId,
+      source: "email",
+      sourceDetail: thread.subject || "E-mail Corporativo",
+      fullName: displayName,
+      email: cleanEmail,
+      message: thread.ai_summary || thread.subject || null,
+      notes: thread.ai_summary || thread.subject || null,
+      status: "new",
+      customFields: {
+        email_thread_id: thread.id,
+      },
+    });
 
-      const { data: created, error: createErr } = await db
-        .from("leads_crm")
-        .insert({
-          store_id: storeId,
-          full_name: displayName,
-          email: cleanEmail,
-          origin_source: "corporate_email",
-          status: "new",
-          notes: thread.ai_summary || thread.subject || null,
-        })
-        .select("id")
-        .single();
-
-      if (createErr || !created) {
-        throw new Error(`Erro ao criar cadastro no CRM: ${createErr?.message}`);
-      }
-      customerId = created.id;
+    if (!ingested.success || !ingested.leadId) {
+      throw new Error(`Erro ao criar cadastro no CRM: ${ingested.reason || "falha na ingestão"}`);
     }
+    const customerId = ingested.customerId || ingested.leadId;
 
     await db
       .from("corporate_email_threads")
@@ -2517,7 +2571,12 @@ export const createLeadFromEmailThread = createServerFn({ method: "POST" })
       .ilike("from_email", cleanEmail)
       .is("customer_id", null);
 
-    return { success: true, customerId, alreadyExisted: Boolean(existingLead) };
+    return {
+      success: true,
+      customerId,
+      leadId: ingested.leadId,
+      alreadyExisted: !ingested.createdNewLead,
+    };
   });
 
 export const listCustomerEmailThreads = createServerFn({ method: "GET" })

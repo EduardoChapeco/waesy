@@ -39,6 +39,8 @@ import { generateContractFromOrder } from "@/services/contracts.functions";
 import { printThermalReceipt, buildEscPosReceipt, sendBytesToSerialPrinter, type ThermalReceiptData } from "@/lib/thermal-printer";
 import { getActiveRegister, openRegister, processPOSSale, addRegisterEntry } from "@/services/cash.functions";
 import { listAdminProducts } from "@/services/admin-catalog.functions";
+import { listWorkspacePackages, sellPackageOrServiceAtPos } from "@/services/service-packages.functions";
+import { listBookingServices } from "@/services/booking.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
@@ -175,22 +177,26 @@ export const Route = createFileRoute("/workspace/pdv/")({
      const session = (context as any)?.session;
      const activeRegister = await getActiveRegister().catch(() => null);
 
-     const [catalog, priceTables, store] = await Promise.all([
+     const [catalog, priceTables, store, packages, servicesRes] = await Promise.all([
        listAdminProducts().catch(() => []),
        listPriceTables().catch(() => []),
        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+       listWorkspacePackages().catch(() => []),
+       listBookingServices().catch(() => ({ data: [] })),
      ]);
 
      return {
        activeRegister: activeRegister || null,
        catalog: catalog || [],
+       packages: packages || [],
+       services: (servicesRes as any)?.data || [],
        priceTables: priceTables || [],
        store: store || null,
        userRole: session?.role || "seller",
      };
    } catch (err) {
      console.error("[loader:workspace.pdv.index] Unhandled loader error:", err);
-     return { activeRegister: null, catalog: [], priceTables: [], store: null, userRole: "seller" };
+     return { activeRegister: null, catalog: [], packages: [], services: [], priceTables: [], store: null, userRole: "seller" };
    }
  },
  errorComponent: ({ error }) => {
@@ -253,7 +259,7 @@ interface SplitPayment {
 }
 
 function PdvTerminal() {
-  const { activeRegister, catalog = [], priceTables = [], store, userRole = "seller" } = ((Route.useLoaderData?.() as any) || {});
+  const { activeRegister, catalog = [], packages = [], services = [], priceTables = [], store, userRole = "seller" } = ((Route.useLoaderData?.() as any) || {});
   const isManager = Boolean(
     userRole === "owner" ||
     userRole === "admin" ||
@@ -425,17 +431,19 @@ function PdvTerminal() {
  const [discountInput, setDiscountInput] = useState("");
  const [splitCount, setSplitCount] = useState<number>(1);
 
- // Categorias extraídas dos produtos
+ // Categorias extraídas dos produtos, combos e serviços
  const categories = useMemo(() => {
  const set = new Set<string>();
+ if ((packages || []).length > 0) set.add("Combos & Pacotes");
+ if ((services || []).length > 0) set.add("Serviços");
  (catalog || []).forEach((p: any) => {
  if (p.category?.name) set.add(p.category.name);
  else if (p.category_name) set.add(p.category_name);
  });
  return Array.from(set);
- }, [catalog]);
+ }, [catalog, packages, services]);
 
- // Lista achatada de produtos
+ // Lista achatada de produtos + combos/pacotes + serviços
  const flatProducts = useMemo(() => {
  const flat: any[] = [];
  (catalog || []).forEach((p: any) => {
@@ -451,8 +459,49 @@ function PdvTerminal() {
  });
  }
  });
+ (packages || [])
+   .filter((pkg: any) => pkg.is_active !== false)
+   .forEach((pkg: any) => {
+     flat.push({
+       product: {
+         id: pkg.id,
+         title: pkg.title,
+         slug: pkg.slug || pkg.id,
+         price_cents: pkg.price_cents,
+         image_url: pkg.cover_image_url || null,
+         category_name: "Combos & Pacotes",
+         __posKind: "package",
+         __rawPackage: pkg,
+       },
+       variant: {
+         id: pkg.id,
+         sku: `PKG-${String(pkg.id).slice(0, 6).toUpperCase()}`,
+         price_override_cents: pkg.price_cents,
+       },
+     });
+   });
+ (services || [])
+   .filter((svc: any) => svc.status !== "archived")
+   .forEach((svc: any) => {
+     flat.push({
+       product: {
+         id: svc.id,
+         title: svc.title,
+         slug: svc.id,
+         price_cents: svc.price_cents,
+         image_url: svc.image_url || null,
+         category_name: "Serviços",
+         __posKind: "service",
+       },
+       variant: {
+         id: svc.id,
+         sku: `SRV-${String(svc.id).slice(0, 6).toUpperCase()}`,
+         price_override_cents: svc.price_cents,
+       },
+     });
+   });
  return flat;
- }, [catalog]);
+ }, [catalog, packages, services]);
 
  // Contagem O(1) de produtos por categoria
  const categoryCounts = useMemo(() => {
@@ -866,7 +915,12 @@ function PdvTerminal() {
 
  setIsProcessing(true);
  try {
- const itemsPayload = cart.map((i) => ({
+ const physicalItems = cart.filter((i) => !i.product.__posKind);
+ const serviceOrPackageItems = cart.filter((i) => Boolean(i.product.__posKind));
+
+ let res: any = null;
+ if (physicalItems.length > 0) {
+ const itemsPayload = physicalItems.map((i) => ({
  variantId: i.variant.id,
  qty: i.qty,
  priceCents: i.unitPriceCents,
@@ -874,7 +928,7 @@ function PdvTerminal() {
  sku: i.variant.sku || i.product.slug,
  }));
 
- const res = await processPOSSale({
+ res = await processPOSSale({
  data: {
  registerId: activeRegister?.id,
  items: itemsPayload,
@@ -888,6 +942,24 @@ function PdvTerminal() {
  : "Cliente Avulso Balcão",
  },
  });
+ }
+
+ for (const spItem of serviceOrPackageItems) {
+ const spRes = await sellPackageOrServiceAtPos({
+ data: {
+ kind: spItem.product.__posKind,
+ item_id: spItem.product.id,
+ qty: spItem.qty,
+ payment_method: primaryPaymentMethod,
+ register_id: activeRegister?.id,
+ customer_name: customerDoc.trim() ? `CPF: ${customerDoc}` : "Cliente Balcão PDV",
+ discount_cents: physicalItems.length === 0 ? discountCents : 0,
+ },
+ });
+ if (!res?.orderId && spRes?.order_id) {
+ res = { orderId: spRes.order_id };
+ }
+ }
 
   if (res?.orderId && effectivePayments.length > 1) {
     const mapPosMethod = (

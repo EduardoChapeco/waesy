@@ -156,18 +156,30 @@ export function WaesySalesTabs({
             </div>
           ))}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {Object.values(STORE_PLANS).map((tier) => (
-            <div key={tier.tier} className="rounded-xl border border-border bg-card p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-bold text-foreground">{tier.name}</h4>
-                <span className="text-xs font-mono font-bold text-primary">{formatMoney(tier.monthlyPriceCents)}</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Object.values(STORE_PLANS)
+            .filter((tier) => !tier.adminOnly)
+            .map((tier) => (
+              <div key={tier.tier} className="rounded-xl border border-border bg-card p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h4 className="text-sm font-bold text-foreground truncate">{tier.name}</h4>
+                    {tier.badgeLabel && (
+                      <Badge variant="secondary" className="text-3xs shrink-0">{tier.badgeLabel}</Badge>
+                    )}
+                  </div>
+                  <span className="text-xs font-mono font-bold text-primary shrink-0">
+                    {formatMoney(tier.monthlyPriceCents)}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {tier.maxStaffUsers >= 999 ? "Equipe ilimitada" : `Até ${tier.maxStaffUsers} usuário(s)`} • {tier.includedModules.length} módulo(s)
+                  {tier.annualDiscountPercent > 0
+                    ? ` • Anual ${formatMoney(tier.annualMonthlyPriceCents)}/mês`
+                    : ""}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {tier.maxStaffUsers >= 999 ? "Equipe ilimitada" : `Até ${tier.maxStaffUsers} usuário(s)`} • {tier.includedModules.length} módulo(s)
-              </p>
-            </div>
-          ))}
+            ))}
         </div>
       </TabsContent>
 
@@ -184,10 +196,7 @@ export function WaesySalesTabs({
             </p>
           </div>
           <Button asChild variant="outline" className="h-11 min-h-11 px-5 text-xs font-semibold gap-2 shrink-0">
-            <a href={marketplaceLink.href} target={marketplaceLink.external ? "_blank" : undefined} rel={marketplaceLink.external ? "noopener noreferrer" : undefined}>
-              <span>Abrir Waesy Marketplace</span>
-              <ArrowRight className="size-3.5" />
-            </a>
+            <a href={marketplaceLink.href} target={marketplaceLink.external ? "_blank" : undefined} rel={marketplaceLink.external ? "noopener noreferrer" : undefined}><span>Abrir Waesy Marketplace</span><ArrowRight className="size-3.5" /></a>
           </Button>
         </div>
 
@@ -223,18 +232,12 @@ export function WaesySalesTabs({
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {marketplaceProducts.slice(0, 4).map((p: any) => (
-              <a
-                key={p.id}
-                href={`/produto/${p.slug || p.id}`}
-                className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
+              <a key={p.id} href={`/produto/${p.slug || p.id}`} className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground truncate">{p.title}</p>
                   <p className="text-2xs text-muted-foreground truncate">{p.storeName || "Empresa Verificada"}</p>
                 </div>
-                <span className="text-xs font-mono font-bold text-primary shrink-0">
-                  {formatMoney(p.priceCents || p.price_cents || 0)}
-                </span>
+                <span className="text-xs font-mono font-bold text-primary shrink-0">{formatMoney(p.priceCents || p.price_cents || 0)}</span>
               </a>
             ))}
           </div>

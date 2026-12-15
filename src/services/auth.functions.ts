@@ -560,7 +560,9 @@ export const signInWithOAuth = createServerFn({ method: "POST" })
      forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
      forwardedProto = req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.replace(":", "");
    }
- } catch {}
+ } catch (err) {
+      console.warn("[auth.functions] non-blocking operation failed:", err);
+    }
 
  const supabase = await getSSRClient();
  const siteUrl = resolveCanonicalOAuthOrigin({
@@ -1982,7 +1984,9 @@ export const adminReclaimHandle = createServerFn({ method: "POST" })
       let request: Request | null = null;
       try {
         request = getRequest();
-      } catch {}
+      } catch (err) {
+      console.warn("[auth.functions] non-blocking operation failed:", err);
+    }
       const tele = captureRequestTelemetry(request);
       await db.from("session_audit_logs").insert({
         profile_id: identity.id,

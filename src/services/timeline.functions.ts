@@ -65,7 +65,7 @@ export async function _getTimelineFeed({
  // 3. Fetch Products (as feed items)
  let productsQuery = supabase
  .from("products")
- .select("id, store_id, title, description, created_at, status, product_media(url, is_primary)")
+ .select("id, store_id, title, description, created_at, status, product_media(url, sort_order)")
  .eq("status", "active")
  .order("created_at", { ascending: false })
  .limit(limit);
@@ -111,9 +111,10 @@ export async function _getTimelineFeed({
 
  if (productsData) {
  productsData.forEach((prod) => {
- const primaryMedia =
- (prod.product_media as any[])?.find((m) => m.is_primary) ||
- (prod.product_media as any[])?.[0];
+ const sortedMedia = Array.isArray(prod.product_media)
+   ? [...(prod.product_media as any[])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+   : [];
+ const primaryMedia = sortedMedia[0];
  timeline.push({
  type: "product",
  id: prod.id,

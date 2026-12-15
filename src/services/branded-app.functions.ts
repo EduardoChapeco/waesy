@@ -539,7 +539,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         .order("name", { ascending: true }),
       db
         .from("collections")
-        .select("id, name, slug, description, cover_url, visibility_scope, product_collections(product_id)")
+        .select("id, name, slug, description, cover_url, product_collections(product_id)")
         .eq("store_id", storeId)
         .eq("status", "active")
         .order("name", { ascending: true }),
@@ -547,7 +547,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         .from("products")
         .select(
           `
-          id, title, slug, description, price_cents, compare_at_cents, status, category_id, is_featured, attributes,
+          id, title, slug, description, price_cents, compare_at_cents, status, attributes,
           product_media(url, alt, sort_order),
           product_variants(id, sku, price_override_cents, stock_on_hand, attributes),
           product_collections(collection_id),
@@ -1234,7 +1234,7 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       .from("products")
       .select(
         `
-        id, title, slug, description, price_cents, compare_at_cents, status, category_id, is_featured, attributes,
+        id, title, slug, description, price_cents, compare_at_cents, status, attributes,
         product_media(url, alt, sort_order),
         product_variants(id, sku, price_override_cents, stock_on_hand, attributes),
         product_option_groups(sort_order, option_groups(id, display_name, selection_type, is_required, option_values(id, label, price_modifier_cents, is_active))),
@@ -1244,7 +1244,6 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       )
       .eq("store_id", storeId)
       .in("status", ["published", "active"])
-      .order("is_featured", { ascending: false })
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
 
@@ -1419,7 +1418,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           ? db
               .from("tourism_trips")
               .select(
-                "id, trip_number, title, client_name, destination_city, travel_start_date, travel_end_date, total_cents, status, operator_name, cover_image_url, flights, hotels, transfers, tours, itinerary, tariff_rules, financial_details, portal_content, tourism_vouchers(id, public_token, voucher_code, title, status), travel_vouchers(id, voucher_number, title, qr_code_hash, status), travel_trip_official_documents(id, doc_category, title, original_pdf_url, is_visible_to_client, created_at), travel_trip_installment_boletos(*), travel_flight_change_cases(*, alternatives:travel_flight_alternatives(*))",
+                "id, trip_number, title, client_name, destination_city, travel_start_date, travel_end_date, total_cents, status, operator_name, cover_image_url, flights, hotels, transfers, tours, itinerary, tariff_rules, financial_details, portal_content, tourism_vouchers(id, public_token, voucher_code, voucher_type, destination), travel_trip_official_documents(id, doc_category, title, original_pdf_url, is_visible_to_client, created_at), travel_trip_installment_boletos(*)",
               )
               .eq("store_id", storeId)
               .or(tripOrParts.join(","))
@@ -2586,7 +2585,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       db.from("categories").select("id, name, slug, cover_url").eq("store_id", storeId).eq("status", "active").order("name", { ascending: true }),
       db
         .from("collections")
-        .select("id, name, slug, description, cover_url, visibility_scope, product_collections(product_id)")
+        .select("id, name, slug, description, cover_url, product_collections(product_id)")
         .eq("store_id", storeId)
         .order("name", { ascending: true }),
       db
@@ -2601,7 +2600,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       db.from("brand_kits").select("*").eq("store_id", storeId).maybeSingle(),
       db
         .from("products")
-        .select("id, title, slug, description, price_cents, compare_at_cents, category_id, is_featured, product_media(url, sort_order)", { count: "exact" })
+        .select("id, title, slug, description, price_cents, compare_at_cents, product_media(url, sort_order)", { count: "exact" })
         .eq("store_id", storeId)
         .in("status", ["published", "active"])
         .order("created_at", { ascending: false })
@@ -2621,7 +2620,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         .limit(12),
       db
         .from("tourism_experiences")
-        .select("id, title, category, destination, location, price_cents, cover_url, image_url", { count: "exact" })
+        .select("id, title, category, destination, location, price_cents, cover_url:cover_image_url, image_url", { count: "exact" })
         .eq("store_id", storeId)
         .eq("status", "active")
         .limit(8),

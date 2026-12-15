@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, MANAGER_ROLES } from "@/lib/server-access";
 import { parseExperienceMetaDescription } from "@/lib/tourism/travel-blueprint";
 import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 import {
@@ -79,6 +79,19 @@ export interface GroupTourDTO {
  full_payment_before_departure?: boolean;
  vehicle_layout_id?: string | null;
  vehicle_layout_name?: string | null;
+ vehicle_layout_snapshot?: any | null;
+ transport_mode?: "bus" | "cruise" | "flight" | "mixed";
+ seat_selection_mode?: "free" | "paid" | "paid_by_category" | "disabled";
+ default_seat_fee_cents?: number;
+ seat_category_fees?: Record<string, number> | null;
+ require_payment_to_select_seat?: boolean;
+ seat_hold_minutes?: number;
+ competence_month?: string | null;
+ monthly_closed_at?: string | null;
+ cruise_details?: any | null;
+ flight_details?: any | null;
+ can_view_financials?: boolean;
+ viewer_role?: "manager" | "seller";
  hotels?: any[];
  transfers?: any[];
  tours?: any[];
@@ -141,6 +154,11 @@ export const createGroupTour = createServerFn({ method: "POST" })
       coverImageUrl: z.string().optional(),
       vehicleLayoutId: z.string().optional(),
       vehicleLayoutName: z.string().optional(),
+      transportMode: z.enum(["bus", "cruise", "flight", "mixed"]).default("bus").optional(),
+      seatSelectionMode: z.enum(["free", "paid", "paid_by_category", "disabled"]).default("free").optional(),
+      defaultSeatFeeCents: z.number().int().min(0).default(0).optional(),
+      requirePaymentToSelectSeat: z.boolean().default(true).optional(),
+      seatHoldMinutes: z.number().int().min(5).max(30).default(15).optional(),
       boardingPoints: z
         .array(
           z.object({
@@ -209,16 +227,32 @@ export const createGroupTour = createServerFn({ method: "POST" })
 
     let finalSeats = generateDefaultBusSeats(input.totalSeats);
     let finalTotalSeats = input.totalSeats;
+    let vehicleLayoutSnapshot: any = null;
 
-    // Se um veículo da frota foi selecionado, importar o mapa de poltronas real dele!
+    // Se um veículo da frota foi selecionado, importar o mapa de poltronas E o snapshot 2D completo dele!
     if (input.vehicleLayoutId) {
       const { data: vLayout } = await supabase
         .from("vehicle_layouts")
-        .select("id, name, seat_map, total_capacity, is_double_decker")
+        .select("id, name, vehicle_type, rows, cols, deck1_label, deck2_label, supplier_name, coach_theme, amenities_summary, coach_photos, seat_map, total_capacity, is_double_decker")
         .eq("id", input.vehicleLayoutId)
         .maybeSingle();
 
       if (vLayout && Array.isArray(vLayout.seat_map) && vLayout.seat_map.length > 0) {
+        vehicleLayoutSnapshot = {
+          layout_id: vLayout.id,
+          name: vLayout.name,
+          vehicle_type: (vLayout as any).vehicle_type || "bus",
+          supplier_name: (vLayout as any).supplier_name || null,
+          coach_theme: (vLayout as any).coach_theme || "modern_light",
+          amenities_summary: Array.isArray((vLayout as any).amenities_summary) ? (vLayout as any).amenities_summary : [],
+          coach_photos: Array.isArray((vLayout as any).coach_photos) ? (vLayout as any).coach_photos : [],
+          rows: Number((vLayout as any).rows || 12),
+          cols: Number((vLayout as any).cols || 5),
+          is_double_decker: Boolean(vLayout.is_double_decker),
+          deck1_label: (vLayout as any).deck1_label || "Piso Inferior",
+          deck2_label: (vLayout as any).deck2_label || "Piso Superior",
+          seat_map: vLayout.seat_map,
+        };
         const mappedSeats: BusSeatDTO[] = [];
         let count = 0;
         vLayout.seat_map.forEach((cell: any) => {
@@ -332,6 +366,13 @@ export const createGroupTour = createServerFn({ method: "POST" })
         notes: input.notes?.trim() || null,
         vehicle_layout_id: input.vehicleLayoutId || null,
         vehicle_layout_name: input.vehicleLayoutName || null,
+        vehicle_layout_snapshot: vehicleLayoutSnapshot,
+        transport_mode: input.transportMode || "bus",
+        seat_selection_mode: input.seatSelectionMode || "free",
+        default_seat_fee_cents: Number(input.defaultSeatFeeCents || 0),
+        require_payment_to_select_seat: input.requirePaymentToSelectSeat !== false,
+        seat_hold_minutes: Number(input.seatHoldMinutes || 15),
+        competence_month: depIso.slice(0, 7),
         payment_conditions: input.paymentConditions || null,
         boarding_points: input.boardingPoints || [],
         pricing_tiers: input.pricingTiers || [],
@@ -508,6 +549,19 @@ export const getGroupTourById = createServerFn({ method: "GET" })
  full_payment_before_departure: Boolean(meta.full_payment_before_departure),
  vehicle_layout_id: row.vehicle_layout_id || meta.vehicle_layout_id || null,
  vehicle_layout_name: row.vehicle_layout_name || meta.vehicle_layout_name || null,
+ vehicle_layout_snapshot: row.vehicle_layout_snapshot || meta.vehicle_layout_snapshot || null,
+ transport_mode: row.transport_mode || meta.transport_mode || "bus",
+ seat_selection_mode: row.seat_selection_mode || meta.seat_selection_mode || "free",
+ default_seat_fee_cents: Number(row.default_seat_fee_cents ?? meta.default_seat_fee_cents ?? 0),
+ seat_category_fees: row.seat_category_fees || meta.seat_category_fees || {},
+ require_payment_to_select_seat: row.require_payment_to_select_seat !== undefined ? Boolean(row.require_payment_to_select_seat) : true,
+ seat_hold_minutes: Number(row.seat_hold_minutes || 15),
+ competence_month: row.competence_month || null,
+ monthly_closed_at: row.monthly_closed_at || null,
+ cruise_details: row.cruise_details || meta.cruise_details || null,
+ flight_details: row.flight_details || meta.flight_details || null,
+ can_view_financials: Boolean(identity.isPlatformAdmin || (MANAGER_ROLES as readonly string[]).includes(identity.role) || identity.role === "finance"),
+ viewer_role: (identity.isPlatformAdmin || (MANAGER_ROLES as readonly string[]).includes(identity.role) || identity.role === "finance") ? "manager" : "seller",
  hotels: hotelsList,
  transfers: normalizeTransfersList(Array.isArray(row.transfers) && row.transfers.length > 0 ? row.transfers : (meta.transfers || [])),
  tours: normalizeToursList(Array.isArray(row.tours) && row.tours.length > 0 ? row.tours : (meta.tours || [])),
@@ -563,7 +617,7 @@ export const updateGroupTourAllocations = createServerFn({ method: "POST" })
    patch.seats = data.seats;
    const passengerSeats = data.seats.filter((s: any) => !s.type || s.type === "seat");
    patch.total_seats = passengerSeats.length;
-   patch.available_seats = passengerSeats.filter((s: any) => s.status === "available").length;
+   patch.available_seats = passengerSeats.filter((s: any) => s.status === "free" || s.status === "available").length;
  }
  if (data.rooms) patch.rooms = data.rooms;
  if (data.busCompanyName !== undefined) patch.bus_company_name = data.busCompanyName;
@@ -685,6 +739,19 @@ export const listAgencyGroupTours = createServerFn({ method: "GET" })
  full_payment_before_departure: Boolean(meta.full_payment_before_departure),
  vehicle_layout_id: row.vehicle_layout_id || meta.vehicle_layout_id || null,
  vehicle_layout_name: row.vehicle_layout_name || meta.vehicle_layout_name || null,
+ vehicle_layout_snapshot: row.vehicle_layout_snapshot || meta.vehicle_layout_snapshot || null,
+ transport_mode: row.transport_mode || meta.transport_mode || "bus",
+ seat_selection_mode: row.seat_selection_mode || meta.seat_selection_mode || "free",
+ default_seat_fee_cents: Number(row.default_seat_fee_cents ?? meta.default_seat_fee_cents ?? 0),
+ seat_category_fees: row.seat_category_fees || meta.seat_category_fees || {},
+ require_payment_to_select_seat: row.require_payment_to_select_seat !== undefined ? Boolean(row.require_payment_to_select_seat) : true,
+ seat_hold_minutes: Number(row.seat_hold_minutes || 15),
+ competence_month: row.competence_month || null,
+ monthly_closed_at: row.monthly_closed_at || null,
+ cruise_details: row.cruise_details || meta.cruise_details || null,
+ flight_details: row.flight_details || meta.flight_details || null,
+ can_view_financials: Boolean(identity.isPlatformAdmin || (MANAGER_ROLES as readonly string[]).includes(identity.role) || identity.role === "finance"),
+ viewer_role: (identity.isPlatformAdmin || (MANAGER_ROLES as readonly string[]).includes(identity.role) || identity.role === "finance") ? "manager" : "seller",
  hotels: hotelsList,
  transfers: normalizeTransfersList(Array.isArray(row.transfers) && row.transfers.length > 0 ? row.transfers : (meta.transfers || [])),
  tours: normalizeToursList(Array.isArray(row.tours) && row.tours.length > 0 ? row.tours : (meta.tours || [])),
@@ -720,6 +787,9 @@ export const listGroupTourCosts = createServerFn({ method: "GET" })
  .handler(async ({ data }): Promise<GroupTourCostItem[]> => {
  const supabase = getServerClient();
  const identity = await requireStaff();
+ if (!identity.isPlatformAdmin && !(MANAGER_ROLES as readonly string[]).includes(identity.role) && identity.role !== "finance") {
+   throw new Error("FORBIDDEN_FINANCIAL_ACCESS: Vendedores não têm acesso aos custos operacionais da viagem.");
+ }
 
  const { data: tourRow, error: tourErr } = await supabase
    .from("tourism_experiences")
@@ -754,6 +824,9 @@ export const createGroupTourCost = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const supabase = getServerClient();
  const identity = await requireStaff();
+ if (!identity.isPlatformAdmin && !(MANAGER_ROLES as readonly string[]).includes(identity.role) && identity.role !== "finance") {
+   throw new Error("FORBIDDEN_FINANCIAL_ACCESS: Vendedores não têm acesso aos custos operacionais da viagem.");
+ }
 
  const { data: tourRow, error: tourErr } = await supabase
    .from("tourism_experiences")
@@ -786,6 +859,9 @@ export const deleteGroupTourCost = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const supabase = getServerClient();
  const identity = await requireStaff();
+ if (!identity.isPlatformAdmin && !(MANAGER_ROLES as readonly string[]).includes(identity.role) && identity.role !== "finance") {
+   throw new Error("FORBIDDEN_FINANCIAL_ACCESS: Vendedores não têm acesso aos custos operacionais da viagem.");
+ }
 
  const { data: costRow, error: cErr } = await supabase
    .from("group_tour_costs")
@@ -817,6 +893,9 @@ export const getGroupTourBudgetSummary = createServerFn({ method: "GET" })
  .handler(async ({ data }) => {
  const supabase = getServerClient();
  const identity = await requireStaff();
+ if (!identity.isPlatformAdmin && !(MANAGER_ROLES as readonly string[]).includes(identity.role) && identity.role !== "finance") {
+   throw new Error("FORBIDDEN_FINANCIAL_ACCESS: Vendedores não têm acesso aos custos operacionais da viagem.");
+ }
 
  const { data: tourRow, error: tourErr } = await supabase
    .from("tourism_experiences")

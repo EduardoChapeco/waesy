@@ -29,6 +29,11 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { listCustomerTrips, type TourismBookingDTO } from "@/services/tourism.functions";
 import { listCustomerAgencyTrips, listCustomerTravelDossierFn } from "@/services/travel-lifecycle.functions";
+import { listMyGroupTourReservationsFn } from "@/services/group-tour-seats-and-closing.functions";
+import {
+  ModalTripExperienceCard,
+  type TravelerGroupReservationItem,
+} from "@/components/tourism/traveler/modal-trip-experience-card";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
@@ -47,14 +52,16 @@ export const Route = createFileRoute("/_store/conta/viagens")({
   }),
   loader: async () => {
     try {
-      const [tripsRes, agencyTripsRes, dossierRes] = await Promise.allSettled([
+      const [tripsRes, agencyTripsRes, dossierRes, groupSeatRes] = await Promise.allSettled([
         listCustomerTrips(),
         listCustomerAgencyTrips(),
         listCustomerTravelDossierFn(),
+        listMyGroupTourReservationsFn(),
       ]);
 
       const trips = tripsRes.status === "fulfilled" ? tripsRes.value : [];
       const agencyTrips = agencyTripsRes.status === "fulfilled" ? agencyTripsRes.value : [];
+      const groupSeatReservations = groupSeatRes.status === "fulfilled" ? groupSeatRes.value : [];
       const dossier =
         dossierRes.status === "fulfilled"
           ? dossierRes.value
@@ -68,6 +75,7 @@ export const Route = createFileRoute("/_store/conta/viagens")({
       return {
         trips: trips || [],
         agencyTrips: agencyTrips || [],
+        groupSeatReservations: groupSeatReservations || [],
         proposals: dossier?.proposals || [],
         quotes: dossier?.quotes || [],
         contracts: dossier?.contracts || [],
@@ -81,6 +89,7 @@ export const Route = createFileRoute("/_store/conta/viagens")({
       return {
         trips: [],
         agencyTrips: [],
+        groupSeatReservations: [],
         proposals: [],
         quotes: [],
         contracts: [],
@@ -98,6 +107,7 @@ function CustomerTripsPage() {
   const {
     trips = [],
     agencyTrips = [],
+    groupSeatReservations = [],
     proposals = [],
     quotes = [],
     contracts = [],
@@ -145,7 +155,8 @@ function CustomerTripsPage() {
     );
   }, [trips]);
 
-  const activeReservationsCount = activeAgencyTrips.length + activeExperiences.length;
+  const activeReservationsCount =
+    activeAgencyTrips.length + activeExperiences.length + groupSeatReservations.length;
 
   const confirmedAgencyTrips = useMemo(() => {
     return agencyTrips.filter((t: any) => t.status === "confirmed");
@@ -421,6 +432,26 @@ function CustomerTripsPage() {
         </div>
       )}
 
+      {/* ── 2B. Minhas Viagens em Grupo / Excursões (Ônibus 2D, Cruzeiro, Avião) ── */}
+      {groupSeatReservations.length > 0 && (activeTab === "all" || activeTab === "trips" || activeTab === "confirmed") && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Ticket size={18} weight="bold" className="text-primary" />
+              <span>Minhas Reservas de Poltrona & Grupos</span>
+            </h2>
+            <span className="text-xs text-muted-foreground font-medium">
+              {groupSeatReservations.length} reserva(s)
+            </span>
+          </div>
+          <div className="space-y-3">
+            {(groupSeatReservations as TravelerGroupReservationItem[]).map((item) => (
+              <ModalTripExperienceCard key={item.id} item={item} />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ── 3. Pacotes & Viagens Multi-Agência com Vouchers Oficiais ── */}
       {displayAgencyTrips.length > 0 && (
         <div className="space-y-3">
@@ -561,7 +592,7 @@ function CustomerTripsPage() {
                       asChild
                       className="flex-1 md:flex-initial rounded-lg font-bold text-xs gap-2 h-11 min-h-11 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Link to="/viajante/viagem/$id" params={{ id: String(agencyTrip.id) }} search={{ token: undefined }}>
+                      <Link to="/viajante/viagem/$id" params={{ id: String(agencyTrip.id) }} search={{ token: agencyTrip.portal_content?.public_token || undefined }}>
                         <Compass size={16} weight="bold" />
                         <span>Dossiê da Viagem & Boletos</span>
                       </Link>

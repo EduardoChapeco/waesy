@@ -20,6 +20,7 @@ import { VISA_STATUS_LABELS, type VisaStatus, type TravelVisaDTO } from "@/types
 import { NewVisaWizard } from "@/components/tourism/visas/new-visa-wizard";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { playCashRegisterSound, playMessageChime } from "@/lib/audio-chimes";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 
 export const Route = createFileRoute("/workspace/turismo/vistos")({
   head: () => ({ meta: [{ title: "Vistos Consulares | Workspace Waesy" }] }),
@@ -210,8 +211,8 @@ function WorkspaceVisasPage() {
       `"${v.country}"`,
       `"${v.visa_category}"`,
       `"${VISA_STATUS_LABELS[v.status]?.label || v.status}"`,
-      v.interview_date ? `"${new Date(v.interview_date).toLocaleDateString("pt-BR")}"` : '""',
-      v.expected_date ? `"${new Date(v.expected_date).toLocaleDateString("pt-BR")}"` : '""',
+      v.interview_date ? `"${formatIsoDatePtBr(v.interview_date, "")}"` : '""',
+      v.expected_date ? `"${formatIsoDatePtBr(v.expected_date, "")}"` : '""',
       `"${(v.notes || "").replace(/"/g, '""')}"`,
     ]);
 
@@ -643,7 +644,7 @@ function WorkspaceVisasPage() {
                         <span>
                           Entrevista:{" "}
                           <strong className="text-foreground">
-                            {new Date(v.interview_date).toLocaleDateString("pt-BR")}
+                            {formatIsoDatePtBr(v.interview_date)}
                           </strong>
                         </span>
                       </div>

@@ -323,7 +323,7 @@ export function computeStatisticalGoalForecast(
     // Mistura conservadora (65% run-rate, 35% pipeline ponderado) para não contar em dobro leads já refletidos no ritmo
     const expectedRemainingGross =
       weightedPipelineGrossCents > 0
-        ? Math.round(runRemainingGross * 0.65 + weightedPipelineGrossCents * 0.35 + blendedVelocityGross * remainingDays * 0.15)
+        ? Math.round(runRemainingGross * 0.65 + weightedPipelineGrossCents * 0.35)
         : runRemainingGross;
 
     const expectedRemainingRev = Math.round((expectedRemainingGross * takeRatePct) / 100);

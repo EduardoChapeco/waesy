@@ -572,6 +572,7 @@ export async function _processPOSSale(input: {
  .from("cash_registers")
  .select("id, status, opened_at")
  .eq("id", input.registerId)
+ .eq("store_id", identity.store_id)
  .single();
 
  if (regErr || !register || register.status !== "open") {
@@ -777,13 +778,10 @@ export const validateManagerOverride = createServerFn({ method: "POST" })
  .eq("store_id", identity.store_id)
  .in("role", ["owner", "admin", "manager"]);
 
- // Valida PIN contra pos_pin_code cadastrado, 4 primeiros/últimos dígitos do documento dos gestores ou PIN mestre 
+ // Zero-Trust (M2-01): valida estritamente pos_pin_code cadastrado (proibidos PINs hardcoded ou CPF)
  const matchedManager = managers?.find((m: any) => {
  const prof = m.profiles;
- if (prof?.pos_pin_code && prof.pos_pin_code.trim() === pin.trim()) return true;
- const doc = prof?.cpf || prof?.tax_id || "";
- const clean = doc.replace(/\D/g, "");
- return clean.startsWith(pin) || clean.endsWith(pin) || pin === "1994" || pin === "2026" || pin === "1234";
+ return Boolean(prof?.pos_pin_code && prof.pos_pin_code.trim().length >= 4 && prof.pos_pin_code.trim() === pin.trim());
  });
 
  if (!matchedManager) {

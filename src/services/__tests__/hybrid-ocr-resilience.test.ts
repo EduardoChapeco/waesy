@@ -981,4 +981,82 @@ describe("SPEC-HYBRID-OCR-RESILIENCE — Blindagem Anti-Null e Motor Híbrido OC
     expect(builderSrc).toContain("proposal.web_page?.headline");
     expect(builderSrc).toContain("proposal.web_page?.subheadline");
   });
+
+  it("EARS-HOCR-18 (Auditoria 360: card_surface_style, header Studio padronizado, borda de auditoria sem badge e WhatsApp público)", async () => {
+    const { buildWebPageUpsertPayload, buildDefaultWebPageConfig, mapQuoteBundleToTravelProposal } =
+      await import("@/lib/tourism/proposal-normalization");
+    const { readFile } = await import("node:fs/promises");
+
+    const base = buildDefaultWebPageConfig({ id: "prop-aud-1", title: "Teste Auditoria" });
+    const payload = buildWebPageUpsertPayload("prop-aud-1", {
+      ...base,
+      card_surface_style: "tinted_border",
+    });
+    expect(payload.card_surface_style).toBe("tinted_border");
+
+    const bundleProposal = mapQuoteBundleToTravelProposal({
+      id: "bundle-1",
+      slug: "comp-1",
+      title: "Comparativo",
+      store: {
+        id: "st-1",
+        name: "Agência Teste",
+        phone: "49999112233",
+        settings: {
+          whatsapp_phone: "5549999001122",
+          agency_promo_banners: [{ id: "b1", title: "Ad", image_url: "https://cdn.example.com/ad.png" }],
+        },
+      },
+      items: [],
+    });
+    expect(bundleProposal.agency_whatsapp).toBe("5549999001122");
+    expect(bundleProposal.agency_promo_banners).toHaveLength(1);
+
+    const internalPricingSrc = await readFile(
+      new URL("../../components/tourism/studio/ProposalInternalPricingPanel.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(internalPricingSrc).toContain("border-success/60 bg-success/5");
+    expect(internalPricingSrc).not.toContain("<Badge");
+
+    const tokenRouteSrc = await readFile(
+      new URL("../../routes/_store.proposta.$token.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(tokenRouteSrc).toContain("proposal.web_page?.whatsapp_phone || proposal.agent_whatsapp || proposal.agency_whatsapp");
+  });
+
+  it("EARS-HOCR-19 (Paridade Total dos OCRs: todos os extratores no Motor Híbrido + ExtractedTravelAdSchema null-safe)", async () => {
+    const { ExtractedTravelAdSchema } = await import("@/services/travel-ai-extractor.functions");
+    const { readFile } = await import("node:fs/promises");
+
+    const parsed = ExtractedTravelAdSchema.parse({
+      title: null,
+      destination_city: "Maragogi",
+      destination_country: null,
+      hotels: [{ hotel_name: null, city: "Maragogi", nights_count: null }],
+      transfers: [{ name: null, kind: null }],
+      itinerary_days: [{ day_number: 1, title: null, description: null, included_meals: null }],
+      inclusions: null,
+      highlights: null,
+    });
+    expect(parsed.title).toBe("Pacote de Viagem");
+    expect(parsed.destination_country).toBe("Brasil");
+    expect(parsed.hotels[0]?.hotel_name).toBe("Hotel");
+    expect(parsed.transfers[0]?.name).toBe("Traslado");
+    expect(parsed.inclusions).toEqual([]);
+
+    const filesToCheck = [
+      "../multimodal-ocr.functions.ts",
+      "../multimodal-onboarding.functions.ts",
+      "../travel-lifecycle.functions.ts",
+      "../whatsapp-media-intelligence.server.ts",
+      "../travel-intent-ai.functions.ts",
+    ];
+    for (const rel of filesToCheck) {
+      const src = await readFile(new URL(rel, import.meta.url), "utf8");
+      expect(src).not.toContain('await import("./mechanical-document-extractor.server")');
+      expect(src).toContain("sanitizeOcrPayloadDeep");
+    }
+  });
 });

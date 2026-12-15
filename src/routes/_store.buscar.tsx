@@ -8,6 +8,7 @@ import { federatedSearch, getSearchDiscoveryData, type FederatedSearchResponse, 
 import { searchFacetedCatalog, type FacetedSearchFacets } from "@/services/faceted-search.functions";
 import { FacetedSearchSheet } from "@/components/search/faceted-search-sheet";
 import { getUserTopAffinities } from "@/services/telemetry-affinity.functions";
+import { useTelemetry } from "@/hooks/use-telemetry";
 import { ProductGrid } from "@/components/commerce/product-grid";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
@@ -346,7 +347,7 @@ function StoreCard({ store, isMobileList = false }: { store: SearchResultStore; 
   if (isMobileList) {
     return (
       <Link
-        to="/vendedora/$slug"
+        to="/loja/$slug"
         params={{ slug: store.slug }}
         className="p-3 flex items-center justify-between gap-3 hover:bg-muted transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -372,7 +373,7 @@ function StoreCard({ store, isMobileList = false }: { store: SearchResultStore; 
 
   return (
     <Link
-      to="/vendedora/$slug"
+      to="/loja/$slug"
       params={{ slug: store.slug }}
       className="flex gap-3 p-3 rounded-lg bg-card hover:bg-muted transition-colors group border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -483,6 +484,7 @@ function SearchPage() {
   }, []);
 
   const [result, setResult] = useState<FederatedSearchResponse | null>(initialResult);
+  const { trackSearch } = useTelemetry();
   const [activeType, setActiveType] = useState<string>("todos");
   const [viewMode, setViewMode] = useState<ViewModeType>("grid");
 
@@ -614,6 +616,10 @@ function SearchPage() {
       }
 
       setResult(res);
+      trackSearch(trimmed, nichesToUse[0] || "geral", res?.total ?? 0, {
+        categories: categoriesToUse,
+        sort: sortToUse,
+      });
     } catch (e: unknown) {
       toast.error(
         (e instanceof Error ? e.message : String(e)) || "Erro ao buscar. Tente novamente.",
@@ -1006,7 +1012,13 @@ function SearchPage() {
           <ProductGrid
             result={{
               status: "ok",
-              data: filteredProducts as any,
+              data: filteredProducts.map((p) => ({
+                ...p,
+                priceCents: p.price_cents ?? 0,
+                coverUrl: p.cover_url ?? null,
+                compareAtCents: (p as any).compare_at_cents ?? null,
+                isBoosted: Boolean((p as any).is_boosted),
+              })) as any,
               total: filteredProducts.length,
             } as any}
             viewMode={viewMode === "list" ? "list" : "grid"}

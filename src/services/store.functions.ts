@@ -45,7 +45,9 @@ export async function _getStoreSettings(input?: { store_id?: string | null }) {
       if (memberRecord?.store_id) {
         targetStoreId = memberRecord.store_id;
       }
-    } catch {}
+    } catch (err) {
+      console.warn("[store.functions] non-blocking operation failed:", err);
+    }
   }
 
   if (
@@ -197,6 +199,7 @@ export const saveStoreSettingsSchema = z.object({
   service_deposit_percentage: z.number().optional(),
   service_full_payment_before_departure: z.boolean().optional(),
   service_balance_deadline_days: z.number().int().min(0).max(180).optional(),
+  whatsapp_phone: z.string().optional().nullable(),
 });
 
 export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsSchema>) {
@@ -242,6 +245,7 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   service_deposit_percentage,
   service_full_payment_before_departure,
   service_balance_deadline_days,
+  whatsapp_phone,
   latitude,
   longitude,
   zipCode,
@@ -377,6 +381,7 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   service_deposit_percentage: service_deposit_percentage !== undefined ? service_deposit_percentage : currentStore?.settings?.service_deposit_percentage,
   service_full_payment_before_departure: service_full_payment_before_departure !== undefined ? service_full_payment_before_departure : currentStore?.settings?.service_full_payment_before_departure,
   service_balance_deadline_days: service_balance_deadline_days !== undefined ? service_balance_deadline_days : currentStore?.settings?.service_balance_deadline_days,
+  whatsapp_phone: whatsapp_phone !== undefined ? (whatsapp_phone || null) : currentStore?.settings?.whatsapp_phone,
  };
 
  const { error } = await db
@@ -449,7 +454,9 @@ export async function syncStoreBrandVisualAssets(
 ) {
   try {
     await clearIdentityCache(assets.identityUserId || undefined);
-  } catch {}
+  } catch (err) {
+      console.warn("[store.functions] non-blocking operation failed:", err);
+    }
 
   if (!storeId) return;
   const { logoUrl, bannerUrl, faviconUrl } = assets;

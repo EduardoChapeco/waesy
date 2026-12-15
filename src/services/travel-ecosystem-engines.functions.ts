@@ -1245,6 +1245,7 @@ const SubmitCustomerReceiptSchema = z.object({
       ocrMatchConfidence: z.number().nullable(),
     })
   ),
+  portalToken: z.string().optional().nullable(),
 });
 
 export const submitAndAutoMatchCustomerReceiptFn = createServerFn({ method: "POST" })
@@ -1258,6 +1259,7 @@ export const submitAndAutoMatchCustomerReceiptFn = createServerFn({ method: "POS
       ocrPayerName,
       ocrDigitableLineFragment,
       installments,
+      portalToken,
     } = data;
 
     const cleanReceiptUrl = receiptFileUrl.trim();
@@ -1266,15 +1268,12 @@ export const submitAndAutoMatchCustomerReceiptFn = createServerFn({ method: "POS
     }
 
     const { getServerIdentity } = await import("@/lib/server-access");
-    const identity = await getServerIdentity();
-    if (!identity?.id) {
-      throw new Error("Autenticação obrigatória para enviar comprovantes.");
-    }
+    const identity = await getServerIdentity().catch(() => null);
 
     const supabase = getServerClient();
     const { data: trip, error: tripErr } = await supabase
       .from("tourism_trips")
-      .select("id, store_id, customer_id, client_email, client_document")
+      .select("id, store_id, customer_id, client_email, client_document, portal_content")
       .eq("id", tripId)
       .maybeSingle();
 
@@ -1282,44 +1281,66 @@ export const submitAndAutoMatchCustomerReceiptFn = createServerFn({ method: "POS
       throw new Error("Viagem não encontrada.");
     }
 
+    const portalContent =
+      (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+        ? (trip as any).portal_content
+        : {};
+    const savedToken = String(portalContent.public_token || "").trim();
+    const tokenExpiresAt = portalContent.public_token_expires_at
+      ? new Date(portalContent.public_token_expires_at).getTime()
+      : null;
+    const isTokenExpired = Boolean(tokenExpiresAt && !Number.isNaN(tokenExpiresAt) && tokenExpiresAt < Date.now());
+    const providedToken = String(portalToken || "").trim();
+    const hasValidMagicToken = Boolean(
+      !isTokenExpired && savedToken.length >= 16 && providedToken && savedToken === providedToken,
+    );
+
     const isStaff =
-      identity.role === "platform_admin" ||
-      (identity.role !== "customer" && Boolean(identity.store_id) && identity.store_id === trip.store_id);
+      !hasValidMagicToken &&
+      Boolean(identity?.id) &&
+      (identity!.role === "platform_admin" ||
+        (identity!.role !== "customer" && Boolean(identity!.store_id) && identity!.store_id === trip.store_id));
 
-    if (!isStaff) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("cpf")
-        .eq("id", identity.id)
-        .maybeSingle();
-      const userEmail = String(identity.email || "").trim().toLowerCase();
-      const rawUserCpf = String(profile?.cpf || "").replace(/\D/g, "");
-      const userCpf = rawUserCpf.length === 11 && !/^(\d)\1{10}$/.test(rawUserCpf) ? rawUserCpf : "";
-      const rawTripCpf = String(trip.client_document || "").replace(/\D/g, "");
-      const tripCpf = rawTripCpf.length === 11 && !/^(\d)\1{10}$/.test(rawTripCpf) ? rawTripCpf : "";
-
-      let isPassenger = false;
-      if (userEmail || userCpf) {
-        const { data: paxRows } = await supabase
-          .from("trip_passengers")
-          .select("email, document")
-          .eq("trip_id", tripId);
-        isPassenger = (paxRows || []).some((p: any) => {
-          const pCpf = String(p.document || "").replace(/\D/g, "");
-          return (
-            (Boolean(userEmail) && String(p.email || "").trim().toLowerCase() === userEmail) ||
-            (Boolean(userCpf) && pCpf === userCpf)
-          );
-        });
+    if (!hasValidMagicToken) {
+      if (!identity?.id) {
+        throw new Error("AUTH_REQUIRED: Autenticação obrigatória para enviar comprovantes.");
       }
 
-      const isOwner =
-        trip.customer_id === identity.id ||
-        (Boolean(userEmail) && String(trip.client_email || "").trim().toLowerCase() === userEmail) ||
-        (Boolean(userCpf) && tripCpf === userCpf);
+      if (!isStaff) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("cpf")
+          .eq("id", identity.id)
+          .maybeSingle();
+        const userEmail = String(identity.email || "").trim().toLowerCase();
+        const rawUserCpf = String(profile?.cpf || "").replace(/\D/g, "");
+        const userCpf = rawUserCpf.length === 11 && !/^(\d)\1{10}$/.test(rawUserCpf) ? rawUserCpf : "";
+        const rawTripCpf = String(trip.client_document || "").replace(/\D/g, "");
+        const tripCpf = rawTripCpf.length === 11 && !/^(\d)\1{10}$/.test(rawTripCpf) ? rawTripCpf : "";
 
-      if (!isOwner && !isPassenger) {
-        throw new Error("Acesso negado: esta viagem pertence a outro passageiro.");
+        let isPassenger = false;
+        if (userEmail || userCpf) {
+          const { data: paxRows } = await supabase
+            .from("trip_passengers")
+            .select("email, document")
+            .eq("trip_id", tripId);
+          isPassenger = (paxRows || []).some((p: any) => {
+            const pCpf = String(p.document || "").replace(/\D/g, "");
+            return (
+              (Boolean(userEmail) && String(p.email || "").trim().toLowerCase() === userEmail) ||
+              (Boolean(userCpf) && pCpf === userCpf)
+            );
+          });
+        }
+
+        const isOwner =
+          trip.customer_id === identity.id ||
+          (Boolean(userEmail) && String(trip.client_email || "").trim().toLowerCase() === userEmail) ||
+          (Boolean(userCpf) && tripCpf === userCpf);
+
+        if (!isOwner && !isPassenger) {
+          throw new Error("Acesso negado: esta viagem pertence a outro passageiro.");
+        }
       }
     }
 

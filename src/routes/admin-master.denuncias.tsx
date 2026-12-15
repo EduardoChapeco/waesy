@@ -307,7 +307,7 @@ function AdminDenunciasPage() {
  <div className="p-4 rounded-lg bg-card space-y-2">
  <div className="flex items-center justify-between text-xs">
  <span className="font-bold text-foreground">Alvo da Denúncia</span>
- <Badge variant="outline">{selectedReport.target_type}</Badge>
+ <Badge variant="outline">{selectedReport.entity_type || selectedReport.target_type}</Badge>
  </div>
  <p className="text-xs text-muted-foreground">
  Motivo: <strong className="text-foreground">{selectedReport.reason}</strong>

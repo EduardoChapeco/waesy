@@ -220,6 +220,7 @@ export const createDepartureCard = createServerFn({ method: 'POST' })
   .validator(
     z.object({
       store_id: z.string().uuid().optional(),
+      trip_id: z.string().uuid().optional().nullable(),
       client_name: z.string().min(2),
       client_phone: z.string().optional().nullable(),
       destination: z.string().min(2),
@@ -238,7 +239,7 @@ export const createDepartureCard = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     const storeId = data.store_id || identity.store_id;
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
 
@@ -252,6 +253,7 @@ export const createDepartureCard = createServerFn({ method: 'POST' })
       .from('travel_departures_kanban')
       .insert({
         store_id: storeId,
+        ...(data.trip_id ? { trip_id: data.trip_id } : {}),
         client_name: data.client_name,
         client_phone: data.client_phone || null,
         destination: data.destination,
@@ -452,8 +454,8 @@ export const addChecklistItem = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
     const storeId = data.store_id || identity.store_id;
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: row, error } = await db
@@ -488,8 +490,8 @@ export const uploadBoardingDocument = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
     const storeId = data.store_id || identity.store_id;
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: row, error } = await db

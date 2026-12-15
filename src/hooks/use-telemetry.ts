@@ -72,36 +72,10 @@ export function flushTelemetryQueue() {
   });
 }
 
-// Flush de emergência no descarregamento da página (sendBeacon / keepalive)
+// Flush de emergência no descarregamento da página via Server Function com keepalive defensivo
 if (typeof window !== "undefined") {
   const emergencyFlush = () => {
-    if (globalEventsQueue.length === 0 && globalSearchesQueue.length === 0) return;
-    const eventsToSend = [...globalEventsQueue];
-    const searchesToSend = [...globalSearchesQueue];
-    globalEventsQueue = [];
-    globalSearchesQueue = [];
-
-    const payload = JSON.stringify({
-      events: eventsToSend,
-      searches: searchesToSend,
-    });
-
-    try {
-      // Endpoint fallback se sendBeacon estiver disponível
-      if (navigator.sendBeacon) {
-        const blob = new Blob([payload], { type: "application/json" });
-        navigator.sendBeacon("/_server/telemetry-batch", blob);
-      } else {
-        fetch("/_server/telemetry-batch", {
-          method: "POST",
-          body: payload,
-          headers: { "Content-Type": "application/json" },
-          keepalive: true,
-        }).catch(() => {});
-      }
-    } catch {
-      // Ignorar exceções de fechamento de página
-    }
+    flushTelemetryQueue();
   };
 
   window.addEventListener("visibilitychange", () => {

@@ -13,13 +13,13 @@ import { z } from "zod";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
-import { extractDocumentMechanically } from "./mechanical-document-extractor.server";
 import {
-  isMechanicalTextDenseEnough,
   LARGE_FAST_TEXT_THRESHOLD_CHARS,
+  prepareHybridDocumentBatch,
   runHybridJsonDocumentOcr,
 } from "./hybrid-document-ocr.server";
 import {
+  formatUserFacingOcrError,
   mergeHybridOcrPayloads,
   ocrNullishString,
   sanitizeOcrPayloadDeep,
@@ -189,44 +189,18 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
       };
     });
 
-    // Primeira etapa sempre mecânica: texto pesquisável não deve ser reenviado
-    // como imagem a um provider caro. O arquivo original continua preservado
-    // pelo fluxo de artefatos/documentos; aqui apenas extraímos uma visão de trabalho.
-    const mechanical = await Promise.all(
-      normalizedFiles.map((file) =>
-        extractDocumentMechanically({ base64: file.base64, mimeType: file.mimeType, name: file.name }),
-      ),
+    // Motor Híbrido Unificado (Camada 1 Mecânica + Camada 2 Texto IA + Camada 3 Visão IA com fallback em páginas)
+    const batch = await prepareHybridDocumentBatch(
+      normalizedFiles.map((f) => ({ base64: f.base64, mimeType: f.mimeType, fileName: f.name })),
+      { minCharsSinglePage: 40 },
     );
-    const mechanicalText = mechanical
-      .map((result, index) => result.text ? `\n[Arquivo ${normalizedFiles[index].name || index + 1}]\n${result.text}` : "")
-      .join("\n")
-      .slice(0, 80_000);
-    const allMechanicallyReadable =
-      mechanical.length > 0 &&
-      mechanical.every((result) => isMechanicalTextDenseEnough(result, 40));
-
-    // Preserva sempre o arquivo original (PDF nativo ou imagem) para a camada de Visão IA,
-    // evitando que um logotipo/foto JPEG embutido substitua o documento inteiro.
-    const originalVisualPayloads = normalizedFiles.map((f) => ({
-      mimeType: f.mimeType || "application/pdf",
-      base64: f.base64,
-    }));
-    const visionPayloads = allMechanicallyReadable
-      ? []
-      : normalizedFiles.flatMap((f, idx) => {
-          const mech = mechanical[idx];
-          if (isMechanicalTextDenseEnough(mech, 40)) {
-            return [];
-          }
-          return [{ mimeType: f.mimeType || "application/pdf", base64: f.base64 }];
-        });
-    const fallbackEmbeddedImages = mechanical.flatMap((mech) => {
-      if (mech?.imagePages && mech.imagePages.length > 0) return mech.imagePages;
-      if (mech?.imageBase64) {
-        return [{ mimeType: mech.imageMime || "image/jpeg", base64: mech.imageBase64 }];
-      }
-      return [];
-    });
+    const mechanicalText = (batch?.combinedMechanicalText || "").slice(0, 80_000);
+    const allMechanicallyReadable = Boolean(batch?.allMechanicallyReadable);
+    const originalVisualPayloads =
+      Array.isArray(batch?.allOriginalVisualPayloads) && batch.allOriginalVisualPayloads.length > 0
+        ? batch.allOriginalVisualPayloads
+        : normalizedFiles.map((f) => ({ mimeType: f.mimeType, base64: f.base64 }));
+    const fallbackEmbeddedImages = Array.isArray(batch?.fallbackImagePages) ? batch.fallbackImagePages : [];
 
     const isParsedResultEmpty = (res: UniversalOcrResult | null) =>
       !res ||
@@ -245,7 +219,7 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
     let lastError: unknown = null;
 
     // Camada 2 (IA rápida sobre texto mecânico) quando todos os arquivos têm texto denso e cabem na janela rápida
-    if (allMechanicallyReadable && mechanicalText.length <= LARGE_FAST_TEXT_THRESHOLD_CHARS) {
+    if (allMechanicallyReadable && !batch.preferVisionDirectly && mechanicalText.length <= LARGE_FAST_TEXT_THRESHOLD_CHARS) {
       try {
         const aiRes = await executeUnifiedAiCall({
           systemInstruction: SYSTEM_INSTRUCTION_OCR,
@@ -299,7 +273,8 @@ Texto extraído mecanicamente (fonte auxiliar; valide visualmente contra o docum
       };
 
       try {
-        const primaryImages = visionPayloads.length > 0 ? visionPayloads : originalVisualPayloads;
+        const primaryImages =
+          originalVisualPayloads.length > 0 ? originalVisualPayloads : fallbackEmbeddedImages.slice(0, 16);
         let visionRaw = await callVisionUniversal(primaryImages).catch((err) => {
           lastError = err;
           console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err?.message || err);
@@ -324,8 +299,7 @@ Texto extraído mecanicamente (fonte auxiliar; valide visualmente contra o docum
     }
 
     if (!parsedOcrResult) {
-      const errMsg = lastError instanceof Error ? lastError.message : "provedor de visão indisponível";
-      throw new Error(`Não foi possível processar o OCR do documento: ${errMsg}.`);
+      throw new Error(formatUserFacingOcrError(lastError));
     }
 
     if (isParsedResultEmpty(parsedOcrResult)) {
@@ -506,12 +480,35 @@ export const extractIdentityDocumentOcr = createServerFn({ method: "POST" })
       base64: z.string().min(16).max(35_000_000),
       mimeType: z.string().max(120).default("image/jpeg"),
       fileName: z.string().max(255).optional(),
+      tripId: z.string().uuid().optional().nullable(),
+      portalToken: z.string().optional().nullable(),
     }),
   )
   .handler(async ({ data: input }): Promise<IdentityDocumentOcrResult> => {
-    const identity = await getServerIdentity();
+    const identity = await getServerIdentity().catch(() => null);
+    let tokenStoreId: string | undefined;
+
     if (!identity) {
-      throw new Error("Autenticação necessária para executar OCR de documentos.");
+      if (input.tripId && input.portalToken) {
+        const db = getServerClient();
+        const { data: trip } = await db
+          .from("tourism_trips")
+          .select("id, store_id, portal_content")
+          .eq("id", input.tripId)
+          .maybeSingle();
+        const pc = ((trip as any)?.portal_content && typeof (trip as any).portal_content === "object")
+          ? (trip as any).portal_content
+          : {};
+        const savedToken = String(pc.public_token || "").trim();
+        const expAt = pc.public_token_expires_at ? new Date(pc.public_token_expires_at).getTime() : null;
+        const expired = Boolean(expAt && !Number.isNaN(expAt) && expAt < Date.now());
+        if (!trip || expired || savedToken.length < 16 || savedToken !== String(input.portalToken).trim()) {
+          throw new Error("Autenticação necessária para executar OCR de documentos.");
+        }
+        tokenStoreId = trip.store_id;
+      } else {
+        throw new Error("Autenticação necessária para executar OCR de documentos.");
+      }
     }
 
     const inferredMime = inferMimeTypeFromFileName(input.fileName, input.mimeType);
@@ -546,8 +543,8 @@ Extraia EXCLUSIVAMENTE um JSON válido com:
           auxiliaryText ? `\n\nTexto auxiliar:\n${auxiliaryText.slice(0, 8_000)}` : ""
         }`,
       feature: "identity_document_ocr",
-      storeId: identity.store_id || undefined,
-      ownerId: identity.id || undefined,
+      storeId: identity?.store_id || tokenStoreId || undefined,
+      ownerId: identity?.id || undefined,
       minCharsSinglePage: 25,
       isTextResultComplete: (parsed) => Boolean(parsed?.full_name || parsed?.document_number || parsed?.cpf),
     });

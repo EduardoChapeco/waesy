@@ -163,8 +163,8 @@ export const listConsentLogs = createServerFn({ method: "GET" })
  accepted_at,
  profiles (
  id,
- name,
- email
+ name:full_name,
+ username
  )
  `,
  { count: "exact" },

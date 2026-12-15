@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ import {
   getAgencySalesAnalyticsDashboardFn,
   getMySalesAndCommissionsSummaryFn,
   listStoreSalesAgentsFn,
+  reassignTravelSaleSellerFn,
   recalculateMonthCommissionsFn,
   upsertAgentCommissionRuleProfileFn,
 } from "@/services/travel-commissions-unified.functions";
@@ -106,6 +108,9 @@ function MySalesAndAgencyDashboardPage() {
   const [isRuleDialogOpen, setIsRuleDialogOpen] = useState(false);
   const [isSavingRule, setIsSavingRule] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
+  const [salesAgentsList, setSalesAgentsList] = useState<Array<{ profileId: string; name: string }>>([]);
+  const [reassignTarget, setReassignTarget] = useState<{ sheetId: string; clientName: string; sellerProfileId: string } | null>(null);
+  const [isReassigning, setIsReassigning] = useState(false);
   const [ruleForm, setRuleForm] = useState({
     profileId: "",
     employeeId: "" as string | null,
@@ -197,6 +202,42 @@ function MySalesAndAgencyDashboardPage() {
       toast.error(err instanceof Error ? err.message : "Erro ao recalcular competência.");
     } finally {
       setIsRecalculating(false);
+    }
+  };
+
+  const openReassignDialog = async (sale: any) => {
+    try {
+      if (salesAgentsList.length === 0) {
+        const res = await listStoreSalesAgentsFn();
+        setSalesAgentsList(res?.agents || []);
+      }
+      setReassignTarget({
+        sheetId: sale.id,
+        clientName: sale.clientName || "Venda",
+        sellerProfileId: selectedAgentId || personal?.agent?.profileId || "",
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar equipe.");
+    }
+  };
+
+  const handleConfirmReassign = async () => {
+    if (!reassignTarget?.sheetId || !reassignTarget?.sellerProfileId) return;
+    setIsReassigning(true);
+    try {
+      await reassignTravelSaleSellerFn({
+        data: {
+          sheetId: reassignTarget.sheetId,
+          sellerProfileId: reassignTarget.sellerProfileId,
+        },
+      });
+      toast.success("Vendedor reatribuído e comissão recalculada.");
+      setReassignTarget(null);
+      await reloadData(competenceMonth, selectedAgentId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao reatribuir vendedor.");
+    } finally {
+      setIsReassigning(false);
     }
   };
 
@@ -668,12 +709,15 @@ function MySalesAndAgencyDashboardPage() {
                     <th className="text-right px-3 py-3 font-medium">Base</th>
                     <th className="text-right px-3 py-3 font-medium">Premiação</th>
                     <th className="text-left px-3 py-3 font-medium">Status</th>
+                    {personal?.canEditRules && (
+                      <th className="text-right px-3 py-3 font-medium">Ação</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
                   {(personal?.sales || []).length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-10 text-center text-xs text-muted-foreground">
+                      <td colSpan={personal?.canEditRules ? 8 : 7} className="px-3 py-10 text-center text-xs text-muted-foreground">
                         Nenhuma venda nesta competência.
                       </td>
                     </tr>
@@ -681,7 +725,7 @@ function MySalesAndAgencyDashboardPage() {
                     personal.sales.map((sale: any) => (
                       <tr key={sale.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-3 py-3 text-xs tabular-nums">
-                          <div>{sale.saleDate ? new Date(sale.saleDate).toLocaleDateString("pt-BR") : "—"}</div>
+                          <div>{sale.saleDate ? formatIsoDatePtBr(sale.saleDate) : "—"}</div>
                           <div className="font-mono text-muted-foreground">{sale.internalCode}</div>
                         </td>
                         <td className="px-3 py-3">
@@ -717,6 +761,18 @@ function MySalesAndAgencyDashboardPage() {
                                 : "Aguardando"}
                           </Badge>
                         </td>
+                        {personal?.canEditRules && (
+                          <td className="px-3 py-3 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-11 min-h-11 text-xs rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => void openReassignDialog(sale)}
+                            >
+                              Reatribuir
+                            </Button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -779,6 +835,47 @@ function MySalesAndAgencyDashboardPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      <Dialog open={Boolean(reassignTarget)} onOpenChange={(open) => !open && setReassignTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reatribuir Vendedor</DialogTitle>
+            <DialogDescription>
+              Selecione o consultor responsável por {reassignTarget?.clientName}. A comissão será recalculada para a faixa do consultor.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label className="text-xs font-semibold">Novo Vendedor / Consultor</Label>
+            <select
+              value={reassignTarget?.sellerProfileId || ""}
+              onChange={(e) =>
+                setReassignTarget((prev) => (prev ? { ...prev, sellerProfileId: e.target.value } : null))
+              }
+              className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Selecionar consultor...</option>
+              {salesAgentsList.map((ag) => (
+                <option key={ag.profileId} value={ag.profileId}>
+                  {ag.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => setReassignTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={isReassigning || !reassignTarget?.sellerProfileId}
+              className="h-11 min-h-11"
+              onClick={handleConfirmReassign}
+            >
+              {isReassigning ? "Reatribuindo..." : "Confirmar Reatribuição"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <CommissionAwardReceiptModal
         receipt={activeReceipt}

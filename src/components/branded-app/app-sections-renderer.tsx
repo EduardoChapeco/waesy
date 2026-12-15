@@ -2203,20 +2203,22 @@ export function AppSectionsRenderer({
           const reviews = (bundle.reviews || []).slice(0, section.items_limit || 12);
           if (reviews.length === 0) return null;
           return (
-            <section key={section.id} aria-label={section.title || "Avaliações verificadas"} className="space-y-3">
+            <section key={section.id} aria-label={section.title || "Avaliações"} className="space-y-3">
               <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                {section.title || "Avaliações Verificadas"}
+                {section.title || "Avaliações"}
               </h2>
               {renderItemsCollection(reviews, section.layout_mode, (rev) => (
                 <article className="rounded-2xl border border-border bg-card p-4 space-y-2 h-full">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-foreground truncate">
-                      {rev.reviewer_name || "Cliente verificado"}
+                      {rev.reviewer_name || "Cliente"}
                     </span>
-                    <div className="flex items-center gap-1 text-primary font-mono text-xs font-bold">
-                      <Star className="size-3.5" weight="fill" />
-                      <span>{Number(rev.rating || 5).toFixed(1)}</span>
-                    </div>
+                    {Number(rev.rating) > 0 && (
+                      <div className="flex items-center gap-1 text-primary font-mono text-xs font-bold">
+                        <Star className="size-3.5" weight="fill" />
+                        <span>{Number(rev.rating).toFixed(1)}</span>
+                      </div>
+                    )}
                   </div>
                   {rev.verified_purchase && (
                     <Badge variant="outline" className="gap-1 text-xs">

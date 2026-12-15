@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { parseReaisToCents } from "@/lib/money";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { Package, CheckCircle2, Camera, Layers, Barcode, Table, Plus, Trash2, ArrowRight, ShieldCheck, Search, ExternalLink, Loader2, Cpu } from "lucide-react";
@@ -192,7 +193,7 @@ export function OnboardingReviewPage() {
     }
     setIsSavingManual(true);
     try {
-      const priceCents = Math.round(parseFloat(manualPrice.replace(",", ".")) * 100);
+      const priceCents = parseReaisToCents(manualPrice) ?? NaN;
       await importProductsTraditional({
         data: {
           products: [

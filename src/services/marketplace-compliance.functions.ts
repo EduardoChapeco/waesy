@@ -362,7 +362,7 @@ export const listVerifiedMarketplaceStores = createServerFn({ method: "GET" })
         id,
         cnpj,
         status,
-        store:stores (
+        store:stores!store_id (
           id,
           name,
           slug,

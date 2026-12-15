@@ -9,6 +9,7 @@ import {
 import type { VoucherPdfTemplateId } from "@/types/travel-vouchers";
 import { cn } from "@/lib/utils";
 import { formatBrDate as formatDateBr } from "@/lib/datetime";
+import { sanitizePlaceholderCode } from "@/lib/ai/ocr-payload-sanitizer";
 
 export interface VoucherCanvasRendererProps {
   voucher: any;
@@ -255,23 +256,30 @@ export function VoucherCanvasRenderer({
                         {f.origin || "Origem"} → {f.destination || "Destino"}
                       </span>
                     </div>
-                    {(f.locator || f.pnr) && (
-                      <span
-                        className="font-mono text-xs px-2 py-1 rounded"
-                        style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                      >
-                        LOC: {f.locator || f.pnr}
-                      </span>
-                    )}
+                    {(() => {
+                      const cleanLoc =
+                        sanitizePlaceholderCode(f.airline_locator) ||
+                        sanitizePlaceholderCode(f.locator) ||
+                        sanitizePlaceholderCode(f.pnr) ||
+                        sanitizePlaceholderCode(f.gds_locator);
+                      return cleanLoc ? (
+                        <span
+                          className="font-mono text-xs px-2 py-1 rounded"
+                          style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                        >
+                          LOC: {cleanLoc}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="block opacity-70">Cia / Voo</span>
-                      <span className="font-semibold">{[f.airline, f.flight_number || f.flightNumber].filter(Boolean).join(" ") || "—"}</span>
+                      <span className="font-semibold">{[f.airline_name || f.airline, f.flight_number || f.flightNumber].filter(Boolean).join(" ") || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Data</span>
-                      <span className="font-semibold">{formatDateBr(f.date || f.departureDate) || "—"}</span>
+                      <span className="font-semibold">{formatDateBr(f.departure_date || f.date || f.departureDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Horário</span>
@@ -284,7 +292,7 @@ export function VoucherCanvasRenderer({
                       <span className="block opacity-70">Bagagem / Assento</span>
                       <span className="font-semibold">
                         {[
-                          f.baggage || "1x 10kg mão",
+                          f.baggage || f.baggage_included || "Conforme bilhete",
                           f.seat ? `Assento ${f.seat}` : "",
                           f.terminal ? `T${f.terminal}` : "",
                           f.gate ? `P${f.gate}` : "",
@@ -320,29 +328,29 @@ export function VoucherCanvasRenderer({
                   }}
                 >
                   <div className="flex items-center justify-between font-bold text-sm">
-                    <span>{h.name || h.hotelName || "Hotel"}</span>
-                    {(h.confirmation || h.confirmationCode) && (
+                    <span>{h.hotel_name || h.name || h.hotelName || "Hotel"}</span>
+                    {(h.confirmation || h.confirmation_id || h.confirmationCode) && (
                       <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
-                        Reserva: {h.confirmation || h.confirmationCode}
+                        Reserva: {h.confirmation || h.confirmation_id || h.confirmationCode}
                       </span>
                     )}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="block opacity-70">Check-in</span>
-                      <span className="font-semibold">{formatDateBr(h.checkin || h.checkInDate) || "—"}</span>
+                      <span className="font-semibold">{formatDateBr(h.checkin_date || h.checkin || h.checkInDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Check-out</span>
-                      <span className="font-semibold">{formatDateBr(h.checkout || h.checkOutDate) || "—"}</span>
+                      <span className="font-semibold">{formatDateBr(h.checkout_date || h.checkout || h.checkOutDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Acomodação</span>
-                      <span className="font-semibold">{h.room_type || h.roomType || "Standard"}</span>
+                      <span className="font-semibold">{h.room_type || h.room_category || h.roomType || "Conforme reserva"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Regime</span>
-                      <span className="font-semibold">{h.meal_plan || h.boardBasis || "Conforme reserva"}</span>
+                      <span className="font-semibold">{h.meal_plan || h.board_basis || h.boardBasis || "Conforme reserva"}</span>
                     </div>
                   </div>
                 </div>
@@ -369,12 +377,20 @@ export function VoucherCanvasRenderer({
                       borderColor,
                     }}
                   >
-                    <div className="font-bold">{t.type || t.name || "Transfer"}</div>
-                    <div className="opacity-80">
-                      {t.origin || t.pickupLocation || "Origem"} → {t.destination || t.dropoffLocation || "Destino"}
-                    </div>
+                    <div className="font-bold">{t.title || t.name || t.type || "Transfer"}</div>
+                    {(t.route || t.origin || t.pickup_location || t.pickupLocation || t.destination || t.dropoff_location || t.dropoffLocation) && (
+                      <div className="opacity-80">
+                        {t.route ||
+                          [
+                            t.origin || t.pickup_location || t.pickupLocation,
+                            t.destination || t.dropoff_location || t.dropoffLocation,
+                          ]
+                            .filter(Boolean)
+                            .join(" → ")}
+                      </div>
+                    )}
                     <div className="font-mono opacity-75">
-                      {[formatDateBr(t.date), t.pickup_time || t.pickupTime].filter(Boolean).join(" · ")}
+                      {[formatDateBr(t.service_date || t.date), t.pickup_time || t.pickupTime, t.supplier].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                 ))}

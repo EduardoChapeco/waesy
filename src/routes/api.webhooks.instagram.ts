@@ -545,6 +545,39 @@ export const Route = createFileRoute("/api/webhooks/instagram")({
                     ),
                 );
                 if (!isSuppressedIgContact) {
+                  try {
+                    const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+                    const igLead = await ingestOmnichannelLead(db, {
+                      storeId: binding.storeId,
+                      leadId: thread.lead_id || null,
+                      source: "instagram",
+                      sourceDetail: igProfile.username ? `Instagram @${igProfile.username}` : "Instagram Direct",
+                      fullName: resolvedDisplayName,
+                      message: textBody.slice(0, 600),
+                      customFields: {
+                        instagram_scoped_id: customerIgId,
+                        ...(igProfile.username ? { instagram_username: igProfile.username } : {}),
+                        ...(permanentAvatarUrl ? { avatar_url: permanentAvatarUrl } : {}),
+                        thread_id: thread.id,
+                      },
+                    });
+                    if (igLead.success && igLead.leadId && (!thread.lead_id || (igLead.customerId && !thread.crm_customer_id))) {
+                      await db
+                        .from("chat_threads")
+                        .update({
+                          ...(igLead.leadId && !thread.lead_id ? { lead_id: igLead.leadId } : {}),
+                          ...(igLead.customerId && !thread.crm_customer_id ? { crm_customer_id: igLead.customerId } : {}),
+                          updated_at: new Date().toISOString(),
+                        })
+                        .eq("id", thread.id)
+                        .eq("store_id", binding.storeId);
+                      thread.lead_id = thread.lead_id || igLead.leadId;
+                      thread.crm_customer_id = thread.crm_customer_id || igLead.customerId;
+                    }
+                  } catch (igLeadErr: any) {
+                    console.warn("[instagram-webhook] Aviso ao ingerir lead omnichannel:", igLeadErr?.message || igLeadErr);
+                  }
+
                   await dispatchWhatsAppInboundFlows({
                     storeId: binding.storeId,
                     instanceId: binding.instanceId,

@@ -1,6 +1,6 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { CurrencyField } from "@/components/ui/currency-field";
 import {
   CANONICAL_TRAVEL_OPERATORS,
@@ -260,8 +260,8 @@ function TravelSalesFinancialCompositionPage() {
 
   const handleRecordTaxShieldEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    const grossCents = Math.round((Number(tsForm.grossBrl.replace(",", ".")) || 0) * 100);
-    const costCents = Math.round((Number(tsForm.operatorCostBrl.replace(",", ".")) || 0) * 100);
+    const grossCents = parseReaisToCents(tsForm.grossBrl, true) ?? 0;
+    const costCents = parseReaisToCents(tsForm.operatorCostBrl, true) ?? 0;
     const takeRateCents = Math.max(0, grossCents - costCents);
     const taxRate = Number(tsForm.taxRatePct.replace(",", ".")) || 6;
     if (!tsForm.entryCode.trim() || !tsForm.operatorName.trim() || !tsForm.operatorLocator.trim() || !tsForm.clientName.trim()) {
@@ -296,6 +296,7 @@ function TravelSalesFinancialCompositionPage() {
   };
 
   // Filtros Gerenciais
+  const [competenceFilter, setCompetenceFilter] = useState<string>("");
   const [operatorFilter, setOperatorFilter] = useState<string>("ALL");
   const [receivableFilter, setReceivableFilter] = useState<string>("ALL");
   const [invoiceFilter, setInvoiceFilter] = useState<string>("ALL");
@@ -370,25 +371,19 @@ function TravelSalesFinancialCompositionPage() {
 
   // Cálculo em Tempo Real no Editor dos 8 Blocos
   const liveCalc = useMemo(() => {
-    const grossCents = Math.round((parseFloat(grossSaleReais.replace(",", ".")) || 0) * 100);
-    const directFeeCents = Math.round(
-      (parseFloat(nonCommissionableDirectReais.replace(",", ".")) || 0) * 100
-    );
-    const customBaseCents = Math.round(
-      (parseFloat(commissionCustomBaseReais.replace(",", ".")) || 0) * 100
-    );
-    const commAmountCents = Math.round(
-      (parseFloat(commissionAmountReais.replace(",", ".")) || 0) * 100
-    );
+    const grossCents = parseReaisToCents(grossSaleReais, true) ?? 0;
+    const directFeeCents = parseReaisToCents(nonCommissionableDirectReais, true) ?? 0;
+    const customBaseCents = parseReaisToCents(commissionCustomBaseReais, true) ?? 0;
+    const commAmountCents = parseReaisToCents(commissionAmountReais, true) ?? 0;
     const commOverride =
       commissionOverrideReais.trim() !== ""
-        ? Math.round((parseFloat(commissionOverrideReais.replace(",", ".")) || 0) * 100)
+        ? (parseReaisToCents(commissionOverrideReais, true) ?? 0)
         : null;
 
-    const overGrossCents = Math.round((parseFloat(overGrossReais.replace(",", ".")) || 0) * 100);
+    const overGrossCents = parseReaisToCents(overGrossReais, true) ?? 0;
     const overOverride =
       overNetOverrideReais.trim() !== ""
-        ? Math.round((parseFloat(overNetOverrideReais.replace(",", ".")) || 0) * 100)
+        ? (parseReaisToCents(overNetOverrideReais, true) ?? 0)
         : null;
 
     return calculateSaleFinancials({
@@ -428,6 +423,7 @@ function TravelSalesFinancialCompositionPage() {
 
   const filteredSheets = useMemo(() => {
     return sheets.filter((s) => {
+      if (competenceFilter && String(s.sale_date || "").slice(0, 7) !== competenceFilter) return false;
       if (operatorFilter !== "ALL" && s.primary_operator !== operatorFilter) return false;
       if (receivableFilter !== "ALL" && s.receivable_status !== receivableFilter) return false;
       if (invoiceFilter !== "ALL" && s.invoice_status !== invoiceFilter) return false;
@@ -443,7 +439,7 @@ function TravelSalesFinancialCompositionPage() {
       }
       return true;
     });
-  }, [sheets, operatorFilter, receivableFilter, invoiceFilter, searchQuery]);
+  }, [sheets, competenceFilter, operatorFilter, receivableFilter, invoiceFilter, searchQuery]);
 
   // Totais Executivos Consolidados
   const totals = useMemo(() => {
@@ -604,7 +600,7 @@ function TravelSalesFinancialCompositionPage() {
     }
 
     setIsSaving(true);
-    const receivedCents = Math.round((parseFloat(receivedReais.replace(",", ".")) || 0) * 100);
+    const receivedCents = parseReaisToCents(receivedReais, true) ?? 0;
 
     const newRecord: SaleFinancialRecord = {
       id: editingSheetId || "",
@@ -694,13 +690,13 @@ function TravelSalesFinancialCompositionPage() {
           booking_status: newRecord.booking_status,
           gross_sale_cents: newRecord.gross_sale_cents,
           operator_table_price_cents:
-            Math.round((parseFloat(operatorTablePriceReais.replace(",", ".")) || 0) * 100) || undefined,
+            parseReaisToCents(operatorTablePriceReais) || undefined,
           supplier_funded_discount_cents:
-            Math.round((parseFloat(supplierFundedDiscountReais.replace(",", ".")) || 0) * 100),
+            parseReaisToCents(supplierFundedDiscountReais, true) ?? 0,
           agency_funded_discount_cents:
-            Math.round((parseFloat(agencyFundedDiscountReais.replace(",", ".")) || 0) * 100),
+            parseReaisToCents(agencyFundedDiscountReais, true) ?? 0,
           agent_funded_discount_cents:
-            Math.round((parseFloat(agentFundedDiscountReais.replace(",", ".")) || 0) * 100),
+            parseReaisToCents(agentFundedDiscountReais, true) ?? 0,
           non_commissionable_cents_direct: newRecord.non_commissionable_cents,
           non_commissionable_fees: newRecord.non_commissionable_fees,
           commission_mode: newRecord.commission_mode,
@@ -1091,6 +1087,16 @@ function TravelSalesFinancialCompositionPage() {
                         </SelectContent>
                       </Select>
                     </div>
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Competência</span>
+                      <Input
+                        type="month"
+                        aria-label="Filtrar por competência"
+                        value={competenceFilter}
+                        onChange={(e) => setCompetenceFilter(e.target.value)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-mono"
+                      />
+                    </div>
                   </div>
                 </PopoverContent>
               </Popover>
@@ -1441,7 +1447,13 @@ function TravelSalesFinancialCompositionPage() {
                                   Pagar
                                 </Button>
                               ) : (
-                                <span className="text-xs text-muted-foreground">—</span>
+                                <Button
+                                  asChild
+                                  variant="outline"
+                                  className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Link to="/workspace/turismo/minhas-vendas">Regras</Link>
+                                </Button>
                               )}
                             </td>
                           </tr>
@@ -1530,6 +1542,7 @@ function TravelSalesFinancialCompositionPage() {
                   variant="outline"
                   disabled={loadingTaxShield}
                   onClick={loadTaxShieldAndClosings}
+                  aria-label="Atualizar blindagem tributária"
                   className="h-11 min-h-11 px-3 rounded-lg text-xs focus-visible:ring-2"
                 >
                   <RefreshCw className={loadingTaxShield ? "size-4 animate-spin" : "size-4"} />

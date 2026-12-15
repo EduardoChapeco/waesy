@@ -21,10 +21,13 @@ export const Route = createFileRoute('/viajante/$token')({
   loader: async ({ params }) => {
     try {
       const context = await getTravelerFormContext({ data: { token: params.token } });
-      return { context };
-    } catch (err) {
+      return { context, loadError: null as string | null };
+    } catch (err: any) {
       console.warn('[loader:viajante.$token] Contexto não encontrado:', err);
-      throw err;
+      return {
+        context: null,
+        loadError: String(err?.message || 'Link de cadastro não encontrado ou expirado.'),
+      };
     }
   },
   component: PublicTravelerFormPage,
@@ -34,7 +37,37 @@ function PublicTravelerFormPage() {
   const { token } = Route.useParams();
   const loaderData = Route.useLoaderData() as any;
   const context = loaderData?.context;
+  const loadError = loaderData?.loadError as string | null | undefined;
 
+  if (!context) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center p-6">
+        <div className="max-w-md w-full p-8 rounded-lg border border-border bg-card text-center space-y-4">
+          <div className="size-12 rounded-lg bg-muted text-muted-foreground mx-auto flex items-center justify-center">
+            <AlertCircle className="size-6 text-warning-strong" />
+          </div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
+            Link de cadastro indisponível
+          </h1>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {loadError || 'Não foi possível localizar os dados desta ficha cadastral. Solicite um novo link à sua agência.'}
+          </p>
+          <Button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold w-full cursor-pointer"
+          >
+            Tentar Novamente
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return <PublicTravelerFormContent token={token} context={context} />;
+}
+
+function PublicTravelerFormContent({ token, context }: { token: string; context: TravelerFormContextDTO }) {
   const [step, setStep] = useState(1);
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);

@@ -88,7 +88,6 @@ import {
   PROPOSAL_NICHE_CATALOG,
   PROPOSAL_SECTION_CATALOG,
   TEMPLATE_DEFAULT_PALETTES,
-  normalizeProposalNicheId,
   resolveProposalCanvasTheme,
   resolveProposalNicheCopy,
   type ProposalNicheId,
@@ -132,7 +131,7 @@ function buildColorSwatchStyle(hexColor: string): React.CSSProperties {
 }
 
 const TEMPLATE_CATALOG = [
-  { id: "bento-grid", label: "Bento Grid Visual", desc: "Mosaico modular 100% preenchido, multi-nicho e visual", icon: LayoutGrid },
+  { id: "bento-grid", label: "Bento Grid Visual", desc: "Mosaico modular 100% preenchido e visual", icon: LayoutGrid },
   { id: "editorial-flat", label: "Clean Apple", desc: "Design minimalista, foco em tipografia e fotos amplas", icon: LayoutTemplate },
   { id: "dark-premium", label: "Dark Luxo", desc: "Capa cinematográfica escura, acabamento sofisticado", icon: Moon },
   { id: "executivo-b2b", label: "Executivo B2B", desc: "Tabela corporativa limpa, direto ao ponto", icon: Briefcase },
@@ -1330,25 +1329,12 @@ export function StudioSidebarEditor({
        { id: "design", label: "Design", icon: LayoutTemplate },
        { id: "web", label: "Página Web", icon: Globe },
        { id: "dados", label: "Geral", icon: FileText },
-       ...(nicheCopy.showAviationAndHotelTerms ? [{ id: "voos", label: "Voos", icon: Plane }] : []),
-       {
-         id: "hotel",
-         label:
-           nicheCopy.shortLabel === "Turismo"
-             ? "Hotel"
-             : (currentNicheId as string) === "real_estate"
-               ? "Imóvel"
-               : (currentNicheId as string) === "automotive"
-                 ? "Veículo"
-                 : (currentNicheId as string) === "projects"
-                   ? "Escopo"
-                   : "Itens",
-         icon: Building2,
-       },
-       ...(nicheCopy.showAviationAndHotelTerms ? [{ id: "rodoviario", label: "Rodoviário", icon: Bus }] : []),
-       ...(nicheCopy.showAviationAndHotelTerms ? [{ id: "cruzeiro", label: "Cruzeiro", icon: Ship }] : []),
-       { id: "roteiro", label: nicheCopy.showAviationAndHotelTerms ? "Roteiro" : "Etapas", icon: Calendar },
-       { id: "servicos", label: nicheCopy.showAviationAndHotelTerms ? "Serviços" : "Extras", icon: Compass },
+       { id: "voos", label: "Voos", icon: Plane },
+       { id: "hotel", label: "Hotel", icon: Building2 },
+       { id: "rodoviario", label: "Rodoviário", icon: Bus },
+       { id: "cruzeiro", label: "Cruzeiro", icon: Ship },
+       { id: "roteiro", label: "Roteiro", icon: Calendar },
+       { id: "servicos", label: "Serviços", icon: Compass },
        { id: "inclusoes", label: "Inclusões", icon: CheckCircle },
        { id: "opcoes", label: "Opções", icon: Layers },
        { id: "preco", label: "Preço", icon: DollarSign },
@@ -3056,6 +3042,110 @@ export function StudioSidebarEditor({
                 </>
               );
             })()}
+          </div>
+
+          {/* Editor de Trechos de Ônibus Dedicados (bus_segments) */}
+          <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground flex items-center gap-2">
+                <Bus className="size-4 text-primary" />
+                <span>Ônibus / Excursão ({(proposal.bus_segments || []).length})</span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const next = [
+                    ...(proposal.bus_segments || []),
+                    {
+                      id: `bus-${Date.now()}`,
+                      company: "",
+                      route: "",
+                      origin: "",
+                      destination: "",
+                      departure_date: proposal.travel_start_date || "",
+                      departure_time: "",
+                      arrival_time: "",
+                      seat_class: "Leito",
+                      boarding_point: "",
+                    },
+                  ];
+                  onChange({ bus_segments: next });
+                }}
+                className="h-11 min-h-11 px-3 text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3.5" />
+                <span>+ Ônibus</span>
+              </Button>
+            </div>
+
+            {(proposal.bus_segments || []).map((bus: any, bIdx: number) => (
+              <div key={bus.id || bIdx} className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">Trecho Rodoviário #{bIdx + 1}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remover ônibus ${bIdx + 1}`}
+                    onClick={() => {
+                      const next = (proposal.bus_segments || []).filter((_, i) => i !== bIdx);
+                      onChange({ bus_segments: next });
+                    }}
+                    className="h-11 min-h-11 px-2 text-destructive cursor-pointer"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Input
+                    value={bus.company || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, company: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    placeholder="Viação / Empresa"
+                    className="h-11 text-xs"
+                  />
+                  <Input
+                    value={bus.route || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, route: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    placeholder="Rota (Ex: Chapecó → Camboriú)"
+                    className="h-11 text-xs"
+                  />
+                  <Input
+                    type="date"
+                    value={bus.departure_date || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, departure_date: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    className="h-11 text-xs"
+                  />
+                  <Input
+                    value={bus.seat_class || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, seat_class: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    placeholder="Classe (Leito, Semileito)"
+                    className="h-11 text-xs"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </TabsContent>
 

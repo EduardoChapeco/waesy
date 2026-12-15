@@ -45,7 +45,7 @@ export const scanAbandonedCarts = createServerFn({ method: "POST" }).handler(asy
  for (const cart of candidates) {
   const { data: items, error: itemsErr } = await supabase
    .from("cart_items")
-   .select("variant_id, qty, price_snapshot_cents, product_variants(canonical_name, products(title))")
+   .select("variant_id, qty, price_snapshot_cents, product_variants(canonical_name:display_name, products(title))")
    .eq("cart_id", cart.id);
 
   throwIfQueryFailed(itemsErr, "Não foi possível consultar os itens do carrinho");
@@ -92,7 +92,7 @@ export const listAbandonedCarts = createServerFn({ method: "GET" }).handler(asyn
 
  const { data: carts, error } = await supabase
  .from("abandoned_carts")
- .select("*, profiles!abandoned_carts_customer_id_fkey(full_name, email, phone)")
+ .select("*, profiles!abandoned_carts_customer_id_fkey(full_name, phone)")
  .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
 

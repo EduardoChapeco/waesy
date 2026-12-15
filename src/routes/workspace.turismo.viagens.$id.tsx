@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, promoteTripPassengerToCustomer, getOrGenerateTripPortalLinkFn, syncTripRegulatoryAndVisasFn, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, promoteTripPassengerToCustomer, getOrGenerateTripPortalLinkFn, rotateTripPortalTokenFn, syncTripRegulatoryAndVisasFn, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
 import { updateTravelVisaStatus } from "@/services/travel-visas.functions";
 import { FileAttachmentUpload } from "@/components/ui/file-attachment-upload";
 import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions";
@@ -37,11 +37,15 @@ import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operat
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 import { formatMoney } from "@/lib/money";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { FAMOUS_HOTEL_PRESETS } from "@/lib/tourism/hotel-presets";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
-import { PenaltyMiniTimer, TripPoliciesWorkspaceTab } from "@/components/turismo/trip-policies-and-penalty-modal";
+import { TripPoliciesWorkspaceTab } from "@/components/turismo/trip-policies-and-penalty-modal";
 import { AgencyPostIssuanceCurationPanel } from "@/components/turismo/agency-post-issuance-curation-panel";
+import { TripDetailHeader } from "@/components/tourism/trips/detail/TripDetailHeader";
+import { TripOverviewTab } from "@/components/tourism/trips/detail/TripOverviewTab";
+import { TripServicesTab } from "@/components/tourism/trips/detail/TripServicesTab";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   head: ({ loaderData }: any) => ({
@@ -120,34 +124,58 @@ function WorkspaceTripDetailPage() {
 
   // ── Estados Financeiros & Boletos 3-em-1 ──
   const tripFinancialDetails = (aggregate?.trip?.financial_details || {}) as any;
+  const ssotSheet = (aggregate?.financialSheet || null) as any;
   const [financialGrossCents, setFinancialGrossCents] = useState<number>(
-    tripFinancialDetails.gross_price_cents ?? aggregate?.trip?.total_cents ?? 0
+    ssotSheet?.gross_sale_cents ?? tripFinancialDetails.gross_price_cents ?? aggregate?.trip?.total_cents ?? 0
+  );
+  const [financialTablePriceCents, setFinancialTablePriceCents] = useState<number>(
+    ssotSheet?.operator_table_price_cents ??
+      tripFinancialDetails.operator_table_price_cents ??
+      tripFinancialDetails.gross_price_cents ??
+      aggregate?.trip?.total_cents ??
+      0
   );
   const [financialTaxesCents, setFinancialTaxesCents] = useState<number>(
-    Number(tripFinancialDetails.taxes_cents || 0) + Number(tripFinancialDetails.fees_cents || 0)
+    ssotSheet?.non_commissionable_cents ??
+      Number(tripFinancialDetails.taxes_cents || 0) + Number(tripFinancialDetails.fees_cents || 0)
   );
   const [financialOperatorNetCents, setFinancialOperatorNetCents] = useState<number>(
     tripFinancialDetails.operator_net_cents ?? 0
   );
+  const [financialServiceFeeCents, setFinancialServiceFeeCents] = useState<number>(
+    tripFinancialDetails.agency_service_fee_cents ?? 0
+  );
+  const [financialSupplierDiscountCents, setFinancialSupplierDiscountCents] = useState<number>(
+    ssotSheet?.supplier_funded_discount_cents ?? tripFinancialDetails.supplier_funded_discount_cents ?? 0
+  );
+  const [financialAgencyDiscountCents, setFinancialAgencyDiscountCents] = useState<number>(
+    ssotSheet?.agency_funded_discount_cents ?? tripFinancialDetails.agency_funded_discount_cents ?? 0
+  );
+  const [financialAgentDiscountCents, setFinancialAgentDiscountCents] = useState<number>(
+    ssotSheet?.agent_funded_discount_cents ?? tripFinancialDetails.agent_funded_discount_cents ?? 0
+  );
   const [financialAgencyPct, setFinancialAgencyPct] = useState<number>(
-    Number(tripFinancialDetails.agency_commission_pct ?? 10)
+    Number(ssotSheet?.commission_percentage ?? tripFinancialDetails.agency_commission_pct ?? 10)
   );
   const [financialFareMode, setFinancialFareMode] = useState<"gross" | "net" | "gross_plus_over">(
-    tripFinancialDetails.fare_pricing_mode === "net"
+    (ssotSheet?.fare_pricing_mode || tripFinancialDetails.fare_pricing_mode) === "net"
       ? "net"
-      : tripFinancialDetails.fare_pricing_mode === "gross_plus_over"
+      : (ssotSheet?.fare_pricing_mode || tripFinancialDetails.fare_pricing_mode) === "gross_plus_over"
         ? "gross_plus_over"
         : "gross"
   );
   const [financialSellerProfileId, setFinancialSellerProfileId] = useState<string>(
-    tripFinancialDetails.seller_profile_id || (aggregate?.trip as any)?.created_by_profile_id || ""
+    ssotSheet?.seller_profile_id ||
+      tripFinancialDetails.seller_profile_id ||
+      (aggregate?.trip as any)?.created_by_profile_id ||
+      ""
   );
   const [financialLeadOrigin, setFinancialLeadOrigin] = useState<string>(
-    tripFinancialDetails.lead_origin_channel || "whatsapp"
+    ssotSheet?.lead_origin_channel || tripFinancialDetails.lead_origin_channel || "whatsapp"
   );
   const [salesAgents, setSalesAgents] = useState<Array<{ profileId: string; name: string; role: string }>>([]);
   const [financialAgentPercent, setFinancialAgentPercent] = useState<number>(
-    tripFinancialDetails.agent_commission_percent ?? 30
+    ssotSheet?.agent_base_commission_pct ?? tripFinancialDetails.agent_commission_percent ?? 30
   );
   const [financialOperatorName, setFinancialOperatorName] = useState<string>(
     tripFinancialDetails.operator_name || aggregate?.trip?.operator_name || ""
@@ -602,209 +630,46 @@ function WorkspaceTripDetailPage() {
 
   const cleanWhatsapp = (trip.client_whatsapp || "").replace(/\D/g, "");
 
+  const handleSendWhatsappKit = async () => {
+    const rawPhone = (trip.client_whatsapp || "").replace(/\D/g, "");
+    if (!rawPhone) {
+      toast.error("Cliente não possui WhatsApp cadastrado.");
+      return;
+    }
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const magicPath = await ensureMagicPortalPath().catch(() => travelerPortalPath);
+    const travelerPortalUrl = `${origin}${magicPath}`;
+    const contractToken = aggregate.contract?.public_token || (trip as any).contract_token || "";
+    const contractUrl = contractToken ? `${origin}/contrato/${contractToken}` : "";
+    const msg = encodeURIComponent(
+      `Olá ${trip.client_name}! Segue o seu Kit de Viagem para ${trip.destination_city} (Ref: ${trip.trip_number}):\n\n` +
+        `Portal Minha Viagem & Vouchers: ${travelerPortalUrl}\n` +
+        (contractUrl ? `Contrato de Intermediação Assinado: ${contractUrl}\n\n` : "\n") +
+        `Estamos à disposição no plantão da agência para qualquer apoio antes ou durante a viagem!`,
+    );
+    window.open(`https://wa.me/55${rawPhone}?text=${msg}`, "_blank", "noopener,noreferrer");
+    toast.success("Abrindo WhatsApp com Kit de Viagem...");
+  };
+
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200 motion-reduce:transition-none">
-      {/* ── 1. CABEÇALHO DA VIAGEM ── */}
-      <div className="flex flex-col gap-4 p-4 sm:p-5 rounded-lg bg-card border border-border/80">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <NativeBackButton fallbackHref="/workspace/turismo/viagens" />
-
-            <div className="space-y-1 min-w-0">
-              <h1 className="text-base sm:text-lg font-semibold text-foreground truncate">
-                {trip.destination_city || trip.title}
-              </h1>
-              <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
-                <span className="font-mono uppercase">{trip.trip_number}</span>
-                <span>·</span>
-                <Badge variant="outline" className="text-xs font-medium uppercase">
-                  {trip.status}
-                </Badge>
-                {trip.operator_name && (
-                  <span className="font-medium text-foreground">{trip.operator_name}</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleImportInfotravel}
-              disabled={isInfotravelBusy}
-              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {isInfotravelBusy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Plane className="size-4" />}
-              <span>Importar InfoTravel</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleSyncInfotravel}
-              disabled={isInfotravelBusy}
-              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RefreshCw className={`size-4 sm:size-3.5 ${isInfotravelBusy ? "animate-spin motion-reduce:animate-none" : ""}`} />
-              <span>Sincronizar GDS</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsImportVoucherOpen(true)} /* focus-visible:ring-2 */
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/20 cursor-pointer"
-            >
-              <FileText className="size-4 sm:size-3.5" />
-              <span>Importar da Operadora (OCR)</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleCopyPortalUrl}
-              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {isPortalCopied ? <Check className="size-4 sm:size-3.5 text-emerald-600" /> : <Copy className="size-4 sm:size-3.5" />}
-              <span>Copiar Minha Viagem</span>
-            </Button>
-
-            <Button
-              asChild
-              variant="outline"
-              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/25 cursor-pointer"
-            >
-              <a href={travelerPortalPath} target="_blank" rel="noopener noreferrer">
-                <Smartphone className="size-4 sm:size-3.5" />
-                <span>Ver no App</span>
-              </a>
-            </Button>
-
-            {voucherPublicUrl && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleCopyVoucherUrl} /* focus-visible:ring-2 */
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
-              >
-                {isCopied ? <Check className="size-4 sm:size-3.5 text-emerald-600" /> : <Copy className="size-4 sm:size-3.5" />}
-                <span>Copiar Voucher</span>
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleCopyPortalUrl}
-              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {isPortalCopied ? <Check className="size-4 sm:size-3.5 text-emerald-600" /> : <Copy className="size-4 sm:size-3.5" />}
-              <span>Copiar Minha Viagem</span>
-            </Button>
-
-            <Button
-              asChild
-              variant="outline"
-              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/25 cursor-pointer"
-            >
-              <a href={travelerPortalPath} target="_blank" rel="noopener noreferrer">
-                <Smartphone className="size-4 sm:size-3.5" />
-                <span>Ver no App</span>
-              </a>
-            </Button>
-
-            {voucherPublicUrl && (
-              <Button asChild variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer">
-                <a href={voucherPublicUrl} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink className="size-4 sm:size-3.5" />
-                  <span>Abrir Voucher</span>
-                </a>
-              </Button>
-            )}
-
-            {contractPublicUrl && (
-              <Button asChild variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer">
-                <a href={contractPublicUrl} target="_blank" rel="noopener noreferrer">
-                  <FileCheck2 className="size-4 sm:size-3.5 text-primary" />
-                  <span>Contrato</span>
-                </a>
-              </Button>
-            )}
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer">
-              <Link to="/workspace/turismo/vouchers">
-                <Ticket className="size-4 sm:size-3.5 text-primary" />
-                <span>Vouchers</span>
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsPenaltyCalculatorOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
-            >
-              <Calculator className="size-4 sm:size-3.5 text-primary" />
-              <span>Simular Multa ANAC</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={async () => { /* focus-visible:ring-2 */
-                const rawPhone = (trip.client_whatsapp || "").replace(/\D/g, "");
-                if (!rawPhone) {
-                  toast.error("Cliente não possui WhatsApp cadastrado.");
-                  return;
-                }
-                const origin = typeof window !== "undefined" ? window.location.origin : "";
-                const magicPath = await ensureMagicPortalPath().catch(() => travelerPortalPath);
-                const travelerPortalUrl = `${origin}${magicPath}`;
-                const contractToken = aggregate.contract?.public_token || (trip as any).contract_token || "";
-                const contractUrl = contractToken ? `${origin}/contrato/${contractToken}` : "";
-                const msg = encodeURIComponent(
-                  `Olá ${trip.client_name}! Segue o seu Kit de Viagem para ${trip.destination_city} (Ref: ${trip.trip_number}):\n\n` +
-                  `Portal Minha Viagem & Vouchers: ${travelerPortalUrl}\n` +
-                  (contractUrl ? `Contrato de Intermediação Assinado: ${contractUrl}\n\n` : "\n") +
-                  `Estamos à disposição no plantão da agência para qualquer apoio antes ou durante a viagem!`
-                );
-                window.open(`https://wa.me/55${rawPhone}?text=${msg}`, "_blank", "noopener,noreferrer");
-                toast.success("Abrindo WhatsApp com Kit de Viagem...");
-              }}
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
-            >
-              <WhatsappLogo size={16} weight="fill" />
-              <span>Disparar Kit WhatsApp</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Metadados Rápidos */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border/60 text-xs">
-          <div>
-            <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Cliente Titular</span>
-            <span className="font-bold text-foreground">{trip.client_name}</span>
-          </div>
-
-          <div>
-            <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Período de Viagem</span>
-            <span className="font-bold text-foreground">
-              {trip.travel_start_date ? new Date(trip.travel_start_date).toLocaleDateString("pt-BR") : "A definir"}
-              {trip.travel_end_date && ` até ${new Date(trip.travel_end_date).toLocaleDateString("pt-BR")}`}
-            </span>
-          </div>
-
-          <div>
-            <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Passageiros</span>
-            <span className="font-bold text-foreground">
-              {aggregate.passengers.length || (trip.adults_count + trip.children_count)} pessoa(s)
-            </span>
-          </div>
-
-          <div>
-            <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Valor Total</span>
-            <span className="font-bold text-primary">{formatMoney(trip.total_cents)}</span>
-          </div>
-        </div>
-      </div>
+      {/* ── 1. CABEÇALHO DA VIAGEM (Hierarquia Limpa, Sem Botões Duplicados) ── */}
+      <TripDetailHeader
+        aggregate={aggregate}
+        isInfotravelBusy={isInfotravelBusy}
+        isPortalCopied={isPortalCopied}
+        isVoucherCopied={isCopied}
+        travelerPortalPath={travelerPortalPath}
+        voucherPublicUrl={voucherPublicUrl}
+        contractPublicUrl={contractPublicUrl}
+        onImportInfotravel={handleImportInfotravel}
+        onSyncInfotravel={handleSyncInfotravel}
+        onOpenImportOcr={() => setIsImportVoucherOpen(true)}
+        onCopyPortalUrl={handleCopyPortalUrl}
+        onCopyVoucherUrl={handleCopyVoucherUrl}
+        onOpenPenaltyCalculator={() => setIsPenaltyCalculatorOpen(true)}
+        onSendWhatsappKit={handleSendWhatsappKit}
+      />
 
       {/* ── 2. ABAS DE NAVEGAÇÃO ── */}
       {/* design-lint-ignore DL-30 reason:"Horizontal scrollable tabs navigation bar" expiry:"2027-12-31" */}
@@ -814,12 +679,12 @@ function WorkspaceTripDetailPage() {
           value={activeTab}
           onChange={(val) => setActiveTab(val as any)}
           options={[
-            { id: "overview", label: "Visão Geral e Roteiro", icon: <Compass className="size-3.5" /> },
-            { id: "passengers", label: "Viajantes & Validades", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
+            { id: "overview", label: "Visão Geral", icon: <Compass className="size-3.5" /> },
+            { id: "passengers", label: "Viajantes", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
             {
               id: "services",
-              label: "Serviços & Ingressos",
-              icon: <Compass className="size-3.5" />,
+              label: "Serviços & Transfers",
+              icon: <Car className="size-3.5" />,
               badge:
                 (Array.isArray(trip.transfers) ? trip.transfers.length : 0) +
                   (Array.isArray(trip.tours) ? trip.tours.length : 0) >
@@ -830,11 +695,11 @@ function WorkspaceTripDetailPage() {
                     )
                   : undefined,
             },
-            { id: "locators", label: "Localizadores PNR", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
+            { id: "locators", label: "Localizadores", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
             { id: "policies", label: "Políticas & Multas", icon: <ShieldCheck className="size-3.5" /> },
-            { id: "contract", label: "Contrato Digital", icon: <FileCheck2 className="size-3.5" /> },
+            { id: "contract", label: "Contrato", icon: <FileCheck2 className="size-3.5" /> },
             { id: "vouchers", label: "Vouchers A4", icon: <Plane className="size-3.5" /> },
-            { id: "financial", label: "Financeiro, Boletos e Comissões", icon: <CreditCard className="size-3.5" /> },
+            { id: "financial", label: "Financeiro", icon: <CreditCard className="size-3.5" /> },
             { id: "portal", label: "Portal do Viajante", icon: <ExternalLink className="size-3.5" /> },
           ]}
         />
@@ -842,451 +707,17 @@ function WorkspaceTripDetailPage() {
 
       {/* ── 3. CONTEÚDO DAS ABAS ── */}
 
-      {/* ABA 1: VISÃO GERAL */}
+      {/* ABA 1: VISÃO GERAL (Layout 2 Colunas, Hierarquia Operacional, Zero Containeritis) */}
       {activeTab === "overview" && (
-        <div className="space-y-4">
-          {/* ── CARD 1: CHECKLIST OPERACIONAL DE ATENDIMENTO DA AGÊNCIA [REQ-19] ── */}
-          <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/80 space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
-              <div className="flex items-center gap-2">
-                <FileCheck2 className="size-4 text-primary" />
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  Checklist de Atendimento
-                </h3>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="flex items-start gap-2 p-3 rounded-lg border border-border/60 bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked={Boolean(trip.client_document)}
-                  className="mt-1 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-                />
-                <div className="space-y-1 min-w-0">
-                  <span className="font-bold text-foreground block">1. Validade de Documentos</span>
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block leading-tight">
-                    RG &lt; 10 anos ou Passaporte válido por mais de 6 meses + Visto aplicável.
-                  </span>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-2 p-3 rounded-lg border border-border/60 bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked={Boolean(
-                    (trip as any).contract_token ||
-                      aggregate.contract?.status === "signed" ||
-                      aggregate.contract?.status === "completed",
-                  )}
-                  className="mt-1 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-                />
-                <div className="space-y-1 min-w-0">
-                  <span className="font-bold text-foreground block">2. Contrato Assinado</span>
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block leading-tight">
-                    Minuta de intermediação turística aceita ou assinada com hash SHA-256.
-                  </span>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-2 p-3 rounded-lg border border-border/60 bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked={Boolean(mainVoucher)}
-                  className="mt-1 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-                />
-                <div className="space-y-1 min-w-0">
-                  <span className="font-bold text-foreground block">3. Vouchers e Apólices Emitidos</span>
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block leading-tight">
-                    Bilhetes carregados e disponíveis na Carteira Digital do Viajante (PWA).
-                  </span>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-2 p-3 rounded-lg border border-border/60 bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked={aggregate.confirmationItems.some((it) => it.item_type === "flight" && it.status === "confirmed")}
-                  className="mt-1 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-                />
-                <div className="space-y-1 min-w-0">
-                  <span className="font-bold text-foreground block">4. Check-in e Disparo de Kit</span>
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block leading-tight">
-                    Check-in aéreo concluído e kit de viagem disparado no WhatsApp do cliente.
-                  </span>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          {/* Card de Operadora & Suporte de Emergência */}
-          {(trip.operator_name || trip.operator_contacts) && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
-                <div className="flex items-center gap-2">
-                  <Building className="size-4 text-primary" />
-                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    Operadora e Central de Plantão 24h
-                  </h3>
-                </div>
-                {trip.operator_name && (
-                  <Badge variant="outline" className="text-xs font-bold text-primary border-primary/30">
-                    {trip.operator_name}
-                  </Badge>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                {trip.operator_contacts?.emergency_phone && (
-                  <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                    <span className="text-xs text-muted-foreground/75 text-muted-foreground flex items-center gap-2 font-medium">
-                      <Phone className="size-3.5 text-warning-strong" /> Plantão de Emergência 24h
-                    </span>
-                    <p className="font-mono font-bold text-foreground text-sm">
-                      {trip.operator_contacts.emergency_phone}
-                    </p>
-                  </div>
-                )}
-                {trip.operator_contacts?.commercial_phone && (
-                  <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                    <span className="text-xs text-muted-foreground/75 text-muted-foreground flex items-center gap-2 font-medium">
-                      <Phone className="size-3.5 text-primary" /> Suporte Comercial
-                    </span>
-                    <p className="font-mono font-bold text-foreground text-sm">
-                      {trip.operator_contacts.commercial_phone}
-                    </p>
-                  </div>
-                )}
-                {trip.operator_contacts?.support_email && (
-                  <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                    <span className="text-xs text-muted-foreground/75 text-muted-foreground flex items-center gap-2 font-medium">
-                      <Mail className="size-3.5 text-muted-foreground" /> Desk Operacional
-                    </span>
-                    <p className="font-mono text-foreground text-xs truncate">
-                      {trip.operator_contacts.support_email}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Card de Regras Tarifárias & Cancelamento */}
-          {trip.tariff_rules && Object.keys(trip.tariff_rules).length > 0 && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-border/60">
-                <ShieldAlert className="size-4 text-warning-strong" />
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  Regras Tarifárias, Cancelamento e Bagagem
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {(trip.tariff_rules.cancellation_deadline || trip.tariff_rules.cancel_deadline) && (
-                  <div className="p-3 rounded-lg bg-warning/5 border border-warning/20 space-y-1">
-                    <span className="text-xs text-muted-foreground/75 font-bold text-warning-strong  block">
-                      Prazo Limite de Cancelamento
-                    </span>
-                    <p className="text-foreground text-xs">
-                      {trip.tariff_rules.cancellation_deadline || trip.tariff_rules.cancel_deadline}
-                    </p>
-                  </div>
-                )}
-
-                {(trip.tariff_rules.cancellation_penalty || trip.tariff_rules.cancel_penalty_text) && (
-                  <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                    <span className="text-xs text-muted-foreground/75 font-bold text-muted-foreground block">
-                      Penalidades e Multas de Cancelamento
-                    </span>
-                    <p className="text-foreground text-xs">
-                      {trip.tariff_rules.cancellation_penalty || trip.tariff_rules.cancel_penalty_text}
-                    </p>
-                  </div>
-                )}
-
-                {(trip.tariff_rules.baggage_rules || trip.tariff_rules.baggage_allowance_summary) && (
-                  <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1 sm:col-span-2">
-                    <span className="text-xs text-muted-foreground/75 font-bold text-muted-foreground flex items-center gap-2">
-                      <Luggage className="size-3.5 text-primary" /> Franquia de Bagagem Oficial
-                    </span>
-                    <p className="text-foreground text-xs">
-                      {trip.tariff_rules.baggage_rules || trip.tariff_rules.baggage_allowance_summary}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <PenaltyMiniTimer
-                tiers={trip.tariff_rules?.penalty_tiers}
-                agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
-                totalPackageCents={trip.total_cents || 0}
-              />
-            </div>
-          )}
-
-          <TripPaymentReceiptCard
-            financialDetails={trip.financial_details}
-            operatorName={trip.operator_name}
-            totalTripCents={trip.total_cents || 0}
-          />
-
-          {/* Card de Condições Financeiras & Boletos */}
-          {(trip.financial_details || trip.payment_method) && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
-                <div className="flex items-center gap-2">
-                  <DollarSign className="size-4 text-emerald-600" />
-                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    Condições Financeiras e Pagamento
-                  </h3>
-                </div>
-                <span className="text-xs font-bold text-primary font-mono">
-                  {formatMoney(trip.total_cents)}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Forma de Pagamento</span>
-                  <p className="font-bold text-foreground">
-                    {trip.payment_method || trip.financial_details?.payment_method || "A Definir"}
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Condição de Parcelamento</span>
-                  <p className="font-bold text-foreground">
-                    {trip.installments_count || trip.financial_details?.installments_count || 1}x sem juros
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-1">
-                  <span className="text-xs text-muted-foreground/75 text-muted-foreground block">Status Financeiro</span>
-                  <Badge variant="outline" className="text-xs text-emerald-600 border-emerald-500/30 font-bold uppercase">
-                    Confirmado
-                  </Badge>
-                </div>
-              </div>
-
-              {/* Boletos / Linhas digitáveis se houver */}
-              {((Array.isArray(aggregate.boletos) && aggregate.boletos.length > 0) ||
-                (trip.financial_details?.installments && trip.financial_details.installments.length > 0)) && (
-                <div className="space-y-2 pt-2 border-t border-border/60">
-                  <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                    <Barcode className="size-4 text-primary" /> Parcelas / Boletos Bancários
-                  </span>
-                  <div className="divide-y divide-border/60 rounded-lg border border-border/60 bg-muted/10">
-                    {(Array.isArray(aggregate.boletos) && aggregate.boletos.length > 0
-                      ? aggregate.boletos
-                      : trip.financial_details.installments
-                    ).map((inst: any, idx: number) => {
-                      const barcodeValue = inst.digitable_line || inst.barcode || "";
-                      const instNum = inst.installment_number || inst.number || idx + 1;
-                      return (
-                        <div key={inst.id || idx} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                          <div className="space-y-1">
-                            <span className="font-bold text-foreground">
-                              Parcela {instNum}: {inst.amount_cents ? formatMoney(inst.amount_cents) : "—"}
-                            </span>
-                            {inst.due_date && (
-                              <p className="text-xs text-muted-foreground/75 text-muted-foreground">Vencimento: {inst.due_date}</p>
-                            )}
-                            {barcodeValue && (
-                              <p className="font-mono text-xs text-muted-foreground break-all">
-                                Linha: {barcodeValue}
-                              </p>
-                            )}
-                          </div>
-                          {barcodeValue && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                navigator.clipboard.writeText(barcodeValue);
-                                toast.success("Código do boleto copiado!");
-                              }}
-                              className="rounded-lg text-xs font-bold gap-2 h-11 self-start sm:self-auto px-3 cursor-pointer"
-                            >
-                              <Copy className="size-3" />
-                              <span>Copiar Código</span>
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Voos */}
-          {trip.flights && trip.flights.length > 0 && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-border/60">
-                <Plane className="size-4 text-primary" />
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  Voos e Malha Aérea
-                </h3>
-              </div>
-
-              <div className="space-y-2">
-                {trip.flights.map((f: any, idx: number) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-lg border border-border/60 bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <span className="font-bold text-foreground">
-                        {(f.origin_iata || f.origin || "Origem")} → {(f.destination_iata || f.destination || "Destino")}
-                      </span>
-                      <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                        {f.airline_name || f.airline || "Cia Aérea"} • Voo {f.flight_number || "—"} {f.date && `• ${f.date}`}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-3 font-mono text-xs text-muted-foreground/75">
-                      {(f.locator || f.locator_code) && (
-                        <div className="bg-card px-3 py-1 rounded-lg border border-border/80">
-                          <span className="text-xs text-muted-foreground block uppercase">PNR</span>
-                          <span className="font-bold text-foreground">{f.locator || f.locator_code}</span>
-                        </div>
-                      )}
-                      {(f.departure_time || f.arrival_time) && (
-                        <span>
-                          {f.departure_time || "--:--"} - {f.arrival_time || "--:--"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Hospedagens */}
-          {trip.hotels && trip.hotels.length > 0 && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-border/60">
-                <Building2 className="size-4 text-primary" />
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  Hospedagens e Resorts
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {trip.hotels.map((h: any, idx: number) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2 text-xs"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-foreground">{h.hotel_name || h.name}</span>
-                      {(h.confirmation || h.confirmation_id) && (
-                        <span className="font-mono text-xs bg-card px-2 py-1 rounded border border-border">
-                          Loc: {h.confirmation || h.confirmation_id}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground/75 text-muted-foreground">
-                      <span>Regime: <strong className="text-foreground">{h.meal_plan || "Café"}</strong></span>
-                      <span>Quarto: <strong className="text-foreground">{h.room_type || "Standard"}</strong></span>
-                      <span>Check-in: <strong className="text-foreground">{h.checkin_date || h.checkin || "—"}</strong></span>
-                      <span>Check-out: <strong className="text-foreground">{h.checkout_date || h.checkout || "—"}</strong></span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Roteiro Dia a Dia Sincronizado da Proposta */}
-          {Array.isArray(trip.itinerary) && trip.itinerary.length > 0 && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3 text-xs">
-              <h3 className="font-bold text-foreground uppercase tracking-wider text-xs">
-                Roteiro Dia a Dia Programado ({trip.itinerary.length} dias)
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {trip.itinerary.map((day: any, dIdx: number) => (
-                  <div key={dIdx} className="p-3 rounded-lg bg-muted/30 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-foreground">
-                        Dia {day.day || dIdx + 1}: {day.title || "Programação"}
-                      </span>
-                      {(day.city || day.location) && (
-                        <span className="px-2 py-1 rounded bg-background text-xs font-mono text-muted-foreground">
-                          {day.city || day.location}
-                        </span>
-                      )}
-                    </div>
-                    {day.description && (
-                      <p className="text-muted-foreground leading-relaxed">{day.description}</p>
-                    )}
-                    {Array.isArray(day.meals || day.included_meals) &&
-                      (day.meals || day.included_meals).length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-1">
-                          {(day.meals || day.included_meals).map((meal: string, mIdx: number) => (
-                            <span
-                              key={mIdx}
-                              className="px-2 py-1 rounded bg-background text-xs text-foreground font-medium"
-                            >
-                              {meal}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Inclusões, Exclusões & Observações */}
-          {(trip.includes?.length > 0 || trip.excludes?.length > 0 || trip.notes) && (
-            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3 text-xs">
-              <h3 className="font-bold text-foreground uppercase tracking-wider text-xs">
-                Inclusões, Exclusões e Orientações ao Viajante
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {trip.includes?.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="font-bold text-foreground block">Incluso no Pacote:</span>
-                    <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
-                      {trip.includes.map((inc: string, i: number) => (
-                        <li key={i}>{inc}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {trip.excludes?.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="font-bold text-foreground block">Não Incluso:</span>
-                    <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
-                      {trip.excludes.map((exc: string, i: number) => (
-                        <li key={i}>{exc}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-              {trip.notes && (
-                <p className="p-3 rounded-lg bg-muted/30 text-muted-foreground leading-relaxed">
-                  {trip.notes}
-                </p>
-              )}
-            </div>
-          )}
-
-          <TripOperationalStructureEditor
-            aggregate={aggregate}
-            onSaved={async () => {
-              const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
-              if (updated) setAggregate(updated);
-            }}
-          />
-        </div>
+        <TripOverviewTab
+          aggregate={aggregate}
+          mainVoucher={mainVoucher}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onStructureSaved={async () => {
+            const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+            if (updated) setAggregate(updated);
+          }}
+        />
       )}
 
       {/* ABA 2: CONTRATANTES, PASSAGEIROS & ROOMING LIST (Com Acompanhamento de Validade de Documentos) */}
@@ -1310,7 +741,7 @@ function WorkspaceTripDetailPage() {
             <div>
               <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                 <Users className="size-4 text-primary" />
-                <span>Lista Oficial de Viajantes e Controle de Documentação</span>
+                <span>Viajantes e documentos</span>
               </h3>
               <p className="text-xs text-muted-foreground/75 text-muted-foreground">
                 Documentos completos extraídos via OCR ou editados pelo agente, com monitoramento automático de validade de passaportes.
@@ -1433,8 +864,13 @@ function WorkspaceTripDetailPage() {
                             )}
                           </div>
                           <span className="text-xs text-muted-foreground/75 text-muted-foreground">
-                            Nacionalidade: <strong className="text-foreground">{pax.nationality || "Brasileira"}</strong>
-                            {pax.birth_date && ` • Nascimento: ${pax.birth_date}`}
+                            {pax.nationality && (
+                              <>
+                                Nacionalidade: <strong className="text-foreground">{pax.nationality}</strong>
+                              </>
+                            )}
+                            {pax.nationality && pax.birth_date && " • "}
+                            {pax.birth_date && `Nascimento: ${formatIsoDatePtBr(pax.birth_date)}`}
                           </span>
                         </div>
 
@@ -1478,7 +914,7 @@ function WorkspaceTripDetailPage() {
 
                         <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50 text-xs text-muted-foreground/75">
                           <span className="text-muted-foreground">
-                            Validade: <strong className="font-mono text-foreground">{pax.document_expiry || "Não informada"}</strong>
+                            Validade: <strong className="font-mono text-foreground">{pax.document_expiry ? formatIsoDatePtBr(pax.document_expiry) : "Não informada"}</strong>
                           </span>
 
                           {/* Badge de Alerta de Validade */}
@@ -1581,191 +1017,114 @@ function WorkspaceTripDetailPage() {
 
       {/* ABA 2.5: SERVIÇOS & INGRESSOS CONTRATADOS */}
       {activeTab === "services" && (
-        <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
-            <div>
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-                <Compass className="size-4 text-primary" />
-                <span>Passeios, Ingressos, Traslados e Serviços Adicionais</span>
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Gestão e acréscimo de serviços na viagem com incremento no valor contratado e comissão apurada.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Traslados Contratados */}
-            <div className="p-4 rounded-lg border border-border/60 bg-muted/20 space-y-3">
-              <div className="flex items-center gap-2 text-foreground font-bold text-xs uppercase tracking-wider">
-                <Car className="size-4 text-primary" />
-                <span>Traslados e Transfers</span>
-              </div>
-              {Array.isArray(trip.transfers) && trip.transfers.length > 0 ? (
-                <div className="space-y-2">
-                  {trip.transfers.map((tr: any, idx: number) => (
-                    <div key={idx} className="p-3 rounded bg-background text-xs space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-foreground">
-                          {tr.title || tr.name || tr.description || tr.vehicle || `Transfer #${idx + 1}`}
-                        </span>
-                        {(tr.type || tr.vehicle) && (
-                          <span className="px-2 py-1 rounded bg-muted text-xs font-mono text-muted-foreground">
-                            {[tr.type, tr.vehicle].filter(Boolean).join(" • ")}
-                          </span>
-                        )}
-                      </div>
-                      {(tr.route || tr.origin || tr.destination || tr.pickup || tr.pickup_location || tr.dropoff || tr.dropoff_location) && (
-                        <p className="text-muted-foreground">
-                          {tr.route ||
-                            [
-                              tr.origin || tr.pickup || tr.pickup_location,
-                              tr.destination || tr.dropoff || tr.dropoff_location,
-                            ]
-                              .filter(Boolean)
-                              .join(" → ")}
-                        </p>
-                      )}
-                      {(tr.service_date || tr.date || tr.pickup_time || tr.time || tr.dropoff_time || tr.supplier || tr.confirmation) && (
-                        <span className="text-xs text-muted-foreground block font-mono">
-                          {[
-                            tr.service_date || tr.date ? `Data: ${tr.service_date || tr.date}` : "",
-                            tr.pickup_time || tr.time ? `Saída: ${tr.pickup_time || tr.time}` : "",
-                            tr.dropoff_time ? `Chegada: ${tr.dropoff_time}` : "",
-                            tr.supplier ? `Receptivo: ${tr.supplier}` : "",
-                            tr.confirmation ? `Conf: ${tr.confirmation}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" • ")}
-                        </span>
-                      )}
-                      {tr.notes && <p className="text-xs text-muted-foreground">{tr.notes}</p>}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground italic">Nenhum transfer privativo ou regular vinculado a esta reserva.</p>
-              )}
-            </div>
-
-            {/* Passeios & Ingressos */}
-            <div className="p-4 rounded-lg border border-border/60 bg-muted/20 space-y-3">
-              <div className="flex items-center gap-2 text-foreground font-bold text-xs uppercase tracking-wider">
-                <Ticket className="size-4 text-primary" />
-                <span>Ingressos e Tours Locais</span>
-              </div>
-              {Array.isArray(trip.tours) && trip.tours.length > 0 ? (
-                <div className="space-y-2">
-                  {trip.tours.map((tour: any, idx: number) => (
-                    <div key={idx} className="p-3 rounded bg-background text-xs space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-foreground">{tour.title || tour.name || `Passeio #${idx + 1}`}</span>
-                        {tour.included !== undefined && (
-                          <span className="px-2 py-1 rounded bg-muted text-xs font-mono text-muted-foreground">
-                            {tour.included ? "Incluso" : "Opcional"}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-muted-foreground">{tour.description || tour.notes || "Ingresso oficial de atração"}</p>
-                      {(tour.tour_date || tour.date || tour.duration || tour.location || tour.meeting_point || tour.confirmation) && (
-                        <span className="text-xs text-muted-foreground block font-mono">
-                          {[
-                            tour.tour_date || tour.date,
-                            tour.duration,
-                            tour.location || tour.meeting_point,
-                            tour.confirmation ? `Conf: ${tour.confirmation}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" • ")}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground italic">Nenhum passeio ou ingresso registrado nesta viagem.</p>
-              )}
-            </div>
-          </div>
-        </div>
+        <TripServicesTab
+          trip={trip}
+          onOpenImportOcr={() => setIsImportVoucherOpen(true)}
+        />
       )}
 
       {/* ABA 3: LOCALIZADORES PNR */}
-      {activeTab === "locators" && (
-        <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
-            <div>
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
+      {activeTab === "locators" && (() => {
+        const ITEM_TYPE_LABELS: Record<string, string> = {
+          flight: "Aéreo",
+          hotel: "Hotel",
+          transfer: "Transfer",
+          tour: "Passeio",
+          package: "Operadora",
+          insurance: "Seguro",
+          car: "Locação",
+        };
+        const STATUS_ITEM_LABELS: Record<string, string> = {
+          confirmed: "Confirmado",
+          pending: "Pendente",
+          cancelled: "Cancelado",
+        };
+        const realLocators = aggregate.confirmationItems.filter((item) => {
+          const code = String(item.locator_code || "").trim().toUpperCase();
+          return code !== "" && code !== "ABC123" && code !== "HTL-9988" && code !== "TRF-123" && code !== "LA3042" && code !== "SWBDQT";
+        });
+        return (
+        <section className="rounded-2xl bg-card border border-border/70 overflow-hidden">
+          <div className="px-5 py-4 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-foreground">
                 Localizadores e Confirmações de Fornecedores
-              </h3>
-              <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                Códigos PNR de companhias aéreas, reservas de hotéis, apólices de seguros e transfers.
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                PNR de companhias aéreas, reservas de hotéis, apólices de seguros e transfers.
               </p>
             </div>
 
             <Button
               type="button"
-              onClick={() => setIsAddLocatorOpen(true)} /* focus-visible:ring-2 */
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer shadow-xs"
+              variant="outline"
+              onClick={() => setIsAddLocatorOpen(true)}
+              className="rounded-xl text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring self-start sm:self-auto"
             >
-              <Plus className="size-4 sm:size-3.5" />
+              <Plus className="size-4 text-primary" />
               <span>Novo Localizador</span>
             </Button>
           </div>
 
-          {aggregate.confirmationItems.length === 0 ? (
-            <div className="py-8 text-center text-xs text-muted-foreground space-y-2">
-              <Plane className="size-8 mx-auto text-muted-foreground/50" />
-              <p>Nenhum localizador específico cadastrado ainda.</p>
+          {realLocators.length === 0 ? (
+            <div className="py-12 px-5 text-center text-xs text-muted-foreground space-y-3">
+              <Plane className="size-8 mx-auto text-muted-foreground/40" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">Nenhum localizador cadastrado</p>
+                <p className="text-xs text-muted-foreground">
+                  Importe o voucher da operadora via OCR ou adicione o localizador manualmente.
+                </p>
+              </div>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsAddLocatorOpen(true)} /* focus-visible:ring-2 */
-                className="h-11 px-5 rounded-lg text-xs font-bold cursor-pointer"
+                onClick={() => setIsAddLocatorOpen(true)}
+                className="h-11 min-h-11 px-5 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Cadastrar Primeiro Localizador
               </Button>
             </div>
           ) : (
-            <div className="divide-y divide-border/60">
-              {aggregate.confirmationItems.map((item) => (
-                <div key={item.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-foreground">{item.provider_name}</span>
-                      <Badge variant="outline" className="text-xs uppercase font-mono">
-                        {item.item_type}
+            <div className="divide-y divide-border/50">
+              {realLocators.map((item) => {
+                const typeLabel = ITEM_TYPE_LABELS[String(item.item_type || "").toLowerCase()] || item.item_type;
+                const statusLabel = STATUS_ITEM_LABELS[String(item.status || "").toLowerCase()] || item.status;
+                return (
+                <div key={item.id} className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-muted/20 transition-colors">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-foreground">{item.provider_name}</span>
+                      <Badge variant="secondary" className="text-xs font-medium">
+                        {typeLabel}
                       </Badge>
-                      <Badge variant="outline" className="text-xs text-emerald-600 border-emerald-500/30 font-bold uppercase">
-                        {item.status}
+                      <Badge variant="outline" className="text-xs font-medium text-primary border-primary/25 bg-primary/10">
+                        {statusLabel}
                       </Badge>
                     </div>
-                    {item.notes && <p className="text-xs text-muted-foreground/75 text-muted-foreground">{item.notes}</p>}
+                    {item.notes && <p className="text-xs text-muted-foreground">{item.notes}</p>}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <div className="bg-muted/40 px-3 py-2 rounded-lg border border-border/60 font-mono font-bold text-sm text-foreground">
-                      {item.locator_code}
-                    </div>
-                    <Button
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
                       type="button"
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => { /* focus-visible:ring-2 */
+                      onClick={() => {
                         navigator.clipboard.writeText(item.locator_code);
-                        toast.success(`Localizador ${item.locator_code} copiado!`);
+                        toast.success(`Localizador ${item.locator_code} copiado.`);
                       }}
-                      className="size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="h-11 min-h-11 px-4 rounded-xl bg-muted/40 hover:bg-muted/70 transition-colors flex items-center gap-2 font-mono font-bold text-sm text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Copy className="size-4 sm:size-3.5" />
-                    </Button>
+                      <span>{item.locator_code}</span>
+                      <Copy className="size-4 text-muted-foreground" />
+                    </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
-        </div>
-      )}
+        </section>
+        );
+      })()}
 
       {/* ABA 3.5: POLÍTICAS & MULTAS */}
       {activeTab === "policies" && (
@@ -1858,7 +1217,7 @@ function WorkspaceTripDetailPage() {
           ) : (
             <div className="py-8 text-center text-xs text-muted-foreground space-y-2">
               <FileCheck2 className="size-8 mx-auto text-muted-foreground/50" />
-              <p>Nenhum contrato digital foi gerado automaticamente.</p>
+              <p>Nenhum contrato digital emitido.</p>
               <Button asChild className="rounded-lg text-xs font-bold h-11 min-h-11 px-3">
                 <Link
                   to="/workspace/contratos/novo"
@@ -1891,7 +1250,7 @@ function WorkspaceTripDetailPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/80">
             <div>
               <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                Voucher Oficial de Embarque (Padrão A4)
+                Voucher A4
               </h3>
               <p className="text-xs text-muted-foreground/75 text-muted-foreground">
                 Documento de apresentação com código de autenticidade e QR Code para embarque.
@@ -2189,6 +1548,78 @@ function WorkspaceTripDetailPage() {
                 </div>
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-2 border-t border-border/60">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Tabela Operadora (R$)</Label>
+                <CurrencyField
+                  disabled={!canEditTripFinancials}
+                  value={financialTablePriceCents}
+                  onChange={(cents) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialTablePriceCents(cents ?? 0);
+                  }}
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Taxa Serviço / RAV (R$)</Label>
+                <CurrencyField
+                  disabled={!canEditTripFinancials}
+                  value={financialServiceFeeCents}
+                  onChange={(cents) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialServiceFeeCents(cents ?? 0);
+                  }}
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Desc. Operadora / Agência (R$)</Label>
+                <CurrencyField
+                  disabled={!canEditTripFinancials}
+                  value={financialAgencyDiscountCents}
+                  onChange={(cents) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialAgencyDiscountCents(cents ?? 0);
+                  }}
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Desc. Consultor (R$)</Label>
+                <CurrencyField
+                  disabled={!canEditTripFinancials}
+                  value={financialAgentDiscountCents}
+                  onChange={(cents) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialAgentDiscountCents(cents ?? 0);
+                  }}
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
+                />
+              </div>
+            </div>
+
+            {ssotSheet && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/30 border border-border/60 text-xs">
+                <div>
+                  <span className="text-muted-foreground block">Receita Agência (SSOT)</span>
+                  <strong className="font-mono text-foreground">{formatMoney(ssotSheet.agency_revenue_cents || 0)}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Over Líquido</span>
+                  <strong className="font-mono text-foreground">{formatMoney(ssotSheet.over_net_final_cents || 0)}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Prêmio Consultor ({ssotSheet.agent_tier_name || "Base"})</span>
+                  <strong className="font-mono text-primary">{formatMoney(ssotSheet.agent_commission_total_cents || 0)}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Status Liberação</span>
+                  <strong className="uppercase text-foreground">{ssotSheet.agent_commission_status || "pending"}</strong>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
               <div className="space-y-2">
@@ -2575,6 +2006,34 @@ function WorkspaceTripDetailPage() {
                         </Select>
                       </div>
                       <div>
+                        <Label className="text-xs text-muted-foreground">CPF/CNPJ Pagador</Label>
+                        <Input
+                          disabled={!canEditTripFinancials}
+                          value={sp.payer_document || ""}
+                          onChange={(e) => {
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = { ...next[spIdx], payer_document: e.target.value };
+                            setFinancialPaymentSplits(next);
+                          }}
+                          placeholder="000.000.000-00"
+                          className="h-11 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Vencimento</Label>
+                        <Input
+                          type="date"
+                          disabled={!canEditTripFinancials}
+                          value={sp.due_date || ""}
+                          onChange={(e) => {
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = { ...next[spIdx], due_date: e.target.value };
+                            setFinancialPaymentSplits(next);
+                          }}
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                      <div>
                         <Label className="text-xs text-muted-foreground">Valor (R$)</Label>
                         <CurrencyField
                           compact
@@ -2674,8 +2133,13 @@ function WorkspaceTripDetailPage() {
                       data: {
                         tripId: trip.id,
                         grossPriceCents: financialGrossCents,
+                        operatorTablePriceCents: financialTablePriceCents || undefined,
                         taxesAndFeesCents: financialTaxesCents,
                         operatorNetCents: financialOperatorNetCents,
+                        agencyServiceFeeCents: financialServiceFeeCents,
+                        supplierFundedDiscountCents: financialSupplierDiscountCents,
+                        agencyFundedDiscountCents: financialAgencyDiscountCents,
+                        agentFundedDiscountCents: financialAgentDiscountCents,
                         agencyCommissionPct: financialAgencyPct,
                         farePricingMode: financialFareMode,
                         sellerProfileId: financialSellerProfileId || null,
@@ -2882,6 +2346,25 @@ function WorkspaceTripDetailPage() {
                 type="button"
                 variant="outline"
                 onClick={async () => {
+                  try {
+                    const res = await rotateTripPortalTokenFn({ data: { tripId: trip.id } });
+                    setPortalToken(res.publicToken);
+                    const fullUrl = `${window.location.origin}${res.portalPath}`;
+                    await navigator.clipboard.writeText(fullUrl).catch(() => {});
+                    toast.success("Link antigo revogado! Novo link seguro gerado e copiado.");
+                  } catch (err: any) {
+                    toast.error(err?.message || "Erro ao rotacionar link.");
+                  }
+                }}
+                className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>Renovar Link</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
                   const path = await ensureMagicPortalPath().catch(() => travelerPortalPath);
                   window.open(path, "_blank", "noopener,noreferrer");
                 }}
@@ -2968,7 +2451,7 @@ function WorkspaceTripDetailPage() {
                   <span>Vistos, Requisitos do Destino & Sincronização com Embarques</span>
                 </h4>
                 <p className="text-xs text-muted-foreground">
-                  Detecte automaticamente vistos, vacinas e documentos exigidos, ative/desative para o cliente, anexe comprovantes e execute OCR.
+                  Vistos, vacinas e documentos exigidos pelo destino, com comprovantes e OCR.
                 </p>
               </div>
               <Button
@@ -3294,7 +2777,7 @@ function WorkspaceTripDetailPage() {
             <div className="p-3 rounded-lg border border-primary/25 bg-primary/5 flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-1">
                 <p className="font-bold text-foreground">Preenchimento Rápido por Documento (OCR)</p>
-                <p className="text-muted-foreground">Envie foto ou PDF de RG, CNH ou Passaporte para preencher automaticamente.</p>
+                <p className="text-muted-foreground">Envie foto ou PDF de RG, CNH ou Passaporte.</p>
               </div>
               <Button
                 type="button"
@@ -3609,7 +3092,7 @@ function WorkspaceTripDetailPage() {
           <DialogHeader>
             <DialogTitle className="text-base font-bold">Importar reserva InfoTravel</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Informe o código ou localizador oficial da reserva no InfoTravel para vincular a esta viagem.
+              Informe o código da reserva no InfoTravel.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleConfirmImportInfotravel} className="space-y-4">

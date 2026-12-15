@@ -1420,7 +1420,8 @@ function AdminMasterModulosPage() {
                     ) : (
                       (showAllStores ? filteredPlatformStores : filteredPlatformStores.slice(0, 15)).map((store) => {
                         const activeModules: string[] = store.settings?.active_modules || [];
-                        const planTier = (store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier;
+                        const rawTier = String(store.plan_tier || store.settings?.plan_tier || "free").toLowerCase();
+                        const planTier = (rawTier === "pro" ? "professional" : rawTier) as StorePlanTier;
                         const resolvedPlan = STORE_PLANS[planTier] || STORE_PLANS.free;
                         const isExempt = isExcelenciaTourRecord(store);
                         const staffCount = Number(store.staff_count || 0);
@@ -1475,7 +1476,7 @@ function AdminMasterModulosPage() {
                                   disabled={changingStorePlanId === store.id}
                                   onValueChange={(val) => handleChangeStorePlan(store.id, val as StorePlanTier)}
                                 >
-                                  <SelectTrigger className="h-8 w-32 mx-auto text-2xs font-mono">
+                                  <SelectTrigger className="h-8 w-44 mx-auto text-2xs font-mono">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>

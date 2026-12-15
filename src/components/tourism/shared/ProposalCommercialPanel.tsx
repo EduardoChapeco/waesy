@@ -280,15 +280,25 @@ export function ProposalCommercialPanel({
           <div
             style={customCountdownStyle}
             className={cn(
-              "p-3 border flex flex-wrap items-center justify-between gap-2",
+              "p-3 border gap-2",
+              fmt === "banner_split"
+                ? "flex flex-col sm:flex-row sm:items-center justify-between rounded-xl"
+                : "flex flex-wrap items-center justify-between",
               !countdownConfig?.bg_color && preset.containerClass,
               fmt === "compact_pill" ? "rounded-full px-4" : "rounded-xl",
             )}
           >
-            <span className="text-xs font-bold flex items-center gap-2">
-              <Clock className="size-4 shrink-0" />
-              <span>{liveCountdown.label}</span>
-            </span>
+            <div className="space-y-1">
+              {fmt === "banner_split" && (
+                <span className={cn("inline-block text-2xs font-bold uppercase px-2 py-1 rounded-full", preset.timerClass)}>
+                  {preset.badgeText}
+                </span>
+              )}
+              <span className="text-xs font-bold flex items-center gap-2">
+                <Clock className="size-4 shrink-0" />
+                <span>{liveCountdown.label}</span>
+              </span>
+            </div>
             {fmt === "scoreboard_cards" ? (
               <div className="inline-flex items-center gap-2">
                 {[

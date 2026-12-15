@@ -2733,8 +2733,8 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
         id, classified_id, buyer_id, seller_id, proposed_price_cents, installments_count,
         deal_type, terms, start_date, end_date, nights_count,
         classified:classified_id (id, store_id, title, category, location_name, attributes),
-        buyer:buyer_id (id, full_name, phone, email, document),
-        seller:seller_id (id, full_name, phone, email, document)
+        buyer:buyer_id (id, full_name, phone, cpf, tax_id),
+        seller:seller_id (id, full_name, phone, cpf, tax_id)
       `,
       )
       .eq("id", input.dealId)
@@ -2856,7 +2856,7 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
       sectionConfig: input.sectionConfig,
       issuer: {
         name: (storeRow as any)?.name || seller.full_name || "Contratado / Vendedor",
-        document: (storeRow as any)?.cnpj || seller.document || "Não informado",
+        document: (storeRow as any)?.cnpj || seller.cpf || seller.tax_id || "Não informado",
         address: (storeRow as any)?.address || "",
         cityState: [(storeRow as any)?.city, (storeRow as any)?.state].filter(Boolean).join(" / "),
         phone: (storeRow as any)?.phone || seller.phone || "",
@@ -2864,7 +2864,7 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
       },
       customer: {
         name: buyer.full_name || "Comprador / Locatário",
-        document: buyer.document || "Não informado",
+        document: buyer.cpf || buyer.tax_id || "Não informado",
         phone: buyer.phone || "",
         email: buyer.email || "",
       },

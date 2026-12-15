@@ -1102,7 +1102,9 @@ export const getPublicStoreProfile = createServerFn({ method: "GET" })
       (byNameListing as any).banner_url ||
       null;
     }
-   } catch {}
+   } catch (err) {
+      console.warn("[catalog.functions] non-blocking operation failed:", err);
+    }
   }
   if (!resolvedLogoUrl && resolvedBannerUrl) {
    resolvedLogoUrl = resolvedBannerUrl;
@@ -1156,12 +1158,45 @@ export const getPublicStoreProfile = createServerFn({ method: "GET" })
 // getPublicFaqs
 // ---------------------------------------------------------------------------
 
+const PLATFORM_DEFAULT_FAQS: Array<{ question: string; answer: string }> = [
+  {
+    question: "Como funciona a busca e compra de produtos no Waesy?",
+    answer:
+      "Você pode buscar produtos, serviços, classificados e empresas verificadas na barra de pesquisa (/buscar) filtrando por cidade e categoria. Ao adicionar itens ao carrinho, o checkout consolida o pagamento via PIX, cartão ou saldo $WZ com confirmação vinculada ao seu pedido.",
+  },
+  {
+    question: "Como acompanho meu pedido, reserva ou viagem?",
+    answer:
+      "Após finalizar um pedido, você acompanha o status em /conta/pedidos ou pelo link de confirmação do pedido. Para viagens, propostas e vouchers, acesse /conta/viagens ou o portal do viajante enviado pela agência.",
+  },
+  {
+    question: "Como funciona a entrega urbana e o Waesy Go?",
+    answer:
+      "Lojas parceiras oferecem retirada no local, entrega própria ou entrega via Waesy Go (taxa fixa operacional para o entregador sem comissão abusiva). A cobertura por CEP e prazos aparecem antes da confirmação do pedido.",
+  },
+  {
+    question: "Como abrir um chamado de suporte ou solicitar troca/reembolso?",
+    answer:
+      "Clientes autenticados podem abrir e acompanhar chamados em /conta/suporte. Para pedidos com defeito ou devolução, utilize o fluxo de trocas e devoluções nos detalhes do pedido ou consulte /trocas-e-devolucoes.",
+  },
+  {
+    question: "Como uma empresa ou profissional se cadastra e verifica o CNPJ?",
+    answer:
+      "Empresas podem iniciar o onboarding em /onboarding/empresa ou reivindicar um perfil no diretório local. Perfis com CNPJ validado exibem selo de verificação e dados oficiais na vitrine pública.",
+  },
+  {
+    question: "Como IAs e desenvolvedores integram com o Waesy?",
+    answer:
+      "O Waesy expõe descoberta pública via /llms.txt, /api/v1/public/discovery, OpenAPI 3.1 (/api/openapi.json), WebMCP (/api/webmcp.json) e servidor MCP Streamable HTTP JSON-RPC 2.0 em /api/mcp/v1/tools/call. Consulte /docs e /developers.",
+  },
+];
+
 export const getPublicFaqs = createServerFn({ method: "GET" }).handler(async () => {
  try {
  const db = await getAnonServerClient();
  const { resolveTenantStoreId } = await import("@/lib/tenant.server");
  const storeId = await resolveTenantStoreId();
- if (!storeId) return [];
+ if (!storeId) return PLATFORM_DEFAULT_FAQS;
 
  // 1. Check if store has faqs in settings
  const { data: store } = await db.from("stores").select("settings").eq("id", storeId).single();
@@ -1194,10 +1229,10 @@ export const getPublicFaqs = createServerFn({ method: "GET" }).handler(async () 
  }
  }
 
- return [];
+ return PLATFORM_DEFAULT_FAQS;
  } catch (e) {
  console.error("[catalog.functions] getPublicFaqs error:", e);
- return [];
+ return PLATFORM_DEFAULT_FAQS;
  }
 });
 
@@ -1231,7 +1266,7 @@ export const getStorePublicCatalog = createServerFn({ method: "GET" })
  db
  .from("products")
  .select(`
- id, title, slug, description, price_cents, compare_at_cents, status, category_id, is_featured,
+ id, title, slug, description, price_cents, compare_at_cents, status,
  product_media(url, alt, sort_order),
  product_collections(collection_id),
  product_option_groups(
