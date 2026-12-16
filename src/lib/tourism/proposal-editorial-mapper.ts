@@ -552,6 +552,18 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
         proposal.cancellation_policy?.trim() ||
         (typeof customFields.cancellation_policy === "string" ? customFields.cancellation_policy.trim() : undefined) ||
         undefined,
+      currency: proposal.pricing?.currency || "BRL",
+      exchange_rate: proposal.pricing?.exchange_rate ?? null,
+      boarding_tax_cents: Number(proposal.pricing?.boarding_tax_cents || 0),
+      other_taxes_cents: Number(proposal.pricing?.other_taxes_cents || 0),
+      discount_cents: Number(proposal.pricing?.discount_cents || 0),
+      tickets: Array.isArray((proposal as any).tickets) ? (proposal as any).tickets : undefined,
+      insurances: Array.isArray((proposal as any).insurances) ? (proposal as any).insurances : undefined,
+      car_rentals: Array.isArray((proposal as any).car_rentals) ? (proposal as any).car_rentals : undefined,
+      bus_segments: Array.isArray((proposal as any).bus_segments) ? (proposal as any).bus_segments : undefined,
+      cruises: Array.isArray((proposal as any).cruises) ? (proposal as any).cruises : undefined,
+      pets: Array.isArray((proposal as any).pets) ? (proposal as any).pets : undefined,
+      options: Array.isArray(proposal.options) ? proposal.options : undefined,
     },
   };
 }

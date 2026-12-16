@@ -39,6 +39,8 @@ BEGIN;
     'timeline_history',
     'product_carousel',
     'product_grid',
+    'hero',
+    'category_grid',
     'split_banner',
     'store_profile_hero',
     'store_hours',

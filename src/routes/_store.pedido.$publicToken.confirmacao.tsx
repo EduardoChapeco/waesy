@@ -168,7 +168,12 @@ function ConfirmationPage() {
  const total = order.total_cents || Math.max(0, subtotal + shipping - discount);
  const storeSettings = order?.stores?.settings || {};
  const bankInfo = storeSettings.payment_settings?.bank_transfer || storeSettings.bank_transfer || null;
+ const latestPayment = Array.isArray(order.payments) ? order.payments[0] : null;
+ const gatewayPix = latestPayment?.gateway_payload?.pix || latestPayment?.gateway_payload?.point_of_interaction?.transaction_data;
+ const dynamicPixCode = gatewayPix?.qrCode || gatewayPix?.qr_code || null;
+ const dynamicPixQrBase64 = gatewayPix?.qrCodeBase64 || gatewayPix?.qr_code_base64 || null;
  const pixKey =
+ dynamicPixCode ||
  storeSettings.payment_settings?.pix_key ||
  storeSettings.pix_key ||
  "Consulte a loja para obter a Chave PIX oficial de pagamento.";
@@ -283,6 +288,15 @@ function ConfirmationPage() {
  <p className="text-sm text-muted-foreground">
  Pague via Pix para aprovação imediata do seu pedido:
  </p>
+ {dynamicPixQrBase64 && (
+ <div className="flex justify-center">
+ <img
+ src={dynamicPixQrBase64.startsWith("data:") ? dynamicPixQrBase64 : `data:image/png;base64,${dynamicPixQrBase64}`}
+ alt="QR Code PIX"
+ className="size-44 rounded-lg border border-border bg-background p-2"
+ />
+ </div>
+ )}
  <div className="bg-muted p-4 flex items-center justify-between gap-3">
  <span className="font-mono text-xs break-all line-clamp-2 select-all select-none">
  {pixKey}

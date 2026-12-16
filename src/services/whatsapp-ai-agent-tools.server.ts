@@ -157,13 +157,14 @@ export async function toolCreatePixCharge(input: PixChargeInput): Promise<PixCha
     description: input.description,
   });
 
-  const { error: txErr } = await db.from("payment_transactions").insert({
-    store_id: input.storeId,
+  const { error: txErr } = await db.from("payments").insert({
     order_id: input.orderId || null,
     amount_cents: input.amountCents,
-    payment_method: "pix",
+    provider: "pix",
     status: "pending",
+    provider_payment_id: chargeId,
     metadata: {
+      store_id: input.storeId,
       charge_id: chargeId,
       customer_phone: input.customerPhone,
       description: input.description,

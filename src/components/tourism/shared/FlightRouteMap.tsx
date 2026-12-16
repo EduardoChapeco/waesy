@@ -84,7 +84,10 @@ export function FlightRouteMap({
           style: getCanonicalMapStyle(tone === "dark", "osm_standard"),
           center: [firstStop.lng, firstStop.lat],
           zoom: 3.5,
-          preserveDrawingBuffer: true,
+          canvasContextAttributes: {
+            preserveDrawingBuffer: true,
+            antialias: true,
+          },
           attributionControl: false,
         });
 
@@ -119,7 +122,7 @@ export function FlightRouteMap({
       mapRef.current = null;
       setMapReady(false);
     };
-  }, [tone, mapFailed]);
+  }, [tone, mapFailed, routeModel.stops.length]);
 
   const syncMapFeatures = (map: any, maplibregl: any) => {
     if (!map || !map.isStyleLoaded?.()) return;

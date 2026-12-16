@@ -44,8 +44,22 @@ export interface OffPayrollReceiptRecord {
   issued_at: string;
   paid_at?: string | null;
   acknowledged_at?: string | null;
+  receipt_hash?: string | null;
   integrity_hash?: string | null;
   notes?: string | null;
+  sales_snapshot?: Array<{
+    sheet_id?: string;
+    internal_code?: string;
+    client_name?: string;
+    destination?: string;
+    primary_operator?: string;
+    sale_date?: string;
+    gross_sale_cents?: number;
+    net_sale_cents?: number;
+    agent_base_commission_cents?: number;
+    agent_over_commission_cents?: number;
+    agent_commission_total_cents?: number;
+  }>;
   items_snapshot?: Array<{
     sheet_id?: string;
     internal_code?: string;
@@ -101,7 +115,11 @@ function printReceiptWindow(receipt: OffPayrollReceiptRecord, agencyName?: strin
     return;
   }
 
-  const items = Array.isArray(receipt.items_snapshot) ? receipt.items_snapshot : [];
+  const items = Array.isArray(receipt.sales_snapshot)
+    ? receipt.sales_snapshot
+    : Array.isArray(receipt.items_snapshot)
+      ? receipt.items_snapshot
+      : [];
   const rowsHtml = items
     .map(
       (item) => `
@@ -246,7 +264,12 @@ export function CommissionAwardReceiptModal({
   if (!receipt) return null;
 
   const statusMeta = resolveStatusLabel(receipt.status);
-  const items = Array.isArray(receipt.items_snapshot) ? receipt.items_snapshot : [];
+  const items = Array.isArray(receipt.sales_snapshot)
+    ? receipt.sales_snapshot
+    : Array.isArray(receipt.items_snapshot)
+      ? receipt.items_snapshot
+      : [];
+  const resolvedHash = receipt.receipt_hash || receipt.integrity_hash || null;
 
   const handleMarkPaid = async () => {
     setSubmitting(true);
@@ -373,8 +396,8 @@ export function CommissionAwardReceiptModal({
             {receipt.deductions_cents > 0 && (
               <span>Estornos/Deduções: -{formatMoney(receipt.deductions_cents)}</span>
             )}
-            {receipt.integrity_hash && (
-              <span className="font-mono">SHA-256: {receipt.integrity_hash.slice(0, 16)}...</span>
+            {resolvedHash && (
+              <span className="font-mono">SHA-256: {resolvedHash.slice(0, 16)}...</span>
             )}
           </div>
         </div>

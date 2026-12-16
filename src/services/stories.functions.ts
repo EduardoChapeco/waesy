@@ -103,9 +103,8 @@ export const getRankedStoriesFeed = createServerFn({ method: "GET" })
  story_kind, hot_offer_id, source_proposal_id, offer_badge_label, offer_price_cents, flame_style,
  duration_seconds, is_long_format, niche, hashtags, seo_keywords,
  product_id, is_sponsored, campaign_id, created_at, expires_at,
- stores ( id, name, slug, logo_url, rating, city ),
- creator_profiles ( id, handle, name, avatar_url, is_official_ambassador, ambassador_badge_label, niche, city ),
- products ( id, title, price_cents, image_url )
+ stores ( id, name, slug, logo_url, rating:google_rating, city ),
+ products ( id, title, price_cents, product_media ( url, sort_order ) )
  `)
  .eq("status", "active")
  .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
@@ -125,20 +124,37 @@ export const getRankedStoriesFeed = createServerFn({ method: "GET" })
  return [] as StoryGroupDTO[];
  }
 
+ const creatorIds = Array.from(
+ new Set((rows || []).map((r: any) => r.creator_id).filter(Boolean)),
+ ) as string[];
+ const creatorMap = new Map<string, any>();
+ if (creatorIds.length > 0) {
+ const { data: creators } = await supabase
+ .from("creator_profiles")
+ .select("id, handle, name, avatar_url, is_official_ambassador, ambassador_badge_label, niche, city")
+ .in("id", creatorIds);
+ (creators || []).forEach((c: any) => creatorMap.set(c.id, c));
+ }
+
  // 3. Agrupamento por Entidade (Loja ou Criador)
  const groupMap = new Map<string, StoryGroupDTO>();
 
  (rows || []).forEach((row: any) => {
+ const creatorProfile = row.creator_id ? creatorMap.get(row.creator_id) || null : null;
  if (targetCity) {
- const entityCity = normalizeCityName(row.creator_profiles?.city || row.stores?.city);
+ const entityCity = normalizeCityName(creatorProfile?.city || row.stores?.city);
  if (entityCity && entityCity !== targetCity) {
  return;
  }
  }
- const isCreatorStory = !!row.creator_profiles;
+ const isCreatorStory = !!creatorProfile;
  const groupId = isCreatorStory
- ? `creator_${row.creator_profiles.id}`
+ ? `creator_${creatorProfile.id}`
  : `store_${row.store_id || "global"}`;
+
+ const sortedProductMedia = Array.isArray(row.products?.product_media)
+ ? [...row.products.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+ : [];
 
  const mediaItem: StoryMediaItemDTO = {
  id: row.id,
@@ -165,18 +181,18 @@ export const getRankedStoriesFeed = createServerFn({ method: "GET" })
  id: row.products.id,
  title: row.products.title,
  price_cents: row.products.price_cents,
- image_url: row.products.image_url,
+ image_url: sortedProductMedia[0]?.url || null,
  }
  : null,
  is_sponsored: !!row.is_sponsored,
  campaign_id: row.campaign_id,
  created_at: row.created_at,
  expires_at: row.expires_at,
- collab_info: row.creator_profiles
+ collab_info: creatorProfile
  ? {
- creator_name: row.creator_profiles.name,
- creator_handle: row.creator_profiles.handle,
- is_official_ambassador: !!row.creator_profiles.is_official_ambassador,
+ creator_name: creatorProfile.name,
+ creator_handle: creatorProfile.handle,
+ is_official_ambassador: !!creatorProfile.is_official_ambassador,
  }
  : null,
  };
@@ -186,15 +202,15 @@ export const getRankedStoriesFeed = createServerFn({ method: "GET" })
  groupMap.set(groupId, {
  groupId,
  entityType: "creator",
- entityId: row.creator_profiles.id,
- entityName: row.creator_profiles.name,
- entityHandle: `@${row.creator_profiles.handle}`,
- entityAvatarUrl: row.creator_profiles.avatar_url,
+ entityId: creatorProfile.id,
+ entityName: creatorProfile.name,
+ entityHandle: `@${creatorProfile.handle}`,
+ entityAvatarUrl: creatorProfile.avatar_url,
  isFollowing: false,
- isOfficialAmbassador: !!row.creator_profiles.is_official_ambassador,
- ambassadorBadgeLabel: row.creator_profiles.ambassador_badge_label || "Embaixador Oficial",
+ isOfficialAmbassador: !!creatorProfile.is_official_ambassador,
+ ambassadorBadgeLabel: creatorProfile.ambassador_badge_label || "Embaixador Oficial",
  isSponsored: false,
- niche: row.creator_profiles.niche || "geral",
+ niche: creatorProfile.niche || "geral",
  stories: [mediaItem],
  hasUnseenStories: true,
  });

@@ -247,6 +247,22 @@ export const CanonicalOperatorDocumentSchema = z.object({
       companion_lead_cpf: z.string().nullable().optional(),
     }),
   ),
+  contractors: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        cpf: z.string().nullable().optional(),
+        rg: z.string().nullable().optional(),
+        birth_date: z.string().nullable().optional(),
+        phone: z.string().nullable().optional(),
+        email: z.string().nullable().optional(),
+        address: z.string().nullable().optional(),
+        payment_share_cents: z.number().int().nonnegative().nullable().optional(),
+        payment_method: z.string().nullable().optional(),
+        is_also_passenger: z.boolean().nullable().optional(),
+      }),
+    )
+    .optional(),
   services: z.object({
     flights: z.array(z.record(z.any())),
     hotels: z.array(z.record(z.any())),
@@ -361,7 +377,28 @@ export function normalizeOperatorDocument(input: {
         };
       })
     : [];
-  const primaryName = asString(raw.client_name) || passengers[0]?.name || "Passageiro principal";
+  const contractors = Array.isArray(raw.contractors)
+    ? raw.contractors
+        .map((c) => {
+          const item = asRecord(c);
+          const name = asString(item.name);
+          if (!name) return null;
+          return {
+            name,
+            cpf: asString(item.cpf),
+            rg: asString(item.rg),
+            birth_date: asString(item.birth_date),
+            phone: asString(item.phone),
+            email: asString(item.email),
+            address: asString(item.address),
+            payment_share_cents: asNumber(item.payment_share_cents),
+            payment_method: asString(item.payment_method),
+            is_also_passenger: typeof item.is_also_passenger === "boolean" ? item.is_also_passenger : null,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+    : [];
+  const primaryName = asString(raw.client_name) || contractors[0]?.name || passengers[0]?.name || "Passageiro principal";
   const contacts = asRecord(raw.operator_contacts);
 
   const normalized = {
@@ -399,6 +436,7 @@ export function normalizeOperatorDocument(input: {
               is_lead: true,
             },
           ],
+    ...(contractors.length > 0 ? { contractors } : {}),
     services: {
       flights: asArray(raw.flights),
       hotels: asArray(raw.hotels),

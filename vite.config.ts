@@ -7,6 +7,7 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createSsrClientOnlyMatcher } from "./scripts/vite-ssr-client-only-matcher.ts";
 
 const serverBrowserOnlyShim = fileURLToPath(
   new URL("./src/lib/server-browser-only-shim.ts", import.meta.url),
@@ -366,7 +367,54 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/ui/searchable-select" },
   { subpath: "components/profile/occupation-autocomplete" },
   { subpath: "components/studio/motion/motion-props-panel" },
+  // Consolidação E2E 2026-12-13: seções/painéis de workspace exclusivos de cliente
+  { subpath: "components/commerce/travel/sections/PackageAncillaryServicesSection" },
+  { subpath: "components/commerce/travel/sections/PackageCommercialIntelligenceSection" },
+  { subpath: "components/commerce/travel/sections/PackagePoliciesAndRegulatorySection" },
+  { subpath: "components/commerce/travel/sections/PackageQuickTemplatesAndAiTools" },
+  { subpath: "components/tourism/trips/trip-contractors-panel" },
+  { subpath: "components/tourism/vouchers/voucher-parties-review-section" },
+  { subpath: "components/contracts/ContractBatchOcrPanel" },
+  { subpath: "components/contracts/ContractSignersListCard" },
+  { subpath: "components/contracts/signature-positioner-canvas" },
+  { subpath: "components/branded-app/studio/branded-app-section-inspector" },
+  { subpath: "components/tourism/crm/anamnese-doc-editor" },
+  { subpath: "components/profile/curriculo-generator-modal" },
+  { subpath: "components/workspace/workspace-canonical-toolbar" },
+  { subpath: "components/chat/copilot-message-renderer" },
+  { subpath: "components/chat/c360/C360LeadAndCommerceView" },
+  { subpath: "components/mining/advanced-mining-tabs" },
+  { subpath: "components/shell/WhatsAppUnifiedSearchModal" },
+  { subpath: "components/tourism/proposals/ProposalsSheetTable" },
+  { subpath: "components/tourism/studio/ProposalInternalPricingPanel" },
+  { subpath: "components/branded-app/branded-app-device-stage" },
+  { subpath: "components/tourism/shared/ProposalCommercialPanel" },
+  { subpath: "components/contracts/ContractPayersAndTravelersPanel" },
+  { subpath: "components/chat/c360/C360ContractsFinanceFormsView" },
+  { subpath: "components/tourism/groups/bus-seat-map-2d" },
+  { subpath: "components/tourism/groups/group-tour-workspace-panels" },
+  { subpath: "components/tourism/proposals/ProposalGridCard" },
+  { subpath: "components/builder/HostingDomainConnectModal" },
+  { subpath: "components/chat/QuickAnswersManagerModal" },
+  { subpath: "components/builder/StudioTemplateFactory" },
+  { subpath: "components/chat/copilot-artifact-panel" },
+  // DEC-663: Painéis/editores pesados exclusivos de /workspace/* para folga estrutural < 24.5 MiB no Worker SSR
+  { subpath: "components/tourism/trips/detail/TripOverviewTab" },
+  { subpath: "components/tourism/trips/detail/TripServicesTab" },
+  { subpath: "components/tourism/trips/detail/TripDetailHeader" },
+  { subpath: "components/workspace/agenda/service-editor-sheet" },
+  { subpath: "components/workspace/agenda/service-bulk-edit-dialog" },
+  { subpath: "components/workspace/agenda/service-bulk-actions-bar" },
+  { subpath: "components/tourism/groups/group-tour-content-editor" },
+  { subpath: "components/tourism/vouchers/VoucherSidebarEditor" },
+  { subpath: "components/workspace/crm/crm-dashboard-view" },
+  { subpath: "components/finance/CashSafesAndWorkingCapitalPanel" },
+  { subpath: "components/tourism/groups/group-tour-passenger-360-dialog" },
+  { subpath: "components/studio/video-studio-timeline" },
+  { subpath: "components/commerce/cart-sheet" },
 ];
+
+const isSsrClientOnlyComponent = createSsrClientOnlyMatcher(SSR_CLIENT_ONLY_COMPONENTS);
 
 const clientOnlyServerCoreGuard = {
   name: "waesy-client-only-server-core-guard",
@@ -385,23 +433,7 @@ const clientOnlyServerCoreGuard = {
       if (["react-easy-crop", "canvas-confetti", "libphonenumber-js"].includes(source)) {
         return serverClientNoopShim;
       }
-      const normalizedSource = source.replace(/\\/g, "/");
-      const normalizedImporter = importer?.replace(/\\/g, "/");
-      const resolvedRelative =
-        normalizedSource.startsWith(".") && normalizedImporter
-          ? path.posix.resolve(path.posix.dirname(normalizedImporter), normalizedSource)
-          : null;
-      const matchesClientOnlyComponent = SSR_CLIENT_ONLY_COMPONENTS.some((entry) =>
-        normalizedSource === `@/${entry.subpath}` ||
-        normalizedSource.endsWith(`/${entry.subpath}`) ||
-        normalizedSource.endsWith(`/${entry.subpath}.tsx`) ||
-        (resolvedRelative !== null &&
-          (resolvedRelative.endsWith(`/src/${entry.subpath}`) ||
-            resolvedRelative.endsWith(`/src/${entry.subpath}.tsx`) ||
-            resolvedRelative.endsWith(`/src/${entry.subpath}.ts`))) ||
-        (entry.rel && entry.barrel && normalizedSource === entry.rel && normalizedImporter?.endsWith(entry.barrel)),
-      );
-      if (matchesClientOnlyComponent) {
+      if (isSsrClientOnlyComponent(source, importer)) {
         return serverClientNoopShim;
       }
     }

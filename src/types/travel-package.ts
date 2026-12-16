@@ -1,4 +1,6 @@
 import type { ProposalMediaItem, ProposalWebPageDTO } from "@/lib/tourism/proposal-normalization";
+import type { TravelPetDTO } from "@/lib/tourism/pets";
+import type { ProposalInternalPricingBreakdown } from "@/lib/travel-pricing";
 
 export interface TravelHighlightCircle {
  id: string;
@@ -216,17 +218,31 @@ export interface TravelFlightLeg {
   destination_iata?: string;
   destination_city?: string;
   departure_date?: string;
+  arrival_date?: string;
   departure_time?: string;
   arrival_time?: string;
+  total_duration?: string;
+  duration?: string;
   cabin_class?: string;
   baggage?: string;
   baggage_included?: string | boolean;
   stops?: number;
   stops_count?: number;
+  connection_airports?: string[];
+  connection_wait?: string;
+  layover_duration?: string;
+  connection_details?: Array<{
+    iata: string;
+    city?: string;
+    layover_duration?: string;
+    notes?: string;
+  }>;
+  price_cents?: number;
 }
 
 export interface TravelHotelStay {
   id?: string;
+  hotel_id?: string | null;
   hotel_name?: string;
   name?: string;
   destination?: string;
@@ -244,8 +260,101 @@ export interface TravelHotelStay {
   media?: ProposalMediaItem[];
   video_url?: string;
   address?: string;
+  description?: string;
   badges?: string[];
   amenities?: string[];
+  price_cents?: number;
+}
+
+export interface TravelTicketItem {
+  id?: string;
+  title: string;
+  venue?: string;
+  ticket_type?: string;
+  date?: string;
+  valid_until?: string;
+  quantity?: number;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  description?: string;
+  notes?: string;
+  image_url?: string;
+}
+
+export interface TravelInsuranceItem {
+  id?: string;
+  provider: string;
+  plan_name: string;
+  coverage_medical?: string;
+  coverage_baggage?: string;
+  start_date?: string;
+  end_date?: string;
+  travelers_count?: number;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  notes?: string;
+}
+
+export interface TravelCarRentalItem {
+  id?: string;
+  company: string;
+  category: string;
+  vehicle_model?: string;
+  pickup_location?: string;
+  dropoff_location?: string;
+  pickup_date?: string;
+  dropoff_date?: string;
+  pickup_time?: string;
+  dropoff_time?: string;
+  protection_included?: string;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  notes?: string;
+}
+
+export interface TravelBusSegmentItem {
+  id?: string;
+  company: string;
+  seat_class?: string;
+  origin: string;
+  destination: string;
+  departure_date?: string;
+  departure_time?: string;
+  arrival_date?: string;
+  arrival_time?: string;
+  boarding_point?: string;
+  dropoff_point?: string;
+  price_cents?: number;
+  included?: boolean;
+  is_included?: boolean;
+  notes?: string;
+}
+
+export interface TravelPackageOption {
+  id: string;
+  name: string;
+  badge?: string;
+  hotel_name?: string;
+  hotel_stars?: number;
+  room_type?: string;
+  board_basis?: string;
+  price_cents: number;
+  price_per_person_cents?: number;
+  highlights?: string[];
+  notes?: string;
+  is_recommended?: boolean;
+}
+
+export interface TravelBusFleetConfig {
+  bus_company_name?: string;
+  vehicle_layout?: string;
+  total_seats?: number;
+  seat_map_enabled?: boolean;
+  driver_name?: string;
+  bus_plate?: string;
 }
 
 export interface TravelPackageData {
@@ -303,11 +412,54 @@ export interface TravelPackageData {
  room_rates?: TravelRoomRates;
  boarding_requirements?: string[];
  cancellation_policy?: string;
+ special_notes?: string;
+ important_notes?: string[];
+ regulatory_custom_note?: string;
+ regulatory_overrides?: Record<string, any>;
  visibility_mode?: "public" | "unlisted" | "private";
  is_custom_quote?: boolean;
  adults_count?: number;
  children_count?: number;
  children_max_age?: number;
+ travel_start_date?: string;
+ travel_end_date?: string;
+ valid_until?: string;
+ currency?: "BRL" | "USD" | "EUR";
+ exchange_rate?: number | null;
+ boarding_tax_cents?: number;
+ other_taxes_cents?: number;
+ discount_cents?: number;
+ internal_pricing?: ProposalInternalPricingBreakdown | null;
+ tickets?: TravelTicketItem[];
+ insurances?: TravelInsuranceItem[];
+ car_rentals?: TravelCarRentalItem[];
+ bus_segments?: TravelBusSegmentItem[];
+ bus_fleet_config?: TravelBusFleetConfig;
+ pets?: TravelPetDTO[];
+ pet_friendly?: boolean;
+ options?: TravelPackageOption[];
+ booking_mode?: "whatsapp" | "direct" | "hybrid";
+ allow_shared_rooms?: boolean;
+ single_supplement_cents?: number;
+ policies_config?: {
+   hotel_policies?: string;
+   air_policies?: string;
+   transfer_tour_policies?: string;
+   car_rental_policies?: string;
+   local_hotel_fees?: string;
+   minor_travel_policy?: string;
+   booking_emission_deadline?: string;
+   penalty_tiers?: Array<{
+     days_before_min?: number;
+     days_before_max?: number;
+     penalty_percent?: number;
+     description?: string;
+   }>;
+ } | null;
+ portal_content?: {
+   welcome_note?: string;
+   portal_tips?: string[];
+ } | null;
  operator_campaign?: string;
  disclaimer_type?: string;
  ai_sales_advisor_enabled?: boolean;

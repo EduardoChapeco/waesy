@@ -3,7 +3,16 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, getSSRClient } from "@/lib/server-access";
 import { getRequestScopedInflightMap } from "@/lib/request-inflight";
 
-export type PersistedExecutionStatus = "queued" | "running" | "paused" | "completed" | "failed_retryable" | "failed_final" | "cancelled";
+export type PersistedExecutionStatus =
+  | "queued"
+  | "running"
+  | "paused"
+  | "awaiting_approval"
+  | "completed"
+  | "failed_retryable"
+  | "failed_final"
+  | "uncertain_outcome"
+  | "cancelled";
 
 interface ExecutionContext {
   executionId: string;
@@ -74,13 +83,17 @@ export async function completeCopilotExecution(context: Pick<ExecutionContext, "
   const db = getServerClient();
   const currentPhase = status === "completed"
     ? "COMPLETED"
-    : status === "failed_retryable"
-      ? "FAILED_RETRYABLE"
-      : status === "failed_final"
-        ? "FAILED_FINAL"
-        : status === "cancelled"
-          ? "CANCELLED"
-          : "RUNNING";
+    : status === "awaiting_approval"
+      ? "AWAITING_APPROVAL"
+      : status === "uncertain_outcome"
+        ? "UNCERTAIN_OUTCOME"
+        : status === "failed_retryable"
+          ? "FAILED_RETRYABLE"
+          : status === "failed_final"
+            ? "FAILED_FINAL"
+            : status === "cancelled"
+              ? "CANCELLED"
+              : "RUNNING";
   await db.from("copilot_executions").update({ current_phase: currentPhase, status, state, last_error: error ?? null, completed_at: ["completed", "failed_final", "cancelled"].includes(status) ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", context.executionId).throwOnError();
 }
 
@@ -285,4 +298,89 @@ export async function controlCopilotExecution(input: {
   }
 
   return { success: true, status: nextStatus, state: currentState };
+}
+
+export async function createBoundCopilotApproval(input: {
+  storeId: string;
+  executionId: string;
+  actorId: string;
+  toolName: string;
+  actionTier: "READ" | "DRAFT" | "WRITE" | "EXTERNAL_WRITE" | "FINANCIAL";
+  targetRef: string;
+  payload: unknown;
+  idempotencyKey: string;
+  ttlMinutes?: number;
+}) {
+  const { computeCanonicalPayloadSha256 } = await import("@/lib/tourism/unit-policy-and-approvals");
+  const payloadSha256 = await computeCanonicalPayloadSha256(input.payload);
+  const ttlMs = Math.max(5, Math.min(input.ttlMinutes ?? 30, 1440)) * 60 * 1000;
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+
+  const db = getServerClient();
+  const { data: row, error } = await db
+    .from("copilot_action_approvals")
+    .upsert(
+      {
+        store_id: input.storeId,
+        execution_id: input.executionId,
+        actor_id: input.actorId,
+        tool_name: input.toolName,
+        action_tier: input.actionTier,
+        target_ref: input.targetRef,
+        payload_sha256: payloadSha256,
+        idempotency_key: input.idempotencyKey,
+        status: "awaiting_approval",
+        expires_at: expiresAt,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "store_id,idempotency_key" },
+    )
+    .select("*")
+    .single();
+
+  if (error) throw new Error(`Erro ao registrar aprovação durável do Copilot: ${error.message}`);
+  return row;
+}
+
+export async function verifyAndConsumeCopilotApproval(input: {
+  approvalId: string;
+  storeId: string;
+  actorId: string;
+  toolName: string;
+  targetRef: string;
+  payload: unknown;
+}): Promise<{ allowed: boolean; reason?: string }> {
+  const { validateBoundActionApproval } = await import("@/lib/tourism/unit-policy-and-approvals");
+  const db = getServerClient();
+  const { data: approval, error } = await db
+    .from("copilot_action_approvals")
+    .select("*")
+    .eq("id", input.approvalId)
+    .eq("store_id", input.storeId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Erro ao consultar aprovação: ${error.message}`);
+  if (!approval) return { allowed: false, reason: "approval_not_found" };
+
+  const validation = await validateBoundActionApproval(approval as any, {
+    storeId: input.storeId,
+    actorId: input.actorId,
+    toolName: input.toolName,
+    targetRef: input.targetRef,
+    payload: input.payload,
+  });
+
+  if (!validation.valid) {
+    return { allowed: false, reason: validation.reason };
+  }
+
+  const { error: updErr } = await db
+    .from("copilot_action_approvals")
+    .update({ status: "consumed", updated_at: new Date().toISOString() })
+    .eq("id", input.approvalId)
+    .eq("store_id", input.storeId)
+    .eq("status", "approved");
+
+  if (updErr) throw new Error(`Erro ao consumir aprovação: ${updErr.message}`);
+  return { allowed: true };
 }

@@ -21,7 +21,7 @@ import {
   CheckCircle2,
   Users,
 } from "lucide-react";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -175,7 +175,7 @@ function CivilianEventsPage() {
 
     setIsSubmitting(true);
     try {
-      const priceCents = formIsFree ? 0 : Math.round(Number(formPriceReais.replace(",", ".")) * 100);
+      const priceCents = formIsFree ? 0 : (parseReaisToCents(formPriceReais) ?? NaN);
 
       const payload: any = {
         title: formTitle.trim(),

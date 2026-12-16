@@ -1,6 +1,16 @@
 -- Contrato persistido para ações de alto impacto originadas pelo Copilot.
 -- Nenhuma ação externa deve ser executada antes de uma aprovação explícita.
 
+CREATE TABLE IF NOT EXISTS public.copilot_executions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  thread_id UUID,
+  store_id UUID REFERENCES public.stores(id) ON DELETE SET NULL,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'running',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS public.copilot_action_approvals (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   execution_id UUID REFERENCES public.copilot_executions(id) ON DELETE SET NULL,

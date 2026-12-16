@@ -173,13 +173,28 @@ export const listStoreFollowers = createServerFn({ method: "GET" }).handler(asyn
  const db = getServerClient();
  const { data, error } = await db
  .from("store_followers")
- .select("created_at, customer:profiles!store_followers_customer_id_fkey(id, full_name, avatar_url, username)")
+ .select("created_at, customer_id")
  .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
 
  if (error) throw error;
 
- return data || [];
+ const customerIds = Array.from(
+ new Set((data || []).map((r: any) => r.customer_id).filter(Boolean)),
+ ) as string[];
+ const profilesMap = new Map<string, any>();
+ if (customerIds.length > 0) {
+ const { data: profs } = await db
+ .from("profiles")
+ .select("id, full_name, avatar_url, username")
+ .in("id", customerIds);
+ (profs || []).forEach((p: any) => profilesMap.set(p.id, p));
+ }
+
+ return (data || []).map((row: any) => ({
+ created_at: row.created_at,
+ customer: row.customer_id ? profilesMap.get(row.customer_id) || null : null,
+ }));
  } catch (e: unknown) {
  console.error("[social.functions] listStoreFollowers:", e);
  return [];
@@ -1141,7 +1156,7 @@ export const getMomentsMap = createServerFn({ method: "GET" })
  .select(
  `
  id, content_text, media_urls, post_type, location_name, location_lat, location_lng, metadata, created_at,
- profiles(full_name, avatar_url),
+ profiles!author_profile_id(full_name, avatar_url),
  stores(name, settings)
  `,
  )
@@ -1170,7 +1185,7 @@ export const getMomentsMap = createServerFn({ method: "GET" })
  try {
  const res = await db
  .from("posts")
- .select("id, author_profile_id, location_name, media_urls, content_text, created_at, metadata, profiles(full_name, avatar_url)")
+ .select("id, author_profile_id, location_name, media_urls, content_text, created_at, metadata, profiles!author_profile_id(full_name, avatar_url)")
  .eq("post_type", "moment")
  .eq("status", "active")
  .order("created_at", { ascending: false })
@@ -1370,7 +1385,7 @@ export const getLiveMoments = createServerFn({ method: "GET" }).handler(async ()
  try {
  const { data: posts, error } = await db
  .from("posts")
- .select("id, author_profile_id, location_name, media_urls, content_text, created_at, metadata, profiles(full_name, avatar_url)")
+ .select("id, author_profile_id, location_name, media_urls, content_text, created_at, metadata, profiles!author_profile_id(full_name, avatar_url)")
  .eq("post_type", "moment")
  .eq("status", "active")
  .order("created_at", { ascending: false })
@@ -2099,11 +2114,14 @@ export const getPublicMemberProfile = createServerFn({ method: "GET" })
           is_pinned,
           product:products (
             id,
-            name,
+            name:title,
             slug,
             description,
             price_cents,
-            images,
+            product_media (
+              url,
+              sort_order
+            ),
             store:stores (
               id,
               name,
@@ -2115,7 +2133,19 @@ export const getPublicMemberProfile = createServerFn({ method: "GET" })
         .eq("creator_profile_id", creatorProfile.id)
         .order("is_pinned", { ascending: false })
         .order("sort_order", { ascending: true });
-      pinnedProducts = pinned || [];
+      pinnedProducts = (pinned || []).map((item: any) => {
+        if (!item.product) return item;
+        const sortedMedia = Array.isArray(item.product.product_media)
+          ? [...item.product.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+          : [];
+        return {
+          ...item,
+          product: {
+            ...item.product,
+            images: sortedMedia.map((m: any) => m.url).filter(Boolean),
+          },
+        };
+      });
     } catch (err) {
       console.warn("[social.functions] Erro ao buscar produtos da vitrine do criador:", err);
     }
@@ -2329,7 +2359,7 @@ export const listPostComments = createServerFn({ method: "GET" })
  .from("post_comments")
  .select(`
  id, post_id, profile_id, media_url, parent_id, content, status, likes_count, created_at,
- profiles(id, full_name, username, avatar_url)
+ profiles!profile_id(id, full_name, username, avatar_url)
  `)
  .eq("post_id", postId)
  .eq("status", "active")
@@ -2416,7 +2446,7 @@ export const createPostComment = createServerFn({ method: "POST" })
  })
  .select(`
  id, post_id, profile_id, media_url, parent_id, content, status, likes_count, created_at,
- profiles(id, full_name, username, avatar_url)
+ profiles!profile_id(id, full_name, username, avatar_url)
  `)
  .single();
 

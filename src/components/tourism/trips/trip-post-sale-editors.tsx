@@ -116,22 +116,23 @@ export function TripOperationalStructureEditor({
 
   if (!isOpen) {
     return (
-      <div className="p-4 rounded-lg bg-card border border-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="p-5 rounded-2xl bg-card border border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-            Edição Pós-Venda & Sincronização do Voucher
+          <h3 className="text-sm font-semibold text-foreground">
+            Edição Pós-Venda e Estrutura
           </h3>
           <p className="text-xs text-muted-foreground">
-            Ajuste voos, hospedagens, transfers, passeios, datas e roteiro dia a dia diretamente na viagem.
+            Ajuste voos, hospedagens, transfers, passeios, datas e roteiro dia a dia.
           </p>
         </div>
         <Button
           type="button"
+          variant="outline"
           onClick={() => setIsOpen(true)}
-          className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+          className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Plus className="size-4" />
-          <span>Editar Estrutura da Viagem</span>
+          <Plus className="size-4 text-primary" />
+          <span>Editar Estrutura</span>
         </Button>
       </div>
     );

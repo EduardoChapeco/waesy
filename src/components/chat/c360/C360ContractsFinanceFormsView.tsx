@@ -70,6 +70,7 @@ export function C360ContractsFinanceFormsView({
     clinicalRecordsCount: clinicalRecords.length,
   });
   const invoices: any[] = Array.isArray(data?.invoices) ? data.invoices : [];
+  const tripBoletos: any[] = Array.isArray(data?.tripBoletos) ? data.tripBoletos : [];
   const installmentPlans: any[] = Array.isArray(data?.installmentPlans) ? data.installmentPlans : [];
   const debts: any[] = Array.isArray(data?.debts) ? data.debts : [];
   const creditBalanceCents = Number(data?.customerCreditBalanceCents || 0);
@@ -300,6 +301,44 @@ export function C360ContractsFinanceFormsView({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Boletos & Parcelas de Viagens */}
+        {tripBoletos.length > 0 && (
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-foreground">
+              Parcelas & Boletos de Viagens ({tripBoletos.length})
+            </span>
+            <div className="space-y-2">
+              {tripBoletos.slice(0, 6).map((b: any) => {
+                const isPaid = ["paid", "reconciled"].includes(String(b.status || "").toLowerCase());
+                return (
+                  <div key={b.id} className="rounded-xl border border-border bg-card p-3 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-foreground block">
+                        Parcela {b.installment_number}/{b.total_installments || "?"} · {formatCents(b.amount_cents || 0)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        Venc.: {b.due_date ? formatDate(b.due_date) : "—"} · {isPaid ? "Pago" : "Pendente"}
+                      </span>
+                    </div>
+                    {b.digitable_line && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => copyLink(b.digitable_line, "Linha digitável")}
+                        className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs shrink-0"
+                      >
+                        <Copy className="size-3.5 mr-1" />
+                        Copiar
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

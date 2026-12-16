@@ -41,7 +41,7 @@ describe("Extensions End-to-End Integration", () => {
       }
     });
 
-    it("manifest da extensão Infotravel cobre Orinter, Incomum, FRT, Schultz, */*infotravel* e ícones MV3", () => {
+    it("manifest da extensão Infotravel cobre Orinter, Incomum, FRT, Schultz, *.infotravel.com.br e ícones MV3 sem wildcard redundante", () => {
       const entries = EMBEDDED_EXTENSION_BUNDLES.infotravel_extension;
       const manifestEntry = entries.find((e) => e.path === "manifest.json");
       expect(manifestEntry).toBeDefined();
@@ -51,15 +51,18 @@ describe("Extensions End-to-End Integration", () => {
       expect(manifest.icons["16"]).toBe("icons/icon16.png");
       expect(manifest.permissions).toContain("scripting");
       expect(manifest.optional_host_permissions).toContain("https://*/*");
+      expect(manifest.optional_host_permissions).not.toContain("http://*/*");
       expect(manifest.host_permissions).toEqual(
         expect.arrayContaining([
           "*://*.orinter.com.br/*",
           "*://*.incomumviagens.com.br/*",
           "*://*.frt.com.br/*",
           "*://*.schultz.com.br/*",
-          "*://*/*infotravel*",
+          "*://*.infotravel.com.br/*",
         ]),
       );
+      expect(manifest.host_permissions).not.toContain("*://*/*infotravel*");
+      expect(manifest.content_scripts?.[0]?.matches ?? []).not.toContain("*://*/*infotravel*");
 
       for (const iconPath of ["icons/icon16.png", "icons/icon48.png", "icons/icon128.png"]) {
         const iconEntry = entries.find((e) => e.path === iconPath);
@@ -643,7 +646,7 @@ describe("Extensions End-to-End Integration", () => {
 
       // miner.mjs envia schema canônico (não mais externalReservationCode/valorTotalRaw)
       expect(minerSrc).toContain("operatorCode:");
-      expect(minerSrc).toContain("sourceKind: 'local_miner'");
+      expect(minerSrc).toMatch(/sourceKind:\s*["']local_miner["']/);
       expect(minerSrc).toContain("passageiros:");
       expect(minerSrc).not.toContain("externalReservationCode");
 

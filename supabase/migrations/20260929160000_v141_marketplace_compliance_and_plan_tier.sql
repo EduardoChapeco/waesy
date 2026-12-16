@@ -4,6 +4,9 @@
 -- =============================================================================
 
 -- 1. Enum e Coluna de Plan Tier nas Lojas (Stores)
+ALTER TABLE IF EXISTS public.stores
+  ADD COLUMN IF NOT EXISTS banner_url TEXT;
+
 DO $$
 BEGIN
   IF NOT EXISTS (

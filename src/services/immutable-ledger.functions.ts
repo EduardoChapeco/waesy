@@ -171,10 +171,13 @@ export const recordLedgerTransaction = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
+    if (!identity?.isPlatformAdmin && identity?.role !== "platform_admin" && identity?.role !== "superadmin") {
+      throw new Error("FORBIDDEN_LEDGER_WRITE: Apenas administradores de plataforma podem registrar diretamente no ledger imutável.");
+    }
     return recordLedgerEntryCore({
       ...input,
-      actorId: identity?.id || null,
-      actorRole: identity?.role || "authenticated_user",
+      actorId: identity.id,
+      actorRole: identity.role || "platform_admin",
     });
   });
 

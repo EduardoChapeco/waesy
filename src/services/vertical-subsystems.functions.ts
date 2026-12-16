@@ -296,7 +296,16 @@ export const adminUpdateUserGovernanceFn = createServerFn({ method: "POST" })
     z.object({
       userId: z.string().uuid(),
       approvalStatus: z.enum(["pending", "approved", "rejected", "suspended"]),
-      userPlanTier: z.enum(["free", "starter", "professional", "enterprise", "WAESY_MAX"]),
+      userPlanTier: z.enum([
+        "free",
+        "basic",
+        "ultra_basic",
+        "starter",
+        "professional",
+        "enterprise",
+        "master_full",
+        "WAESY_MAX",
+      ]),
       enabledModules: z.array(z.string()).default([]),
       disabledModules: z.array(z.string()).default([]),
       notes: z.string().max(400).optional(),
@@ -320,6 +329,8 @@ export const adminUpdateUserGovernanceFn = createServerFn({ method: "POST" })
       .eq("id", data.userId);
 
     if (error) throw new Error("Erro ao salvar governança do usuário: " + error.message);
+
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
     try {
       await db.from("forensic_audit_events").insert({

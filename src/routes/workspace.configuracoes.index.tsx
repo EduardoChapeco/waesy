@@ -1,8 +1,10 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { z } from "zod";
-import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw } from 'lucide-react';
+import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw, BarChart3 } from 'lucide-react';
 import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, getGlobalPaymentPolicy, executeHardRefresh, getHardRefreshPreview } from "@/services/store.functions";
+import { saveAgencyPromoBanners } from "@/services/travel-proposal.functions";
+import type { ProposalAgencyPromoBannerItem } from "@/lib/tourism/proposal-normalization";
 import { listIntegrationSettings } from "@/services/integrations.functions";
 import { createDefaultGlobalPaymentPolicy, type GlobalPaymentPolicy } from "@/lib/pricing/payment-policy";
 import { GlobalPaymentPolicyPanel } from "@/components/finance/GlobalPaymentPolicyPanel";
@@ -12,7 +14,7 @@ import { getAuditLog } from "@/services/audit.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
 import { listManualPaymentMethods, saveManualPaymentMethod, deleteManualPaymentMethod } from "@/services/payment.functions";
 import { uploadStoreMedia } from "@/services/storage.functions";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,7 +22,7 @@ import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageUpload } from "@/components/ui/image-upload";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { CitySelect } from "@/components/ui/city-select";
 import { AddressField } from "@/components/ui/address-field";
 import { ErrorState } from "@/components/state/states";
@@ -63,6 +65,7 @@ export const ConfigTabSearchSchema = z.object({
       "sistema",
       "auditoria",
       "seo",
+      "dashboard",
     ])
     .optional(),
 });
@@ -76,7 +79,8 @@ export type CanonicalConfigTab =
   | "horarios"
   | "politicas"
   | "checkout"
-  | "sistema";
+  | "sistema"
+  | "dashboard";
 
 export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConfigTab {
   const normalized = String(rawTab || "").trim().toLowerCase();
@@ -127,6 +131,9 @@ export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConf
     normalized === "danger"
   ) {
     return "sistema";
+  }
+  if (normalized === "dashboard" || normalized === "resumo" || normalized === "metricas") {
+    return "dashboard";
   }
   return "vitrine";
 }
@@ -665,6 +672,9 @@ function WorkspaceConfiguracoesContent({
 
   // Formas de Pagamento & Gateway
   const [pixKey, setPixKey] = useState(store?.pix_key || "");
+  const [whatsappPhone, setWhatsappPhone] = useState(
+    store?.settings?.whatsapp_phone || store?.phone || "",
+  );
   const [paymentInstructions, setPaymentInstructions] = useState(store?.payment_instructions || "");
   const [paymentProcessingMode, setPaymentProcessingMode] = useState<"platform_gateway" | "direct_store">(
     store?.payment_processing_mode || store?.settings?.payment_processing_mode || "platform_gateway"
@@ -748,6 +758,33 @@ function WorkspaceConfiguracoesContent({
  );
  const [boardingRules, setBoardingRules] = useState(initialPolicies?.boarding_rules || "");
  const [terms, setTerms] = useState(initialPolicies?.terms || "");
+ const [agencyPolicies, setAgencyPolicies] = useState(initialPolicies?.agency_policies || "");
+ const [generalPolicies, setGeneralPolicies] = useState(initialPolicies?.general_policies || "");
+ const [baggageRules, setBaggageRules] = useState(initialPolicies?.baggage_rules || "");
+ const [hotelPolicies, setHotelPolicies] = useState(initialPolicies?.hotel_policies || "");
+ const [airPolicies, setAirPolicies] = useState(initialPolicies?.air_policies || "");
+ const [transferTourPolicies, setTransferTourPolicies] = useState(
+   initialPolicies?.transfer_tour_policies || "",
+ );
+ const [agencyPenaltyPct, setAgencyPenaltyPct] = useState<string>(
+   initialPolicies?.agency_penalty_pct !== undefined && initialPolicies?.agency_penalty_pct !== null
+     ? String(initialPolicies.agency_penalty_pct)
+     : "30",
+ );
+ const [agencyPromoBanners, setAgencyPromoBanners] = useState<ProposalAgencyPromoBannerItem[]>(
+   Array.isArray(store?.settings?.agency_promo_banners) ? store.settings.agency_promo_banners : [],
+ );
+ const [newCentralBannerUrl, setNewCentralBannerUrl] = useState("");
+ const [newCentralBannerTitle, setNewCentralBannerTitle] = useState("");
+ const [newCentralBannerSubtitle, setNewCentralBannerSubtitle] = useState("");
+ const [newCentralBannerLink, setNewCentralBannerLink] = useState("");
+ const [newCentralBannerCta, setNewCentralBannerCta] = useState("Saiba Mais");
+ const [newCentralBannerPlacement, setNewCentralBannerPlacement] = useState<
+   "footer_banner" | "mid_itinerary" | "sidebar_ad"
+ >("footer_banner");
+ const [newCentralBannerLayout, setNewCentralBannerLayout] = useState<
+   "full_banner" | "card_split" | "carousel_grid" | "minimal_strip"
+ >("card_split");
 
  // Bairros & Taxas de Entrega
  const [neighborhoods, setNeighborhoods] = useState<any[]>(
@@ -908,6 +945,7 @@ function WorkspaceConfiguracoesContent({
           bannerUrl: bannerUrl.trim() || undefined,
           faviconUrl: faviconUrl.trim() || undefined,
           phone: phone.trim() || undefined,
+          whatsapp_phone: whatsappPhone.trim() || null,
           email: email.trim() || undefined,
           cnpj: cnpj.trim() || undefined,
           corporate_name: corporateName.trim() || undefined,
@@ -974,6 +1012,13 @@ function WorkspaceConfiguracoesContent({
           sensitive_data_policy: sensitiveDataPolicy,
           boarding_rules: boardingRules,
           terms,
+          agency_policies: agencyPolicies,
+          general_policies: generalPolicies,
+          baggage_rules: baggageRules,
+          hotel_policies: hotelPolicies,
+          air_policies: airPolicies,
+          transfer_tour_policies: transferTourPolicies,
+          agency_penalty_pct: Math.min(100, Math.max(0, Number(agencyPenaltyPct) || 30)),
           custom_policies: initialPolicies?.custom_policies || {},
         },
       });
@@ -997,6 +1042,10 @@ function WorkspaceConfiguracoesContent({
         });
       } catch {
         // Não bloqueia salvamento principal se regras de parcelamento não estiverem habilitadas
+      }
+
+      if (isTourism) {
+        await saveAgencyPromoBanners({ data: { banners: agencyPromoBanners } });
       }
 
       toast.success("Configurações salvas com sucesso!");
@@ -1063,95 +1112,85 @@ function WorkspaceConfiguracoesContent({
 
  return (
  <div className="space-y-6 animate-in fade-in duration-200 motion-reduce:animate-none w-full px-0 sm:px-4 md:px-0 pb-20">
- {/* ── 1. Header Minimalista & Direto ── */}
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow={`${unitLabel} • ${currentNiche.name}`}
- title="Configurações"
- actions={
- <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/onboarding">
-                <CheckCircle2 className="size-4 text-primary" />
-                <span>Ativação</span>
-              </Link>
-            </Button>
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/privacidade-loja">
-                <ShieldCheck className="size-4 text-primary" />
-                <span>Privacidade</span>
-              </Link>
-            </Button>
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/sessoes">
-                <ShieldCheck className="size-4 text-primary" />
-                <span>Sessões</span>
-              </Link>
-            </Button>
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/equipe">
-                <Building2 className="size-4" />
-                <span>Equipe</span>
-              </Link>
-            </Button>
-
- <Button
- onClick={handleSaveAll}
- disabled={isSaving}
- size="sm"
- className="rounded-lg text-xs font-semibold gap-2 bg-foreground text-background hover:bg-foreground/90 h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- {isSaving ? (
- <>
- <Loader2 className="size-4 animate-spin" />
- <span>Salvando...</span>
- </>
- ) : (
- <>
- <Save className="size-4" />
- <span>Salvar</span>
- </>
- )}
- </Button>
- </div>
- }
+ {/* ── 1. Toolbar Canônica ── */}
+ <WorkspaceCanonicalToolbar
+   title="Configurações"
+   tabs={[
+     { id: "vitrine", label: "Vitrine" },
+     { id: "marca", label: "Marca & Voz" },
+     { id: "conhecimento", label: "Base de Conhecimento" },
+     { id: "contato", label: "Contato" },
+     ...(hasDeliveryModule ? [{ id: "entrega", label: "Entrega" }] : []),
+     { id: "horarios", label: "Horários" },
+     { id: "politicas", label: "Políticas" },
+     { id: "checkout", label: "Checkout" },
+     { id: "sistema", label: "Sistema" },
+     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+   ]}
+   activeTab={activeTab}
+   onTabChange={handleTabChange}
+   secondaryActions={[
+     {
+       label: "Ativação",
+       icon: CheckCircle2,
+       onClick: () => navigate({ to: "/workspace/onboarding" }),
+     },
+     {
+       label: "Privacidade",
+       icon: ShieldCheck,
+       onClick: () => navigate({ to: "/workspace/configuracoes/privacidade-loja" }),
+     },
+     {
+       label: "Sessões",
+       icon: ShieldCheck,
+       onClick: () => navigate({ to: "/workspace/configuracoes/sessoes" }),
+     },
+     {
+       label: "Equipe",
+       icon: Building2,
+       onClick: () => navigate({ to: "/workspace/configuracoes/equipe" }),
+     },
+   ]}
+   primaryAction={{
+     label: isSaving ? "Salvando..." : "Salvar",
+     icon: isSaving ? Loader2 : Save,
+     onClick: handleSaveAll,
+     disabled: isSaving,
+     loading: isSaving,
+   }}
  />
 
  {/* ── 2. Abas de Governança Nichadas (Sincronizadas com ?tab=) ── */}
  <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-6">
- <TabsList className="waesy-tab-strip items-center justify-start snap-x bg-muted/60 p-1 rounded-lg w-full gap-1 max-w-full min-w-0">
- <TabsTrigger value="vitrine" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Vitrine
- </TabsTrigger>
- <TabsTrigger value="marca" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Marca & Voz
- </TabsTrigger>
- <TabsTrigger value="conhecimento" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Base de Conhecimento
- </TabsTrigger>
- <TabsTrigger value="contato" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Contato
- </TabsTrigger>
- {hasDeliveryModule && (
- <TabsTrigger value="entrega" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Entrega
- </TabsTrigger>
- )}
- <TabsTrigger value="horarios" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Horários
- </TabsTrigger>
- <TabsTrigger value="politicas" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Políticas
- </TabsTrigger>
- <TabsTrigger value="checkout" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Checkout
- </TabsTrigger>
- <TabsTrigger value="sistema" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Sistema
- </TabsTrigger>
- </TabsList>
+
+ <TabsContent value="dashboard" className="space-y-6">
+   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Módulos Ativos</span>
+       <p className="text-2xl font-bold text-foreground">{enabledModules.length}</p>
+       <p className="text-xs text-muted-foreground">{unitLabel} • {currentNiche.name}</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Pagamentos Manuais</span>
+       <p className="text-2xl font-bold text-foreground">{(initialManualMethods || []).length}</p>
+       <p className="text-xs text-muted-foreground">Formas de recebimento</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Integrações Ativas</span>
+       <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+         {(initialIntegrations || []).filter((i: any) => i.is_active).length}
+       </p>
+       <p className="text-xs text-muted-foreground">Conectores habilitados</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Base de Conhecimento</span>
+       <p className="text-2xl font-bold text-primary">
+         {initialContextSummary?.chunksCount ?? 0}
+       </p>
+       <p className="text-xs text-muted-foreground">Documentos indexados para IA</p>
+     </Card>
+   </div>
+ </TabsContent>
 
  {/* ABA 1: Marca & Vitrine */}
  <TabsContent value="vitrine" className="space-y-6">
@@ -1513,15 +1552,28 @@ function WorkspaceConfiguracoesContent({
  </p>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
  <div className="space-y-2">
  <Label className="text-xs font-bold text-foreground flex items-center gap-1">
  <Phone className="size-3 text-primary" />
- WhatsApp Comercial
+ Telefone Comercial
  </Label>
  <Input
  value={phone}
  onChange={(e) => setPhone(e.target.value)}
+ placeholder="(49) 3622-0000"
+ className="rounded-lg text-xs h-11 min-h-11"
+ />
+ </div>
+
+ <div className="space-y-2">
+ <Label className="text-xs font-bold text-foreground flex items-center gap-1">
+ <Phone className="size-3 text-success" />
+ WhatsApp Oficial de Vendas
+ </Label>
+ <Input
+ value={whatsappPhone}
+ onChange={(e) => setWhatsappPhone(e.target.value)}
  placeholder="(49) 99999-9999"
  className="rounded-lg text-xs h-11 min-h-11"
  />
@@ -2006,6 +2058,251 @@ function WorkspaceConfiguracoesContent({
          className="rounded-lg text-xs"
        />
      </div>
+
+     <div className="pt-3 border-t border-border/40 space-y-3">
+       <div>
+         <h3 className="text-xs font-bold text-foreground">
+           Regras Comerciais & Políticas Padrão das Propostas Web
+         </h3>
+         <p className="text-xs text-muted-foreground">
+           Estes textos são puxados automaticamente ao criar novas propostas e páginas web da agência.
+         </p>
+       </div>
+
+       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+         <div className="space-y-1">
+           <Label className="text-xs font-semibold text-foreground">
+             Políticas da Agência (Atendimento & Emissão)
+           </Label>
+           <Textarea
+             value={agencyPolicies}
+             onChange={(e) => setAgencyPolicies(e.target.value)}
+             placeholder="Atendimento, emissão de vouchers, suporte 24h..."
+             rows={3}
+             className="rounded-lg text-xs"
+           />
+         </div>
+         <div className="space-y-1">
+           <Label className="text-xs font-semibold text-foreground">
+             Políticas Gerais (Check-in, No-Show & Taxas)
+           </Label>
+           <Textarea
+             value={generalPolicies}
+             onChange={(e) => setGeneralPolicies(e.target.value)}
+             placeholder="Check-in/out, no-show, taxas locais..."
+             rows={3}
+             className="rounded-lg text-xs"
+           />
+         </div>
+         <div className="space-y-1">
+           <Label className="text-xs font-semibold text-foreground">
+             Regras de Bagagem Padrão
+           </Label>
+           <Textarea
+             value={baggageRules}
+             onChange={(e) => setBaggageRules(e.target.value)}
+             placeholder="Bagagem de mão 10kg, item pessoal, despacho..."
+             rows={3}
+             className="rounded-lg text-xs"
+           />
+         </div>
+         <div className="space-y-1">
+           <Label className="text-xs font-semibold text-foreground">
+             Políticas de Hotel Padrão
+           </Label>
+           <Textarea
+             value={hotelPolicies}
+             onChange={(e) => setHotelPolicies(e.target.value)}
+             placeholder="Horários de check-in/out, taxa turística, cama extra..."
+             rows={3}
+             className="rounded-lg text-xs"
+           />
+         </div>
+         <div className="space-y-1">
+           <Label className="text-xs font-semibold text-foreground">
+             Regras Tarifárias Aéreas Padrão
+           </Label>
+           <Textarea
+             value={airPolicies}
+             onChange={(e) => setAirPolicies(e.target.value)}
+             placeholder="Regra 24h ANAC, bilhete nominal, multa de remarcação..."
+             rows={3}
+             className="rounded-lg text-xs"
+           />
+         </div>
+         <div className="space-y-1">
+           <Label className="text-xs font-semibold text-foreground">
+             Políticas de Transfers & Passeios
+           </Label>
+           <Textarea
+             value={transferTourPolicies}
+             onChange={(e) => setTransferTourPolicies(e.target.value)}
+             placeholder="Tolerância de espera, bagagem no receptivo, cancelamento..."
+             rows={3}
+             className="rounded-lg text-xs"
+           />
+         </div>
+       </div>
+
+       <div className="max-w-xs space-y-1">
+         <Label className="text-xs font-semibold text-foreground">
+           Multa Contratual Padrão da Agência (%)
+         </Label>
+         <Input
+           type="number"
+           min={0}
+           max={100}
+           value={agencyPenaltyPct}
+           onChange={(e) => setAgencyPenaltyPct(e.target.value)}
+           placeholder="30"
+           className="h-11 text-xs"
+         />
+       </div>
+
+       <div className="pt-3 border-t border-border/40 space-y-3">
+         <div>
+           <h4 className="text-xs font-bold text-foreground">
+             Banners Promocionais & Ads Centralizados da Agência
+           </h4>
+           <p className="text-xs text-muted-foreground">
+             Cadastre campanhas uma única vez para aparecerem automaticamente nas propostas web da agência.
+           </p>
+         </div>
+
+         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+           <Input
+             value={newCentralBannerTitle}
+             onChange={(e) => setNewCentralBannerTitle(e.target.value)}
+             placeholder="Título da campanha (Ex: Seguro Viagem 20% OFF)"
+             className="h-11 text-xs"
+           />
+           <Input
+             value={newCentralBannerCta}
+             onChange={(e) => setNewCentralBannerCta(e.target.value)}
+             placeholder="Texto do botão (Ex: Saiba Mais)"
+             className="h-11 text-xs"
+           />
+           <select
+             aria-label="Posição do banner centralizado"
+             value={newCentralBannerPlacement}
+             onChange={(e) => setNewCentralBannerPlacement(e.target.value as any)}
+             className="h-11 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground"
+           >
+             <option value="footer_banner">Rodapé da Proposta</option>
+             <option value="mid_itinerary">Seção Promocional</option>
+             <option value="sidebar_ad">Card Lateral (Sidebar)</option>
+           </select>
+           <select
+             aria-label="Estilo do banner centralizado"
+             value={newCentralBannerLayout}
+             onChange={(e) => setNewCentralBannerLayout(e.target.value as any)}
+             className="h-11 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground"
+           >
+             <option value="card_split">Card Dividido</option>
+             <option value="full_banner">Banner Cheio</option>
+             <option value="minimal_strip">Faixa Compacta</option>
+             <option value="carousel_grid">Grade 2 Colunas</option>
+           </select>
+         </div>
+
+         <Input
+           value={newCentralBannerSubtitle}
+           onChange={(e) => setNewCentralBannerSubtitle(e.target.value)}
+           placeholder="Subtítulo / descrição da campanha (opcional)"
+           className="h-11 text-xs"
+         />
+         <Input
+           value={newCentralBannerLink}
+           onChange={(e) => setNewCentralBannerLink(e.target.value)}
+           placeholder="Link de destino (https://...)"
+           className="h-11 text-xs"
+         />
+         <ImageUpload
+           value={newCentralBannerUrl}
+           onChange={(url) => setNewCentralBannerUrl(url)}
+           bucket="cms-media"
+           aspectPreset="banner"
+         />
+         <Button
+           type="button"
+           variant="outline"
+           disabled={!newCentralBannerUrl.trim()}
+           onClick={() => {
+             if (!newCentralBannerUrl.trim()) return;
+             setAgencyPromoBanners((prev) => [
+               ...prev,
+               {
+                 id: `ad-${Date.now()}`,
+                 title: newCentralBannerTitle.trim() || "Campanha da Agência",
+                 subtitle: newCentralBannerSubtitle.trim() || null,
+                 image_url: newCentralBannerUrl.trim(),
+                 link_url: newCentralBannerLink.trim() || null,
+                 cta_label: newCentralBannerCta.trim() || "Saiba Mais",
+                 badge_text: "Destaque",
+                 placement: newCentralBannerPlacement,
+                 layout_style: newCentralBannerLayout,
+                 active: true,
+               },
+             ].slice(0, 16));
+             setNewCentralBannerUrl("");
+             setNewCentralBannerTitle("");
+             setNewCentralBannerSubtitle("");
+             setNewCentralBannerLink("");
+           }}
+           className="h-11 min-h-11 px-4 gap-2 text-xs font-semibold cursor-pointer"
+         >
+           <Plus className="size-4" />
+           <span>Adicionar Banner / Ad Centralizado</span>
+         </Button>
+
+         {agencyPromoBanners.length > 0 && (
+           <div className="space-y-2">
+             {agencyPromoBanners.map((ad) => (
+               <div
+                 key={ad.id}
+                 className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-2"
+               >
+                 <div className="flex items-center gap-3 min-w-0">
+                   <img
+                     src={ad.image_url}
+                     alt={ad.title}
+                     className="h-10 w-16 rounded object-cover shrink-0 bg-background"
+                   />
+                   <div className="min-w-0">
+                     <p className="text-xs font-semibold text-foreground truncate">{ad.title}</p>
+                     <p className="text-2xs text-muted-foreground truncate">
+                       {ad.placement === "sidebar_ad" ? "Sidebar" : "Proposta"} · {ad.layout_style || "card_split"}
+                     </p>
+                   </div>
+                 </div>
+                 <div className="flex items-center gap-2 shrink-0">
+                   <Switch
+                     checked={ad.active !== false}
+                     onCheckedChange={(checked) =>
+                       setAgencyPromoBanners((prev) =>
+                         prev.map((item) => (item.id === ad.id ? { ...item, active: checked } : item)),
+                       )
+                     }
+                   />
+                   <Button
+                     type="button"
+                     variant="ghost"
+                     size="sm"
+                     aria-label={`Remover banner ${ad.title}`}
+                     onClick={() =>
+                       setAgencyPromoBanners((prev) => prev.filter((item) => item.id !== ad.id))
+                     }
+                     className="h-11 min-h-11 px-2 text-destructive cursor-pointer"
+                   >
+                     <Trash2 className="size-4" />
+                   </Button>
+                 </div>
+               </div>
+             ))}
+           </div>
+         )}
+       </div>
+     </div>
    </>
  )}
 
@@ -2306,7 +2603,7 @@ function WorkspaceConfiguracoesContent({
                     <select
                       value={substitutionDefaultOption}
                       onChange={(e) => setSubstitutionDefaultOption(e.target.value as any)}
-                      className="w-full h-8 px-3 rounded-lg bg-card border border-border/60 text-xs font-medium"
+                      className="w-full h-11 px-3 rounded-lg bg-card border border-border/60 text-xs font-medium"
                     >
                       <option value="similar">Trocar por similar (mesma categoria)</option>
                       <option value="contact">Confirmar com o cliente via WhatsApp</option>
@@ -2423,7 +2720,7 @@ function WorkspaceConfiguracoesContent({
                 placeholder="https://drive.google.com/... ou https://notion.so/..."
                 value={digitalExternalUrl}
                 onChange={(e) => setDigitalExternalUrl(e.target.value)}
-                className="h-10 text-xs rounded-lg"
+                className="h-11 text-xs rounded-lg"
               />
             </div>
             <div className="space-y-2">
@@ -2432,7 +2729,7 @@ function WorkspaceConfiguracoesContent({
                 placeholder="Ex: Acesse o link acima e use sua senha gerada para desbloquear..."
                 value={digitalInstructions}
                 onChange={(e) => setDigitalInstructions(e.target.value)}
-                className="h-10 text-xs rounded-lg"
+                className="h-11 text-xs rounded-lg"
               />
             </div>
           </div>

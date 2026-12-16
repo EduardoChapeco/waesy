@@ -2,9 +2,9 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, BellRing, Search, FileSpreadsheet, Plus, Boxes, Flame, ShieldAlert, PackageCheck, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, BellRing, Search, FileSpreadsheet, Plus, Boxes, Flame, ShieldAlert, PackageCheck, CheckCircle2, BarChart3 } from "lucide-react";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -266,6 +266,7 @@ function StockAlertsPage() {
   const isMobile = isCompact;
 
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterSeverity, setFilterSeverity] = useState<"all" | "out_of_stock" | "low_stock" | "with_waitlist">("all");
 
@@ -424,185 +425,152 @@ function StockAlertsPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader
-        eyebrow="Alertas de Estoque"
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
         title="Alertas Críticos de Reposição"
-        description="Identifique produtos esgotados, níveis críticos de suprimento e demanda reprimida para reposição imediata."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={handleExportCsv}
-              variant="outline"
-              size="sm"
-              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
-              disabled={variants.length === 0}
-            >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
-              <span>Exportar Pedido de Compra (CSV)</span>
-            </Button>
-          </div>
-        }
+        tabs={[
+          { id: "all", label: "Todos", count: variants.length },
+          { id: "out_of_stock", label: "Esgotados", count: kpis.outOfStock },
+          { id: "low_stock", label: "Críticos", count: kpis.lowStock },
+          {
+            id: "with_waitlist",
+            label: "Com Espera",
+            count: variants.filter((v: any) => ((waitlistCounts as any)[v.id] || 0) > 0).length,
+          },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : filterSeverity}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setFilterSeverity(tabId as "all" | "out_of_stock" | "low_stock" | "with_waitlist");
+          }
+        }}
+        searchPlaceholder="Buscar por produto ou SKU..."
+        searchValue={activeView === "operacao" ? searchQuery : undefined}
+        onSearchChange={activeView === "operacao" ? setSearchQuery : undefined}
+        primaryAction={{
+          label: "Exportar Pedido CSV",
+          icon: FileSpreadsheet,
+          onClick: handleExportCsv,
+          disabled: variants.length === 0,
+          variant: "outline",
+        }}
       />
 
-      {/* ── BANNER DE ALERTA SE HOUVER CLIENTES ESPERANDO ITENS ESGOTADOS ── */}
-      {kpis.totalWaitlist > 0 && (
-        <div className="p-4 rounded-lg bg-warning/10 border border-warning/30 flex items-start gap-3 shadow-2xs">
-          <ShieldAlert className="size-5 text-warning-strong shrink-0 mt-1" />
-          <div className="space-y-1">
-            <h3 className="text-sm font-bold text-warning-strong ">
-              Demanda Reprimida Identificada: {kpis.totalWaitlist} {kpis.totalWaitlist === 1 ? "cliente aguardando" : "clientes aguardando"}
-            </h3>
-            <p className="text-xs text-warning-strong/80 ">
-              Existem compradores cadastrados na lista de espera aguardando notificação assim que esses itens forem repostos.
+      {activeView === "dashboard" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Flame className="size-3.5 text-destructive" />
+              Itens Esgotados
+            </span>
+            <div className="text-2xl font-mono font-bold text-destructive">
+              {kpis.outOfStock}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Ruptura total (saldo zero)
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <AlertTriangle className="size-3.5 text-warning-strong" />
+              Nível Crítico
+            </span>
+            <div className="text-2xl font-mono font-bold text-warning-strong ">
+              {kpis.lowStock}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Saldo entre 1 e 5 unidades
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <BellRing className="size-3.5 text-blue-600" />
+              Fila de Espera (Waitlist)
+            </span>
+            <div className="text-2xl font-mono font-bold text-blue-600 dark:text-blue-400">
+              {kpis.totalWaitlist}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Clientes aguardando aviso
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Boxes className="size-3.5 text-foreground" />
+              Total SKUs em Risco
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {kpis.totalAtRisk}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Itens monitorados pelo sistema
             </p>
           </div>
         </div>
-      )}
+      ) : (
+        <>
+          {/* ── BANNER DE ALERTA SE HOUVER CLIENTES ESPERANDO ITENS ESGOTADOS ── */}
+          {kpis.totalWaitlist > 0 && (
+            <div className="p-4 rounded-lg bg-warning/10 border border-warning/30 flex items-start gap-3 shadow-2xs">
+              <ShieldAlert className="size-5 text-warning-strong shrink-0 mt-1" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-warning-strong ">
+                  Demanda Reprimida Identificada: {kpis.totalWaitlist} {kpis.totalWaitlist === 1 ? "cliente aguardando" : "clientes aguardando"}
+                </h3>
+                <p className="text-xs text-warning-strong/80 ">
+                  Existem compradores cadastrados na lista de espera aguardando notificação assim que esses itens forem repostos.
+                </p>
+              </div>
+            </div>
+          )}
 
-      {/* ── KPIS NO PARADIGMA CLEAN ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Flame className="size-3.5 text-destructive" />
-            Itens Esgotados
-          </span>
-          <div className="text-2xl font-mono font-bold text-destructive">
-            {kpis.outOfStock}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Ruptura total (saldo zero)
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <AlertTriangle className="size-3.5 text-warning-strong" />
-            Nível Crítico
-          </span>
-          <div className="text-2xl font-mono font-bold text-warning-strong ">
-            {kpis.lowStock}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Saldo entre 1 e 5 unidades
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <BellRing className="size-3.5 text-blue-600" />
-            Fila de Espera (Waitlist)
-          </span>
-          <div className="text-2xl font-mono font-bold text-blue-600 dark:text-blue-400">
-            {kpis.totalWaitlist}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Clientes aguardando aviso
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Boxes className="size-3.5 text-foreground" />
-            Total SKUs em Risco
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {kpis.totalAtRisk}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Itens monitorados pelo sistema
-          </p>
-        </div>
-      </div>
-
-      {/* ── BARRA DE CONTROLE, BUSCA E FILTROS ── */}
-      <div className="p-4 rounded-lg bg-card border border-border/70 space-y-3 shadow-2xs">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
-            <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por produto ou SKU..."
-              className="pl-9 h-10 rounded-lg bg-background border-border/80 text-xs"
+          {/* ── TABELA ANALÍTICA DE ALERTAS ── */}
+          {filteredVariants.length === 0 ? (
+            <EmptyState
+              title={
+                variants.length === 0
+                  ? "Estoque 100% abastecido"
+                  : "Nenhum produto encontrado com os filtros atuais"
+              }
+              description={
+                variants.length === 0
+                  ? "Parabéns! Todos os produtos da loja estão com níveis de suprimento saudáveis."
+                  : "Tente limpar o termo de busca ou alterar o filtro de gravidade."
+              }
             />
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel w-full sm:w-auto pb-1 sm:pb-0">
-            <Button
-              size="sm"
-              variant={filterSeverity === "all" ? "default" : "outline"}
-              onClick={() => setFilterSeverity("all")}
-              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
-            >
-              Todos ({variants.length})
-            </Button>
-            <Button
-              size="sm"
-              variant={filterSeverity === "out_of_stock" ? "default" : "outline"}
-              onClick={() => setFilterSeverity("out_of_stock")}
-              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
-            >
-              Esgotados ({kpis.outOfStock})
-            </Button>
-            <Button
-              size="sm"
-              variant={filterSeverity === "low_stock" ? "default" : "outline"}
-              onClick={() => setFilterSeverity("low_stock")}
-              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
-            >
-              Críticos ({kpis.lowStock})
-            </Button>
-            <Button
-              size="sm"
-              variant={filterSeverity === "with_waitlist" ? "default" : "outline"}
-              onClick={() => setFilterSeverity("with_waitlist")}
-              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
-            >
-              Com Espera ({variants.filter((v: any) => ((waitlistCounts as any)[v.id] || 0) > 0).length})
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── TABELA ANALÍTICA DE ALERTAS ── */}
-      {filteredVariants.length === 0 ? (
-        <EmptyState
-          title={
-            variants.length === 0
-              ? "Estoque 100% abastecido"
-              : "Nenhum produto encontrado com os filtros atuais"
-          }
-          description={
-            variants.length === 0
-              ? "Parabéns! Todos os produtos da loja estão com níveis de suprimento saudáveis."
-              : "Tente limpar o termo de busca ou alterar o filtro de gravidade."
-          }
-        />
-      ) : (
-        isMobile ? (
-        <StockAlertsMobileView
-          filteredVariants={filteredVariants}
-          waitlistCounts={waitlistCounts as any}
-          adjustingId={adjustingId}
-          onQuickRefill={handleQuickRefill}
-          onOpenCustomModal={(v, defaultQty) => {
-            setCustomModalItem(v);
-            setCustomQuantity(defaultQty);
-          }}
-        />
-      ) : (
-        <StockAlertsDesktopView
-          filteredVariants={filteredVariants}
-          waitlistCounts={waitlistCounts as any}
-          adjustingId={adjustingId}
-          onQuickRefill={handleQuickRefill}
-          onOpenCustomModal={(v, defaultQty) => {
-            setCustomModalItem(v);
-            setCustomQuantity(defaultQty);
-          }}
-        />
-      )
+          ) : (
+            isMobile ? (
+            <StockAlertsMobileView
+              filteredVariants={filteredVariants}
+              waitlistCounts={waitlistCounts as any}
+              adjustingId={adjustingId}
+              onQuickRefill={handleQuickRefill}
+              onOpenCustomModal={(v, defaultQty) => {
+                setCustomModalItem(v);
+                setCustomQuantity(defaultQty);
+              }}
+            />
+          ) : (
+            <StockAlertsDesktopView
+              filteredVariants={filteredVariants}
+              waitlistCounts={waitlistCounts as any}
+              adjustingId={adjustingId}
+              onQuickRefill={handleQuickRefill}
+              onOpenCustomModal={(v, defaultQty) => {
+                setCustomModalItem(v);
+                setCustomQuantity(defaultQty);
+              }}
+            />
+          )
+          )}
+        </>
       )}
 
       {/* ── MODAL DE ENTRADA CUSTOMIZADA DE REPOSIÇÃO ── */}

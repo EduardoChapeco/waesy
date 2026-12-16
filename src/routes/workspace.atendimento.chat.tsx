@@ -34,13 +34,11 @@ export const Route = createFileRoute("/workspace/atendimento/chat")({
   }),
   loaderDeps: ({ search }) => ({
     storeId: search.storeId,
+    channelInstanceId: search.channelInstanceId,
   }),
-  loader: async ({ deps, location, context }) => {
+  loader: async ({ deps, context }) => {
     try {
-      const initialChannelInstanceId =
-        typeof (location?.search as Record<string, unknown> | undefined)?.channelInstanceId === "string"
-          ? ((location.search as Record<string, unknown>).channelInstanceId as string)
-          : undefined;
+      const initialChannelInstanceId = deps?.channelInstanceId;
       const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient, deps?.storeId);
       const storeId = store?.id || deps?.storeId || undefined;
       const [res, sdrData, instances, quickReplies, intranetChannels, chatDepartments] = await Promise.all([

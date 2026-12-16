@@ -53,6 +53,7 @@ export interface DestinationRegulatoryRequirement {
   airportIata?: string;
   dueDaysBeforeDeparture?: number;
   suggestedDeadlineDate?: string | null;
+  courtesyByAgency?: boolean;
 }
 
 export interface DestinationRegulatoryReport {

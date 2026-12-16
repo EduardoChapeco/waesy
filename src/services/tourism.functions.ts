@@ -264,6 +264,18 @@ export const getPublicTourismById = createServerFn({ method: "GET" })
 		web_page_config: row.web_page_config || meta.web_page_config || null,
 		payment_conditions: row.payment_conditions || meta.payment_conditions || null,
 		vehicle_layout_name: row.vehicle_layout_name || meta.vehicle_layout_name || null,
+		vehicle_layout_snapshot: row.vehicle_layout_snapshot || meta.vehicle_layout_snapshot || null,
+		transport_mode: row.transport_mode || meta.transport_mode || "bus",
+		seat_selection_mode: row.seat_selection_mode || meta.seat_selection_mode || "free",
+		default_seat_fee_cents: Number(row.default_seat_fee_cents ?? meta.default_seat_fee_cents ?? 0),
+		seat_category_fees: row.seat_category_fees || meta.seat_category_fees || {},
+		require_payment_to_select_seat:
+			row.require_payment_to_select_seat !== undefined
+				? Boolean(row.require_payment_to_select_seat)
+				: true,
+		seat_hold_minutes: Number(row.seat_hold_minutes || 15),
+		cruise_details: row.cruise_details || meta.cruise_details || null,
+		flight_details: row.flight_details || meta.flight_details || null,
 		notes: row.notes || humanText || null,
 itinerary: (Array.isArray(row.itinerary) && row.itinerary.length > 0 ? row.itinerary : null) || meta.itinerary || row.attributes?.itinerary || row.attributes?.itinerary_days || null,
  is_featured: row.is_featured ?? false,
@@ -413,12 +425,12 @@ export const bookTourismExperience = createServerFn({ method: "POST" })
         desired_date: data.desiredDate,
         guests_count: data.guestsCount,
         total_price_cents: totalPriceCents,
-        payment_status: "confirmed",
+        payment_status: data.paymentMethod === "agency_pay" ? "pending_agency" : "pending",
         payment_method: data.paymentMethod,
         passengers: data.passengers || [{ name: data.customerName.trim() }],
         meeting_point: experience.location,
         message: data.message?.trim() || null,
-        status: "confirmed",
+        status: "pending",
         notes: seatsToBook.length > 0 ? `Poltrona(s) reservada(s): ${seatsToBook.join(", ")}` : null,
       })
       .select("id, voucher_code, created_at")

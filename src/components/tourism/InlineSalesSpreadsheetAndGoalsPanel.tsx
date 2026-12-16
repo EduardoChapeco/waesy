@@ -229,7 +229,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
       clientName: "",
       passengersCount: 1,
       operatorName: defaultOp.operatorName,
-      operatorPackageCode: `RES-${Math.floor(10000 + Math.random() * 89999)}`,
+      operatorPackageCode: "",
       contractSigned: false,
       bookingStatus: "confirmada",
       grossSaleCents: 0,
@@ -239,8 +239,8 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
       overRetentionFeePct: defaultOp.defaultRetentionPctWhenFinanced,
       paid100PctViaOperator: true,
       overPaymentMethod: "operadora_financiado",
-      agentId: agents[0].agentId,
-      agentName: agents[0].agentName,
+      agentId: "",
+      agentName: "",
       agentCommissionPctOverride: null,
       agentOverCommissionPctOverride: null,
       agentCommissionCentsOverride: null,
@@ -887,6 +887,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                         }}
                         className="h-11 w-52 rounded-md border border-input bg-background px-2 text-xs font-semibold disabled:opacity-75"
                       >
+                        {!row.agentId && <option value="">Selecionar vendedor</option>}
                         {agents.map((ag) => (
                           <option key={ag.agentId} value={ag.agentId}>
                             {ag.agentName}

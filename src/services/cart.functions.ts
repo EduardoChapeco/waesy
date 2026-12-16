@@ -509,15 +509,15 @@ export const addToCart = createServerFn({ method: "POST" })
 
  let targetVariantId = inputVariantId;
 
- // If only productId provided, fetch first available variant
- if (!targetVariantId && productId) {
+ // If only productId provided (or synthetic variantId === productId), fetch first available variant
+ if ((!targetVariantId || targetVariantId === productId) && productId) {
  const { data: firstVariant } = await supabase
  .from("product_variants")
  .select("id")
  .eq("product_id", productId)
  .order("created_at", { ascending: true })
  .limit(1)
- .single();
+ .maybeSingle();
 
  if (firstVariant) {
  targetVariantId = firstVariant.id;
@@ -556,6 +556,17 @@ export const addToCart = createServerFn({ method: "POST" })
  .maybeSingle();
 
  storeId = (lotData?.events as any)?.store_id || null;
+ }
+
+ if (!storeId && (productId || variantId)) {
+ // Fallback direto na tabela products (ex: produtos sem variante explícita)
+ const { data: productData } = await supabase
+ .from("products")
+ .select("store_id")
+ .eq("id", productId || variantId)
+ .maybeSingle();
+
+ storeId = productData?.store_id || null;
  }
 
  if (!storeId) {
@@ -1228,13 +1239,17 @@ export const updateCartContact = createServerFn({ method: "POST" })
 
 export const triggerAbandonedCartsEngine = createServerFn({ method: "POST" }).handler(async () => {
  try {
- // Idealmente isto é restrito a service_role/admin/webhook auth
+ const { requirePlatformAdmin } = await import("@/lib/server-access");
+ await requirePlatformAdmin();
  const db = getServerClient();
  const { error } = await db.rpc("process_abandoned_carts");
  if (error) throw error;
  return { success: true };
  } catch (e: unknown) {
  console.error("[cart] triggerAbandonedCartsEngine error:", e);
+ if (e instanceof Error && /acesso|admin|autentic|permiss/i.test(e.message)) {
+   throw e;
+ }
  return { status: "error" as const, message: "Falha ao disparar motor de carrinhos abandonados" };
  }
 });

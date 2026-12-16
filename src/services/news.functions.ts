@@ -1380,7 +1380,7 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
       // 1. Tenta por public_report_token
       const { data: byReportToken } = await supabase
         .from("sponsors")
-        .select("*, stores(name, logo_url, city, state)")
+        .select("*, stores!store_id(name, logo_url, city, state)")
         .eq("public_report_token", token)
         .maybeSingle();
 
@@ -1390,7 +1390,7 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
         // Fallback para magic_token legado
         const { data: byMagicToken } = await supabase
           .from("sponsors")
-          .select("*, stores(name, logo_url, city, state)")
+          .select("*, stores!store_id(name, logo_url, city, state)")
           .eq("magic_token", token)
           .maybeSingle();
         sponsor = byMagicToken;
@@ -1485,7 +1485,7 @@ export const listStoreSponsoredCampaigns = createServerFn({ method: "GET" }).han
 
     const { data } = await supabase
       .from("sponsors")
-      .select("*, stores(name, logo_url)")
+      .select("*, stores!store_id(name, logo_url)")
       .eq("sponsor_store_id", identity.store_id)
       .order("created_at", { ascending: false });
 

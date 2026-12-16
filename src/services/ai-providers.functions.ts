@@ -53,7 +53,7 @@ export const listTenantAiProviders = createServerFn({ method: "GET" })
   .validator(z.object({ store_id: z.string().uuid() }))
   .handler(async ({ data }): Promise<TenantAiProviderItem[]> => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, data.store_id);
 
     const db = getServerClient();
     const { data: rows, error } = await db

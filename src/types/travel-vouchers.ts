@@ -181,6 +181,8 @@ export interface VoucherStudioConfig {
   traveler_notes?: string | null;
   media_gallery?: VoucherMediaItem[];
   rules?: VoucherRuleItem[];
+  destination_tips?: string[];
+  local_emergency_contacts?: VoucherEmergencyContact[];
   hidden_sections?: string[];
   show_qr_code?: boolean;
   is_web_published?: boolean;

@@ -412,7 +412,6 @@ export const createCustomerAfterSalesRequest = createServerFn({ method: "POST" }
       p_customer_id: identity.id,
       p_order_id: order.id,
       p_items: finalItems,
-      p_notes: internalCombinedNotes,
     });
 
     if (rpcErr) {

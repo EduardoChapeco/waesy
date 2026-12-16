@@ -56,6 +56,12 @@ export interface CanonicalTravelBlueprint {
   transfers: any[];
   cruises: any[];
   tours: any[];
+  tickets?: any[];
+  insurances?: any[];
+  carRentals?: any[];
+  busSegments?: any[];
+  pets?: any[];
+  options?: any[];
   itinerary: any[];
   includes: string[];
   excludes: string[];
@@ -63,7 +69,28 @@ export interface CanonicalTravelBlueprint {
   boardingRequirements: string[];
   importantNotes: string[];
   cancellationPolicy?: string | null;
+  specialNotes?: string | null;
+  regulatoryCustomNote?: string | null;
+  regulatoryOverrides?: Record<string, any> | null;
   paymentConditionsText?: string | null;
+  currency?: string | null;
+  exchangeRate?: number | null;
+  boardingTaxCents?: number;
+  otherTaxesCents?: number;
+  discountCents?: number;
+  validUntil?: string | null;
+  installmentsOptions?: Array<{
+    installments_count: number;
+    installment_value_cents: number;
+    method: string;
+    has_interest?: boolean;
+  }>;
+  aiSalesAdvisorEnabled?: boolean;
+  aiSalesAdvisorPrompt?: string | null;
+  policiesConfig?: Record<string, any> | null;
+  portalContent?: Record<string, any> | null;
+  allowSharedRooms?: boolean;
+  singleSupplementCents?: number;
   pricingTiers?: Array<{ name: string; price_cents?: number; price?: number; description?: string }>;
   extraOptions?: Array<{ name: string; price_cents?: number; price?: number; description?: string }>;
   busCompanyName?: string | null;
@@ -418,11 +445,27 @@ export function blueprintFromPackage(
   }
 
   const mergedNotes = [
+    ...(Array.isArray(pkg.important_notes) ? pkg.important_notes : []),
     ...(Array.isArray(pkg.boarding_requirements) ? pkg.boarding_requirements : []),
     ...(Array.isArray(pkg.recommendations)
       ? pkg.recommendations.map((r: any) => (typeof r === "string" ? r : [r.title, r.description].filter(Boolean).join(": ")))
       : []),
   ].filter(Boolean);
+
+  const basePriceCents = Number(ctx?.priceCents || pkg.installments?.total_cents || 0);
+  const maxInstallments = Number(pkg.payment_conditions?.installments_max || 0);
+  const feeFreeInstallments = Number(pkg.payment_conditions?.installments_fee_free ?? maxInstallments);
+  const installmentsOptions =
+    maxInstallments > 0 && basePriceCents > 0
+      ? [
+          {
+            installments_count: maxInstallments,
+            installment_value_cents: Math.round(basePriceCents / maxInstallments),
+            method: "Cartão de Crédito",
+            has_interest: feeFreeInstallments < maxInstallments,
+          },
+        ]
+      : [];
 
   return {
     id: ctx?.id || "package",
@@ -434,10 +477,10 @@ export function blueprintFromPackage(
     originCity,
     destinationCity,
     transportType: pkg.transport_type || "aereo",
-    departureDate: pkg.departure_options?.[0]?.departure_date || null,
-    returnDate: pkg.departure_options?.[0]?.return_date || null,
+    departureDate: pkg.travel_start_date || pkg.departure_options?.[0]?.departure_date || null,
+    returnDate: pkg.travel_end_date || pkg.departure_options?.[0]?.return_date || null,
     durationLabel: resort.duration_text || (itinerary.length > 0 ? `${itinerary.length} dias` : null),
-    priceCents: Number(ctx?.priceCents || pkg.installments?.total_cents || 0),
+    priceCents: basePriceCents,
     compareAtCents: ctx?.compareAtCents ?? null,
     coverImageUrl: ctx?.coverImageUrl || media[0]?.url || null,
     media,
@@ -446,6 +489,12 @@ export function blueprintFromPackage(
     transfers,
     cruises,
     tours,
+    tickets: Array.isArray(pkg.tickets) ? pkg.tickets : [],
+    insurances: Array.isArray(pkg.insurances) ? pkg.insurances : [],
+    carRentals: Array.isArray(pkg.car_rentals) ? pkg.car_rentals : [],
+    busSegments: Array.isArray(pkg.bus_segments) ? pkg.bus_segments : [],
+    pets: Array.isArray(pkg.pets) ? pkg.pets : [],
+    options: Array.isArray(pkg.options) ? pkg.options : [],
     itinerary,
     includes: Array.isArray(pkg.inclusions) ? pkg.inclusions : [],
     excludes: Array.isArray(pkg.exclusions) ? pkg.exclusions : [],
@@ -453,7 +502,23 @@ export function blueprintFromPackage(
     boardingRequirements: Array.isArray(pkg.boarding_requirements) ? pkg.boarding_requirements : [],
     importantNotes: mergedNotes,
     cancellationPolicy: pkg.cancellation_policy || null,
+    specialNotes: pkg.special_notes || null,
+    regulatoryCustomNote: pkg.regulatory_custom_note || null,
+    regulatoryOverrides: pkg.regulatory_overrides || null,
     paymentConditionsText: payTextParts.join(" · ") || null,
+    currency: pkg.currency || "BRL",
+    exchangeRate: pkg.exchange_rate ?? null,
+    boardingTaxCents: Number(pkg.boarding_tax_cents || 0),
+    otherTaxesCents: Number(pkg.other_taxes_cents || 0),
+    discountCents: Number(pkg.discount_cents || 0),
+    validUntil: pkg.valid_until || null,
+    installmentsOptions,
+    aiSalesAdvisorEnabled: pkg.ai_sales_advisor_enabled ?? true,
+    aiSalesAdvisorPrompt: pkg.ai_sales_advisor_prompt || null,
+    policiesConfig: pkg.policies_config || null,
+    portalContent: pkg.portal_content || null,
+    allowSharedRooms: Boolean(pkg.allow_shared_rooms),
+    singleSupplementCents: Number(pkg.single_supplement_cents || 0),
     publicSeats: [],
     webPageConfig: pkg.web_page_config || null,
     agencyName: ctx?.agencyName || null,
@@ -591,7 +656,18 @@ export function blueprintToTravelProposalDTO(
       ? { boarding_requirements: blueprint.boardingRequirements.join("\n") }
       : {}),
     ...(blueprint.paymentConditionsText ? { payment_terms: blueprint.paymentConditionsText } : {}),
+    ...(blueprint.regulatoryCustomNote ? { regulatory_custom_note: blueprint.regulatoryCustomNote } : {}),
+    ...(blueprint.regulatoryOverrides ? { regulatory_overrides: blueprint.regulatoryOverrides } : {}),
+    ...(Array.isArray(blueprint.pets) && blueprint.pets.length > 0 ? { pets: blueprint.pets } : {}),
+    ...(blueprint.portalContent ? { portal_content: blueprint.portalContent } : {}),
+    ...(blueprint.allowSharedRooms ? { allow_shared_rooms: true } : {}),
+    ...(blueprint.singleSupplementCents ? { single_supplement_cents: blueprint.singleSupplementCents } : {}),
   };
+
+  const boardingTaxCents = Number(blueprint.boardingTaxCents || 0);
+  const otherTaxesCents = Number(blueprint.otherTaxesCents || 0);
+  const discountCents = Number(blueprint.discountCents || 0);
+  const effectiveCurrency = blueprint.currency || "BRL";
 
   const baseProposal: Record<string, any> = {
     id: blueprint.id,
@@ -610,6 +686,7 @@ export function blueprintToTravelProposalDTO(
     destination_city: blueprint.destinationCity,
     travel_start_date: blueprint.departureDate || undefined,
     travel_end_date: blueprint.returnDate || undefined,
+    valid_until: blueprint.validUntil || undefined,
     adults_count: Number((blueprint as any).adultsCount || 1),
     children_count: Number((blueprint as any).childrenCount || 0),
     canvas_format: "a4-portrait",
@@ -619,6 +696,12 @@ export function blueprintToTravelProposalDTO(
     transfers: blueprint.transfers,
     cruises: blueprint.cruises,
     tours: blueprint.tours,
+    tickets: blueprint.tickets || [],
+    insurances: blueprint.insurances || [],
+    car_rentals: blueprint.carRentals || [],
+    bus_segments: blueprint.busSegments || [],
+    pets: blueprint.pets || [],
+    options: blueprint.options || [],
     itinerary: blueprint.itinerary,
     rooms: Array.isArray((blueprint as any).pricingTiers) && (blueprint as any).pricingTiers.length > 0
       ? (blueprint as any).pricingTiers.map((tier: any, idx: number) => ({
@@ -644,17 +727,22 @@ export function blueprintToTravelProposalDTO(
     includes: blueprint.includes,
     excludes: blueprint.excludes,
     important_notes: blueprint.importantNotes,
-    special_notes: blueprint.description || undefined,
+    special_notes: blueprint.specialNotes || blueprint.description || undefined,
+    cancellation_policy: blueprint.cancellationPolicy || undefined,
+    boarding_requirements: blueprint.boardingRequirements.join("\n") || undefined,
+    ai_sales_advisor_enabled: blueprint.aiSalesAdvisorEnabled ?? true,
+    ai_sales_advisor_prompt: blueprint.aiSalesAdvisorPrompt || undefined,
     pricing: {
-      currency: "BRL",
+      currency: effectiveCurrency,
+      exchange_rate: blueprint.exchangeRate ?? null,
       base_price_cents: blueprint.priceCents,
-      boarding_tax_cents: 0,
-      other_taxes_cents: 0,
-      discount_cents: 0,
+      boarding_tax_cents: boardingTaxCents,
+      other_taxes_cents: otherTaxesCents,
+      discount_cents: discountCents,
       total_price_cents: blueprint.priceCents,
       total_cents: blueprint.priceCents,
       payment_terms: blueprint.paymentConditionsText || undefined,
-      installments_options: [],
+      installments_options: blueprint.installmentsOptions || [],
       custom_fields: customFields,
     },
     custom_fields: customFields,
@@ -664,10 +752,26 @@ export function blueprintToTravelProposalDTO(
   };
 
   if (blueprint.webPageConfig) {
-    baseProposal.web_page = blueprint.webPageConfig;
+    baseProposal.web_page = {
+      ...blueprint.webPageConfig,
+      ...(blueprint.policiesConfig
+        ? {
+            policies_config: {
+              ...(blueprint.webPageConfig.policies_config || {}),
+              ...blueprint.policiesConfig,
+            },
+          }
+        : {}),
+    };
   } else {
     const defaultPage = buildDefaultWebPageConfig(baseProposal);
     defaultPage.hero_media = blueprint.media.length > 0 ? blueprint.media : defaultPage.hero_media;
+    if (blueprint.policiesConfig) {
+      defaultPage.policies_config = {
+        ...(defaultPage.policies_config || {}),
+        ...blueprint.policiesConfig,
+      };
+    }
     baseProposal.web_page = defaultPage;
   }
 

@@ -57,6 +57,23 @@ export interface UnifiedBridgeCatalogContext {
   hotels: TravelHotelStay[];
   transfers?: any[];
   tours?: any[];
+  cruises?: any[];
+  tickets?: any[];
+  insurances?: any[];
+  carRentals?: any[];
+  busSegments?: any[];
+  busFleetConfig?: Record<string, any> | null;
+  pets?: any[];
+  options?: any[];
+  currency?: string;
+  exchangeRate?: number | null;
+  boardingTaxCents?: number;
+  otherTaxesCents?: number;
+  discountCents?: number;
+  validUntil?: string | null;
+  specialNotes?: string;
+  regulatoryCustomNote?: string;
+  regulatoryOverrides?: Record<string, any> | null;
   itinerary: TravelItineraryDay[];
   includes: string[];
   excludes: string[];
@@ -972,6 +989,25 @@ export function extractNormalizedCatalogContext(
     "payment_conditions",
     "custom_inquiry_fields",
     "lead_form_id",
+    "tickets",
+    "insurances",
+    "car_rentals",
+    "bus_segments",
+    "bus_fleet_config",
+    "cruises",
+    "pets",
+    "pet_friendly",
+    "options",
+    "internal_pricing",
+    "currency",
+    "exchange_rate",
+    "boarding_tax_cents",
+    "other_taxes_cents",
+    "discount_cents",
+    "valid_until",
+    "special_notes",
+    "regulatory_custom_note",
+    "regulatory_overrides",
   ]) {
     delete mergedSpecsObj[complexKey];
   }
@@ -1015,8 +1051,8 @@ export function extractNormalizedCatalogContext(
     destination,
     originCity,
     transportType,
-    departureDate: departureOptions[0]?.departure_date || attrs.departure_date || null,
-    returnDate: departureOptions[0]?.return_date || attrs.return_date || null,
+    departureDate: travelPkg.travel_start_date || departureOptions[0]?.departure_date || attrs.departure_date || null,
+    returnDate: travelPkg.travel_end_date || departureOptions[0]?.return_date || attrs.return_date || null,
     durationLabel,
     durationDays,
     heroImageUrl,
@@ -1025,6 +1061,23 @@ export function extractNormalizedCatalogContext(
     hotels: normalizedHotels,
     transfers,
     tours,
+    cruises: Array.isArray(travelPkg.cruises) ? travelPkg.cruises : [],
+    tickets: Array.isArray(travelPkg.tickets) ? travelPkg.tickets : [],
+    insurances: Array.isArray(travelPkg.insurances) ? travelPkg.insurances : [],
+    carRentals: Array.isArray(travelPkg.car_rentals) ? travelPkg.car_rentals : [],
+    busSegments: Array.isArray(travelPkg.bus_segments) ? travelPkg.bus_segments : [],
+    busFleetConfig: travelPkg.bus_fleet_config || null,
+    pets: Array.isArray(travelPkg.pets) ? travelPkg.pets : [],
+    options: Array.isArray(travelPkg.options) ? travelPkg.options : [],
+    currency: travelPkg.currency || "BRL",
+    exchangeRate: travelPkg.exchange_rate ?? null,
+    boardingTaxCents: Number(travelPkg.boarding_tax_cents || 0),
+    otherTaxesCents: Number(travelPkg.other_taxes_cents || 0),
+    discountCents: Number(travelPkg.discount_cents || 0),
+    validUntil: travelPkg.valid_until || null,
+    specialNotes: travelPkg.special_notes || undefined,
+    regulatoryCustomNote: travelPkg.regulatory_custom_note || undefined,
+    regulatoryOverrides: travelPkg.regulatory_overrides || null,
     itinerary,
     includes,
     excludes,

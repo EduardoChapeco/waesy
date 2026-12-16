@@ -347,6 +347,58 @@ export function SignaturePositionerCanvas({
         </div>
       </div>
 
+      {/* Quick-Dock Unificado de Signatário + Campos (1 Clique sobre a folha) */}
+      {hideSidePanel && !readOnly && !isEditingInPage && signers.length > 0 && (
+        <div className="px-4 py-2 border-b border-border/70 bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground mr-1">
+              Signatário:
+            </span>
+            {signers.map((s) => {
+              const active = s.index === activeSignerIndex;
+              return (
+                <button
+                  key={s.index}
+                  type="button"
+                  onClick={() => setActiveSignerIndex(s.index)}
+                  className={`inline-flex items-center gap-2 px-3 h-8 min-h-11 sm:min-h-0 rounded-full text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    active
+                      ? "bg-primary/10 border-primary text-foreground"
+                      : "bg-background border-border/70 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span
+                    className="size-2 rounded-full shrink-0 waesy-dyn-bg"
+                    style={{ "--dyn-bg": s.colorCode } as React.CSSProperties}
+                  />
+                  <span className="truncate max-w-32">{s.name || `Signatário ${s.index + 1}`}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {(["signature", "initials", "date", "cpf", "name", "phone", "email", "address"] as const).map((tagType) => {
+              const tag = FIELD_TAGS.find((t) => t.type === tagType);
+              if (!tag) return null;
+              const Icon = tag.icon;
+              return (
+                <button
+                  key={tag.type}
+                  type="button"
+                  onClick={() => handleAddTag(tag.type)}
+                  className="inline-flex items-center gap-1 px-3 h-8 min-h-11 sm:min-h-0 rounded-md border border-border/70 bg-background hover:bg-primary/10 hover:border-primary/50 text-xs font-medium text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title={`Inserir ${tag.label} para ${currentSigner?.name || "Signatário"}`}
+                >
+                  <Icon className="size-3.5 text-primary" />
+                  <span>{tag.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Grid Central: Barra Lateral de Signatários + Canvas do Documento */}
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
         {!hideSidePanel && (
@@ -442,7 +494,7 @@ export function SignaturePositionerCanvas({
             ref={containerRef}
             data-builder-canvas-isolated="light"
             style={getDocumentThemeCanvasStyle({ backgroundColor: TOKEN_HEX.white }, { forceIsolate: true })}
-            className="relative w-full max-w-175 aspect-a4-portrait bg-background text-foreground rounded-lg border border-border/80 flex flex-col justify-between overflow-hidden shrink-0"
+            className="relative w-full max-w-3xl min-h-275 bg-background text-foreground rounded-lg border border-border/80 flex flex-col justify-between shrink-0"
           >
             {/* Header da Folha A4 */}
             <div className="px-4 sm:px-8 pt-4 pb-3 border-b border-border/40 flex items-center justify-between gap-2 text-xs text-muted-foreground relative z-10 bg-background/95">
@@ -466,13 +518,13 @@ export function SignaturePositionerCanvas({
             </div>
 
             {/* Conteúdo Real da Folha: PDF Nativo, Imagem Digitalizada ou Minuta Renderizada (HTML/Markdown) */}
-            <div className="relative flex-1 overflow-y-auto">
+            <div className="relative flex-1">
               {isPdfSource && sourceFileSignedUrl ? (
                 <iframe
                   key={sourceFileSignedUrl}
                   src={`${sourceFileSignedUrl}#page=${currentPage}&view=FitH`}
                   title={sourceFileName || documentTitle || "Documento PDF"}
-                  className={`w-full h-full min-h-140 border-0 ${pdfScrollMode ? "pointer-events-auto" : "pointer-events-none"}`}
+                  className={`w-full h-full min-h-240 border-0 ${pdfScrollMode ? "pointer-events-auto" : "pointer-events-none"}`}
                 />
               ) : isImageSource && sourceFileSignedUrl ? (
                 <div className="w-full h-full p-6 flex items-center justify-center">
@@ -483,7 +535,7 @@ export function SignaturePositionerCanvas({
                   />
                 </div>
               ) : (paginatedPages[currentPage - 1] || "").trim().length > 0 ? (
-                <div className={`h-full px-8 py-6 overflow-y-auto ${pdfScrollMode ? "pointer-events-auto" : "pointer-events-none"}`}>
+                <div className={`px-6 sm:px-10 py-6 ${pdfScrollMode ? "pointer-events-auto" : "pointer-events-none"}`}>
                   <ContractMarkdownRenderer content={paginatedPages[currentPage - 1]} />
                 </div>
               ) : (

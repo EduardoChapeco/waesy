@@ -385,9 +385,9 @@ function CashRegisterManagerPage() {
               type="button"
               onClick={() => handleSelectTerminal(term.id)}
               className={cn(
-                "px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-11 min-h-11 px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected
-                  ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                  ? "bg-primary text-primary-foreground border-primary"
                   : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground border-border/60"
               )}
             >

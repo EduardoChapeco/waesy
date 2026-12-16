@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +30,7 @@ import {
   Plus,
   Minus,
   Link as LinkIcon,
+  Clock,
 } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
@@ -37,6 +38,20 @@ import {
   bookGroupTourReservation,
   type BusSeatDTO,
 } from "@/services/group-tours.functions";
+import { BusSeatMap2D } from "@/components/tourism/groups/bus-seat-map-2d";
+import {
+  buildFallbackSnapshotFromLegacySeats,
+  formatHoldCountdown,
+  type SeatPricingPolicy,
+  type SeatReservationRecord,
+  type VehicleLayoutSnapshot,
+} from "@/lib/tourism/bus-seat-engine";
+import {
+  confirmGroupTourCheckoutPaymentFn,
+  holdGroupTourSeatsFn,
+  listGroupTourSeatReservationsFn,
+  releaseGroupTourSeatHoldFn,
+} from "@/services/group-tour-seats-and-closing.functions";
 
 interface SmartTravelBookingModalProps {
   open: boolean;
@@ -53,6 +68,8 @@ interface SmartTravelBookingModalProps {
   fullPaymentBeforeDeparture?: boolean;
   departureDate?: string | null;
   seats?: BusSeatDTO[];
+  layoutSnapshot?: VehicleLayoutSnapshot | null;
+  pricingPolicy?: Partial<SeatPricingPolicy> | null;
   onSuccess?: (result: any) => void;
 }
 
@@ -71,6 +88,8 @@ export function SmartTravelBookingModal({
   fullPaymentBeforeDeparture = false,
   departureDate = null,
   seats = [],
+  layoutSnapshot = null,
+  pricingPolicy = null,
   onSuccess,
 }: SmartTravelBookingModalProps) {
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
@@ -86,8 +105,110 @@ export function SmartTravelBookingModal({
     "single" | "shared" | "double_couple" | "double_twin" | "triple" | "quadruple"
   >(allowSharedRooms && adultsCount === 1 ? "shared" : "double_couple");
 
-  // 3. Poltronas
+  // 3. Poltronas + Hold Atômico 15min
   const [selectedSeats, setSelectedSeats] = useState<number[]>([]);
+  const [selectedSeatFees, setSelectedSeatFees] = useState<Record<number, number>>({});
+  const [liveReservations, setLiveReservations] = useState<SeatReservationRecord[]>([]);
+  const [holdSessionToken] = useState<string>(() =>
+    typeof globalThis !== "undefined" && globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : `hold-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
+  const [isHoldingSeats, setIsHoldingSeats] = useState(false);
+  const [ownHeldSeats, setOwnHeldSeats] = useState<number[]>([]);
+  const [holdClockMs, setHoldClockMs] = useState<number>(() => Date.now());
+  const [bookingResult, setBookingResult] = useState<any>(null);
+
+  const activeHoldTimer = useMemo(
+    () => formatHoldCountdown(holdExpiresAt, holdClockMs),
+    [holdExpiresAt, holdClockMs],
+  );
+
+  // Cronômetro em tempo real do hold de 15min nas etapas 3, 4 e 5 + auto-expiração
+  useEffect(() => {
+    if (!open || !holdExpiresAt || bookingResult) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setHoldClockMs(now);
+      const exp = Date.parse(holdExpiresAt);
+      if (Number.isFinite(exp) && exp <= now) {
+        setHoldExpiresAt(null);
+        setOwnHeldSeats([]);
+        toast.warning("O tempo limite de reserva das poltronas expirou. Selecione novamente.");
+        if (step > 3) setStep(3);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [open, holdExpiresAt, bookingResult, step]);
+
+  // Libera hold ativo ao fechar/cancelar modal sem finalizar reserva
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && holdExpiresAt && !bookingResult && tourId) {
+      void releaseGroupTourSeatHoldFn({
+        data: { tourId, holdSessionToken },
+      }).catch(() => {});
+      setHoldExpiresAt(null);
+      setOwnHeldSeats([]);
+    }
+    onOpenChange(nextOpen);
+  };
+
+  useEffect(() => {
+    if (!open || !tourId) return;
+    let active = true;
+    const fetchLive = () => {
+      listGroupTourSeatReservationsFn({ data: { tourId, scope: "public" } })
+        .then((res) => {
+          if (active) setLiveReservations(res.reservations || []);
+        })
+        .catch(() => {});
+    };
+    fetchLive();
+    const poll = step === 3 ? window.setInterval(fetchLive, 15000) : null;
+    return () => {
+      active = false;
+      if (poll) window.clearInterval(poll);
+    };
+  }, [open, tourId, step]);
+
+  const resolvedLayout = useMemo(() => {
+    if (layoutSnapshot && Array.isArray(layoutSnapshot.seat_map) && layoutSnapshot.seat_map.length > 0) {
+      return layoutSnapshot;
+    }
+    return buildFallbackSnapshotFromLegacySeats(seats);
+  }, [layoutSnapshot, seats]);
+
+  const hasSeatMap = seats.length > 0 || resolvedLayout.seat_map.length > 0;
+
+  const mergedPublicReservations = useMemo(() => {
+    const bySeat = new Map<number, SeatReservationRecord>();
+    for (const r of liveReservations) {
+      // Não bloquear as próprias poltronas em hold ao voltar para a etapa 3
+      if (r.status === "held" && ownHeldSeats.includes(r.seat_number)) {
+        continue;
+      }
+      bySeat.set(r.seat_number, r);
+    }
+    for (const s of seats) {
+      if (s.status === "reserved" && !bySeat.has(s.seat_number)) {
+        bySeat.set(s.seat_number, {
+          id: `legacy-${s.seat_number}`,
+          seat_number: s.seat_number,
+          seat_label: `P-${String(s.seat_number).padStart(2, "0")}`,
+          deck: s.floor || 1,
+          seat_fee_cents: 0,
+          package_price_cents: basePriceCents,
+          total_amount_cents: basePriceCents,
+          amount_paid_cents: 0,
+          status: "confirmed",
+          payment_status: "paid",
+          booking_source: "online_checkout",
+        });
+      }
+    }
+    return Array.from(bySeat.values());
+  }, [liveReservations, seats, basePriceCents]);
 
   // 4. Contato & Delegação
   const [contactName, setContactName] = useState("");
@@ -100,9 +221,6 @@ export function SmartTravelBookingModal({
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card" | "carne" | "whatsapp">("pix");
   const hasDepositOption = Boolean(applyDepositRule && depositPercent > 0);
   const [paymentMode, setPaymentMode] = useState<"deposit" | "full">(hasDepositOption ? "deposit" : "full");
-
-  // Resultado
-  const [bookingResult, setBookingResult] = useState<any>(null);
 
   const totalPax = adultsCount + childrenCount;
 
@@ -123,19 +241,30 @@ export function SmartTravelBookingModal({
     setChildrenAges(next);
   };
 
-  // Cálculo de assentos selecionados
-  const handleToggleSeat = (seatNum: number, status: string) => {
+  // Cálculo de assentos selecionados (com taxa opcional por poltrona)
+  const handleToggleSeat = (seatNum: number, status: string, feeCents: number = 0) => {
     if (status !== "free") return;
     if (selectedSeats.includes(seatNum)) {
       setSelectedSeats(selectedSeats.filter((s) => s !== seatNum));
+      setSelectedSeatFees((prev) => {
+        const next = { ...prev };
+        delete next[seatNum];
+        return next;
+      });
     } else {
       if (selectedSeats.length >= totalPax) {
         toast.info(`Você já selecionou ${totalPax} assento(s) para os passageiros.`);
         return;
       }
       setSelectedSeats([...selectedSeats, seatNum]);
+      setSelectedSeatFees((prev) => ({ ...prev, [seatNum]: feeCents }));
     }
   };
+
+  const seatFeesTotalCents = useMemo(
+    () => selectedSeats.reduce((sum, s) => sum + (selectedSeatFees[s] || 0), 0),
+    [selectedSeats, selectedSeatFees],
+  );
 
   // Preço Total
   const basePathPrice = () => {
@@ -151,7 +280,7 @@ export function SmartTravelBookingModal({
     return 0;
   };
 
-  const totalCents = basePathPrice() + singleSupplementTotal();
+  const totalCents = basePathPrice() + singleSupplementTotal() + seatFeesTotalCents;
   const depositPlan = calcDepositAndBalancePlan({
     totalCents,
     depositPercent: hasDepositOption && paymentMode === "deposit" ? depositPercent : 0,
@@ -197,7 +326,34 @@ export function SmartTravelBookingModal({
         throw new Error(res.message || "Falha ao processar reserva");
       }
 
-      setBookingResult(res);
+      // Fecha o ciclo E2E: confirma o hold de 15min quando houver transação verificada server-side ou política sem pagamento prévio
+      let issuedSeatVouchers: Array<{ seatNumber: number; voucherCode: string; passengerName: string }> = [];
+      if (selectedSeats.length > 0 && holdExpiresAt) {
+        try {
+          const conf = await confirmGroupTourCheckoutPaymentFn({
+            data: {
+              tourId,
+              holdSessionToken,
+              paymentMethod,
+              paymentTransactionId: (res as any)?.paymentTransactionId || null,
+              passengers: selectedSeats.map((seatNumber, idx) => ({
+                seatNumber,
+                name: idx === 0 ? contactName.trim() : `${contactName.trim()} (Acomp. ${idx})`,
+                document: idx === 0 ? contactDoc.trim() : null,
+                phone: idx === 0 ? contactPhone.trim() || null : null,
+                email: idx === 0 ? contactEmail.trim() || null : null,
+              })),
+            },
+          });
+          issuedSeatVouchers = conf.vouchers || [];
+        } catch (confErr: any) {
+          console.warn("[SmartTravelBookingModal] Confirmação do hold pendente de pagamento:", confErr?.message);
+        }
+      }
+
+      setHoldExpiresAt(null);
+      setOwnHeldSeats([]);
+      setBookingResult({ ...res, seatVouchers: issuedSeatVouchers });
       toast.success("Reserva realizada com sucesso!");
       if (onSuccess) onSuccess(res);
     } catch (err: any) {
@@ -208,11 +364,19 @@ export function SmartTravelBookingModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-screen sm:max-h-160 overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+      <DialogContent className="max-w-3xl max-h-screen overflow-y-auto pt-safe-modal">
         <DialogHeader>
-          <div className="flex items-center gap-2 text-2xs text-primary font-bold uppercase tracking-wider">
-            <Bed className="size-3.5" /> Reserva de Viagem
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-2xs text-primary font-bold uppercase tracking-wider">
+              <Bed className="size-3.5" /> Reserva de Viagem
+            </div>
+            {activeHoldTimer && !bookingResult && step >= 3 && (
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-warning/15 border border-warning/40 text-warning-strong text-xs font-mono font-bold">
+                <Clock className="size-3.5 shrink-0" />
+                <span>Poltronas reservadas: {activeHoldTimer.label}</span>
+              </div>
+            )}
           </div>
           <DialogTitle className="text-lg font-bold">{tourTitle}</DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
@@ -598,47 +762,31 @@ export function SmartTravelBookingModal({
             )}
 
             {/* PASSO 3: MAPA 2D DE ASSENTOS RODOVIÁRIOS */}
-            {step === 3 && seats.length > 0 && (
+            {step === 3 && (seats.length > 0 || resolvedLayout.seat_map.length > 0) && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
-                    <Bus className="size-4 text-primary" />
-                    Selecione suas Poltronas ({selectedSeats.length} de {totalPax} escolhidas)
-                  </Label>
-                  <div className="flex items-center gap-3 text-2xs">
-                    <span className="flex items-center gap-1"><span className="size-3 rounded-xs bg-muted border border-border" /> Livre</span>
-                    <span className="flex items-center gap-1"><span className="size-3 rounded-xs bg-primary text-primary-foreground" /> Sua Seleção</span>
-                    <span className="flex items-center gap-1"><span className="size-3 rounded-xs bg-muted-foreground/30" /> Ocupada</span>
+                <BusSeatMap2D
+                  layout={resolvedLayout}
+                  reservations={mergedPublicReservations}
+                  mode="checkout"
+                  viewerRole="public"
+                  pricingPolicy={pricingPolicy}
+                  selectedSeatNumbers={selectedSeats}
+                  maxSelectable={totalPax}
+                  activeHoldExpiresAt={holdExpiresAt}
+                  onToggleSeat={(seatNum, _cell, feeCents) =>
+                    handleToggleSeat(seatNum, "free", feeCents)
+                  }
+                />
+                {seatFeesTotalCents > 0 && (
+                  <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-primary/5 border border-primary/20 text-xs">
+                    <span className="font-semibold text-foreground">
+                      Taxa de marcação de poltrona ({selectedSeats.length}x)
+                    </span>
+                    <strong className="font-mono text-primary">
+                      +{formatMoney(seatFeesTotalCents)}
+                    </strong>
                   </div>
-                </div>
-
-                <div className="p-4 rounded-lg border border-border bg-card">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2 max-w-sm mx-auto text-center font-mono text-xs">
-                    {seats.map((seat) => {
-                      const isSelected = selectedSeats.includes(seat.seat_number);
-                      const isFree = seat.status === "free";
-
-                      return (
-                        <button
-                          key={seat.seat_number}
-                          type="button"
-                          disabled={!isFree}
-                          onClick={() => handleToggleSeat(seat.seat_number, seat.status)}
-                          className={`h-11 min-h-11 rounded-md font-bold transition-colors flex flex-col items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-                            isSelected
-                              ? "bg-primary text-primary-foreground shadow-xs"
-                              : isFree
-                              ? "bg-muted/60 hover:bg-muted text-foreground border border-border"
-                              : "bg-muted-foreground/20 text-muted-foreground/50 cursor-not-allowed"
-                          }`}
-                        >
-                          <span>{seat.seat_number}</span>
-                          <span className="text-3xs font-sans uppercase font-medium">{seat.column}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                )}
               </div>
             )}
 
@@ -832,6 +980,12 @@ export function SmartTravelBookingModal({
                       <span className="font-mono font-medium text-primary">+{formatMoney(singleSupplementTotal())}</span>
                     </div>
                   )}
+                  {seatFeesTotalCents > 0 && (
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Taxa de Marcação de Poltrona ({selectedSeats.length}x):</span>
+                      <span className="font-mono font-medium text-primary">+{formatMoney(seatFeesTotalCents)}</span>
+                    </div>
+                  )}
                   {roomPreference === "shared" && (
                     <div className="flex justify-between text-emerald-600 font-medium">
                       <span>Quarto Compartilhado Solicitado:</span>
@@ -865,7 +1019,7 @@ export function SmartTravelBookingModal({
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    if (step === 4 && seats.length === 0) {
+                    if (step === 4 && !hasSeatMap) {
                       setStep(2);
                     } else {
                       setStep((step - 1) as any);
@@ -882,17 +1036,54 @@ export function SmartTravelBookingModal({
               {step < 5 ? (
                 <Button
                   type="button"
-                  disabled={!canProceed}
-                  onClick={() => {
-                    if (step === 2 && seats.length === 0) {
+                  disabled={!canProceed || isHoldingSeats}
+                  onClick={async () => {
+                    if (step === 2 && !hasSeatMap) {
                       setStep(4);
-                    } else {
-                      setStep((step + 1) as any);
+                      return;
                     }
+                    if (step === 3 && selectedSeats.length > 0 && tourId) {
+                      try {
+                        setIsHoldingSeats(true);
+                        const holdRes = await holdGroupTourSeatsFn({
+                          data: {
+                            tourId,
+                            seatNumbers: selectedSeats,
+                            holdSessionToken,
+                            holdMinutes: pricingPolicy?.seat_hold_minutes || 15,
+                          },
+                        });
+                        if (!holdRes.success) {
+                          toast.error(
+                            `Poltrona(s) ${holdRes.conflictSeats.map((s) => `P-${String(s).padStart(2, "0")}`).join(", ")} acabaram de ser reservadas. Escolha outra.`,
+                          );
+                          const refreshed = await listGroupTourSeatReservationsFn({
+                            data: { tourId, scope: "public" },
+                          }).catch(() => null);
+                          if (refreshed) setLiveReservations(refreshed.reservations || []);
+                          return;
+                        }
+                        if (holdRes.holdExpiresAt) {
+                          setHoldExpiresAt(holdRes.holdExpiresAt);
+                          setOwnHeldSeats([...selectedSeats]);
+                          toast.success(
+                            `Poltrona(s) bloqueada(s) por ${holdRes.holdMinutes} minutos para efetivar o pagamento.`,
+                          );
+                        }
+                      } catch (holdErr: any) {
+                        toast.error(
+                          holdErr?.message || "Não foi possível reservar temporariamente as poltronas. Tente novamente.",
+                        );
+                        return;
+                      } finally {
+                        setIsHoldingSeats(false);
+                      }
+                    }
+                    setStep((step + 1) as any);
                   }}
                   className="h-11 min-h-11 px-6 text-xs font-bold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
-                  Avançar
+                  {isHoldingSeats ? "Bloqueando poltronas..." : "Avançar"}
                 </Button>
               ) : (
                 <Button

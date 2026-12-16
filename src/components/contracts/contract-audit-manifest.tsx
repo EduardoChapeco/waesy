@@ -15,8 +15,14 @@ export interface ManifestSignerInfo {
   signedAt?: string | null;
   ipAddress?: string | null;
   userAgent?: string | null;
+  geoLatitude?: number | null;
+  geoLongitude?: number | null;
+  screenResolution?: string | null;
+  timezone?: string | null;
   signatureImageUrl?: string | null;
   facialBiometricsHash?: string | null;
+  livenessVideoHash?: string | null;
+  livenessVideoUrl?: string | null;
   authLevel?: string;
 }
 
@@ -57,17 +63,20 @@ export function ContractAuditManifest({
   return (
     <div
       id="contract-audit-manifest-sheet"
-      className={`w-full bg-card text-card-foreground border border-border/80 rounded-lg p-6 sm:p-8 space-y-6 print:border-none print:shadow-none ${className}`}
+      className={`waesy-cert-frame w-full bg-card text-card-foreground rounded-lg p-6 sm:p-8 space-y-6 print:border-none print:shadow-none ${className}`}
     >
-      {/* Cabeçalho Oficial do Protocolo */}
+      {/* Cabeçalho Oficial Holográfico do Certificado */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-border/70">
         <div className="flex items-center gap-4">
-          <div className="size-12 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
+          <div className="waesy-holo-seal size-14 rounded-full text-primary flex items-center justify-center shrink-0">
             <ShieldCheck className="size-7" />
           </div>
           <div>
+            <p className="text-2xs font-mono font-bold uppercase tracking-widest text-primary">
+              Certificado Digital · MP 2.200-2/2001 &amp; Lei 14.063/2020
+            </p>
             <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
-              Protocolo de Assinatura
+              Protocolo Holográfico de Assinatura e Auditoria
             </h2>
             <p className="text-xs text-muted-foreground">
               Registro Criptográfico Imutável emitido pela Infraestrutura Waesy
@@ -75,8 +84,8 @@ export function ContractAuditManifest({
           </div>
         </div>
 
-        <Badge variant="outline" className="text-2xs font-mono border-border/70 text-muted-foreground bg-muted/30">
-          Protocolo de assinatura
+        <Badge variant="outline" className="waesy-holo-seal text-2xs font-mono text-foreground px-3 py-1">
+          AUTÊNTICO · SHA-256
         </Badge>
       </div>
 
@@ -182,8 +191,22 @@ export function ContractAuditManifest({
                       {signer.ipAddress && (
                         <span className="font-mono">IP: {signer.ipAddress}</span>
                       )}
-                      {signer.facialBiometricsHash && (
-                        <span className="text-emerald-600 flex items-center gap-1">
+                      {signer.geoLatitude != null && signer.geoLongitude != null && (
+                        <span className="font-mono">
+                          GPS: {signer.geoLatitude.toFixed(4)}, {signer.geoLongitude.toFixed(4)}
+                        </span>
+                      )}
+                      {signer.screenResolution && (
+                        <span className="font-mono">Tela: {signer.screenResolution}</span>
+                      )}
+                      {signer.livenessVideoHash && (
+                        <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+                          <Camera className="size-3" />
+                          Vídeo 3D Selado ({signer.livenessVideoHash.slice(0, 12)}…)
+                        </span>
+                      )}
+                      {signer.facialBiometricsHash && !signer.livenessVideoHash && (
+                        <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                           <Camera className="size-3" />
                           Biometria Facial Verificada
                         </span>

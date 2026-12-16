@@ -445,12 +445,40 @@ export const getLeadConsentBundle = createServerFn({ method: "GET" })
       ? lead.custom_fields.bound_policy_keys
       : [];
 
+    let isAuthorizedStaff = false;
+    try {
+      const identity = await getServerIdentity();
+      if (identity?.id && lead.store_id) {
+        await assertStoreAccess(identity, undefined, lead.store_id);
+        isAuthorizedStaff = true;
+      }
+    } catch {
+      isAuthorizedStaff = false;
+    }
+
+    const maskPhone = (raw?: string | null) => {
+      if (!raw) return null;
+      const digits = raw.replace(/\D/g, "");
+      return digits.length >= 4 ? `••••-${digits.slice(-4)}` : "••••";
+    };
+
+    const maskEmail = (raw?: string | null) => {
+      if (!raw || !raw.includes("@")) return null;
+      const [local, domain] = raw.split("@");
+      return `${local.slice(0, 1)}•••@${domain}`;
+    };
+
+    const safeFirstName =
+      typeof lead.full_name === "string" && lead.full_name.trim()
+        ? lead.full_name.trim().split(/\s+/)[0]
+        : "Cliente";
+
     return {
       lead: {
         id: lead.id,
-        fullName: lead.full_name,
-        phone: lead.phone,
-        email: lead.email,
+        fullName: isAuthorizedStaff ? lead.full_name : safeFirstName,
+        phone: isAuthorizedStaff ? lead.phone : maskPhone(lead.phone),
+        email: isAuthorizedStaff ? lead.email : maskEmail(lead.email),
         storeId: lead.store_id,
       },
       store: {
@@ -459,7 +487,14 @@ export const getLeadConsentBundle = createServerFn({ method: "GET" })
       },
       canonicalPolicies: CANONICAL_LEGAL_POLICIES,
       storePolicies,
-      existingConsents,
+      existingConsents: isAuthorizedStaff
+        ? existingConsents
+        : existingConsents.map((c: any) => ({
+            policyType: c.policyType,
+            policyTitle: c.policyTitle,
+            acceptedAt: c.acceptedAt,
+            version: c.version,
+          })),
       boundPolicyKeys,
     };
   });

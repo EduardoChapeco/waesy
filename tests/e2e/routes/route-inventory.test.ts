@@ -29,10 +29,10 @@ describe("Platform Route Inventory (497 Routes)", () => {
     (f) => !f.includes(".test.") && !f.includes(".spec.")
   );
 
-  it("audits total platform route inventory to match exactly 499 route source files", () => {
-    // Inventory Master canonical route source file count (+2 routes: workspace.configuracoes.planos.escolher.tsx, workspace.configuracoes.planos.modulos.tsx)
-    expect(allRouteSourceFiles.length).toBe(499);
-    expect(routePages.length).toBe(497);
+  it("audits total platform route inventory to match exactly 501 route source files", () => {
+    // Inventory Master canonical route source file count (+2 routes: _store.pacotes.$slug.tsx, api.webhooks.messenger.ts)
+    expect(allRouteSourceFiles.length).toBe(501);
+    expect(routePages.length).toBe(499);
   });
 
   it("verifies workspace operational management routes (211 operational routes + receipt route)", () => {
@@ -45,9 +45,9 @@ describe("Platform Route Inventory (497 Routes)", () => {
     expect(operationalRoutes.length).toBe(211);
   });
 
-  it("verifies public store and vitrine routes (171 route files)", () => {
+  it("verifies public store and vitrine routes (172 route files)", () => {
     const storeRoutes = allRouteSourceFiles.filter((f) => f.startsWith("_store."));
-    expect(storeRoutes.length).toBe(171);
+    expect(storeRoutes.length).toBe(172);
   });
 
   it("verifies account and civil profile routes within store namespace", () => {

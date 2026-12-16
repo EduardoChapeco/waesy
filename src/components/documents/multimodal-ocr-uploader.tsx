@@ -81,17 +81,23 @@ export function MultimodalOcrUploader({
       const base64 = resultStr.includes(",") ? resultStr.split(",")[1] : resultStr;
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      setFiles((prev) => [
-        ...prev,
-        {
-          id,
-          name: file.name || "Imagem Colada",
-          size: file.size,
-          type: inferredType,
-          base64,
-          previewUrl: inferredType.startsWith("image/") ? resultStr : undefined,
-        },
-      ]);
+      setFiles((prev) => {
+        if (prev.length >= 12) {
+          toast.warning("Limite máximo de 12 arquivos por lote atingido.");
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            id,
+            name: file.name || "Imagem Colada",
+            size: file.size,
+            type: inferredType,
+            base64,
+            previewUrl: inferredType.startsWith("image/") ? resultStr : undefined,
+          },
+        ];
+      });
     };
     reader.onerror = () => {
       toast.error(`Não foi possível ler o arquivo "${file.name}".`);

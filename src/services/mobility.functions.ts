@@ -578,8 +578,8 @@ export const createMobilityRequest = createServerFn({ method: "POST" })
  legal_disclaimer_accepted,
  },
  ],
- subtotal_cents: estimated_price_cents,
- total_cents: estimated_price_cents,
+ subtotal_cents: authoritativePriceCents,
+ total_cents: authoritativePriceCents,
  shipping_cents: 0,
  discount_cents: 0,
  };
@@ -935,19 +935,34 @@ export const acceptMobilityRequest = createServerFn({ method: "POST" })
       throw new Error("Apenas condutores cadastrados podem aceitar chamados.");
     }
 
+ const nowIso = new Date().toISOString();
  const { data: updated, error } = await supabase
  .from("orders")
  .update({
  status: "processing",
  driver_id: effectiveCourierId,
- updated_at: new Date().toISOString(),
+ updated_at: nowIso,
  })
  .eq("id", data.requestId)
  .eq("origin_type", "mobility")
+ .eq("status", "draft")
+ .is("driver_id", null)
  .select("*, courier_profiles:courier_profile_id(full_name, phone, vehicle_type, vehicle_model, vehicle_plate, rating)")
- .single();
+ .maybeSingle();
 
  if (error) throw new Error(`Erro ao aceitar chamado: ${error.message}`);
+ if (!updated) throw new Error("Este chamado já foi aceito por outro condutor ou não está mais disponível.");
+
+ await supabase
+ .from("mobility_requests")
+ .update({
+ status: "accepted",
+ courier_profile_id: effectiveCourierId,
+ accepted_at: nowIso,
+ updated_at: nowIso,
+ })
+ .eq("id", data.requestId)
+ .eq("status", "pending");
 
  const snap = ((updated as any).items_snapshot as any[])?.[0] || {};
  return {
@@ -1928,6 +1943,16 @@ export const cancelByCustomerNoShow = createServerFn({ method: "POST" })
     }
     if (!["accepted", "in_progress"].includes(String(req.status || ""))) {
       throw new Error("Cancelamento por não comparecimento permitido apenas em corridas ativas.");
+    }
+
+    const arrivalMatch = String(req.notes || "").match(/Chegada registrada em ([^\s(]+)/);
+    const arrivedAtRaw = (req as any).arrived_at || (arrivalMatch ? arrivalMatch[1] : null);
+    if (!arrivedAtRaw) {
+      throw new Error("Registre sua chegada no local antes de iniciar a contagem de 3 minutos.");
+    }
+    const arrivedAtMs = new Date(arrivedAtRaw).getTime();
+    if (!Number.isFinite(arrivedAtMs) || Date.now() - arrivedAtMs < 3 * 60 * 1000) {
+      throw new Error("Aguarde a tolerância mínima de 3 minutos após a chegada para cancelar por não comparecimento.");
     }
 
     const now = new Date().toISOString();

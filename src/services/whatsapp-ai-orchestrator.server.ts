@@ -630,8 +630,8 @@ export async function orchestrateWhatsAppAiReply(params: {
       if (matched) {
         toolSnippets.push(`Política oficial ANAC (${matched.topic}): ${matched.rules[0]} ${matched.importantNotice}`);
       }
-    } catch {
-      // fallback silencioso
+    } catch (err: any) {
+      console.warn("[whatsapp-ai-orchestrator] ANAC policy lookup failed:", err?.message || err);
     }
   }
 
@@ -652,8 +652,8 @@ export async function orchestrateWhatsAppAiReply(params: {
       toolSnippets.push(
         `Dossiê Corporativo do Viajante: ${corpDossier.tripsSummary} | ${corpDossier.creditsSummary}`,
       );
-    } catch {
-      // fallback silencioso
+    } catch (err: any) {
+      console.warn("[whatsapp-ai-orchestrator] toolGetTravelerDossierAndCredits failed:", err?.message || err);
     }
   }
 
@@ -672,8 +672,8 @@ export async function orchestrateWhatsAppAiReply(params: {
       });
       toolsExecuted.push("handle_anac_flight_disruption");
       toolSnippets.push(`Assistência ANAC 400:\n${disruption.rightsSummary}`);
-    } catch {
-      // fallback silencioso
+    } catch (err: any) {
+      console.warn("[whatsapp-ai-orchestrator] toolHandleAnacFlightDisruption failed:", err?.message || err);
     }
   }
 
@@ -902,8 +902,8 @@ export async function orchestrateWhatsAppAiReply(params: {
       toolSnippets.push(
         `Operação Waesy Go (Taxa fixa R$ 0,99 por corrida; piso moto R$ 2,00/km e carro R$ 2,50/km): ${onlineList.length} motorista(s)/entregador(es) online agora (${motoCount} moto, ${carCount} carro). Para simular ou chamar na hora, direcione o cliente para ${store?.slug ? `https://waesy.com.br/app/${store.slug}` : "o aplicativo oficial"}.`,
       );
-    } catch {
-      // fallback silencioso
+    } catch (err: any) {
+      console.warn("[whatsapp-ai-orchestrator] check_mobility_fleet failed:", err?.message || err);
     }
   }
 
@@ -932,8 +932,8 @@ export async function orchestrateWhatsAppAiReply(params: {
         quotesConsulted.push(...qLines);
         toolSnippets.push(`Orçamentos registrados para este cliente: ${qLines.join("; ")}`);
       }
-    } catch {
-      // fallback silencioso
+    } catch (err: any) {
+      console.warn("[whatsapp-ai-orchestrator] check_quotes_status failed:", err?.message || err);
     }
   }
 
@@ -946,8 +946,8 @@ export async function orchestrateWhatsAppAiReply(params: {
           `Pedidos encontrados: ${ord.orders.map((o: any) => `${o.displayId} (${o.statusLabel}, ${o.totalDisplay})`).join("; ")}`,
         );
       }
-    } catch {
-      // fallback silencioso
+    } catch (err: any) {
+      console.warn("[whatsapp-ai-orchestrator] toolGetOrderStatus failed:", err?.message || err);
     }
   }
 

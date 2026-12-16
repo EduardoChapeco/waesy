@@ -35,7 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/state/states";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
 import {
@@ -191,7 +191,7 @@ function CustomerPaymentsCenterPage() {
   // Criar Cobrança Dinâmica Pix
   const createChargeMutation = useMutation({
     mutationFn: () => {
-      const parsedAmount = Math.round(parseFloat(dynamicAmount.replace(",", ".")) * 100);
+      const parsedAmount = parseReaisToCents(dynamicAmount) ?? NaN;
       if (isNaN(parsedAmount) || parsedAmount <= 0) {
         throw new Error("Digite um valor válido em reais.");
       }

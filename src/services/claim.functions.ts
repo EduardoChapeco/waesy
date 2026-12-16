@@ -150,7 +150,7 @@ export const replyClaim = createServerFn({ method: "POST" })
 export const resolveClaim = createServerFn({ method: "POST" })
  .validator(
  z.object({
- publicToken: z.string(),
+ publicToken: z.string().min(16, "Token de reclamação inválido"),
  satisfactionRating: z.number().int().min(1).max(10),
  wouldBuyAgain: z.boolean(),
  feedbackMessage: z.string().optional(),

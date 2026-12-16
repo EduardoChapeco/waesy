@@ -137,6 +137,7 @@ const CreateIncidentSchema = z.object({
   description: z.string().min(3, 'Descreva o incidente'),
   internal_notes: z.string().optional().nullable(),
   delay_hours: z.number().default(0), // para cálculo de direitos ANAC
+  portalToken: z.string().optional().nullable(),
 });
 
 const AddEventSchema = z.object({
@@ -171,7 +172,7 @@ export const listTourismIncidents = createServerFn({ method: 'GET' })
   )
   .handler(async ({ data }): Promise<TourismIncidentItem[]> => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, data.store_id);
 
     const db = getServerClient();
     let query = db
@@ -196,7 +197,7 @@ export const getIncidentDetail = createServerFn({ method: 'GET' })
   .validator(z.object({ incident_id: z.string().uuid() }))
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, identity.store_id);
 
     const db = getServerClient();
 
@@ -228,36 +229,60 @@ export const getIncidentDetail = createServerFn({ method: 'GET' })
 export const createTourismIncident = createServerFn({ method: 'POST' })
   .validator(CreateIncidentSchema)
   .handler(async ({ data }) => {
-    const identity = await getServerIdentity();
-    if (!identity?.id) {
-      throw new Error('Faça login para registrar um incidente.');
-    }
-
+    const identity = await getServerIdentity().catch(() => null);
     const db = getServerClient();
-    const isStaff =
-      identity.role === 'platform_admin' ||
-      (identity.role !== 'customer' && Boolean(identity.store_id) && data.store_id === identity.store_id);
 
-    if (!isStaff) {
-      if (!data.trip_id) {
-        throw new Error('Acesso não autorizado para abrir incidente sem viagem vinculada.');
-      }
-      const { data: tripRow } = await db
+    let tripRow: any = null;
+    if (data.trip_id) {
+      const { data: fetchedTrip } = await db
         .from('tourism_trips')
-        .select('id, store_id, customer_id, client_email')
+        .select('id, store_id, customer_id, client_email, portal_content')
         .eq('id', data.trip_id)
         .eq('store_id', data.store_id)
         .maybeSingle();
-      const userEmail = String(identity.email || '').trim().toLowerCase();
-      const ownsTrip =
-        tripRow !== null &&
-        tripRow !== undefined &&
-        (tripRow.customer_id === identity.id ||
-          (Boolean(userEmail) && String(tripRow.client_email || '').trim().toLowerCase() === userEmail));
-      if (!tripRow || !ownsTrip) {
-        throw new Error('Acesso não autorizado para abrir incidente nesta viagem.');
+      tripRow = fetchedTrip;
+    }
+
+    const portalContent =
+      tripRow?.portal_content && typeof tripRow.portal_content === 'object'
+        ? tripRow.portal_content
+        : {};
+    const savedToken = String(portalContent.public_token || '').trim();
+    const tokenExpiresAt = portalContent.public_token_expires_at
+      ? new Date(portalContent.public_token_expires_at).getTime()
+      : null;
+    const isTokenExpired = Boolean(tokenExpiresAt && !Number.isNaN(tokenExpiresAt) && tokenExpiresAt < Date.now());
+    const providedToken = String(data.portalToken || '').trim();
+    const hasValidMagicToken = Boolean(
+      tripRow && !isTokenExpired && savedToken.length >= 16 && providedToken && savedToken === providedToken,
+    );
+
+    if (!hasValidMagicToken) {
+      if (!identity?.id) {
+        throw new Error('Faça login para registrar um incidente.');
+      }
+
+      const isStaff =
+        identity.role === 'platform_admin' ||
+        (identity.role !== 'customer' && Boolean(identity.store_id) && data.store_id === identity.store_id);
+
+      if (!isStaff) {
+        if (!data.trip_id) {
+          throw new Error('Acesso não autorizado para abrir incidente sem viagem vinculada.');
+        }
+        const userEmail = String(identity.email || '').trim().toLowerCase();
+        const ownsTrip =
+          tripRow !== null &&
+          tripRow !== undefined &&
+          (tripRow.customer_id === identity.id ||
+            (Boolean(userEmail) && String(tripRow.client_email || '').trim().toLowerCase() === userEmail));
+        if (!tripRow || !ownsTrip) {
+          throw new Error('Acesso não autorizado para abrir incidente nesta viagem.');
+        }
       }
     }
+
+    const actorProfileId = identity?.id || tripRow?.customer_id || null;
 
     // Calcular direitos ANAC se for incidente de voo
     let anacRights: Record<string, any> = {};
@@ -271,7 +296,7 @@ export const createTourismIncident = createServerFn({ method: 'POST' })
       .from('tourism_incident_tickets')
       .insert({
         store_id: data.store_id,
-        opened_by_profile_id: identity.id,
+        opened_by_profile_id: actorProfileId,
         incident_type: data.incident_type,
         priority: data.priority,
         status: 'open',
@@ -295,7 +320,7 @@ export const createTourismIncident = createServerFn({ method: 'POST' })
     // 2. Inserir evento inicial na timeline
     await db.from('tourism_incident_events').insert({
       incident_id: incident.id,
-      created_by_profile_id: identity.id,
+      created_by_profile_id: actorProfileId,
       event_type: 'opened',
       description: data.description,
       metadata: {
@@ -314,7 +339,7 @@ export const addIncidentEvent = createServerFn({ method: 'POST' })
   .validator(AddEventSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, identity.store_id);
 
     const db = getServerClient();
 
@@ -356,7 +381,7 @@ export const updateIncidentStatus = createServerFn({ method: 'POST' })
   .validator(UpdateStatusSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, identity.store_id);
 
     const db = getServerClient();
 

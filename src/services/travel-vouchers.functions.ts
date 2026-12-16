@@ -54,7 +54,7 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     let q = db
@@ -136,7 +136,7 @@ export const createTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const effectiveType = voucher_type || 'flight';
     const db = getServerClient();
@@ -255,7 +255,7 @@ export const updateTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const updatePayload: Record<string, any> = {
@@ -344,7 +344,7 @@ export const duplicateTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: src, error: fetchErr } = await db
@@ -451,7 +451,7 @@ export const deleteTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: deletedLv, error: lvErr } = await db
@@ -491,7 +491,7 @@ export const enrichVoucherWithAgentPnrs = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: voucher, error: fetchErr } = await db
@@ -556,7 +556,7 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
 
@@ -647,7 +647,7 @@ export const getVoucherStudioById = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
 
@@ -870,7 +870,7 @@ export const saveVoucherStudio = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const nowIso = new Date().toISOString();
@@ -1041,7 +1041,7 @@ export const createDraftVoucherForStudio = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
@@ -1134,7 +1134,7 @@ export const createAndLinkTripForVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const randSuffix = randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase();

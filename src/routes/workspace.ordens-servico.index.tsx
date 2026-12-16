@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
-import { formatMoney as formatCurrencyCents } from "@/lib/money";
+import { formatMoney as formatCurrencyCents, parseReaisToCents } from "@/lib/money";
 import {
   Dialog,
   DialogContent,
@@ -175,7 +175,7 @@ function WorkspaceServiceOrdersPage() {
       return;
     }
 
-    const parsedLabor = Math.max(0, Math.round(Number(laborCostReais.replace(",", ".")) * 100) || 0);
+    const parsedLabor = Math.max(0, parseReaisToCents(laborCostReais, true) ?? 0);
     setSubmitting(true);
     try {
       if (editingOrder) {

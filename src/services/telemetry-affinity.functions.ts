@@ -196,7 +196,6 @@ export const linkEventInteractionToCrmFn = createServerFn({ method: "POST" })
       p_email: data.email || null,
       p_phone: data.phone || null,
       p_interaction_type: data.interactionType,
-      p_metadata: enrichedMetadata,
     });
 
     if (error) {

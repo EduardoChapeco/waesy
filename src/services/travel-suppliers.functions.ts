@@ -99,7 +99,7 @@ export const listTravelSuppliers = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     let q = db
@@ -286,7 +286,7 @@ export const getAgencyDefaultChannelMarkupsFn = createServerFn({ method: 'GET' }
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) return { ...DEFAULT_AGENCY_CHANNEL_MARKUPS };
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: storeRow } = await db
@@ -398,7 +398,7 @@ export const getTravelCommercialPolicyFn = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) return { ...DEFAULT_COMMERCIAL_POLICY };
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: storeRow } = await db
@@ -495,7 +495,7 @@ export const getTravelDiscountAuditFn = createServerFn({ method: 'GET' })
         recent_exceptions: [],
       };
     }
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: rows } = await db
@@ -680,7 +680,7 @@ export const searchTravelSuppliers = createServerFn({ method: 'GET' })
       const identity = await getServerIdentity();
       const storeId = identity.store_id;
       if (!storeId) return [];
-      assertStoreAccess(identity);
+      assertStoreAccess(identity, undefined, storeId);
       const db = getServerClient();
 
       let q = db

@@ -25,7 +25,7 @@ export async function processUpcomingRegulatoryDeadlinesTick(
 
   const { data: trips, error } = await db
     .from("tourism_trips")
-    .select("id, store_id, trip_number, client_name, client_whatsapp, destination, title, travel_start_date, portal_content, status")
+    .select("id, store_id, trip_number, client_name, client_whatsapp, destination_city, title, travel_start_date, portal_content, status")
     .neq("status", "cancelled")
     .gte("travel_start_date", todayIso)
     .lte("travel_start_date", horizonIso)

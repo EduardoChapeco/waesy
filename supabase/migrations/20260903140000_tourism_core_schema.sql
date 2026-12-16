@@ -2,6 +2,13 @@
 -- MIGRAÇÃO: FUNDAÇÃO CANÔNICA DE TURISMO, VEÍCULOS & GRUPOS TERRESTRES
 -- ==============================================================================
 
+ALTER TABLE IF EXISTS public.tourism_experiences
+  ADD COLUMN IF NOT EXISTS departure_date TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS departure_city TEXT,
+  ADD COLUMN IF NOT EXISTS departure_time TEXT DEFAULT '06:00',
+  ADD COLUMN IF NOT EXISTS return_date TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS return_time TEXT DEFAULT '20:00';
+
 CREATE TABLE IF NOT EXISTS public.vehicle_layouts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     store_id UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,

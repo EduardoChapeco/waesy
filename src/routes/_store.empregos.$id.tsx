@@ -19,7 +19,7 @@ import { getPublicJobById, applyToJob, getEmployerProfileInsights, type JobItemD
 import { getUserSession, getProfile } from "@/services/auth.functions";
 import { formatDate } from "@/lib/datetime";
 import { findProfessionByTitle } from "@/lib/data/professions-catalog";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { toast } from "sonner";
 import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
 import { buildJobSeoHead } from "@/lib/seo/universal-seo-head";
@@ -91,7 +91,7 @@ function JobDetailPage() {
  candidatePhone,
  resumeUrl: resumeUrl || undefined,
  coverLetter: coverLetter || undefined,
- salaryExpectationCents: salaryExpectationStr ? Math.round(parseFloat(salaryExpectationStr.replace(/[^0-9,.]/g, '').replace(',', '.')) * 100) : null,
+ salaryExpectationCents: salaryExpectationStr ? parseReaisToCents(salaryExpectationStr) : null,
  previousCompanyName: previousCompanyName || null,
  reasonForLeaving: reasonForLeaving || null,
  previousCompanyRating: previousCompanyRating > 0 ? previousCompanyRating : null,

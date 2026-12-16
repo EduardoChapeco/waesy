@@ -177,24 +177,23 @@ export async function _updateOrderStatus(
 
  // 1. Transição Atômica de Estado ("Carimbou PAGO, não paga de novo")
  let isIdempotentReplay = false;
- try {
-  const { data: atomicRes, error: rpcErr } = await db.rpc("transition_order_status_atomic", {
-   p_order_id: orderId,
-   p_store_id: store_id,
-   p_new_status: status,
-   p_reason: null,
-   p_actor_id: null,
-   p_idempotency_key: `order-status-${orderId}-${status}`,
-  });
+ const { data: atomicRes, error: rpcErr } = await db.rpc("transition_order_status_atomic", {
+  p_order_id: orderId,
+  p_store_id: store_id,
+  p_new_status: status,
+  p_reason: null,
+  p_actor_id: null,
+  p_idempotency_key: `order-status-${orderId}-${status}`,
+ });
 
-  if (!rpcErr && atomicRes && typeof atomicRes === "object") {
-   if (!(atomicRes as any).success) {
-    throw new Error((atomicRes as any).message || "Transição de status inválida");
-   }
-   isIdempotentReplay = Boolean((atomicRes as any).is_idempotent_replay);
+ if (rpcErr) {
+  throw new Error(`Falha na transição de status do pedido: ${rpcErr.message}`);
+ }
+ if (atomicRes && typeof atomicRes === "object") {
+  if (!(atomicRes as any).success) {
+   throw new Error((atomicRes as any).message || "Transição de status inválida");
   }
- } catch (rpcEx: any) {
-  console.warn("[order.functions] transition_order_status_atomic fallback:", rpcEx?.message);
+  isIdempotentReplay = Boolean((atomicRes as any).is_idempotent_replay);
  }
 
  if (isIdempotentReplay) {
@@ -237,7 +236,9 @@ export async function _updateOrderStatus(
         created_at: new Date().toISOString(),
       });
       await db.from("orders").update({ nfe_status: "failed" }).eq("id", orderId);
-    } catch {}
+    } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
    });
  }
  if (status === "processing") {
@@ -258,7 +259,9 @@ export async function _updateOrderStatus(
          created_at: new Date().toISOString(),
        });
        await db.from("orders").update({ nfe_status: "pending_action" }).eq("id", orderId);
-     } catch {}
+     } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
     }
    })
    .catch(async (err) => {
@@ -273,13 +276,19 @@ export async function _updateOrderStatus(
         created_at: new Date().toISOString(),
       });
       await db.from("orders").update({ nfe_status: "failed" }).eq("id", orderId);
-    } catch {}
+    } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
    });
  }
  if (status === "shipped") updatePayload.shipped_at = new Date().toISOString();
  if (status === "delivered") updatePayload.delivered_at = new Date().toISOString();
 
- const { error } = await db.from("orders").update(updatePayload).eq("id", orderId);
+ const { error } = await db
+  .from("orders")
+  .update(updatePayload)
+  .eq("id", orderId)
+  .eq("store_id", store_id);
  if (error) throw error;
 
  void pushOrderUpdateToOriginMarketplace({
@@ -1130,7 +1139,9 @@ export const closePdvComanda = createServerFn({ method: "POST" })
                 note: `Venda Comanda ${order.table_identifier || orderId.slice(0, 8)}: ${item.product_title}`,
                 actor_id: identity.id,
               });
-          } catch {}
+          } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
 
           // Abater saldo em product_variants
           const { data: currentVar } = await db
@@ -1148,7 +1159,9 @@ export const closePdvComanda = createServerFn({ method: "POST" })
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", item.variant_id);
-            } catch {}
+            } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
           }
         }
       }
@@ -1923,7 +1936,31 @@ export const getOrderTimelineEvents = createServerFn({ method: "GET" })
   .validator(withDataPayload(z.object({ orderId: z.string().min(1) })))
   .handler(async ({ data: { orderId } }) => {
     try {
+      const ssrClient = await getSSRClient();
+      const {
+        data: { user },
+      } = await ssrClient.auth.getUser();
+      if (!user) {
+        throw new Error("Não autenticado.");
+      }
+
       const db = getServerClient();
+      const { data: order, error: orderErr } = await db
+        .from("orders")
+        .select("id, customer_id, store_id")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (orderErr || !order) {
+        throw new Error("Pedido não encontrado.");
+      }
+
+      const isOrderCustomer = Boolean(order.customer_id && order.customer_id === user.id);
+      if (!isOrderCustomer) {
+        const identity = await getServerIdentity();
+        assertStoreAccess(identity, undefined, order.store_id);
+      }
+
       const { data, error } = await db
         .from("order_events")
         .select("id, event_type, from_status, to_status, note, actor_type, metadata, created_at")
@@ -1936,6 +1973,9 @@ export const getOrderTimelineEvents = createServerFn({ method: "GET" })
       }
       return data || [];
     } catch (err: unknown) {
+      if (err instanceof Error && /não autenticado|não encontrado|acesso negado|não autorizado/i.test(err.message)) {
+        throw err;
+      }
       console.warn("[order.functions] getOrderTimelineEvents error:", err);
       return [];
     }
@@ -1971,6 +2011,8 @@ export const generateDeliveryPin = createServerFn({ method: "POST" })
     return data as { success: boolean; pin_code: string; expires_at: string; certificate_id: string };
   });
 
+const deliveryPinAttempts = new Map<string, { count: number; resetAt: number }>();
+
 export const validateDeliveryPin = createServerFn({ method: "POST" })
   .validator(
     withDataPayload(
@@ -1981,12 +2023,27 @@ export const validateDeliveryPin = createServerFn({ method: "POST" })
     ),
   )
   .handler(async ({ data: { orderId, pinCode } }) => {
+    const ssrClient = await getSSRClient();
+    const {
+      data: { user },
+    } = await ssrClient.auth.getUser();
+    if (!user) {
+      throw new Error("Autenticação obrigatória para validar PIN de entrega.");
+    }
+
+    const now = Date.now();
+    const rateKey = `${orderId}:${user.id}`;
+    const entry = deliveryPinAttempts.get(rateKey);
+    if (entry && entry.resetAt > now && entry.count >= 5) {
+      throw new Error("Limite de tentativas excedido para este PIN de entrega. Aguarde 15 minutos.");
+    }
+
     let clientIp = "127.0.0.1";
     try {
       const { getRealClientIP } = await import("@/lib/network-telemetry.server");
       clientIp = getRealClientIP();
-    } catch {
-      // Fallback
+    } catch (ipErr) {
+      console.warn("[order.functions] validateDeliveryPin IP fallback:", ipErr);
     }
 
     const db = getServerClient();
@@ -1996,15 +2053,17 @@ export const validateDeliveryPin = createServerFn({ method: "POST" })
       p_ip_address: clientIp,
     });
 
-    if (error) {
-      console.error("[order.functions] validateDeliveryPin error:", error);
-      throw new Error(error.message || "Erro ao validar PIN de entrega.");
-    }
-
-    if ((data as any)?.success === false) {
+    if (error || (data as any)?.success === false) {
+      const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+      deliveryPinAttempts.set(rateKey, { count: nextCount, resetAt: now + 15 * 60 * 1000 });
+      if (error) {
+        console.error("[order.functions] validateDeliveryPin error:", error);
+        throw new Error(error.message || "Erro ao validar PIN de entrega.");
+      }
       throw new Error((data as any)?.error || "PIN de entrega inválido ou expirado.");
     }
 
+    deliveryPinAttempts.delete(rateKey);
     return data as { success: boolean; order_id: string; delivered_at: string; certificate_id?: string };
   });
 
@@ -2182,7 +2241,7 @@ export const cancelCustomerOrder = createServerFn({ method: "POST" })
         );
       }
 
-      // Executa RPC atômico de cancelamento com estorno de estoque e comissão
+      // Executa RPC atômico de cancelamento com estorno de estoque e comissão (sem fallback split-brain)
       const cancelReason = reason ? `Cancelado pelo cliente: ${reason}` : "Cancelado pelo cliente.";
       const { error: rpcError } = await db.rpc("cancel_order", {
         p_order_id: orderId,
@@ -2190,17 +2249,10 @@ export const cancelCustomerOrder = createServerFn({ method: "POST" })
       });
 
       if (rpcError) {
-        // Fallback defensivo caso RPC encontre restrição leve
-        const nowIso = new Date().toISOString();
-        await db
-          .from("orders")
-          .update({
-            status: "cancelled",
-            cancelled_at: nowIso,
-            cancellation_reason: cancelReason,
-            updated_at: nowIso,
-          })
-          .eq("id", orderId);
+        console.error("[order.functions] cancelCustomerOrder atomic RPC failed:", rpcError);
+        throw new Error(
+          `Não foi possível cancelar o pedido de forma atômica: ${rpcError.message || "tente novamente."}`,
+        );
       }
 
       // Registra evento de telemetria

@@ -466,6 +466,53 @@
       cursor: pointer;
     }
 
+    .kpi-sub {
+      margin-top: 4px;
+      font-size: 10px;
+      color: #8b949e;
+    }
+    .kpi-sub.warn { color: #f59e0b; }
+    .alerts-card {
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      display: none;
+    }
+    .alerts-card.show { display: block; }
+    .alerts-card-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: #fbbf24;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .alerts-list {
+      max-height: 92px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .alert-row {
+      font-size: 10.5px;
+      color: #fde68a;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      border-top: 1px solid rgba(245, 158, 11, 0.14);
+      padding-top: 4px;
+    }
+    .alert-row.low { color: #9ca3af; }
+    .quick-export-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
     .footer {
       border-top: 1px solid rgba(255, 255, 255, 0.06);
       padding-top: 10px;
@@ -527,21 +574,33 @@
 
     <div class="grid-kpis">
       <div class="kpi-card">
-        <div class="kpi-label">Reservas Processadas</div>
+        <div class="kpi-label">Reservas Válidas</div>
         <div id="statReservas" class="kpi-value blue">0</div>
+        <div id="statReservasSub" class="kpi-sub">Somente confirmadas</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Passageiros (Pax)</div>
         <div id="statPassageiros" class="kpi-value green">0</div>
+        <div id="statPassageirosSub" class="kpi-sub">Identificados no detalhe</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Volume Total Vendas</div>
+        <div class="kpi-label">Volume Vendas Válidas</div>
         <div id="statVendas" class="kpi-value">R$ 0,00</div>
+        <div id="statVendasSub" class="kpi-sub">Exclui canceladas/expiradas</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Comissão Estimada</div>
         <div id="statComissao" class="kpi-value green">R$ 0,00</div>
+        <div id="statComissaoSub" class="kpi-sub">Confirmadas</div>
       </div>
+    </div>
+
+    <div id="alertsCard" class="alerts-card" role="region" aria-label="Alertas de Atenção">
+      <div class="alerts-card-title">
+        <span>⚠ Atenção — fora da soma de vendas</span>
+        <span id="alertsSummaryBadge">0</span>
+      </div>
+      <div id="alertsList" class="alerts-list"></div>
     </div>
 
     <div class="control-card">
@@ -558,6 +617,14 @@
     <button id="toggleSyncBtn" class="btn-action btn-primary" aria-label="Iniciar ou Pausar Sincronização">
       <span id="toggleSyncText">Iniciar Sincronização em 2º Plano</span>
     </button>
+    <div class="quick-export-row">
+      <button id="dashExportXlsxBtn" class="btn-action btn-secondary" title="Baixar Planilha Excel (.xlsx) com 4 abas: Resumo, Reservas, Passageiros e Atenção">
+        Baixar Planilha (.xlsx)
+      </button>
+      <button id="dashExportMdBtn" class="btn-action btn-secondary" title="Baixar Relatório Completo em Markdown (.md)">
+        Baixar Relatório (.md)
+      </button>
+    </div>
     <button id="syncReservationsBtn" class="btn-action btn-secondary" aria-label="Enviar Reservas Coletadas ao Waesy CRM">
       Enviar Reservas Coletadas ao Waesy CRM
     </button>
@@ -615,27 +682,44 @@
   <!-- ABA 4: LOGS & EXPORTAÇÃO -->
   <div id="tab-logs" class="tab-panel">
     <div class="export-grid">
-      <button id="exportCsvBtn" class="btn-action btn-secondary" title="Exportar CSV formatado com ponto e vírgula para Excel">
-        Exportar CSV (Excel BR)
+      <button id="exportXlsxBtn" class="btn-action btn-primary" title="Planilha Excel nativa (.xlsx) com 4 abas: Resumo, Reservas, Passageiros e Atenção">
+        Planilha Excel (.xlsx)
       </button>
-      <button id="exportJsonBtn" class="btn-action btn-secondary" title="Exportar JSON completo com passageiros">
-        Exportar JSON
+      <button id="exportCsvBtn" class="btn-action btn-secondary" title="Exportar CSV formatado com ponto e vírgula para Excel">
+        CSV (Excel BR)
+      </button>
+      <button id="exportMdBtn" class="btn-action btn-secondary" title="Exportar Markdown completo com todos os viajantes, voos, hotéis e valores">
+        Markdown (.md)
+      </button>
+      <button id="exportJsonBtn" class="btn-action btn-secondary" title="Exportar JSON completo com passageiros e alertas">
+        JSON Completo
       </button>
     </div>
 
+    <button id="exportDiagBtn" class="btn-action btn-secondary" style="height: 38px; min-height: 38px; margin-bottom: 8px;" title="Diagnóstico técnico sem dados pessoais (para conferir se algum portal mudou o layout)">
+      Exportar Diagnóstico Técnico (sem PII)
+    </button>
+
     <div id="logBox" class="log-box"></div>
 
-    <button id="clearLogsBtn" class="btn-action btn-secondary" style="height: 38px; min-height: 38px;">
-      Limpar Terminal de Logs
-    </button>
+    <div class="quick-export-row">
+      <button id="clearLogsBtn" class="btn-action btn-secondary" style="height: 38px; min-height: 38px;">
+        Limpar Logs
+      </button>
+      <button id="clearHistoryBtn" class="btn-action btn-secondary" style="height: 38px; min-height: 38px;">
+        Limpar Histórico
+      </button>
+    </div>
   </div>
 
   <!-- Rodapé -->
   <div class="footer">
-    <span>Waesy Sync v2.3.0 • Manifest V3</span>
+    <span>Waesy Sync v2.5.0 • Manifest V3</span>
     <span>Any Infotravel Portal</span>
   </div>
 
+  <script src="core.js"></script>
+  <script src="exporters.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

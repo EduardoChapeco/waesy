@@ -437,7 +437,7 @@ export async function listStoreSquads(storeId: string): Promise<SquadWithDetails
       agent_id,
       task_order,
       role_label,
-      agent_registry (
+      agent_registry!agent_id (
         id,
         name,
         seniority,
@@ -681,7 +681,7 @@ export async function triggerSquadRun(
   } else if (templateId) {
     const { data: agentRows, error: agentsError } = await supabase
       .from("squad_template_agents")
-      .select("task_order, role_label, agent_id, agent_registry(id, name, category)")
+      .select("task_order, role_label, agent_id, agent_registry!agent_id(id, name, category)")
       .eq("squad_template_id", templateId)
       .order("task_order", { ascending: true });
 

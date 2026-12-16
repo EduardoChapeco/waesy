@@ -175,7 +175,7 @@ export const getEntityUnifiedTimeline = createServerFn({ method: "GET" })
     // Busca eventos na tabela audit_logs filtrados por loja e entidade
     let query = supabase
       .from("audit_logs")
-      .select("id, action, entity_type, entity_id, payload_snapshot, created_at, profiles:user_id(full_name)")
+      .select("id, user_id, action, entity_type, entity_id, payload_snapshot, created_at")
       .eq("store_id", identity.store_id)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -192,9 +192,21 @@ export const getEntityUnifiedTimeline = createServerFn({ method: "GET" })
       return [];
     }
 
+    const userIds = Array.from(new Set(logs.map((l: any) => l.user_id).filter(Boolean)));
+    const profileMap = new Map<string, string>();
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", userIds);
+      for (const p of profiles || []) {
+        if (p.full_name) profileMap.set(p.id, p.full_name);
+      }
+    }
+
     const timeline: UnifiedTimelineEntry[] = logs.map((log: any) => {
       const snap = log.payload_snapshot || {};
-      const actorName = log.profiles?.full_name || "Sistema";
+      const actorName = (log.user_id ? profileMap.get(log.user_id) : null) || "Sistema";
 
       return {
         id: log.id,

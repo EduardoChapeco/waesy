@@ -54,9 +54,9 @@ CREATE POLICY "deal_reviews_seller_update_response"
     auth.uid() = seller_id
     OR (
       store_id IS NOT NULL AND EXISTS (
-        SELECT 1 FROM public.store_members
-        WHERE store_members.store_id = deal_reviews.store_id
-        AND store_members.profile_id = auth.uid()
+        SELECT 1 FROM public.workspace_members
+        WHERE workspace_members.store_id = deal_reviews.store_id
+        AND workspace_members.profile_id = auth.uid()
       )
     )
   );

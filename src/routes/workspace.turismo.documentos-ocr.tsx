@@ -68,6 +68,8 @@ export default function TravelDocumentReviewPage() {
   const [uploadFileBase64, setUploadFileBase64] = useState("");
   const [uploadFileMime, setUploadFileMime] = useState("");
   const [uploadRawText, setUploadRawText] = useState("");
+  const [uploadUnitId, setUploadUnitId] = useState("");
+  const [uploadStableExternalId, setUploadStableExternalId] = useState("");
   const [isProcessingUpload, setIsProcessingUpload] = useState(false);
 
   const documentsQuery = useQuery({
@@ -138,13 +140,22 @@ export default function TravelDocumentReviewPage() {
           fileMime: uploadFileMime || "application/pdf",
           fileBase64: uploadFileBase64 || undefined,
           rawText: uploadRawText.trim() || undefined,
+          unitId: uploadUnitId.trim() || undefined,
+          stableExternalId: uploadStableExternalId.trim() || undefined,
         },
       });
-      toast.success("Documento processado com OCR e adicionado para revisão!", { id: toastId });
+      toast.success(
+        res?.isDuplicate
+          ? "Documento já ingerido anteriormente: vinculado ao registro canônico existente (deduplicado)."
+          : "Documento processado com OCR e adicionado para revisão!",
+        { id: toastId },
+      );
       setIsUploadDialogOpen(false);
       setUploadFileBase64("");
       setUploadFileName("");
       setUploadRawText("");
+      setUploadUnitId("");
+      setUploadStableExternalId("");
       if (res?.ingestionId) {
         setSelectedId(res.ingestionId);
       }
@@ -394,6 +405,27 @@ export default function TravelDocumentReviewPage() {
                   <SelectItem value="payment_receipt">Comprovante de Pagamento / Carnê</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold">Unidade / Filial (opcional)</Label>
+                <Input
+                  value={uploadUnitId}
+                  onChange={(e) => setUploadUnitId(e.target.value)}
+                  placeholder="Ex.: chapeco, smo"
+                  className="mt-1 h-11 min-h-11 text-xs"
+                />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold">Localizador / Nº Reserva (dedupe)</Label>
+                <Input
+                  value={uploadStableExternalId}
+                  onChange={(e) => setUploadStableExternalId(e.target.value)}
+                  placeholder="Ex.: OR-98412"
+                  className="mt-1 h-11 min-h-11 text-xs"
+                />
+              </div>
             </div>
 
             <div>

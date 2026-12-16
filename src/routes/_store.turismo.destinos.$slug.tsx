@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TravelQuoteModal } from "@/components/tourism/travel-quote-modal";
+import { InteractiveDestinationMapPanel } from "@/components/tourism/traveler/interactive-destination-map-panel";
 import {
   getPublicDestinationBySlug,
   type PublicDestinationViewDTO,
@@ -308,6 +309,15 @@ function PublicDestinationDetailPage() {
             </div>
           </section>
         )}
+
+        {/* Mapa Interativo de Pontos Turísticos, Praias, Restaurantes & Lojas Parceiras */}
+        <section className="space-y-4">
+          <InteractiveDestinationMapPanel
+            city={destination.city || destination.name}
+            destinationSlug={destination.slug}
+            transportMode="flight"
+          />
+        </section>
       </main>
 
       {/* Modal de Cotação */}

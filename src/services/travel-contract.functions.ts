@@ -128,7 +128,9 @@ function rowToContractDTO(contract: any, version: any, storeRow?: any): TravelCo
  let meta: Record<string, any> = {};
  try {
  if (contract.metadata) meta = contract.metadata;
- } catch (_) {}
+ } catch (err) {
+   console.warn("[travel-contract.functions] non-blocking operation failed:", err);
+ }
 
  const storeSettings = storeRow?.settings || {};
  const rawClauses = Array.isArray(version?.clauses) && version.clauses.length > 0 ? version.clauses : CANONICAL_TOURISM_CLAUSES;
@@ -335,6 +337,111 @@ export const updateContractClauses = createServerFn({ method: "POST" })
 
 // ─── 2. Criação de Contrato de Viagem ──────────────────────────────────────────
 
+async function computeContractMarkdownSha256(content: string): Promise<string> {
+	 const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+	 return Array.from(new Uint8Array(digest))
+	   .map((b) => b.toString(16).padStart(2, "0"))
+	   .join("");
+}
+
+/**
+ * Injeta o anexo informativo regulatório (taxas locais, escalas, documentação/vistos)
+ * diretamente na versão não-selada do contrato canônico (`contracts` + `contract_versions`).
+ * Não-bloqueante: falhas são registradas em log sem abortar a emissão do contrato.
+ */
+async function appendRegulatoryAnnexToCanonicalContract(params: {
+	 supabase: ReturnType<typeof getServerClient>;
+	 contractId: string;
+	 storeId: string;
+	 proposalId: string;
+}): Promise<void> {
+	 const { supabase, contractId, storeId, proposalId } = params;
+	 try {
+	   const { data: propData } = await supabase
+	     .from("travel_proposals")
+	     .select("destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")
+	     .eq("id", proposalId)
+	     .eq("store_id", storeId)
+	     .maybeSingle();
+
+	   if (!propData) return;
+
+	   const pAny = propData as any;
+	   const unified = buildUnifiedTripIntelligence({
+	     destination: [pAny.destination_city, pAny.title].filter(Boolean).join(" "),
+	     flights: Array.isArray(pAny.flights) ? pAny.flights : [],
+	     paxCount: Math.max(1, (Number(pAny.adults_count) || 1) + (Number(pAny.children_count) || 0)),
+	     departureDate: pAny.travel_start_date || null,
+	     returnDate: pAny.travel_end_date || null,
+	     overrides: pAny.custom_fields?.regulatory_overrides || null,
+	     customNote: pAny.custom_fields?.regulatory_custom_note || null,
+	   });
+
+	   if (!unified.contractClauseText) return;
+
+	   const { data: contractRow } = await supabase
+	     .from("contracts")
+	     .select("id, store_id, metadata, current_version")
+	     .eq("id", contractId)
+	     .maybeSingle();
+
+	   if (!contractRow) return;
+	   const meta = (contractRow.metadata as Record<string, any>) || {};
+	   const contractStoreId = contractRow.store_id || meta.store_id || null;
+	   if (contractStoreId && contractStoreId !== storeId) return;
+
+	   const { data: currentVersion } = await supabase
+	     .from("contract_versions")
+	     .select("id, clauses, content_markdown, is_sealed")
+	     .eq("contract_id", contractId)
+	     .eq("version_number", contractRow.current_version || 1)
+	     .maybeSingle();
+
+	   if (!currentVersion || currentVersion.is_sealed) return;
+
+	   const existingClauses: ContractClauseDTO[] = Array.isArray(currentVersion.clauses)
+	     ? (currentVersion.clauses as ContractClauseDTO[])
+	     : [];
+	   const alreadyHasAnnex = existingClauses.some(
+	     (c) => c.section === "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
+	   );
+	   if (alreadyHasAnnex) return;
+
+	   const nextClauses: ContractClauseDTO[] = [
+	     ...existingClauses,
+	     {
+	       number: existingClauses.length + 1,
+	       section: "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
+	       clause_text: unified.contractClauseText,
+	       is_mandatory: true,
+	       legal_basis: "Lei nº 11.771/2008 e Dever de Informação (CDC Art. 6º, III)",
+	     },
+	   ];
+
+	   const baseMarkdown = String(currentVersion.content_markdown || "");
+	   const nextMarkdown = baseMarkdown.includes("TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO")
+	     ? baseMarkdown
+	     : `${baseMarkdown}\n\n## TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO\n${unified.contractClauseText}`;
+	   const nextHash = await computeContractMarkdownSha256(nextMarkdown);
+
+	   await supabase
+	     .from("contract_versions")
+	     .update({
+	       clauses: nextClauses as any,
+	       content_markdown: nextMarkdown,
+	       hash_sha256: nextHash,
+	     })
+	     .eq("id", currentVersion.id)
+	     .eq("contract_id", contractId)
+	     .eq("is_sealed", false);
+	 } catch (clauseErr: any) {
+	   console.warn(
+	     "[travel-contract] Anexo regulatório não-bloqueante:",
+	     clauseErr?.message || clauseErr,
+	   );
+	 }
+}
+
 export const createTravelContract = createServerFn({ method: "POST" })
 	.validator(
 	 z.object({
@@ -374,61 +481,13 @@ export const createTravelContract = createServerFn({ method: "POST" })
 	 throw new Error("A emissão do contrato não foi confirmada pelo servidor.");
 	 }
 
-	 // Injeta anexo informativo de taxas locais, escalas e vistos da proposta no contrato emitido (não-bloqueante)
-	 if (input.proposalId) try {
-	   const { data: propData } = await supabase
-	     .from("travel_proposals")
-	     .select("destination, destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")
-	     .eq("id", input.proposalId)
-	     .eq("store_id", identity.store_id)
-	     .maybeSingle();
-
-	   if (propData) {
-	     const pAny = propData as any;
-	     const unified = buildUnifiedTripIntelligence({
-	       destination: [pAny.destination, pAny.destination_city, pAny.title].filter(Boolean).join(" "),
-	       flights: Array.isArray(pAny.flights) ? pAny.flights : [],
-	       paxCount: Math.max(1, (Number(pAny.adults_count) || 1) + (Number(pAny.children_count) || 0)),
-	       departureDate: pAny.travel_start_date || null,
-	       returnDate: pAny.travel_end_date || null,
-	       overrides: pAny.custom_fields?.regulatory_overrides || null,
-	       customNote: pAny.custom_fields?.regulatory_custom_note || null,
-	     });
-
-	     if (unified.contractClauseText) {
-	       const { data: contractRow } = await supabase
-	         .from("travel_contracts")
-	         .select("id, clauses")
-	         .eq("id", result.contract_id)
-	         .eq("store_id", identity.store_id)
-	         .maybeSingle();
-	       if (contractRow) {
-	         const existingClauses: ContractClauseDTO[] = Array.isArray((contractRow as any).clauses)
-	           ? (contractRow as any).clauses
-	           : [];
-	         const alreadyHasAnnex = existingClauses.some((c) => c.section === "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO");
-	         if (!alreadyHasAnnex) {
-	           const nextClauses: ContractClauseDTO[] = [
-	             ...existingClauses,
-	             {
-	               number: existingClauses.length + 1,
-	               section: "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
-	               clause_text: unified.contractClauseText,
-	               is_mandatory: true,
-	               legal_basis: "Lei nº 11.771/2008 e Dever de Informação (CDC Art. 6º, III)",
-	             },
-	           ];
-	           await supabase
-	             .from("travel_contracts")
-	             .update({ clauses: nextClauses as any })
-	             .eq("id", result.contract_id)
-	             .eq("store_id", identity.store_id);
-	         }
-	       }
-	     }
-	   }
-	 } catch (clauseErr: any) {
-	   console.warn("[createContractFromProposal] Anexo regulatório não-bloqueante:", clauseErr?.message || clauseErr);
+	 if (input.proposalId) {
+	   await appendRegulatoryAnnexToCanonicalContract({
+	     supabase,
+	     contractId: result.contract_id,
+	     storeId: identity.store_id,
+	     proposalId: input.proposalId,
+	   });
 	 }
 
 	 return { success: true, id: result.contract_id, publicToken: result.public_token };
@@ -439,6 +498,7 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 z.object({
 	 proposalId: z.string().uuid(),
 	 clientDocument: z.string().max(32).optional(),
+	 customTitle: z.string().max(180).optional(),
 	 allowAdminOverride: z.boolean().optional(),
 	})
 	)
@@ -447,34 +507,41 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 const identity = await requireStaff();
 	 if (!identity.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
 
+	 const {
+	   ensureStaffProposalAcceptanceForAction,
+	   normalizeAndValidateCpfCnpj,
+	 } = await import("./travel-proposal-staff-acceptance.server");
+
+	 const normalizedClientDocument = normalizeAndValidateCpfCnpj(input.clientDocument);
+
+	 let loadedPropRow: Record<string, any> | null = null;
 	 if (input.allowAdminOverride) {
-	   const { data: propRow } = await supabase
+	   const { data: propRow, error: propErr } = await supabase
 	     .from("travel_proposals")
 	     .select("*")
 	     .eq("id", input.proposalId)
 	     .eq("store_id", identity.store_id)
 	     .maybeSingle();
-	   if (propRow) {
-	     const { ensureStaffProposalAcceptanceForAction } = await import(
-	       "./travel-proposal-staff-acceptance.server"
-	     );
-	     await ensureStaffProposalAcceptanceForAction({
-	       supabase,
-	       storeId: identity.store_id,
-	       proposalId: input.proposalId,
-	       actorProfileId: identity.id,
-	       proposalRow: propRow as Record<string, any>,
-	       clientDocument: input.clientDocument ?? null,
-	       reason: "staff_direct_contract_emission",
-	     });
-	   }
+	   if (propErr) throw new Error("Não foi possível carregar a proposta: " + propErr.message);
+	   if (!propRow) throw new Error("Proposta não encontrada nesta loja.");
+	   loadedPropRow = propRow as Record<string, any>;
+
+	   await ensureStaffProposalAcceptanceForAction({
+	     supabase,
+	     storeId: identity.store_id,
+	     proposalId: input.proposalId,
+	     actorProfileId: identity.id,
+	     proposalRow: loadedPropRow,
+	     clientDocument: normalizedClientDocument,
+	     reason: "staff_direct_contract_emission",
+	   });
 	 }
 
 	 const { data: result, error } = await supabase.rpc("create_staff_travel_contract_from_proposal", {
 	 p_proposal_id: input.proposalId,
 	 p_store_id: identity.store_id,
 	 p_actor_profile_id: identity.id,
-	 p_client_document: input.clientDocument ?? null,
+	 p_client_document: normalizedClientDocument,
 	 });
 
 	 if (error) throw new Error("Falha ao emitir contrato da proposta: " + error.message);
@@ -482,61 +549,56 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 throw new Error("A emissão do contrato não foi confirmada pelo servidor.");
 	 }
 
-	 // Injeta anexo informativo de taxas locais, escalas e vistos da proposta no contrato emitido (não-bloqueante)
-	 if (input.proposalId) try {
-	   const { data: propData } = await supabase
+	 await appendRegulatoryAnnexToCanonicalContract({
+	   supabase,
+	   contractId: result.contract_id,
+	   storeId: identity.store_id,
+	   proposalId: input.proposalId,
+	 });
+
+	 const customTitleClean = input.customTitle?.trim() || "";
+	 if (customTitleClean) {
+	   await Promise.all([
+	     supabase
+	       .from("contracts")
+	       .update({ title: customTitleClean })
+	       .eq("id", result.contract_id)
+	       .eq("store_id", identity.store_id),
+	     supabase
+	       .from("contract_versions")
+	       .update({ title: customTitleClean })
+	       .eq("contract_id", result.contract_id)
+	       .eq("is_sealed", false),
+	   ]);
+	 }
+
+	 if (!loadedPropRow) {
+	   const { data: propForLink } = await supabase
 	     .from("travel_proposals")
-	     .select("destination, destination_city, title, flights, adults_count, children_count, travel_start_date, travel_end_date, custom_fields")
+	     .select("id, title, lead_id, customer_id, converted_trip_id, pricing")
 	     .eq("id", input.proposalId)
 	     .eq("store_id", identity.store_id)
 	     .maybeSingle();
+	   if (propForLink) loadedPropRow = propForLink as Record<string, any>;
+	 }
 
-	   if (propData) {
-	     const pAny = propData as any;
-	     const unified = buildUnifiedTripIntelligence({
-	       destination: [pAny.destination, pAny.destination_city, pAny.title].filter(Boolean).join(" "),
-	       flights: Array.isArray(pAny.flights) ? pAny.flights : [],
-	       paxCount: Math.max(1, (Number(pAny.adults_count) || 1) + (Number(pAny.children_count) || 0)),
-	       departureDate: pAny.travel_start_date || null,
-	       returnDate: pAny.travel_end_date || null,
-	       overrides: pAny.custom_fields?.regulatory_overrides || null,
-	       customNote: pAny.custom_fields?.regulatory_custom_note || null,
-	     });
-
-	     if (unified.contractClauseText) {
-	       const { data: contractRow } = await supabase
-	         .from("travel_contracts")
-	         .select("id, clauses")
-	         .eq("id", result.contract_id)
-	         .eq("store_id", identity.store_id)
-	         .maybeSingle();
-	       if (contractRow) {
-	         const existingClauses: ContractClauseDTO[] = Array.isArray((contractRow as any).clauses)
-	           ? (contractRow as any).clauses
-	           : [];
-	         const alreadyHasAnnex = existingClauses.some((c) => c.section === "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO");
-	         if (!alreadyHasAnnex) {
-	           const nextClauses: ContractClauseDTO[] = [
-	             ...existingClauses,
-	             {
-	               number: existingClauses.length + 1,
-	               section: "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
-	               clause_text: unified.contractClauseText,
-	               is_mandatory: true,
-	               legal_basis: "Lei nº 11.771/2008 e Dever de Informação (CDC Art. 6º, III)",
-	             },
-	           ];
-	           await supabase
-	             .from("travel_contracts")
-	             .update({ clauses: nextClauses as any })
-	             .eq("id", result.contract_id)
-	             .eq("store_id", identity.store_id);
-	         }
-	       }
-	     }
-	   }
-	 } catch (clauseErr: any) {
-	   console.warn("[createContractFromProposal] Anexo regulatório não-bloqueante:", clauseErr?.message || clauseErr);
+	 if (loadedPropRow) {
+	   const { propagateProposalContractIssuance } = await import(
+	     "./contract-proposal-propagation.server"
+	   );
+	   await propagateProposalContractIssuance({
+	     supabase,
+	     storeId: identity.store_id,
+	     actorProfileId: identity.id,
+	     contractId: result.contract_id,
+	     publicToken: result.public_token,
+	     contractTitle: customTitleClean || String(loadedPropRow.title || "Contrato de Viagem"),
+	     proposalId: input.proposalId,
+	     proposalRow: loadedPropRow,
+	     totalValueCents: Number(
+	       loadedPropRow.pricing?.total_price_cents || loadedPropRow.pricing?.total_cents || 0,
+	     ),
+	   });
 	 }
 
 	 return { success: true, id: result.contract_id, publicToken: result.public_token };
@@ -579,11 +641,12 @@ export const getTravelContractById = createServerFn({ method: "GET" })
  .maybeSingle();
 
  let storeRow: any = null;
- if (meta.store_id) {
+ const resolvedStoreIdForHydration = contract.store_id || meta.store_id || null;
+ if (resolvedStoreIdForHydration) {
  const { data: s } = await supabase
  .from("stores")
  .select("name, cnpj, address, settings")
- .eq("id", meta.store_id)
+ .eq("id", resolvedStoreIdForHydration)
  .maybeSingle();
  storeRow = s;
  }

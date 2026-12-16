@@ -23,6 +23,7 @@ import { NicheOperationalGuard } from "@/components/workspace/niche-operational-
 import { AirportCombobox } from "@/components/ui/airport-combobox";
 import { CANONICAL_DESTINATIONS, BRAZIL_STATES, TOURISM_TAGS_PRESETS, getDestinationsByState, searchCanonicalDestinations, type CanonicalDestination } from "@/lib/tourism/destinations-catalog";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
+import { DestinationCuratedPinsManager } from "@/components/tourism/destinations/destination-curated-pins-manager";
 
 export const Route = createFileRoute("/workspace/turismo/destinos")({
  head: () => ({ meta: [{ title: "Destinos Turísticos | Workspace Waesy" }] }),
@@ -848,9 +849,13 @@ export default function WorkspaceDestinationsPage() {
  <Tag className="size-3.5 shrink-0" />
  <span>5. Tags e SEO</span>
  </TabsTrigger>
+ <TabsTrigger value="mapa_parceiros" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <Compass className="size-3.5 shrink-0" />
+ <span>6. Mapa & Parceiros</span>
+ </TabsTrigger>
  <TabsTrigger value="preview" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
  <Eye className="size-3.5 shrink-0" />
- <span>6. Live Preview</span>
+ <span>7. Live Preview</span>
  </TabsTrigger>
  </TabsList>
  </div>
@@ -1614,6 +1619,16 @@ export default function WorkspaceDestinationsPage() {
  </TabsContent>
 
  {/* ── ABA 6: LIVE PREVIEW DA PÁGINA COMPLETA DO DESTINO ── */}
+ <TabsContent value="mapa_parceiros" className="m-0 space-y-5">
+   <DestinationCuratedPinsManager
+     city={city || name}
+     state={state}
+     country={country}
+     destinationSlug={editingDestination?.slug || null}
+     storeId={store?.id || null}
+   />
+ </TabsContent>
+
  <TabsContent value="preview" className="m-0 space-y-6">
             <div className="rounded-lg border border-border/80 overflow-hidden bg-background shadow-xs">
  {/* Hero Panorâmico do Destino */}

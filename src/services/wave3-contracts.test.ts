@@ -179,7 +179,7 @@ describe('ONDA 3: CONTRATOS BDD & ZOD SCHEMAS DAS SERVER FUNCTIONS', () => {
  it('não deve inferir a primeira loja para ticket sem contexto de tenant', () => {
  const source = readFileSync(resolve(process.cwd(), 'src/services/support-tickets.functions.ts'), 'utf8');
  const customerTicketBlock = source.slice(source.indexOf('export const createCustomerTicket'));
- expect(customerTicketBlock).toContain('const effectiveStoreId = storeId || identity.store_id');
+ expect(customerTicketBlock).toContain('effectiveStoreId = storeId || identity.store_id');
  expect(customerTicketBlock).toContain('Loja de destino não identificada.');
  expect(customerTicketBlock).not.toContain('.from("stores").select("id").limit(1)');
  });

@@ -75,6 +75,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { TravelerVerificationFlow } from "@/components/tourism/checkout/TravelerVerificationFlow";
 import { TourismPipeCardDossier } from "@/components/tourism/crm/TourismPipeCardDossier";
 import { toast } from "sonner";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import {
   listLeads,
   updateLeadStatus,
@@ -110,6 +111,7 @@ import { cn } from "@/lib/utils";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { UnifiedProposalWorkspace, type UnifiedProposalWorkspaceLead } from "@/components/tourism/unified-proposal-workspace";
+import { deriveTripDatesAndCities } from "@/lib/travel/trip-dates";
 import { LeadCard } from "@/components/tourism/crm/LeadCard";
 import { LeadImportModal } from "@/components/commercial/lead-import-modal";
 import { LeadCommissionCalculatorSheet } from "@/components/commercial/lead-commission-calculator-sheet";
@@ -600,7 +602,9 @@ export default function WorkspaceTurismoCockpitPage() {
         );
         if (linkedProposal?.id) {
           try {
-            await convertProposalToTrip({ data: { proposalId: linkedProposal.id } });
+            await convertProposalToTrip({
+              data: { proposalId: linkedProposal.id, allowAdminOverride: true },
+            });
             queryClient.invalidateQueries({ queryKey: ["tourism-trips-list"] });
             queryClient.invalidateQueries({ queryKey: ["tourism-departures-list"] });
             queryClient.invalidateQueries({ queryKey: ["tourism-financial-sheets"] });
@@ -808,17 +812,29 @@ export default function WorkspaceTurismoCockpitPage() {
 
   const buildProposalPayloadFromLead = (lead: any): UnifiedProposalWorkspaceLead => {
     const cf = lead.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : {};
+    const ocr = cf.ocr_extracted_quote && typeof cf.ocr_extracted_quote === "object" ? cf.ocr_extracted_quote : {};
+    const derived = deriveTripDatesAndCities({
+      travelStart: lead.travel_start || ocr.travel_start || cf.travel_start,
+      travelEnd: lead.travel_end || ocr.travel_end || cf.travel_end,
+      origin: ocr.origin || cf.origin,
+      destination: lead.destination || ocr.destination,
+      flights: Array.isArray(cf.quote_flights) && cf.quote_flights.length > 0 ? cf.quote_flights : ocr.flights,
+      hotels: Array.isArray(cf.quote_hotels) && cf.quote_hotels.length > 0 ? cf.quote_hotels : ocr.hotels,
+    });
     return {
       id: lead.id,
       fullName: lead.full_name,
       phone: lead.phone,
       email: lead.email,
       clientDocument: String(lead.document || lead.cpf_cnpj || cf.document || ""),
-      destination: lead.destination,
+      origin: derived.origin || undefined,
+      destination: derived.destination || lead.destination,
       estimated_value_cents: lead.estimated_value_cents,
       passenger_count: (lead.pax_adults || 2) + (lead.pax_children || 0),
-      departureDate: lead.travel_start,
-      returnDate: lead.travel_end,
+      departureDate: derived.departureDate || lead.travel_start,
+      returnDate: derived.returnDate || lead.travel_end,
+      travel_start: derived.departureDate || lead.travel_start,
+      travel_end: derived.returnDate || lead.travel_end,
       adultsCount: lead.pax_adults || 2,
       childrenCount: lead.pax_children || 0,
       childrenAges: Array.isArray(lead.pax_ages)
@@ -1747,7 +1763,7 @@ export default function WorkspaceTurismoCockpitPage() {
                           </Badge>
                           {d.return_date && (
                             <span className="block text-xs text-muted-foreground mt-1">
-                              Retorno: {new Date(d.return_date).toLocaleDateString("pt-BR")}
+                              Retorno: {formatIsoDatePtBr(d.return_date)}
                             </span>
                           )}
                         </div>

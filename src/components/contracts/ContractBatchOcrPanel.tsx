@@ -29,7 +29,7 @@ export function ContractBatchOcrPanel({
     if (valid.length < incoming.length) {
       toast.warning("Arquivos acima de 11 MB foram ignorados.");
     }
-    setFiles((prev) => [...prev, ...valid].slice(0, 10));
+    setFiles((prev) => [...prev, ...valid].slice(0, 12));
   };
 
   const handleAnalyzeBatch = async () => {
@@ -71,7 +71,7 @@ export function ContractBatchOcrPanel({
           Extrator OCR em Lote
         </span>
         {files.length > 0 && (
-          <span className="text-xs text-muted-foreground">{files.length}/10 arquivo(s)</span>
+          <span className="text-xs text-muted-foreground">{files.length}/12 arquivo(s)</span>
         )}
       </div>
 

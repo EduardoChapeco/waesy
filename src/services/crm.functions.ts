@@ -1678,7 +1678,9 @@ export const addCustomerClinicalRecord = createServerFn({ method: "POST" })
  .update({ emergency_contact_phone: input.emergencyContact.trim() })
  .eq("id", input.customerId)
  .eq("store_id", identity.store_id);
- } catch {}
+ } catch (err) {
+      console.warn("[crm.functions] non-blocking operation failed:", err);
+    }
  }
 
  if (error) {
@@ -2350,35 +2352,38 @@ export const batchImportLeads = createServerFn({ method: "POST" })
       };
     });
 
-    let { data, error } = await supabase
-      .from("leads_crm")
-      .insert(toInsert as any)
-      .select("id");
-
-    if (error && /42703|column .* does not exist|PGRST204/i.test(`${error.code || ""} ${error.message || ""}`)) {
-      const stripped = toInsert.map((row) => {
-        const clone: Record<string, any> = { ...row };
-        for (const col of [
-          "destination_tags",
-          "period_tags",
-          "target_months",
-          "flexibility_days",
-          "date_flexibility_mode",
-          "room_occupancies",
-          "children_ages",
-          "raw_intent_markdown",
-        ]) {
-          delete clone[col];
-        }
-        return clone;
+    const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+    const importedIds: string[] = [];
+    for (const row of toInsert) {
+      const res = await ingestOmnichannelLead(supabase, {
+        storeId: identity.store_id,
+        source: "import_csv",
+        sourceDetail: row.acquisition_channel || "importacao_massa",
+        fullName: row.full_name,
+        email: row.email,
+        phone: row.phone,
+        title: row.title,
+        status: row.status,
+        estimatedValueCents: row.estimated_value_cents,
+        notes: row.notes,
+        customFields: {
+          acquisition_channel: row.acquisition_channel,
+          destination_of_interest: row.destination_of_interest,
+          destination_tags: row.destination_tags,
+          interest_period: row.interest_period,
+          target_months: row.target_months,
+          period_tags: row.period_tags,
+          pax_adults: row.pax_adults,
+          pax_children: row.pax_children,
+          room_occupancies: row.room_occupancies,
+        },
       });
-      ({ data, error } = await supabase.from("leads_crm").insert(stripped as any).select("id"));
+      if (res.success && res.leadId) {
+        importedIds.push(res.leadId);
+      }
     }
 
-    if (error) {
-      console.error("[crm] batchImportLeads error:", error);
-      throw new Error(`Falha ao importar lote de leads: ${error.message}`);
-    }
+    const data = importedIds.map((id) => ({ id }));
 
     // Vincula atomicamente os leads importados à tabela customers_crm e avalia contra ofertas ativas no Radar
     if (data && data.length > 0) {
@@ -2554,7 +2559,9 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
          context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
        });
      }
-   } catch {}
+   } catch (err) {
+      console.warn("[crm.functions] non-blocking operation failed:", err);
+    }
  }
 
  return {
@@ -2936,9 +2943,11 @@ export const getLeadStats = createServerFn({ method: "GET" }).handler(async () =
 
  const stats = { new: 0, contacted: 0, converted: 0, lost: 0, total: 0 };
  for (const lead of data || []) {
- stats[lead.status as keyof typeof stats] =
- (stats[lead.status as keyof typeof stats] as number) + 1;
- stats.total++;
+  const key = lead.status as keyof typeof stats;
+  if (key in stats) {
+    (stats[key] as number) = (Number(stats[key]) || 0) + 1;
+  }
+  stats.total++;
  }
 
  return stats;
@@ -3113,7 +3122,9 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
         phone: lead.phone,
         reason: "stopped_by_conversion",
       });
-    } catch {}
+    } catch (err) {
+      console.warn("[crm.functions] non-blocking operation failed:", err);
+    }
     try {
       const { recordGroupMemberPurchaseRevenue } = await import("@/services/whatsapp-group-lifecycle.server");
       await recordGroupMemberPurchaseRevenue(supabase, {
@@ -3123,7 +3134,9 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
         phone: lead.phone,
         amountCents: Number(lead.estimated_value_cents || 0),
       });
-    } catch {}
+    } catch (err) {
+      console.warn("[crm.functions] non-blocking operation failed:", err);
+    }
   }
 
   try {
@@ -3323,6 +3336,16 @@ export const addLeadMeeting = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
+    const { data: ownedLead, error: leadCheckErr } = await supabase
+      .from("leads_crm")
+      .select("id")
+      .eq("id", input.leadId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (leadCheckErr || !ownedLead) {
+      throw new Error("Lead não encontrado ou sem permissão nesta organização.");
+    }
+
     const { data: meeting, error } = await supabase
       .from("lead_meetings")
       .insert({
@@ -3385,6 +3408,16 @@ export const addLeadActivity = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+
+    const { data: ownedLead, error: leadCheckErr } = await supabase
+      .from("leads_crm")
+      .select("id")
+      .eq("id", input.leadId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (leadCheckErr || !ownedLead) {
+      throw new Error("Lead não encontrado ou sem permissão nesta organização.");
+    }
 
     const { data, error } = await supabase
       .from("lead_activities")
@@ -4378,7 +4411,9 @@ export const persistLeadMove = createServerFn({ method: "POST" })
             context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
           });
         }
-      } catch {}
+      } catch (err) {
+      console.warn("[crm.functions] non-blocking operation failed:", err);
+    }
     }
 
     return {
@@ -5080,7 +5115,13 @@ export const issueLeadContract = createServerFn({ method: "POST" })
 
     const publicToken = `CTR-${Math.random().toString(36).substring(2, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
     const clientName = lead.full_name || lead.title || "Cliente";
-    const clientDoc = String(lead.document || (customerRow as any)?.document || lead.custom_fields?.document || "Não informado");
+    const rawClientDoc = String(
+      lead.document || (customerRow as any)?.document || lead.custom_fields?.document || "",
+    ).trim();
+    const clientDoc =
+      rawClientDoc && rawClientDoc.toLowerCase() !== "não informado" && rawClientDoc.toLowerCase() !== "nao informado"
+        ? rawClientDoc
+        : "";
     const destination = targetOption?.destination || lead.destination || (travelProp as any)?.destination_city || "Não informado";
     const resolvedPaymentConditions =
       input.paymentConditions && input.paymentConditions !== "À vista ou parcelado"
@@ -5184,7 +5225,29 @@ export const issueLeadContract = createServerFn({ method: "POST" })
     const versionHashHex = Array.from(new Uint8Array(hashBuffer))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
-    const signatureFields = autoPositionSignatureFieldsFromContent(contentMarkdown, 2, 2);
+    const signaturePageCount = Math.max(
+      1,
+      Math.min(24, Math.ceil(String(contentMarkdown || "").split(/\r?\n/).length / 42)),
+    );
+    const signatureFields = autoPositionSignatureFieldsFromContent(
+      contentMarkdown,
+      signaturePageCount,
+      2,
+    );
+    const cleanLeadDocDigits = clientDoc.replace(/\D/g, "");
+    const leadPayers = [
+      {
+        id: "payer_primary",
+        personType: cleanLeadDocDigits.length === 14 ? "pj" : "pf",
+        name: clientName,
+        document: clientDoc,
+        phone: lead.phone || (customerRow as any)?.phone || "",
+        email:
+          sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail((customerRow as any)?.email) || "",
+        address: (customerRow as any)?.address || "",
+        isAlsoTraveler: true,
+      },
+    ];
 
     const { data: contract, error: ctrErr } = await supabase
       .from("contracts")
@@ -5193,6 +5256,8 @@ export const issueLeadContract = createServerFn({ method: "POST" })
         store_id: identity.store_id,
         lead_id: lead.id,
         customer_id: customerId,
+        entity_type: "lead",
+        entity_id: lead.id,
         title: input.contractTitle,
         category: blueprint.isTourism ? "tourism" : blueprint.contractCategory,
         status: "signing",
@@ -5203,8 +5268,9 @@ export const issueLeadContract = createServerFn({ method: "POST" })
           store_id: identity.store_id,
           lead_id: lead.id,
           customer_id: customerId,
+          proposal_id: (travelProp as any)?.id || null,
           client_name: clientName,
-          client_document: clientDoc,
+          client_document: clientDoc || null,
           client_email: sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail(customerRow?.email) || null,
           client_phone: lead.phone || customerRow?.phone || "",
           destination,
@@ -5212,8 +5278,9 @@ export const issueLeadContract = createServerFn({ method: "POST" })
           travel_end_date: lead.travel_end || null,
           package_summary: compiled.summaryText,
           total_value_cents: input.totalValueCents,
-          payment_conditions: input.paymentConditions,
+          payment_conditions: resolvedPaymentConditions,
           passengers: lead.pax_list || [],
+          payers: leadPayers,
           custom_fields: mergedCustomFields,
           template_id: compiled.templateIdUsed,
           niche_id: compiled.nicheId,
@@ -5237,7 +5304,7 @@ export const issueLeadContract = createServerFn({ method: "POST" })
         variables: compiled.variablesApplied,
         hash_sha256: versionHashHex,
         signature_fields: signatureFields,
-        page_count: 2,
+        page_count: signaturePageCount,
         is_sealed: false,
       })
       .select("id")
@@ -5948,35 +6015,105 @@ export const listWhatsAppLeads = createServerFn({ method: "GET" })
   .validator(
     z
       .object({
-        status: z.enum(["all", "new", "claimed", "closed"]).default("all"),
+        status: z.enum(["all", "new", "claimed", "closed", "unlinked"]).default("all"),
+        channel: z.enum(["all", "whatsapp", "instagram", "messenger", "ads", "email", "site"]).default("all"),
         search: z.string().optional(),
       })
-      .default({ status: "all" })
+      .default({ status: "all", channel: "all" })
   )
-  .handler(async ({ data: { status, search } }) => {
+  .handler(async ({ data: { status, channel = "all", search } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
-    let query = supabase
-      .from("whatsapp_leads")
+    const { normalizeOmnichannelChannelBucket, isPlaceholderLeadEmail } = await import(
+      "./omnichannel-lead-merge.server"
+    );
+    const { canonicalizeWhatsAppPhoneDigits } = await import("@/lib/whatsapp-canonical-phone");
+
+    const { data: rawLeads, error } = await supabase
+      .from("leads_crm")
       .select("*")
       .eq("store_id", identity.store_id)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(200);
 
-    if (status !== "all") {
-      query = query.eq("status", status);
-    }
-    if (search && search.trim()) {
-      query = query.or(`name.ilike.%${search.trim()}%,phone.ilike.%${search.trim()}%`);
-    }
-
-    const { data, error } = await query.limit(50);
     if (error) {
-      console.warn("[crm.functions] listWhatsAppLeads notice:", error.message);
-      return [];
+      console.error("[crm.functions] listWhatsAppLeads error:", error.message);
+      throw new Error(`Falha ao listar leads omnichannel: ${error.message}`);
     }
-    return data || [];
+
+    const activeLeads = ((rawLeads as any[]) || []).filter((l) => !isArchivedOrIgnoredLead(l));
+    const leadIds = activeLeads.map((l) => l.id).filter(Boolean);
+
+    const threadByLead = new Map<string, any>();
+    if (leadIds.length > 0) {
+      const { data: threads } = await supabase
+        .from("chat_threads")
+        .select("id, lead_id, context_type, last_message_text, last_message_at, metadata")
+        .eq("store_id", identity.store_id)
+        .in("lead_id", leadIds);
+      for (const t of (threads as any[]) || []) {
+        if (t?.lead_id && !threadByLead.has(t.lead_id)) {
+          threadByLead.set(t.lead_id, t);
+        }
+      }
+    }
+
+    // Detecta candidatos a duplicidade por telefone canônico, e-mail real ou nome exato
+    const phoneCounts = new Map<string, number>();
+    const emailCounts = new Map<string, number>();
+    const nameCounts = new Map<string, number>();
+    for (const l of activeLeads) {
+      const pk = l.canonical_phone_key || canonicalizeWhatsAppPhoneDigits(l.phone);
+      if (pk) phoneCounts.set(pk, (phoneCounts.get(pk) || 0) + 1);
+      const em = String(l.email || "").trim().toLowerCase();
+      if (em && !isPlaceholderLeadEmail(em)) emailCounts.set(em, (emailCounts.get(em) || 0) + 1);
+      const nm = String(l.full_name || "").trim().toLowerCase();
+      if (nm.length >= 3) nameCounts.set(nm, (nameCounts.get(nm) || 0) + 1);
+    }
+
+    const searchLower = String(search || "").trim().toLowerCase();
+    return activeLeads
+      .map((l) => {
+        const cf = (l.custom_fields && typeof l.custom_fields === "object" ? l.custom_fields : {}) as Record<string, any>;
+        const primaryChannel = normalizeOmnichannelChannelBucket(l.source);
+        const linkedChannels = Array.isArray(cf.channels_linked)
+          ? Array.from(new Set([primaryChannel, ...cf.channels_linked.map((c: any) => normalizeOmnichannelChannelBucket(c))]))
+          : [primaryChannel];
+        const thread = threadByLead.get(l.id) || null;
+        const pk = l.canonical_phone_key || canonicalizeWhatsAppPhoneDigits(l.phone);
+        const em = String(l.email || "").trim().toLowerCase();
+        const nm = String(l.full_name || "").trim().toLowerCase();
+        const dupCount = Math.max(
+          pk ? (phoneCounts.get(pk) || 1) - 1 : 0,
+          em && !isPlaceholderLeadEmail(em) ? (emailCounts.get(em) || 1) - 1 : 0,
+          nm.length >= 3 ? (nameCounts.get(nm) || 1) - 1 : 0,
+        );
+        return {
+          ...l,
+          name: l.full_name || l.title || "Lead",
+          channel: primaryChannel,
+          channels_linked: linkedChannels,
+          instagram_username: cf.instagram_username || null,
+          thread_id: thread?.id || null,
+          last_message_text: thread?.last_message_text || l.notes || null,
+          last_message_at: thread?.last_message_at || l.updated_at || l.created_at,
+          duplicate_candidates_count: dupCount,
+        };
+      })
+      .filter((item) => {
+        if (status === "new" && item.status !== "new") return false;
+        if (status === "claimed" && !["contacted", "qualified", "proposal", "claimed"].includes(String(item.status || ""))) return false;
+        if (status === "closed" && !["won", "lost", "closed", "converted"].includes(String(item.status || ""))) return false;
+        if (status === "unlinked" && Boolean(item.customer_id)) return false;
+        if (channel !== "all" && !item.channels_linked.includes(channel) && item.channel !== channel) return false;
+        if (searchLower) {
+          const hay = `${item.full_name || ""} ${item.phone || ""} ${item.email || ""} ${item.instagram_username || ""}`.toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+        return true;
+      });
   });
 
 export const claimWhatsAppLead = createServerFn({ method: "POST" })
@@ -6022,6 +6159,28 @@ export const claimWhatsAppLead = createServerFn({ method: "POST" })
       console.warn("[crm.functions] claimWhatsAppLead error:", error.message);
       throw new Error("Erro ao assumir lead.");
     }
+    if (!data) {
+      throw new Error("Lead não encontrado nesta loja.");
+    }
+
+    await supabase
+      .from("chat_threads")
+      .update({
+        assigned_to_profile_id: identity.id,
+        updated_at: nowIso,
+      })
+      .eq("store_id", identity.store_id)
+      .eq("lead_id", data.id);
+
+    await supabase.from("lead_activities").insert({
+      lead_id: data.id,
+      store_id: identity.store_id,
+      author_id: identity.id,
+      type: "claim",
+      content: "Atendimento assumido na caixa omnichannel.",
+      metadata: { claimed_by: identity.id },
+    });
+
     return data;
   });
 
@@ -6599,7 +6758,9 @@ export async function _restoreLeadCore(
             .then(() => null, () => null);
         }
       }
-    } catch {}
+    } catch (err) {
+      console.warn("[crm.functions] non-blocking operation failed:", err);
+    }
   }
 
   await supabase
@@ -6640,7 +6801,7 @@ export async function _cleanupTeamAndDuplicateLeadsCore(
 
   const { data: activeRows } = await supabase
     .from("leads_crm")
-    .select("id, full_name, phone, status, pipeline_stage, estimated_value_cents, custom_fields, created_at")
+    .select("id, full_name, phone, email, status, pipeline_stage, estimated_value_cents, custom_fields, created_at")
     .eq("store_id", storeId)
     .order("created_at", { ascending: true });
 
@@ -6671,42 +6832,35 @@ export async function _cleanupTeamAndDuplicateLeadsCore(
     remainingLeads.push(lead);
   }
 
-  // 2. Consolida leads abertos duplicados com o mesmo telefone canônico BR (12 vs 13 dígitos)
+  // 2. Consolida leads abertos duplicados por telefone canônico OU e-mail real usando mergeOmnichannelLeadsServer
+  const { mergeOmnichannelLeadsServer, isPlaceholderLeadEmail } = await import(
+    "./omnichannel-lead-merge.server"
+  );
   const keeperByPhone = new Map<string, any>();
+  const keeperByEmail = new Map<string, any>();
   for (const lead of remainingLeads) {
     const st = String(lead.status || "").toLowerCase();
     if (["won", "closed", "lost", "converted"].includes(st)) continue;
-    const key = canonicalizeWhatsAppPhoneDigits(lead.phone) || sanitizePhoneDigits(lead.phone);
-    if (!key || key.length < 8) continue;
-    const existingKeeper = keeperByPhone.get(key);
+    const phoneKey = canonicalizeWhatsAppPhoneDigits(lead.phone) || sanitizePhoneDigits(lead.phone);
+    const rawEmail = String(lead.email || "").trim().toLowerCase();
+    const emailKey = rawEmail && !isPlaceholderLeadEmail(rawEmail) ? rawEmail : "";
+
+    const existingKeeper =
+      (phoneKey && phoneKey.length >= 8 ? keeperByPhone.get(phoneKey) : null) ||
+      (emailKey ? keeperByEmail.get(emailKey) : null);
+
     if (!existingKeeper) {
-      keeperByPhone.set(key, lead);
+      if (phoneKey && phoneKey.length >= 8) keeperByPhone.set(phoneKey, lead);
+      if (emailKey) keeperByEmail.set(emailKey, lead);
       continue;
     }
-    const prevCf = ((lead.custom_fields as Record<string, any>) || {});
-    await supabase
-      .from("leads_crm")
-      .update({
-        status: "archived",
-        pipeline_stage: "archived",
-        custom_fields: {
-          ...prevCf,
-          kanban_stage_key: "archived",
-          kanban_stage_purpose: "archived",
-          merged_into_lead_id: existingKeeper.id,
-          archived_reason: "Duplicata consolidada pelo telefone canônico",
-          archived_at: nowIso,
-        },
-        updated_at: nowIso,
-      })
-      .eq("id", lead.id)
-      .eq("store_id", storeId);
-    await supabase
-      .from("chat_threads")
-      .update({ lead_id: existingKeeper.id, updated_at: nowIso })
-      .eq("store_id", storeId)
-      .eq("lead_id", lead.id)
-      .then(() => null, () => null);
+
+    await mergeOmnichannelLeadsServer(supabase, {
+      storeId,
+      actorId: identity.id,
+      sourceLeadId: lead.id,
+      targetLeadId: existingKeeper.id,
+    });
     mergedDuplicatesCount++;
   }
 
@@ -6846,6 +7000,59 @@ export const mergeCustomers = createServerFn({ method: "POST" })
       sourceCustomerId,
       reassignedCount,
     };
+  });
+
+// ---------------------------------------------------------------------------
+// Omnichannel Lead Deduplication & Merge (DEC-632 / DEC-661)
+// ---------------------------------------------------------------------------
+export const mergeOmnichannelLeads = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      sourceLeadId: z.string().uuid(),
+      targetLeadId: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data: { sourceLeadId, targetLeadId } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    const { mergeOmnichannelLeadsServer } = await import("./omnichannel-lead-merge.server");
+    return mergeOmnichannelLeadsServer(supabase, {
+      storeId: identity.store_id,
+      actorId: identity.id,
+      sourceLeadId,
+      targetLeadId,
+    });
+  });
+
+export const updateAndDeduplicateLeadContact = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      leadId: z.string().uuid(),
+      fullName: z.string().min(1),
+      phone: z.string().nullable().optional(),
+      email: z.string().nullable().optional(),
+      instagramUsername: z.string().nullable().optional(),
+      notes: z.string().nullable().optional(),
+      confirmMergeOnCollision: z.boolean().optional().default(false),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    const { updateAndDeduplicateLeadContactServer } = await import("./omnichannel-lead-merge.server");
+    return updateAndDeduplicateLeadContactServer(supabase, {
+      storeId: identity.store_id,
+      actorId: identity.id,
+      leadId: data.leadId,
+      fullName: data.fullName,
+      phone: data.phone,
+      email: data.email,
+      instagramUsername: data.instagramUsername,
+      notes: data.notes,
+      confirmMergeOnCollision: data.confirmMergeOnCollision,
+    });
   });
 
 // ---------------------------------------------------------------------------

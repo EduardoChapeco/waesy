@@ -40,6 +40,8 @@ import { useCartContext } from "@/lib/cart-context";
 import { SocialCardGeneratorModal } from "@/components/studio/SocialCardGeneratorModal";
 import { PromotionalFlyersRail } from "@/components/commerce/flyers/promotional-flyers-rail";
 import { listActiveStoreFlyers, type PromotionalFlyerDTO } from "@/services/store-flyers.functions";
+import { ServicePackagesRail } from "@/components/commerce/service-packages-rail";
+import { listPublicStorePackages } from "@/services/service-packages.functions";
 import { ClaimBusinessModal } from "@/components/commerce/claim-business-modal";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
 import { TetrisActionGrid } from "@/components/layout/tetris-action-grid";
@@ -138,8 +140,9 @@ export function CanonicalStoreProfileView({
   const [isSocialStudioOpen, setIsSocialStudioOpen] = useState(false);
   const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
 
-  // Encartes Promocionais da Semana / Mês
+  // Encartes Promocionais da Semana / Mês e Pacotes/Combos
   const [flyersList, setFlyersList] = useState<PromotionalFlyerDTO[]>(flyers || []);
+  const [storePackages, setStorePackages] = useState<any[]>([]);
 
   useEffect(() => {
     if (flyers && flyers.length > 0) {
@@ -148,6 +151,13 @@ export function CanonicalStoreProfileView({
       listActiveStoreFlyers({ data: { storeId: store.id } })
         .then((res) => {
           if (res && res.length > 0) setFlyersList(res);
+        })
+        .catch(() => {});
+    }
+    if (store?.id) {
+      listPublicStorePackages({ data: { store_id: store.id } })
+        .then((res) => {
+          if (Array.isArray(res) && res.length > 0) setStorePackages(res);
         })
         .catch(() => {});
     }
@@ -1359,6 +1369,12 @@ function cleanAddressSegment(text: string): string {
                     />
                   </div>
                 )}
+
+              {storePackages.length > 0 && (
+                <div className="space-y-2">
+                  <ServicePackagesRail packages={storePackages} />
+                </div>
+              )}
 
               {/* Renderização Dinâmica das Seções Configuradas */}
               {vitrineSections

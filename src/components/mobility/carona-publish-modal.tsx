@@ -1,4 +1,5 @@
 import { useState, useTransition } from "react";
+import { parseReaisToCents } from "@/lib/money";
 import { Users, Calendar, MapPin, Car, ShieldCheck, Plus, Trash2, Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -47,7 +48,7 @@ export function CaronaPublishModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    const priceCents = Math.round(parseFloat(priceReais.replace(",", ".")) * 100);
+    const priceCents = parseReaisToCents(priceReais) ?? NaN;
     if (isNaN(priceCents) || priceCents < 500) {
       toast.error("Informe um valor por assento válido (mínimo R$ 5,00).");
       return;

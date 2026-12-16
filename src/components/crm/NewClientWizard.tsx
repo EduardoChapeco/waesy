@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { createCustomer } from "@/services/crm.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 
 const STEPS = ["Perfil", "Contato", "Endereço", "Saúde & Segmento", "Revisão"];
@@ -182,7 +182,7 @@ export function NewClientWizard({
  setSubmitting(true);
  try {
  const creditCents = creditLimitReais
- ? Math.round(parseFloat(creditLimitReais.replace(",", ".")) * 100)
+ ? (parseReaisToCents(creditLimitReais, true) ?? 0)
  : 0;
 
  await createCustomer({

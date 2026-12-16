@@ -309,13 +309,19 @@ export const getBookingServiceById = createServerFn({ method: "GET" })
       const storeSettings = (service.stores?.settings as any) || {};
       const storeLogo = storeSettings.logoUrl || storeSettings.logo_url || null;
 
-      // Buscar pacotes de sessões ativos para este serviço
-      const { data: packages } = await db
-        .from("service_packages")
-        .select("*")
-        .eq("service_id", id)
-        .eq("status", "active")
-        .order("price_cents");
+      // Buscar pacotes de sessões ativos para este serviço e recursos habilitados
+      const [{ data: packages }, { data: serviceResourceLinks }] = await Promise.all([
+        db
+          .from("service_packages")
+          .select("*")
+          .eq("service_id", id)
+          .eq("status", "active")
+          .order("price_cents"),
+        db
+          .from("booking_service_resources")
+          .select("resource_id")
+          .eq("service_id", id),
+      ]);
 
       // Buscar outros serviços relacionados da mesma categoria ou loja
       const { data: related } = await db
@@ -334,6 +340,7 @@ export const getBookingServiceById = createServerFn({ method: "GET" })
           logo_url: storeLogo,
         } : null,
         packages: packages || [],
+        allowed_resource_ids: (serviceResourceLinks || []).map((r: any) => r.resource_id),
         relatedServices: related || [],
       };
     } catch (err: unknown) {
@@ -621,33 +628,37 @@ export const createAppointment = createServerFn({ method: "POST" })
  });
  }
 
+      const backgroundTasks: Promise<unknown>[] = [];
+
       // Sincronização bilateral Agenda -> CRM (leads_crm + customers_crm)
       if (storeId && input.guest_name && input.guest_phone) {
-        import("./omnichannel-lead-ingestion")
-          .then(({ ingestOmnichannelLead }) =>
-            ingestOmnichannelLead(db, {
-              storeId,
-              source: "App Oficial",
-              sourceDetail: `Agendamento · ${service.title}`,
-              fullName: input.guest_name,
-              phone: input.guest_phone,
-              title: service.title,
-              estimatedValueCents: Number(service.price_cents || 0) || null,
-              notes: input.notes || null,
-              nicheId: storeRow?.primary_niche_id || "services",
-              customFields: {
-                appointment_id: data.id,
-                service_id: input.service_id,
-                service_title: service.title,
-                resource_id: input.resource_id || null,
-                scheduled_at: input.scheduled_at,
-                origin_channel: "App Oficial",
-              },
-            }),
-          )
-          .catch((crmErr) =>
-            console.warn("[booking] Sincronização CRM falhou (não bloqueante):", crmErr),
-          );
+        backgroundTasks.push(
+          import("./omnichannel-lead-ingestion")
+            .then(({ ingestOmnichannelLead }) =>
+              ingestOmnichannelLead(db, {
+                storeId,
+                source: "App Oficial",
+                sourceDetail: `Agendamento · ${service.title}`,
+                fullName: input.guest_name,
+                phone: input.guest_phone,
+                title: service.title,
+                estimatedValueCents: Number(service.price_cents || 0) || null,
+                notes: input.notes || null,
+                nicheId: storeRow?.primary_niche_id || "services",
+                customFields: {
+                  appointment_id: data.id,
+                  service_id: input.service_id,
+                  service_title: service.title,
+                  resource_id: input.resource_id || null,
+                  scheduled_at: input.scheduled_at,
+                  origin_channel: "App Oficial",
+                },
+              }),
+            )
+            .catch((crmErr) =>
+              console.warn("[booking] Sincronização CRM falhou (não bloqueante):", crmErr),
+            ),
+        );
       }
 
       // Notificação ativa via WhatsApp Cloud API (se configurada e número disponível)
@@ -660,11 +671,17 @@ export const createAppointment = createServerFn({ method: "POST" })
           hour: "2-digit",
           minute: "2-digit",
         });
-        sendWhatsAppNotification({
-          storeId,
-          recipientPhone: input.guest_phone,
-          messageText: `Olá, ${input.guest_name}! Seu agendamento para "${service.title}" foi registrado com sucesso para ${formattedDate}. Status: ${apptStatus === "confirmed" ? "Confirmado" : "Pendente"}.`,
-        }).catch((wErr) => console.warn("[booking] WhatsApp notification falhou (não bloqueante):", wErr));
+        backgroundTasks.push(
+          sendWhatsAppNotification({
+            storeId,
+            recipientPhone: input.guest_phone,
+            messageText: `Olá, ${input.guest_name}! Seu agendamento para "${service.title}" foi registrado com sucesso para ${formattedDate}. Status: ${apptStatus === "confirmed" ? "Confirmado" : "Pendente"}.`,
+          }).catch((wErr) => console.warn("[booking] WhatsApp notification falhou (não bloqueante):", wErr)),
+        );
+      }
+
+      if (backgroundTasks.length > 0) {
+        await Promise.allSettled(backgroundTasks);
       }
 
  return { status: "success" as const, data };
@@ -906,111 +923,694 @@ export const getBookingService = createServerFn({ method: "GET" })
  }
  });
 
+export const upsertBookingServiceSchema = z.object({
+  id: z.string().uuid().optional(),
+  title: z.string().min(2, "Título é obrigatório"),
+  description: z.string().optional().nullable(),
+  duration_minutes: z.number().int().min(5, "Duração mínima é 5 minutos"),
+  price_cents: z.number().int().min(0),
+  category: z.string().optional().nullable(),
+  gender_target: z.string().optional().nullable(),
+  modality: z.enum(["in_store", "at_home", "online"]).default("in_store"),
+  image_url: z.string().optional().nullable(),
+  cover_url: z.string().optional().nullable(),
+  status: z.enum(["active", "archived"]).default("active"),
+  included_items: z.array(z.string().trim().min(1)).default([]),
+  buffer_minutes_before: z.number().int().min(0).max(240).default(0),
+  buffer_minutes_after: z.number().int().min(0).max(240).default(0),
+  allows_overbooking: z.boolean().default(false),
+  guidelines: z.string().optional().nullable(),
+  cancellation_policy: z.string().optional().nullable(),
+  resource_ids: z.array(z.string().uuid()).optional(),
+});
+
+export const bulkBookingServicesActionSchema = z.object({
+  service_ids: z.array(z.string().uuid()).min(1, "Selecione ao menos um serviço."),
+  action: z.enum([
+    "activate",
+    "archive",
+    "duplicate",
+    "delete",
+    "update_fields",
+    "assign_resources",
+  ]),
+  patch: z
+    .object({
+      category: z.string().min(1).optional(),
+      modality: z.enum(["in_store", "at_home", "online"]).optional(),
+      gender_target: z.string().min(1).optional(),
+      duration_minutes: z.number().int().min(5).max(1440).optional(),
+      price_adjustment_type: z.enum(["percent", "fixed_cents", "set_cents"]).optional(),
+      price_adjustment_value: z.number().optional(),
+      allows_overbooking: z.boolean().optional(),
+    })
+    .optional(),
+  resource_ids: z.array(z.string().uuid()).optional(),
+  resource_mode: z.enum(["add", "replace", "remove"]).optional(),
+});
+
+export function computeAdjustedServicePriceCents(
+  currentPriceCents: number,
+  adjustmentType: "percent" | "fixed_cents" | "set_cents",
+  adjustmentValue: number,
+): number {
+  const base = Math.max(0, Number(currentPriceCents || 0));
+  if (adjustmentType === "set_cents") {
+    return Math.max(0, Math.round(adjustmentValue));
+  }
+  if (adjustmentType === "fixed_cents") {
+    return Math.max(0, Math.round(base + adjustmentValue));
+  }
+  return Math.max(0, Math.round(base * (1 + adjustmentValue / 100)));
+}
+
+export const listWorkspaceBookingServices = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        status: z.enum(["all", "active", "archived"]).default("all").optional(),
+        search: z.string().optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data: params }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    let query = db
+      .from("booking_services")
+      .select("*")
+      .eq("store_id", storeId)
+      .order("title", { ascending: true });
+
+    if (params?.status && params.status !== "all") {
+      query = query.eq("status", params.status);
+    }
+
+    if (params?.search && params.search.trim()) {
+      const q = `%${params.search.trim()}%`;
+      query = query.or(`title.ilike.${q},description.ilike.${q},category.ilike.${q}`);
+    }
+
+    const { data: services, error } = await query;
+    if (error) throw new Error(error.message || "Erro ao listar serviços.");
+
+    const serviceList = services || [];
+    if (serviceList.length === 0) {
+      return { status: "success" as const, data: [] };
+    }
+
+    const serviceIds = serviceList.map((s: any) => s.id);
+
+    const [resourcesRes, materialsRes, splitsRes, packagesRes, apptsRes] = await Promise.all([
+      db
+        .from("booking_service_resources")
+        .select("service_id, resource_id")
+        .in("service_id", serviceIds),
+      db
+        .from("service_consumed_materials")
+        .select("service_id, quantity, cost_cents")
+        .eq("store_id", storeId)
+        .in("service_id", serviceIds),
+      db
+        .from("service_collaborator_splits")
+        .select("service_id, employee_id, commission_type, commission_value")
+        .eq("store_id", storeId)
+        .in("service_id", serviceIds),
+      db
+        .from("service_packages")
+        .select("service_id")
+        .eq("store_id", storeId)
+        .in("service_id", serviceIds),
+      db
+        .from("booking_appointments")
+        .select("service_id")
+        .eq("store_id", storeId)
+        .in("service_id", serviceIds),
+    ]);
+
+    const resourceMap = new Map<string, string[]>();
+    for (const row of resourcesRes.data || []) {
+      const list = resourceMap.get(row.service_id) || [];
+      list.push(row.resource_id);
+      resourceMap.set(row.service_id, list);
+    }
+
+    const materialCountMap = new Map<string, number>();
+    const materialCostMap = new Map<string, number>();
+    for (const row of materialsRes.data || []) {
+      materialCountMap.set(row.service_id, (materialCountMap.get(row.service_id) || 0) + 1);
+      const itemCost = Math.round(Number(row.cost_cents || 0) * Number(row.quantity || 1));
+      materialCostMap.set(row.service_id, (materialCostMap.get(row.service_id) || 0) + itemCost);
+    }
+
+    const splitsCountMap = new Map<string, number>();
+    const defaultCommissionMap = new Map<
+      string,
+      { type: "percent" | "fixed"; value: number; base: "gross" | "net" }
+    >();
+    for (const row of splitsRes.data || []) {
+      splitsCountMap.set(row.service_id, (splitsCountMap.get(row.service_id) || 0) + 1);
+      if (!row.employee_id && !defaultCommissionMap.has(row.service_id)) {
+        defaultCommissionMap.set(row.service_id, {
+          type: row.commission_type === "fixed" ? "fixed" : "percent",
+          value: Number(row.commission_value || 0),
+          base: (row as any).calculation_base === "net" ? "net" : "gross",
+        });
+      }
+    }
+
+    const packagesCountMap = new Map<string, number>();
+    for (const row of packagesRes.data || []) {
+      if (row.service_id) {
+        packagesCountMap.set(row.service_id, (packagesCountMap.get(row.service_id) || 0) + 1);
+      }
+    }
+
+    const apptsCountMap = new Map<string, number>();
+    for (const row of apptsRes.data || []) {
+      apptsCountMap.set(row.service_id, (apptsCountMap.get(row.service_id) || 0) + 1);
+    }
+
+    const enriched = serviceList.map((svc: any) => {
+      const resourceIds = resourceMap.get(svc.id) || [];
+      const materialsCostCents = materialCostMap.get(svc.id) || 0;
+      const defaultCommission = defaultCommissionMap.get(svc.id) || null;
+      return {
+        ...svc,
+        included_items: Array.isArray(svc.included_items) ? svc.included_items : [],
+        modality: svc.modality || "in_store",
+        buffer_minutes_before: Number(svc.buffer_minutes_before || 0),
+        buffer_minutes_after: Number(svc.buffer_minutes_after || 0),
+        allows_overbooking: Boolean(svc.allows_overbooking),
+        resource_ids: resourceIds,
+        resources_count: resourceIds.length,
+        materials_count: materialCountMap.get(svc.id) || 0,
+        materials_cost_cents: materialsCostCents,
+        splits_count: splitsCountMap.get(svc.id) || 0,
+        default_commission: defaultCommission,
+        packages_count: packagesCountMap.get(svc.id) || 0,
+        appointments_count: apptsCountMap.get(svc.id) || 0,
+      };
+    });
+
+    return { status: "success" as const, data: enriched };
+  });
+
+async function syncServiceResourcesForStore(
+  db: ReturnType<typeof getServerClient>,
+  storeId: string,
+  serviceId: string,
+  resourceIds: string[],
+) {
+  const uniqueIds = Array.from(new Set(resourceIds));
+  await db.from("booking_service_resources").delete().eq("service_id", serviceId);
+
+  if (uniqueIds.length === 0) return;
+
+  const { data: validResources } = await db
+    .from("booking_resources")
+    .select("id")
+    .eq("store_id", storeId)
+    .in("id", uniqueIds);
+
+  const validIds = (validResources || []).map((r: any) => r.id);
+  if (validIds.length === 0) return;
+
+  const rows = validIds.map((rid: string) => ({
+    service_id: serviceId,
+    resource_id: rid,
+  }));
+  const { error } = await db.from("booking_service_resources").insert(rows);
+  if (error) throw error;
+}
+
+async function cloneSingleBookingService(
+  db: ReturnType<typeof getServerClient>,
+  storeId: string,
+  sourceService: any,
+) {
+  const { data: cloned, error: insertErr } = await db
+    .from("booking_services")
+    .insert({
+      store_id: storeId,
+      title: `${sourceService.title} (Cópia)`,
+      description: sourceService.description ?? null,
+      duration_minutes: sourceService.duration_minutes ?? 30,
+      price_cents: sourceService.price_cents ?? 0,
+      category: sourceService.category ?? "geral",
+      gender_target: sourceService.gender_target ?? "todos",
+      modality: sourceService.modality ?? "in_store",
+      image_url: sourceService.image_url ?? null,
+      status: sourceService.status ?? "active",
+      included_items: Array.isArray(sourceService.included_items) ? sourceService.included_items : [],
+      buffer_minutes_before: Number(sourceService.buffer_minutes_before || 0),
+      buffer_minutes_after: Number(sourceService.buffer_minutes_after || 0),
+      allows_overbooking: Boolean(sourceService.allows_overbooking),
+      guidelines: sourceService.guidelines ?? null,
+      cancellation_policy: sourceService.cancellation_policy ?? null,
+    })
+    .select()
+    .single();
+
+  if (insertErr || !cloned) throw insertErr || new Error("Falha ao duplicar serviço.");
+
+  const [resLinks, matLinks, splitLinks] = await Promise.all([
+    db.from("booking_service_resources").select("resource_id").eq("service_id", sourceService.id),
+    db
+      .from("service_consumed_materials")
+      .select("product_id, supply_id, recipe_id, quantity, unit_measure, unit, tolerance_extra, cost_cents, is_primary_gargalo")
+      .eq("store_id", storeId)
+      .eq("service_id", sourceService.id),
+    db
+      .from("service_collaborator_splits")
+      .select("employee_id, commission_type, commission_value, discount_source, establishment_split_ratio, calculation_base")
+      .eq("store_id", storeId)
+      .eq("service_id", sourceService.id),
+  ]);
+
+  const tasks: PromiseLike<any>[] = [];
+
+  if ((resLinks.data || []).length > 0) {
+    tasks.push(
+      db.from("booking_service_resources").insert(
+        (resLinks.data || []).map((r: any) => ({
+          service_id: cloned.id,
+          resource_id: r.resource_id,
+        })),
+      ),
+    );
+  }
+
+  if ((matLinks.data || []).length > 0) {
+    tasks.push(
+      db.from("service_consumed_materials").insert(
+        (matLinks.data || []).map((m: any) => ({
+          store_id: storeId,
+          service_id: cloned.id,
+          product_id: m.product_id,
+          supply_id: m.supply_id,
+          recipe_id: m.recipe_id,
+          quantity: m.quantity,
+          unit_measure: m.unit_measure,
+          unit: m.unit,
+          tolerance_extra: m.tolerance_extra,
+          cost_cents: m.cost_cents,
+          is_primary_gargalo: m.is_primary_gargalo,
+        })),
+      ),
+    );
+  }
+
+  if ((splitLinks.data || []).length > 0) {
+    tasks.push(
+      db.from("service_collaborator_splits").insert(
+        (splitLinks.data || []).map((s: any) => ({
+          store_id: storeId,
+          service_id: cloned.id,
+          employee_id: s.employee_id,
+          commission_type: s.commission_type,
+          commission_value: s.commission_value,
+          discount_source: s.discount_source,
+          establishment_split_ratio: s.establishment_split_ratio,
+          calculation_base: s.calculation_base,
+        })),
+      ),
+    );
+  }
+
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
+  }
+
+  return cloned;
+}
+
 export const upsertBookingService = createServerFn({ method: "POST" })
- .validator(
- z.object({
- id: z.string().uuid().optional(),
- title: z.string().min(2, "Título é obrigatório"),
- description: z.string().optional().nullable(),
- duration_minutes: z.number().int().min(5, "Duração mínima é 5 minutos"),
- price_cents: z.number().int().min(0),
- category: z.string().optional().nullable(),
- gender_target: z.string().optional().nullable(),
- image_url: z.string().optional().nullable(),
- cover_url: z.string().optional().nullable(),
- status: z.enum(["active", "archived"]).default("active"),
- guidelines: z.string().optional().nullable(),
- cancellation_policy: z.string().optional().nullable(),
- }),
- )
- .handler(async ({ data: input }) => {
- try {
- const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager"]);
- const storeId = await resolveTenantStoreId();
- if (!storeId) throw new Error("Loja não encontrada no contexto.");
+  .validator(upsertBookingServiceSchema)
+  .handler(async ({ data: input }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
- const db = getServerClient();
- const finalImage = input.cover_url || input.image_url || null;
+      const db = getServerClient();
+      const finalImage = input.cover_url || input.image_url || null;
 
- if (input.id) {
- // Update
- const { data, error } = await db
- .from("booking_services")
- .update({
- title: input.title,
- description: input.description ?? null,
- duration_minutes: input.duration_minutes,
- price_cents: input.price_cents,
- category: input.category ?? null,
- gender_target: input.gender_target ?? null,
- image_url: finalImage,
- status: input.status,
- guidelines: input.guidelines ?? null,
- cancellation_policy: input.cancellation_policy ?? null,
- updated_at: new Date().toISOString(),
- })
- .eq("id", input.id)
- .eq("store_id", storeId)
- .select()
- .single();
+      const payload = {
+        title: input.title,
+        description: input.description ?? null,
+        duration_minutes: input.duration_minutes,
+        price_cents: input.price_cents,
+        category: input.category ?? "geral",
+        gender_target: input.gender_target ?? "todos",
+        modality: input.modality ?? "in_store",
+        image_url: finalImage,
+        status: input.status,
+        included_items: input.included_items ?? [],
+        buffer_minutes_before: input.buffer_minutes_before ?? 0,
+        buffer_minutes_after: input.buffer_minutes_after ?? 0,
+        allows_overbooking: input.allows_overbooking ?? false,
+        guidelines: input.guidelines ?? null,
+        cancellation_policy: input.cancellation_policy ?? null,
+      };
 
- if (error) throw error;
- return { status: "success" as const, data };
- } else {
- // Insert
- const { data, error } = await db
- .from("booking_services")
- .insert({
- store_id: storeId,
- title: input.title,
- description: input.description ?? null,
- duration_minutes: input.duration_minutes,
- price_cents: input.price_cents,
- category: input.category ?? null,
- gender_target: input.gender_target ?? null,
- image_url: finalImage,
- status: input.status,
- guidelines: input.guidelines ?? null,
- cancellation_policy: input.cancellation_policy ?? null,
- })
- .select()
- .single();
+      let savedService: any;
+      if (input.id) {
+        const { data, error } = await db
+          .from("booking_services")
+          .update({
+            ...payload,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", input.id)
+          .eq("store_id", storeId)
+          .select()
+          .single();
 
- if (error) throw error;
- return { status: "success" as const, data };
- }
- } catch (e: unknown) {
- console.error("[booking] upsertBookingService error:", e);
- throw new Error(
- (e instanceof Error ? e.message : String(e)) || "Erro ao salvar serviço.",
- );
- }
- });
+        if (error) throw error;
+        savedService = data;
+      } else {
+        const { data, error } = await db
+          .from("booking_services")
+          .insert({
+            store_id: storeId,
+            ...payload,
+          })
+          .select()
+          .single();
+
+        if (error) throw error;
+        savedService = data;
+      }
+
+      if (savedService?.id && Array.isArray(input.resource_ids)) {
+        await syncServiceResourcesForStore(db, storeId, savedService.id, input.resource_ids);
+      }
+
+      return { status: "success" as const, data: savedService };
+    } catch (e: unknown) {
+      console.error("[booking] upsertBookingService error:", e);
+      throw new Error(
+        (e instanceof Error ? e.message : String(e)) || "Erro ao salvar serviço.",
+      );
+    }
+  });
+
+export const duplicateBookingService = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const { data: source, error } = await db
+      .from("booking_services")
+      .select("*")
+      .eq("id", id)
+      .eq("store_id", storeId)
+      .single();
+
+    if (error || !source) throw new Error("Serviço não encontrado.");
+    const cloned = await cloneSingleBookingService(db, storeId, source);
+    return { status: "success" as const, data: cloned };
+  });
+
+export const bulkBookingServicesAction = createServerFn({ method: "POST" })
+  .validator(bulkBookingServicesActionSchema)
+  .handler(async ({ data: input }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const uniqueIds = Array.from(new Set(input.service_ids));
+
+    const { data: ownedServices, error: fetchErr } = await db
+      .from("booking_services")
+      .select("*")
+      .eq("store_id", storeId)
+      .in("id", uniqueIds);
+
+    if (fetchErr) throw fetchErr;
+    const services = ownedServices || [];
+    if (services.length === 0) {
+      throw new Error("Nenhum serviço válido encontrado para esta loja.");
+    }
+
+    const ownedIds = services.map((s: any) => s.id);
+    const nowIso = new Date().toISOString();
+
+    if (input.action === "activate" || input.action === "archive") {
+      const targetStatus = input.action === "activate" ? "active" : "archived";
+      const { error } = await db
+        .from("booking_services")
+        .update({ status: targetStatus, updated_at: nowIso })
+        .eq("store_id", storeId)
+        .in("id", ownedIds);
+      if (error) throw error;
+      return {
+        status: "success" as const,
+        affectedCount: ownedIds.length,
+        deletedCount: 0,
+        archivedCount: targetStatus === "archived" ? ownedIds.length : 0,
+      };
+    }
+
+    if (input.action === "duplicate") {
+      const clonedItems: any[] = [];
+      for (const svc of services) {
+        const cloned = await cloneSingleBookingService(db, storeId, svc);
+        clonedItems.push(cloned);
+      }
+      return {
+        status: "success" as const,
+        affectedCount: clonedItems.length,
+        deletedCount: 0,
+        archivedCount: 0,
+        data: clonedItems,
+      };
+    }
+
+    if (input.action === "update_fields") {
+      const patch = input.patch;
+      if (!patch) throw new Error("Informe os campos para edição em lote.");
+
+      const hasPriceAdjustment =
+        patch.price_adjustment_type !== undefined &&
+        patch.price_adjustment_value !== undefined &&
+        !Number.isNaN(patch.price_adjustment_value);
+
+      if (!hasPriceAdjustment) {
+        const updatePayload: Record<string, any> = { updated_at: nowIso };
+        if (patch.category !== undefined) updatePayload.category = patch.category;
+        if (patch.modality !== undefined) updatePayload.modality = patch.modality;
+        if (patch.gender_target !== undefined) updatePayload.gender_target = patch.gender_target;
+        if (patch.duration_minutes !== undefined) updatePayload.duration_minutes = patch.duration_minutes;
+        if (patch.allows_overbooking !== undefined) updatePayload.allows_overbooking = patch.allows_overbooking;
+
+        const { error } = await db
+          .from("booking_services")
+          .update(updatePayload)
+          .eq("store_id", storeId)
+          .in("id", ownedIds);
+        if (error) throw error;
+      } else {
+        await Promise.all(
+          services.map((svc: any) => {
+            const updatePayload: Record<string, any> = {
+              updated_at: nowIso,
+              price_cents: computeAdjustedServicePriceCents(
+                svc.price_cents || 0,
+                patch.price_adjustment_type!,
+                patch.price_adjustment_value!,
+              ),
+            };
+            if (patch.category !== undefined) updatePayload.category = patch.category;
+            if (patch.modality !== undefined) updatePayload.modality = patch.modality;
+            if (patch.gender_target !== undefined) updatePayload.gender_target = patch.gender_target;
+            if (patch.duration_minutes !== undefined) updatePayload.duration_minutes = patch.duration_minutes;
+            if (patch.allows_overbooking !== undefined) updatePayload.allows_overbooking = patch.allows_overbooking;
+
+            return db
+              .from("booking_services")
+              .update(updatePayload)
+              .eq("id", svc.id)
+              .eq("store_id", storeId);
+          }),
+        );
+      }
+
+      return {
+        status: "success" as const,
+        affectedCount: ownedIds.length,
+        deletedCount: 0,
+        archivedCount: 0,
+      };
+    }
+
+    if (input.action === "assign_resources") {
+      const resourceIds = Array.from(new Set(input.resource_ids || []));
+      const mode = input.resource_mode || "add";
+
+      const { data: validResources } = resourceIds.length
+        ? await db
+            .from("booking_resources")
+            .select("id")
+            .eq("store_id", storeId)
+            .in("id", resourceIds)
+        : { data: [] };
+
+      const validResourceIds = (validResources || []).map((r: any) => r.id);
+
+      if (mode === "replace") {
+        await db.from("booking_service_resources").delete().in("service_id", ownedIds);
+        if (validResourceIds.length > 0) {
+          const rows = ownedIds.flatMap((sid) =>
+            validResourceIds.map((rid) => ({ service_id: sid, resource_id: rid })),
+          );
+          await db.from("booking_service_resources").insert(rows);
+        }
+      } else if (mode === "remove") {
+        if (validResourceIds.length > 0) {
+          await db
+            .from("booking_service_resources")
+            .delete()
+            .in("service_id", ownedIds)
+            .in("resource_id", validResourceIds);
+        }
+      } else {
+        // add (upsert ignore duplicates)
+        if (validResourceIds.length > 0) {
+          const rows = ownedIds.flatMap((sid) =>
+            validResourceIds.map((rid) => ({ service_id: sid, resource_id: rid })),
+          );
+          await db
+            .from("booking_service_resources")
+            .upsert(rows, { onConflict: "service_id,resource_id", ignoreDuplicates: true });
+        }
+      }
+
+      return {
+        status: "success" as const,
+        affectedCount: ownedIds.length,
+        deletedCount: 0,
+        archivedCount: 0,
+      };
+    }
+
+    // action === "delete"
+    const [apptsLinked, pkgsLinked] = await Promise.all([
+      db
+        .from("booking_appointments")
+        .select("service_id")
+        .eq("store_id", storeId)
+        .in("service_id", ownedIds),
+      db
+        .from("service_packages")
+        .select("service_id")
+        .eq("store_id", storeId)
+        .in("service_id", ownedIds),
+    ]);
+
+    const protectedIds = new Set<string>([
+      ...(apptsLinked.data || []).map((a: any) => a.service_id).filter(Boolean),
+      ...(pkgsLinked.data || []).map((p: any) => p.service_id).filter(Boolean),
+    ]);
+
+    const toDeleteIds = ownedIds.filter((id) => !protectedIds.has(id));
+    const toArchiveIds = ownedIds.filter((id) => protectedIds.has(id));
+
+    if (toDeleteIds.length > 0) {
+      await Promise.all([
+        db.from("service_consumed_materials").delete().eq("store_id", storeId).in("service_id", toDeleteIds),
+        db.from("service_collaborator_splits").delete().eq("store_id", storeId).in("service_id", toDeleteIds),
+      ]);
+      const { error: delErr } = await db
+        .from("booking_services")
+        .delete()
+        .eq("store_id", storeId)
+        .in("id", toDeleteIds);
+      if (delErr) throw delErr;
+    }
+
+    if (toArchiveIds.length > 0) {
+      const { error: archErr } = await db
+        .from("booking_services")
+        .update({ status: "archived", updated_at: nowIso })
+        .eq("store_id", storeId)
+        .in("id", toArchiveIds);
+      if (archErr) throw archErr;
+    }
+
+    return {
+      status: "success" as const,
+      affectedCount: ownedIds.length,
+      deletedCount: toDeleteIds.length,
+      archivedCount: toArchiveIds.length,
+    };
+  });
 
 export const deleteBookingService = createServerFn({ method: "POST" })
- .validator(z.object({ id: z.string().uuid() }))
- .handler(async ({ data: { id } }) => {
- try {
- const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager"]);
- const storeId = await resolveTenantStoreId();
- if (!storeId) throw new Error("Loja não encontrada no contexto.");
+  .validator(z.object({ id: z.string().uuid(), permanent: z.boolean().optional() }))
+  .handler(async ({ data: { id, permanent } }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
- const db = getServerClient();
- const { error } = await db
- .from("booking_services")
- .update({ status: "archived", updated_at: new Date().toISOString() })
- .eq("id", id)
- .eq("store_id", storeId);
+      const db = getServerClient();
 
- if (error) throw error;
- return { status: "success" as const };
- } catch (e: unknown) {
- console.error("[booking] deleteBookingService error:", e);
- throw new Error("Erro ao arquivar serviço.");
- }
- });
+      if (permanent) {
+        const [{ count: apptCount }, { count: pkgCount }] = await Promise.all([
+          db
+            .from("booking_appointments")
+            .select("id", { count: "exact", head: true })
+            .eq("store_id", storeId)
+            .eq("service_id", id),
+          db
+            .from("service_packages")
+            .select("id", { count: "exact", head: true })
+            .eq("store_id", storeId)
+            .eq("service_id", id),
+        ]);
+
+        if ((apptCount || 0) === 0 && (pkgCount || 0) === 0) {
+          await Promise.all([
+            db.from("service_consumed_materials").delete().eq("store_id", storeId).eq("service_id", id),
+            db.from("service_collaborator_splits").delete().eq("store_id", storeId).eq("service_id", id),
+          ]);
+          const { error: delErr } = await db
+            .from("booking_services")
+            .delete()
+            .eq("id", id)
+            .eq("store_id", storeId);
+          if (delErr) throw delErr;
+          return { status: "success" as const, mode: "deleted" as const };
+        }
+      }
+
+      const { error } = await db
+        .from("booking_services")
+        .update({ status: "archived", updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("store_id", storeId);
+
+      if (error) throw error;
+      return { status: "success" as const, mode: "archived" as const };
+    } catch (e: unknown) {
+      console.error("[booking] deleteBookingService error:", e);
+      throw new Error("Erro ao remover/arquivar serviço.");
+    }
+  });
 
 export const updateAppointmentStatus = createServerFn({ method: "POST" })
   .validator(
@@ -1236,13 +1836,28 @@ export const listClinicalRecords = createServerFn({ method: "GET" })
  const db = getServerClient();
  const { data, error } = await db
  .from("crm_clinical_records")
- .select("*, author:profiles!crm_clinical_records_author_id_fkey(id, full_name, avatar_url)")
+ .select("*")
  .eq("appointment_id", appointment_id)
  .eq("store_id", storeId)
  .order("created_at", { ascending: false });
 
  if (error) throw error;
- return { success: true, data: data || [] };
+ const rows = data || [];
+ const authorIds = Array.from(new Set(rows.map((r: any) => r.author_id).filter(Boolean)));
+ const authorMap = new Map<string, any>();
+ if (authorIds.length > 0) {
+   const { data: authors } = await db
+     .from("profiles")
+     .select("id, full_name, avatar_url")
+     .in("id", authorIds);
+   for (const a of authors || []) {
+     authorMap.set(a.id, a);
+   }
+ }
+ return {
+   success: true,
+   data: rows.map((r: any) => ({ ...r, author: r.author_id ? authorMap.get(r.author_id) || null : null })),
+ };
  } catch (e: unknown) {
  console.error("[booking] listClinicalRecords error:", e);
  throw new Error("Erro ao listar prontuários.");
@@ -1567,7 +2182,7 @@ export const getAppointmentDossier = createServerFn({ method: "GET" })
           completed_at, created_at, updated_at,
           booking_services ( id, title, duration_minutes, price_cents, category, included_items, guidelines, cancellation_policy, modality ),
           booking_resources ( id, name, resource_type ),
-          stores ( id, name, slug, avatar_url, settings, address_line, neighborhood, city, state, phone )
+          stores ( id, name, slug, avatar_url, settings, address_line:address, city, state, phone )
         `)
         .eq("id", appointment_id)
         .single();

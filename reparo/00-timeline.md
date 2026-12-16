@@ -61,3 +61,43 @@ O usuário autentica em `/entrar` ou `/painel`, recebe confirmação visual de l
    - `src/services/__tests__/cross-tenant-rls-isolation.test.ts:88` envia `.eq('id', undefined)` quando sem pool Postgres.
    - `src/components/chat/artifacts/ArtifactCreativePost.tsx:226,232` chama `.map()`/`.join()` em `effectiveBullets` e `hashtags` sem guarda contra `null`.
    - `src/routes/workspace.pedidos.gestor.tsx` já foi isolada localmente (`GestorRoutePage` wrapper), eliminando o `Invariant failed` ativo em produção após redeploy.
+
+---
+
+# Linha do Tempo Forense — Typecheck e Build Local (2026-12-14)
+
+## Escopo da investigação
+
+Falha de ferramenta de desenvolvimento/CI, sem navegação de usuário ou request de produto. Console de browser, tráfego HTTP da aplicação e banco não se aplicam a esta reprodução; a evidência disponível é saída do processo, limites de memória reportados e estado do workflow remoto.
+
+## Eventos cronológicos
+
+1. **13:05:16Z — CI remoto iniciado:** workflow `49292911945` no SHA `919ec4910d0f5cb66d3aed0b006eac75ab335242`; gates de manifest, dependências, secrets, release ledger, schema e contratos BFF concluíram com sucesso.
+2. **13:05:58Z — Typecheck remoto começou:** Gate 1 iniciou a compilação completa da branch.
+3. **Durante a mesma janela — Build local:** `npm run build` gerou o bundle de extensões e Vite iniciou `building client ... transforming...`; o processo foi morto com exit 137. O aviso `node:crypto` externalizado é um warning observado, não prova isolada de vazamento de código servidor.
+4. **Até 13:10:02Z — Limite local observado:** `free -h` reportou 2.9 GiB totais, ~1.5 GiB disponíveis e swap zero; limites `memory.max`/`memory.events` de cgroup não estavam expostos. O typecheck local atingiu heap de 1.1 GiB e encerrou com `FATAL ERROR: ... JavaScript heap out of memory`; RSS amostrado foi ~1.21 GiB. Os projetos `core` e `services` também esgotaram 1.28 GiB e 1.4 GiB de heap.
+5. **13:11:27Z — Typecheck remoto passou:** Gate 1 concluiu em 5m29s no SHA atual da branch, usando o script ainda com `--incremental false`.
+6. **13:11:29Z — Design lint remoto passou:** Gate 2 concluiu no mesmo SHA.
+7. **13:14:44Z — Testes remotos passaram:** Gate 3 concluiu no mesmo SHA; o Gate 4 iniciou a seguir.
+8. **13:14:44Z — Build remoto começou:** Gate 4 iniciou no mesmo workflow.
+9. **13:38:02Z — Workflow remoto concluído:** Gates 1–5 passaram no SHA `919ec4910d0f5cb66d3aed0b006eac75ab335242`. O typecheck passou em 5m29s; design lint, testes, build Edge Worker e detector de código morto também passaram.
+10. **13:14:44Z–13:37:57Z — Build remoto concluído:** Gate 4 levou 23m13s. O worker e `dist/_routes.json` foram gerados; isso confirma que o build termina no runner remoto, apesar da duração elevada. O log mantém warnings de `sideEffects`/`devlop.mjs`; nenhum deles foi alterado nesta microfase.
+
+## Causa primária e limites
+
+- Causa comprovada do bloqueio local: os processos de compilação superam o orçamento de memória disponível e são encerrados pelo kernel/V8 antes de emitir diagnósticos de tipo ou concluir o bundle.
+- Fator de repetição confirmado no código: `package.json` passava `--incremental false` embora `tsconfig.json` declare `incremental: true`; a opção explícita foi removida em alteração local.
+- A compilação completa de TypeScript e o build passaram no runner remoto; o build levou 23m13s. A eficácia da opção incremental ainda não foi medida porque o Gate 1 antecedeu a alteração local.
+- A execução remota validou o SHA anterior à edição local do script. A alteração removendo `--incremental false` permanece sem execução bem-sucedida; a reprodução local continuou bloqueada por exit 137.
+- O build remoto emitiu warnings do bundler relacionados a `sideEffects`/`devlop.mjs`. A saída bem-sucedida não demonstra impacto funcional, e esses warnings permanecem como observação sem classificação de defeito.
+
+## Evidência complementar — profiling do build e matcher SSR
+
+1. **13:14:48Z–13:15:47Z — Build client:** Vite concluiu em 58,47 segundos.
+2. **13:15:47Z–13:37:38Z — Build SSR:** Vite levou 21m51s; o build Nitro seguinte concluiu em 16,24s. A fase lenta foi isolada como SSR, não como extensão-bundle ou wrapping do worker.
+3. **Durante a inspeção do plugin:** `vite.config.ts` continha 333 entradas para componentes client-only e percorria a lista em cada resolução SSR. Isso confirma trabalho repetido potencialmente evitável, mas não quantifica sua contribuição aos 21m51s.
+4. **Typecheck local com heap limitado a 1.250 MiB:** terminou em exit 134 por V8 heap OOM perto de 1.243 MiB; nenhum diagnóstico de tipos foi produzido.
+5. **13:48:27Z — Teste de equivalência do matcher:** 14 casos passaram contra o comportamento anterior, incluindo imports relativos, barrels duplicados e caminhos Windows. Typecheck focal, ESLint focal, Prettier dos novos arquivos, carregamento da configuração Vite, release ledger, JSON e `git diff --check` passaram; build final ainda não executado.
+6. **13:50:10Z–13:56:50Z — Suíte completa:** `npm test -- --maxWorkers=2` passou em 731 arquivos/5.101 testes; 3 arquivos e 13 testes foram skipped.
+7. **Gate dead-code local:** 3.361 arquivos inspecionados, 0 órfãos e 0 duplicações exatas; pass.
+8. **Gates finais locais:** design lint/contraste passaram com zero violações; check de ciclos encontrou 0 ciclos e check de tipos SSOT encontrou 0 duplicações. Relatórios regenerados foram restaurados para preservar o estado anterior.

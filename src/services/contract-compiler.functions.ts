@@ -11,6 +11,8 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { autoPositionSignatureFieldsFromContent } from "@/lib/contracts/contract-semantic-dictionary";
+import { formatMoney } from "@/lib/money";
+import { buildUnifiedTripIntelligence } from "@/lib/travel/destination-regulatory-intelligence";
 import {
   compileContractDocument,
   type CompiledContractItemRow,
@@ -71,6 +73,89 @@ async function computeSha256Hex(content: string): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+function formatDatePtBrSafe(raw?: string | null): string {
+  if (!raw) return "";
+  const trimmed = String(raw).trim();
+  if (!trimmed) return "";
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  return trimmed;
+}
+
+function isGenericPendingPaymentText(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return true;
+  return (
+    normalized.startsWith("preferência pendente do cliente: não informada") ||
+    normalized.startsWith("preferencia pendente do cliente: nao informada")
+  );
+}
+
+function summarizeProposalPaymentOptions(pricing: Record<string, any> | null | undefined): string {
+  if (!pricing || typeof pricing !== "object") return "";
+  const parts: string[] = [];
+  const paymentTerms = typeof pricing.payment_terms === "string" ? pricing.payment_terms.trim() : "";
+  if (paymentTerms) parts.push(paymentTerms);
+
+  const rawOptions = Array.isArray(pricing.installments_options) ? pricing.installments_options : [];
+  const formattedOptions = rawOptions
+    .map((opt: any) => {
+      if (!opt || typeof opt !== "object") return "";
+      const methodRaw = String(opt.method || opt.label || "").trim();
+      const count = Number(opt.installments_count || 0);
+      const instCents = Number(opt.installment_value_cents || 0);
+      const totalCents = Number(opt.total_cents || 0);
+      if (!methodRaw && count <= 0) return "";
+      const methodLabel = methodRaw ? methodRaw.toUpperCase() : "PARCELADO";
+      if (count > 1 && instCents > 0) {
+        return `${methodLabel}: ${count}x de ${formatMoney(instCents)}`;
+      }
+      if (totalCents > 0) {
+        return `${methodLabel}: ${formatMoney(totalCents)}`;
+      }
+      if (instCents > 0) {
+        return `${methodLabel}: ${formatMoney(instCents)}`;
+      }
+      return methodLabel;
+    })
+    .filter(Boolean);
+
+  if (formattedOptions.length > 0) {
+    const joined = formattedOptions.join(" | ");
+    if (!paymentTerms.toLowerCase().includes(formattedOptions[0].toLowerCase())) {
+      parts.push(joined);
+    }
+  }
+
+  return parts.join(" — ").trim();
+}
+
+function resolveScheduledInstallments(
+  rawSchedule: unknown,
+  fallbackTotalCents: number,
+): CompiledContractInstallmentRow[] {
+  if (!Array.isArray(rawSchedule) || rawSchedule.length === 0) return [];
+  // Somente trata como cronograma quando os itens possuem vencimento explícito (evita confundir opções de pagamento com parcelas)
+  const hasExplicitSchedule = rawSchedule.some(
+    (item: any) => item && typeof item === "object" && Boolean(item.due_date || item.dueDate),
+  );
+  if (!hasExplicitSchedule) return [];
+
+  return rawSchedule.map((inst: any, idx: number) => ({
+    installmentNumber: inst.installment_number || inst.installmentNumber || idx + 1,
+    dueDate: String(inst.due_date || inst.dueDate || "Conforme faturamento"),
+    amountCents: Number(inst.amount_cents || inst.installment_value_cents || fallbackTotalCents || 0),
+    method: String(inst.method || "A combinar").toUpperCase(),
+    status: String(inst.status || "Prevista"),
+  }));
+}
+
+function estimateContractPageCount(markdown: string): number {
+  const lines = String(markdown || "").split(/\r?\n/).length;
+  return Math.max(1, Math.min(24, Math.ceil(lines / 42)));
 }
 
 export const compileContractFromQuote = createServerFn({ method: "POST" })
@@ -308,18 +393,12 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
           boardingPoint: p.boarding_point || (mergedCustomFields.boarding_point ? String(mergedCustomFields.boarding_point) : undefined),
         }));
 
-      const rawInstallments = Array.isArray(travelMeta.pricing?.installments_options)
-        ? travelMeta.pricing.installments_options
-        : Array.isArray((travelProp as any)?.pricing?.installments_options)
-        ? (travelProp as any).pricing.installments_options
-        : [];
-      const installments: CompiledContractInstallmentRow[] = rawInstallments.map((inst: any, idx: number) => ({
-        installmentNumber: inst.installments_count ? `1/${inst.installments_count}` : idx + 1,
-        dueDate: inst.due_date || "Conforme faturamento",
-        amountCents: Number(inst.installment_value_cents || quote.total_cents || 0),
-        method: String(inst.method || "A combinar").toUpperCase(),
-        status: "Prevista",
-      }));
+      const rawSchedule =
+        travelMeta.pricing?.payment_schedule ||
+        (travelProp as any)?.pricing?.payment_schedule ||
+        travelMeta.pricing?.installments_options ||
+        (travelProp as any)?.pricing?.installments_options;
+      const installments = resolveScheduledInstallments(rawSchedule, Number(quote.total_cents || 0));
 
       const clientName = String(
         quote.guest_name ||
@@ -357,12 +436,9 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
         input.customTitle?.trim() ||
         `Contrato Comercial · ${travelMeta.title || (travelProp as any)?.title || quote.internal_notes || `#${quote.quote_number || quote.id.slice(0, 8)}`}`;
 
-      const paymentConditions = String(
-        travelMeta.pricing?.payment_terms ||
-          (travelProp as any)?.pricing?.payment_terms ||
-          travelMeta.payment_conditions ||
-          "Conforme orçamento aprovado",
-      );
+      const paymentConditions =
+        summarizeProposalPaymentOptions(travelMeta.pricing || (travelProp as any)?.pricing) ||
+        String(travelMeta.payment_conditions || "Conforme orçamento aprovado");
 
       const compiled = compileContractDocument({
         title: contractTitle,
@@ -408,7 +484,25 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
 
       const dbCategory = mapBlueprintToDbContractCategory(blueprint.contractCategory, blueprint.nicheId);
       const hashHex = await computeSha256Hex(compiled.contentMarkdown);
-      const autoFields = autoPositionSignatureFieldsFromContent(compiled.contentMarkdown, 2, 2);
+      const estimatedQuotePages = estimateContractPageCount(compiled.contentMarkdown);
+      const autoFields = autoPositionSignatureFieldsFromContent(
+        compiled.contentMarkdown,
+        estimatedQuotePages,
+        2,
+      );
+      const cleanQuoteDoc = clientDocument.replace(/\D/g, "");
+      const quotePayers = [
+        {
+          id: "payer_primary",
+          personType: cleanQuoteDoc.length === 14 ? "pj" : "pf",
+          name: clientName,
+          document: clientDocument || "",
+          phone: clientPhone || "",
+          email: clientEmail || "",
+          address: (customerRow as any)?.address || "",
+          isAlsoTraveler: true,
+        },
+      ];
 
       // 5. Persiste contracts + contract_versions + signature_envelopes com rollback seguro
       const { data: newContract, error: ctrErr } = await supabase
@@ -418,6 +512,8 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
           creator_id: identity.id,
           lead_id: linkedLeadId || null,
           customer_id: (customerRow as any)?.id || null,
+          entity_type: "quote",
+          entity_id: quote.id,
           title: contractTitle,
           category: dbCategory,
           status: "draft",
@@ -425,6 +521,7 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
           metadata: {
             store_id: storeId,
             quote_id: quote.id,
+            proposal_id: (travelProp as any)?.id || null,
             lead_id: linkedLeadId || null,
             customer_id: (customerRow as any)?.id || null,
             client_name: clientName,
@@ -436,6 +533,7 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
             total_value_cents: Number(quote.total_cents || 0),
             payment_conditions: paymentConditions,
             passengers,
+            payers: quotePayers,
             template_id: compiled.templateIdUsed,
             niche_id: compiled.nicheId,
           },
@@ -458,7 +556,7 @@ export const compileContractFromQuote = createServerFn({ method: "POST" })
           variables: compiled.variablesApplied,
           hash_sha256: hashHex,
           signature_fields: autoFields,
-          page_count: 2,
+          page_count: estimatedQuotePages,
           is_sealed: false,
         })
         .select("id")
@@ -522,27 +620,35 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
       assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
       const storeId = identity.store_id;
 
+      const {
+        ensureStaffProposalAcceptanceForAction,
+        normalizeAndValidateCpfCnpj,
+      } = await import("./travel-proposal-staff-acceptance.server");
+
+      const normalizedClientDocument = normalizeAndValidateCpfCnpj(input.clientDocument);
+
       if (input.allowAdminOverride) {
-        const { data: propForOverride } = await supabase
+        const { data: propForOverride, error: propOverrideErr } = await supabase
           .from("travel_proposals")
           .select("*")
           .eq("id", input.proposalId)
           .eq("store_id", storeId)
           .maybeSingle();
-        if (propForOverride) {
-          const { ensureStaffProposalAcceptanceForAction } = await import(
-            "./travel-proposal-staff-acceptance.server"
-          );
-          await ensureStaffProposalAcceptanceForAction({
-            supabase,
-            storeId,
-            proposalId: input.proposalId,
-            actorProfileId: identity.id,
-            proposalRow: propForOverride as Record<string, any>,
-            clientDocument: input.clientDocument ?? null,
-            reason: "staff_direct_tabular_contract_emission",
-          });
+        if (propOverrideErr) {
+          throw new Error(`Não foi possível carregar a proposta: ${propOverrideErr.message}`);
         }
+        if (!propForOverride) {
+          throw new Error("Proposta não encontrada nesta loja.");
+        }
+        await ensureStaffProposalAcceptanceForAction({
+          supabase,
+          storeId,
+          proposalId: input.proposalId,
+          actorProfileId: identity.id,
+          proposalRow: propForOverride as Record<string, any>,
+          clientDocument: normalizedClientDocument,
+          reason: "staff_direct_tabular_contract_emission",
+        });
       }
 
       // Garante TODAS as travas P0 de snapshot, aceite e autorizacao no RPC oficial antes de personalizar a minuta
@@ -552,7 +658,7 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
           p_proposal_id: input.proposalId,
           p_store_id: storeId,
           p_actor_profile_id: identity.id,
-          p_client_document: input.clientDocument || null,
+          p_client_document: normalizedClientDocument,
         },
       );
 
@@ -585,6 +691,10 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
         .eq("version_number", contractRow?.current_version || 1)
         .maybeSingle();
 
+      if (contractRow && contractRow.store_id && contractRow.store_id !== storeId) {
+        throw new Error("Contrato pertence a outra agência; acesso negado.");
+      }
+
       // Nunca altera versao ja selada/assinada
       if (!contractRow || !currentVersion || currentVersion.is_sealed) {
         return {
@@ -609,25 +719,66 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
       const mergedCustomFields = normalizeCustomFieldMap({
         ...((leadRow as any)?.custom_fields || {}),
         ...(((propRow as any)?.pricing?.custom_fields as Record<string, unknown>) || {}),
+        ...(((propRow as any)?.custom_fields as Record<string, unknown>) || {}),
       });
 
       const propOptions = Array.isArray((propRow as any)?.options) ? (propRow as any).options : [];
       const selectedOpt = meta.selected_option_id
         ? propOptions.find((o: any) => o?.id === meta.selected_option_id)
         : null;
-      const flights = Array.isArray(selectedOpt?.flights) && selectedOpt.flights.length > 0
-        ? selectedOpt.flights
-        : Array.isArray((propRow as any)?.flights) ? (propRow as any).flights : [];
-      const hotels = Array.isArray(selectedOpt?.hotels) && selectedOpt.hotels.length > 0
-        ? selectedOpt.hotels
-        : Array.isArray((propRow as any)?.hotels) ? (propRow as any).hotels : [];
-      const transfers = Array.isArray(selectedOpt?.transfers) && selectedOpt.transfers.length > 0
-        ? selectedOpt.transfers
-        : Array.isArray((propRow as any)?.transfers) ? (propRow as any).transfers : [];
-      const tours = Array.isArray(selectedOpt?.tours) && selectedOpt.tours.length > 0
-        ? selectedOpt.tours
-        : Array.isArray((propRow as any)?.tours) ? (propRow as any).tours : [];
-      const totalValueCents = Number(meta.total_value_cents || 0);
+      const effectivePricing =
+        selectedOpt?.pricing && typeof selectedOpt.pricing === "object"
+          ? { ...((propRow as any)?.pricing || {}), ...selectedOpt.pricing }
+          : (propRow as any)?.pricing || {};
+      const flights =
+        Array.isArray(selectedOpt?.flights) && selectedOpt.flights.length > 0
+          ? selectedOpt.flights
+          : Array.isArray((propRow as any)?.flights)
+            ? (propRow as any).flights
+            : [];
+      const hotels =
+        Array.isArray(selectedOpt?.hotels) && selectedOpt.hotels.length > 0
+          ? selectedOpt.hotels
+          : Array.isArray((propRow as any)?.hotels)
+            ? (propRow as any).hotels
+            : [];
+      const transfers =
+        Array.isArray(selectedOpt?.transfers) && selectedOpt.transfers.length > 0
+          ? selectedOpt.transfers
+          : Array.isArray((propRow as any)?.transfers)
+            ? (propRow as any).transfers
+            : [];
+      const tours =
+        Array.isArray(selectedOpt?.tours) && selectedOpt.tours.length > 0
+          ? selectedOpt.tours
+          : Array.isArray((propRow as any)?.tours)
+            ? (propRow as any).tours
+            : [];
+      const itineraryRaw =
+        Array.isArray(selectedOpt?.itinerary) && selectedOpt.itinerary.length > 0
+          ? selectedOpt.itinerary
+          : Array.isArray((propRow as any)?.itinerary)
+            ? (propRow as any).itinerary
+            : [];
+      const includesRaw =
+        Array.isArray(selectedOpt?.includes) && selectedOpt.includes.length > 0
+          ? selectedOpt.includes
+          : Array.isArray((propRow as any)?.includes)
+            ? (propRow as any).includes
+            : [];
+      const excludesRaw =
+        Array.isArray(selectedOpt?.excludes) && selectedOpt.excludes.length > 0
+          ? selectedOpt.excludes
+          : Array.isArray((propRow as any)?.excludes)
+            ? (propRow as any).excludes
+            : [];
+
+      const totalValueCents = Number(
+        meta.total_value_cents ||
+          effectivePricing?.total_price_cents ||
+          effectivePricing?.total_cents ||
+          0,
+      );
       const items: CompiledContractItemRow[] = [];
 
       items.push({
@@ -677,32 +828,85 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
 
       const specs: Array<{ label: string; value: string }> = [];
       if (meta.destination) specs.push({ label: "Destino", value: String(meta.destination) });
-      if (meta.travel_start_date) specs.push({ label: "Embarque", value: String(meta.travel_start_date) });
-      if (meta.travel_end_date) specs.push({ label: "Retorno", value: String(meta.travel_end_date) });
+      if (meta.travel_start_date) {
+        specs.push({ label: "Embarque", value: formatDatePtBrSafe(String(meta.travel_start_date)) });
+      }
+      if (meta.travel_end_date) {
+        specs.push({ label: "Retorno", value: formatDatePtBrSafe(String(meta.travel_end_date)) });
+      }
+      const adultsCount = Number((propRow as any)?.adults_count || 0);
+      const childrenCount = Number((propRow as any)?.children_count || 0);
+      if (adultsCount > 0 || childrenCount > 0) {
+        specs.push({
+          label: "Composição de Viajantes",
+          value: [
+            adultsCount > 0 ? `${adultsCount} adulto(s)` : "",
+            childrenCount > 0 ? `${childrenCount} criança(s)` : "",
+          ]
+            .filter(Boolean)
+            .join(" + "),
+        });
+      }
       if (Array.isArray((propRow as any)?.children_ages) && (propRow as any).children_ages.length > 0) {
-        specs.push({ label: "Idades das Crianças", value: (propRow as any).children_ages.map((a: number) => `${a} anos`).join(", ") });
+        specs.push({
+          label: "Idades das Crianças",
+          value: (propRow as any).children_ages.map((a: number) => `${a} anos`).join(", "),
+        });
       }
-      if (Array.isArray((propRow as any)?.includes) && (propRow as any).includes.length > 0) {
-        specs.push({ label: "Servicos Inclusos", value: (propRow as any).includes.join(", ") });
+      if (includesRaw.length > 0) {
+        specs.push({ label: "Serviços Inclusos", value: includesRaw.join(", ") });
       }
-      if (Array.isArray((propRow as any)?.excludes) && (propRow as any).excludes.length > 0) {
-        specs.push({ label: "Nao Incluso", value: (propRow as any).excludes.join(", ") });
+      if (excludesRaw.length > 0) {
+        specs.push({ label: "Não Incluso", value: excludesRaw.join(", ") });
+      }
+      if (typeof (propRow as any)?.special_notes === "string" && (propRow as any).special_notes.trim()) {
+        specs.push({ label: "Observações da Proposta", value: (propRow as any).special_notes.trim() });
       }
 
       const passengersRaw =
         Array.isArray(meta.passengers) && meta.passengers.length > 0
           ? meta.passengers
-          : Array.isArray((leadRow as any)?.pax_list)
-          ? (leadRow as any).pax_list
-          : [];
+          : Array.isArray((leadRow as any)?.pax_list) && (leadRow as any).pax_list.length > 0
+            ? (leadRow as any).pax_list
+            : [{ name: String(meta.client_name || (propRow as any)?.client_name || "Passageiro Titular") }];
+
+      const normalizedPassengers = passengersRaw.map((p: any, idx: number) => ({
+        name: String(p?.name || p?.full_name || "Passageiro"),
+        document:
+          (idx === 0 && normalizedClientDocument ? normalizedClientDocument : null) ||
+          p?.document ||
+          p?.cpf ||
+          p?.rg ||
+          undefined,
+        birthDate: p?.birthDate || p?.birth_date || undefined,
+        role: p?.role || (idx === 0 ? "Titular" : "Passageiro"),
+        boardingPoint:
+          p?.boardingPoint ||
+          p?.boarding_point ||
+          (mergedCustomFields.boarding_point ? String(mergedCustomFields.boarding_point) : undefined),
+      }));
+
+      const resolvedClientDocument =
+        normalizedClientDocument ||
+        (typeof meta.client_document === "string" && meta.client_document.trim()
+          ? meta.client_document.trim()
+          : "");
+      const rawMetaConditions = String(meta.payment_conditions || "").trim();
+      const proposalPaymentSummary = summarizeProposalPaymentOptions(effectivePricing);
+      const effectivePaymentConditions =
+        proposalPaymentSummary && isGenericPendingPaymentText(rawMetaConditions)
+          ? proposalPaymentSummary
+          : rawMetaConditions || proposalPaymentSummary || "Conforme condições da proposta aprovada";
 
       const storeSettings = parseJsonSafe((storeRow as any)?.settings);
       const customClauses = Array.isArray(storeSettings.tourism_contract_clauses)
         ? storeSettings.tourism_contract_clauses
         : undefined;
 
+      const resolvedTitle =
+        input.customTitle?.trim() || String(contractRow.title || "Contrato Turístico");
       const compiled = compileContractDocument({
-        title: input.customTitle?.trim() || String(contractRow.title || "Contrato Turístico"),
+        title: resolvedTitle,
         nicheHint: "tourism",
         templateId: input.templateId || "template-turismo-pacote-viagem",
         sectionConfig: input.sectionConfig,
@@ -715,37 +919,31 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
           email: (storeRow as any)?.email || "",
         },
         customer: {
-          name: String(meta.client_name || "Cliente"),
-          document: String(input.clientDocument || meta.client_document || ""),
-          phone: String(meta.client_phone || ""),
-          email: String(meta.client_email || ""),
+          name: String(meta.client_name || (propRow as any)?.client_name || "Cliente"),
+          document: resolvedClientDocument,
+          phone: String(meta.client_phone || (propRow as any)?.client_whatsapp || ""),
+          email: String(meta.client_email || (propRow as any)?.client_email || ""),
         },
         items,
         specs,
-        itinerary: Array.isArray((propRow as any)?.itinerary) ? (propRow as any).itinerary : [],
-        passengers: passengersRaw.map((p: any) => ({
-          name: String(p?.name || p?.full_name || "Passageiro"),
-          document: p?.document || p?.cpf || p?.rg || undefined,
-          birthDate: p?.birth_date || p?.birthDate || undefined,
-          boardingPoint: mergedCustomFields.boarding_point
-            ? String(mergedCustomFields.boarding_point)
-            : undefined,
+        itinerary: itineraryRaw.map((d: any, idx: number) => ({
+          day: d.day || d.day_number || idx + 1,
+          title: String(d.title || `Etapa ${idx + 1}`),
+          description: String(d.description || ""),
+          meals: Array.isArray(d.meals) ? d.meals.join(", ") : d.meals ? String(d.meals) : undefined,
         })),
-        installments: Array.isArray((propRow as any)?.pricing?.installments_options)
-          ? (propRow as any).pricing.installments_options.map((inst: any, i: number) => ({
-              installmentNumber: inst.installments_count ? `1/${inst.installments_count}` : i + 1,
-              dueDate: "Conforme acordo",
-              amountCents: Number(inst.installment_value_cents || meta.total_value_cents || 0),
-              method: String(inst.method || "").toUpperCase(),
-            }))
-          : [],
+        passengers: normalizedPassengers,
+        installments: resolveScheduledInstallments(
+          effectivePricing?.payment_schedule,
+          totalValueCents,
+        ),
         customFields: mergedCustomFields,
         summaryText: meta.package_summary || undefined,
-        totalValueCents: Number(meta.total_value_cents || 0),
-        paymentConditions: String(meta.payment_conditions || ""),
-        travelStartDate: meta.travel_start_date || null,
-        travelEndDate: meta.travel_end_date || null,
-        destination: meta.destination || null,
+        totalValueCents,
+        paymentConditions: effectivePaymentConditions,
+        travelStartDate: meta.travel_start_date || (propRow as any)?.travel_start_date || null,
+        travelEndDate: meta.travel_end_date || (propRow as any)?.travel_end_date || null,
+        destination: meta.destination || (propRow as any)?.destination_city || null,
         hotelName: hotels[0]?.hotel_name || hotels[0]?.name || null,
         boardingPoint: mergedCustomFields.boarding_point
           ? String(mergedCustomFields.boarding_point)
@@ -754,31 +952,120 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
         extraClauses: !input.templateId && customClauses ? customClauses : undefined,
       });
 
-      const hashHex = await computeSha256Hex(compiled.contentMarkdown);
-      await Promise.all([
+      // Anexa cláusula regulatória (taxas locais, escalas, documentação) quando aplicável
+      let finalContentMarkdown = compiled.contentMarkdown;
+      let finalClauses = [...compiled.clauses];
+      if (input.sectionConfig?.includeLegalClauses !== false && propRow) {
+        try {
+          const unified = buildUnifiedTripIntelligence({
+            destination: [(propRow as any).destination_city, (propRow as any).title]
+              .filter(Boolean)
+              .join(" "),
+            flights,
+            paxCount: Math.max(1, (adultsCount || 1) + (childrenCount || 0)),
+            departureDate: (propRow as any).travel_start_date || null,
+            returnDate: (propRow as any).travel_end_date || null,
+            overrides: (propRow as any).custom_fields?.regulatory_overrides || null,
+            customNote: (propRow as any).custom_fields?.regulatory_custom_note || null,
+          });
+          if (
+            unified.contractClauseText &&
+            !finalClauses.some((c) => c.section === "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO")
+          ) {
+            finalClauses.push({
+              number: finalClauses.length + 1,
+              section: "TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO",
+              clause_text: unified.contractClauseText,
+              is_mandatory: true,
+            });
+            finalContentMarkdown = `${finalContentMarkdown}\n\n### TAXAS LOCAIS, ESCALAS E DOCUMENTAÇÃO\n\n${unified.contractClauseText}`;
+          }
+        } catch {
+          // Anexo regulatório não-bloqueante
+        }
+      }
+
+      const estimatedPageCount = estimateContractPageCount(finalContentMarkdown);
+      const autoFields = autoPositionSignatureFieldsFromContent(
+        finalContentMarkdown,
+        estimatedPageCount,
+        2,
+      );
+      const hashHex = await computeSha256Hex(finalContentMarkdown);
+
+      const existingPayers = Array.isArray(meta.payers) && meta.payers.length > 0 ? meta.payers : null;
+      const hydratedPayers =
+        existingPayers ||
+        [
+          {
+            id: "payer_primary",
+            personType: resolvedClientDocument.length === 14 ? "pj" : "pf",
+            name: String(meta.client_name || (propRow as any)?.client_name || "Cliente"),
+            document: resolvedClientDocument,
+            phone: String(meta.client_phone || (propRow as any)?.client_whatsapp || ""),
+            email: String(meta.client_email || (propRow as any)?.client_email || ""),
+            isAlsoTraveler: true,
+          },
+        ];
+
+      const [versionUpdateRes, contractUpdateRes] = await Promise.all([
         supabase
           .from("contract_versions")
           .update({
             title: input.customTitle?.trim() || currentVersion.title,
-            content_markdown: compiled.contentMarkdown,
-            clauses: compiled.clauses,
+            content_markdown: finalContentMarkdown,
+            clauses: finalClauses,
             variables: compiled.variablesApplied,
             hash_sha256: hashHex,
+            signature_fields: autoFields,
+            page_count: estimatedPageCount,
           })
-          .eq("id", currentVersion.id),
+          .eq("id", currentVersion.id)
+          .eq("contract_id", contractId)
+          .eq("is_sealed", false),
         supabase
           .from("contracts")
           .update({
             store_id: storeId,
-            title: input.customTitle?.trim() || contractRow.title,
+            title: resolvedTitle,
             metadata: {
               ...meta,
+              client_document: resolvedClientDocument || null,
+              payment_conditions: effectivePaymentConditions,
+              passengers: normalizedPassengers,
+              payers: hydratedPayers,
               package_summary: compiled.summaryText,
               template_id: compiled.templateIdUsed,
             },
           })
           .eq("id", contractId),
       ]);
+
+      if (versionUpdateRes?.error) {
+        throw new Error(
+          `Contrato emitido, mas falhou ao salvar a minuta tabular: ${versionUpdateRes.error.message}`,
+        );
+      }
+      if (contractUpdateRes?.error) {
+        throw new Error(
+          `Contrato emitido, mas falhou ao atualizar os metadados do contrato: ${contractUpdateRes.error.message}`,
+        );
+      }
+
+      const { propagateProposalContractIssuance } = await import(
+        "./contract-proposal-propagation.server"
+      );
+      await propagateProposalContractIssuance({
+        supabase,
+        storeId,
+        actorProfileId: identity.id,
+        contractId,
+        publicToken,
+        contractTitle: resolvedTitle,
+        proposalId: input.proposalId,
+        proposalRow: (propRow as Record<string, any>) || null,
+        totalValueCents,
+      });
 
       return {
         success: true,
