@@ -177,24 +177,23 @@ export async function _updateOrderStatus(
 
  // 1. Transição Atômica de Estado ("Carimbou PAGO, não paga de novo")
  let isIdempotentReplay = false;
- try {
-  const { data: atomicRes, error: rpcErr } = await db.rpc("transition_order_status_atomic", {
-   p_order_id: orderId,
-   p_store_id: store_id,
-   p_new_status: status,
-   p_reason: null,
-   p_actor_id: null,
-   p_idempotency_key: `order-status-${orderId}-${status}`,
-  });
+ const { data: atomicRes, error: rpcErr } = await db.rpc("transition_order_status_atomic", {
+  p_order_id: orderId,
+  p_store_id: store_id,
+  p_new_status: status,
+  p_reason: null,
+  p_actor_id: null,
+  p_idempotency_key: `order-status-${orderId}-${status}`,
+ });
 
-  if (!rpcErr && atomicRes && typeof atomicRes === "object") {
-   if (!(atomicRes as any).success) {
-    throw new Error((atomicRes as any).message || "Transição de status inválida");
-   }
-   isIdempotentReplay = Boolean((atomicRes as any).is_idempotent_replay);
+ if (rpcErr) {
+  throw new Error(`Falha na transição de status do pedido: ${rpcErr.message}`);
+ }
+ if (atomicRes && typeof atomicRes === "object") {
+  if (!(atomicRes as any).success) {
+   throw new Error((atomicRes as any).message || "Transição de status inválida");
   }
- } catch (rpcEx: any) {
-  console.warn("[order.functions] transition_order_status_atomic fallback:", rpcEx?.message);
+  isIdempotentReplay = Boolean((atomicRes as any).is_idempotent_replay);
  }
 
  if (isIdempotentReplay) {
@@ -285,7 +284,11 @@ export async function _updateOrderStatus(
  if (status === "shipped") updatePayload.shipped_at = new Date().toISOString();
  if (status === "delivered") updatePayload.delivered_at = new Date().toISOString();
 
- const { error } = await db.from("orders").update(updatePayload).eq("id", orderId);
+ const { error } = await db
+  .from("orders")
+  .update(updatePayload)
+  .eq("id", orderId)
+  .eq("store_id", store_id);
  if (error) throw error;
 
  void pushOrderUpdateToOriginMarketplace({

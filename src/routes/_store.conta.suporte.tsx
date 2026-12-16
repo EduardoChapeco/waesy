@@ -16,6 +16,7 @@ import {
   getTicketThread,
   sendTicketMessage,
   listCustomerTickets,
+  listCustomerSupportContextOptions,
   createCustomerTicket,
   closeCustomerTicket,
   submitCustomerTicketCsat,
@@ -27,17 +28,23 @@ export const Route = createFileRoute("/_store/conta/suporte")({
   head: () => ({ meta: [{ title: "Atendimento e Suporte | Waesy" }] }),
   loader: async () => {
     try {
-      return (await listCustomerTickets().catch(() => [])) || [];
+      const [tickets, contextOptions] = await Promise.all([
+        listCustomerTickets().catch(() => []),
+        listCustomerSupportContextOptions().catch(() => ({ orders: [], stores: [] })),
+      ]);
+      return { tickets: tickets || [], contextOptions: contextOptions || { orders: [], stores: [] } };
     } catch (err) {
       console.error("[loader:_store.conta.suporte] Unhandled loader error:", err);
-      return [] as any;
+      return { tickets: [] as any[], contextOptions: { orders: [] as any[], stores: [] as any[] } };
     }
   },
   component: CustomerSupportPage,
 });
 
 function CustomerSupportPage() {
-  const tickets = (Route.useLoaderData() as any[]) || [];
+  const loaderData = Route.useLoaderData() as any;
+  const tickets = Array.isArray(loaderData) ? loaderData : (loaderData?.tickets || []);
+  const supportContextOptions = (!Array.isArray(loaderData) && loaderData?.contextOptions) || { orders: [], stores: [] };
   const router = useRouter();
 
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
@@ -57,6 +64,8 @@ function CustomerSupportPage() {
   const [isNewTicketOpen, setIsNewTicketOpen] = useState(false);
   const [newSubject, setNewSubject] = useState("");
   const [newContextType, setNewContextType] = useState<"general" | "order" | "rma">("general");
+  const [newStoreId, setNewStoreId] = useState<string>("");
+  const [newOrderId, setNewOrderId] = useState<string>("");
   const [newMessage, setNewMessage] = useState("");
   const [creatingTicket, setCreatingTicket] = useState(false);
 
@@ -157,11 +166,15 @@ function CustomerSupportPage() {
 
     setCreatingTicket(true);
     try {
+      const selectedOrderObj = (supportContextOptions.orders || []).find((o: any) => o.id === newOrderId);
+      const effectiveTargetStoreId = selectedOrderObj?.storeId || newStoreId || undefined;
       const created = await createCustomerTicket({
         data: {
+          storeId: effectiveTargetStoreId,
           subject: newSubject.trim(),
           message: newMessage.trim(),
           contextType: newContextType,
+          contextId: (newContextType === "order" || newContextType === "rma") && newOrderId ? newOrderId : undefined,
         },
       });
 
@@ -169,6 +182,8 @@ function CustomerSupportPage() {
       setIsNewTicketOpen(false);
       setNewSubject("");
       setNewMessage("");
+      setNewStoreId("");
+      setNewOrderId("");
       setNewContextType("general");
       await router.invalidate();
       if (created?.id) {
@@ -548,13 +563,60 @@ function CustomerSupportPage() {
                 id="ticket-category"
                 value={newContextType}
                 onChange={(e) => setNewContextType(e.target.value as any)}
-                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs"
+                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="general">Geral / Dúvidas</option>
                 <option value="order">Referente a um Pedido</option>
                 <option value="rma">Troca ou Devolução (RMA)</option>
               </select>
             </div>
+
+            {(newContextType === "order" || newContextType === "rma") && (supportContextOptions.orders || []).length > 0 && (
+              <div className="space-y-2">
+                <Label htmlFor="ticket-order" className="text-xs font-semibold">
+                  Pedido Relacionado
+                </Label>
+                <select
+                  id="ticket-order"
+                  value={newOrderId}
+                  onChange={(e) => {
+                    const ordId = e.target.value;
+                    setNewOrderId(ordId);
+                    const matched = (supportContextOptions.orders || []).find((o: any) => o.id === ordId);
+                    if (matched?.storeId) setNewStoreId(matched.storeId);
+                  }}
+                  className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Selecionar pedido recente...</option>
+                  {(supportContextOptions.orders || []).map((ord: any) => (
+                    <option key={ord.id} value={ord.id}>
+                      #{ord.orderNumber} — {ord.storeName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {(supportContextOptions.stores || []).length > 0 && (
+              <div className="space-y-2">
+                <Label htmlFor="ticket-store" className="text-xs font-semibold">
+                  Destino do Atendimento
+                </Label>
+                <select
+                  id="ticket-store"
+                  value={newStoreId}
+                  onChange={(e) => setNewStoreId(e.target.value)}
+                  className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Suporte Plataforma Waesy</option>
+                  {(supportContextOptions.stores || []).map((st: any) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="ticket-message" className="text-xs font-semibold">

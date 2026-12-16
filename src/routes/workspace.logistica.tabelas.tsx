@@ -1,12 +1,11 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useEffect, useMemo } from "react";
-import { Truck, Car, Bike, Boxes, Zap, Save, Loader2, Calculator, Gauge, DollarSign, Coins, Navigation, CheckCircle2 } from "lucide-react";
-import { PageHeader } from "@/components/commerce/page-header";
-import { Button } from "@/components/ui/button";
+import { Truck, Car, Boxes, Zap, Save, Loader2, Calculator, Gauge, DollarSign, Coins, Navigation, BarChart3 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import { listLogisticsPriceTables, saveLogisticsPriceTable } from "@/services/mobility.functions";
@@ -89,6 +88,7 @@ function WorkspaceLogisticsPriceTablesPage() {
     return DEFAULT_TABLES;
   });
   const [isSaving, setIsSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<"tabelas" | "dashboard">("tabelas");
 
   // Estado do Simulador de Frete
   const [simKm, setSimKm] = useState<number>(8);
@@ -161,274 +161,276 @@ function WorkspaceLogisticsPriceTablesPage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── HEADER DA PÁGINA ── */}
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Logística & Mobilidade"
+      {/* ── TOOLBAR CANÔNICA ── */}
+      <WorkspaceCanonicalToolbar
         title="Tabelas de Tarifas"
-        description="Configure as taxas de partida, valor quilométrico e piso mínimo para cálculo automático de fretes e entregadores."
-        actions={
-          <Button
-            onClick={handleSaveAll}
-            disabled={isSaving}
-            size="sm"
-            className="font-bold text-xs bg-primary text-primary-foreground gap-2 rounded-lg h-11 min-h-11 sm:h-9 px-4 cursor-pointer"
-          >
-            {isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Save className="size-4" />}
-            <span>{isSaving ? "Salvando no Banco..." : "Salvar Alterações"}</span>
-          </Button>
-        }
+        tabs={[
+          { id: "tabelas", label: "Tabelas & Simulador", count: tables.length },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as "tabelas" | "dashboard")}
+        primaryAction={{
+          label: isSaving ? "Salvando..." : "Salvar Alterações",
+          icon: isSaving ? Loader2 : Save,
+          onClick: handleSaveAll,
+          disabled: isSaving,
+        }}
       />
 
-      {/* ── 4 KPIS NO PARADIGMA CLEAN ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Gauge className="size-3.5 text-primary" />
-            Modais Ativos
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {kpis.activeCount} <span className="text-xs font-normal text-muted-foreground">de {tables.length}</span>
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Habilitados para cálculo
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Coins className="size-3.5 text-emerald-600" />
-            Tarifa Base Média
-          </span>
-          <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
-            {formatMoney(kpis.avgBaseFee)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Taxa de saída média
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Navigation className="size-3.5 text-blue-600" />
-            Valor Médio por KM
-          </span>
-          <div className="text-2xl font-mono font-bold text-blue-600 dark:text-blue-400">
-            {formatMoney(kpis.avgKmRate)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Por quilômetro rodado
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <DollarSign className="size-3.5 text-foreground" />
-            Piso Mínimo Médio
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {formatMoney(kpis.avgMinFare)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Corrida mínima garantida
-          </p>
-        </div>
-      </div>
-
-      {/* ── SIMULADOR DINÂMICO COMPARATIVO DE ROTAS ── */}
-      <div className="p-5 rounded-lg bg-card border border-border/70 space-y-4 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
-          <div className="flex items-center gap-2">
-            <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
-              <Calculator className="size-4" />
+      {activeTab === "dashboard" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Gauge className="size-3.5 text-primary" />
+              Modais Ativos
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {kpis.activeCount} <span className="text-xs font-normal text-muted-foreground">de {tables.length}</span>
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-foreground">Simulador Comparativo de Frete</h3>
-              <p className="text-xs text-muted-foreground">Teste na hora como o cliente ou entregador verá o valor cobrado.</p>
-            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Habilitados para cálculo
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <Label htmlFor="sim-km" className="text-xs font-bold text-muted-foreground">Distância:</Label>
-              <Input
-                id="sim-km"
-                type="number"
-                min={1}
-                max={500}
-                value={simKm}
-                onChange={(e) => setSimKm(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                className="w-20 h-9 font-mono font-bold text-xs rounded-lg text-center"
-              />
-              <span className="text-xs font-mono text-muted-foreground">km</span>
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Coins className="size-3.5 text-emerald-600" />
+              Tarifa Base Média
+            </span>
+            <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {formatMoney(kpis.avgBaseFee)}
             </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Taxa de saída média
+            </p>
+          </div>
 
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold select-none bg-muted/40 px-3 py-2 rounded-lg border border-border/60">
-              <input
-                type="checkbox"
-                checked={simIncludeHelper}
-                onChange={(e) => setSimIncludeHelper(e.target.checked)}
-                className="rounded border-border text-primary size-4"
-              />
-              <span>Com Ajudante</span>
-            </label>
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Navigation className="size-3.5 text-primary" />
+              Valor Médio por KM
+            </span>
+            <div className="text-2xl font-mono font-bold text-primary">
+              {formatMoney(kpis.avgKmRate)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Por quilômetro rodado
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <DollarSign className="size-3.5 text-foreground" />
+              Piso Mínimo Médio
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {formatMoney(kpis.avgMinFare)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Corrida mínima garantida
+            </p>
           </div>
         </div>
-
-        {/* Resultados da simulação por modal */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {tables.map((table) => {
-            const calculatedLinear =
-              table.base_fee_cents +
-              (table.km_rate_cents * simKm) +
-              (simIncludeHelper ? table.helper_fee_cents : 0);
-            const finalFee = Math.max(table.min_fare_cents, calculatedLinear);
-            const appliedMinFare = table.min_fare_cents > calculatedLinear;
-
-            return (
-              <div
-                key={`sim-${table.service_type}`}
-                className={`p-4 rounded-lg border transition-colors duration-200 ${
-                  table.is_active
-                    ? "bg-background border-border/80"
-                    : "bg-muted/10 border-border/40 opacity-50"
-                }`}
-              >
-                <div className="flex items-center justify-between text-xs pb-2">
-                  <span className="font-bold truncate text-foreground">{table.name.split("(")[0]}</span>
-                  {table.is_active ? (
-                    <Badge variant="outline" className="text-xs text-emerald-600 border-emerald-500/30">
-                      Ativo
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-xs text-muted-foreground">
-                      Inativo
-                    </Badge>
-                  )}
-                </div>
-
-                <div className="text-lg font-mono font-bold text-foreground">
-                  {formatMoney(finalFee)}
-                </div>
-
-                <div className="text-xs text-muted-foreground flex items-center justify-between pt-1">
-                  <span>{simKm} km {simIncludeHelper && "+ Ajudante"}</span>
-                  {appliedMinFare && (
-                    <span className="text-warning-strong font-bold">(Piso Mínimo)</span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── GRID DE CONFIGURAÇÃO DOS MODAIS E TARIFAS ── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {tables.map((table: PriceTableItem) => (
-          <div
-            key={table.service_type}
-            className="rounded-lg bg-card p-6 border border-border/70 space-y-5 shadow-2xs transition-colors duration-200"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-border/50">
-              <div className="flex items-center gap-3">
-                <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
-                  {table.service_type === "moving_truck" ? (
-                    <Boxes className="size-5" />
-                  ) : table.service_type === "freight_van" ? (
-                    <Truck className="size-5" />
-                  ) : table.service_type === "ride_car" ? (
-                    <Car className="size-5" />
-                  ) : (
-                    <Zap className="size-5" />
-                  )}
+      ) : (
+        <div className="space-y-6">
+          {/* ── SIMULADOR DINÂMICO COMPARATIVO DE ROTAS ── */}
+          <div className="p-5 rounded-lg bg-card border border-border/70 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
+              <div className="flex items-center gap-2">
+                <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                  <Calculator className="size-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-foreground leading-tight">{table.name}</h3>
-                  <Badge variant="outline" className="text-xs uppercase font-mono mt-1">
-                    {table.service_type}
+                  <h3 className="text-sm font-bold text-foreground">Simulador Comparativo de Frete</h3>
+                  <p className="text-xs text-muted-foreground">Teste na hora como o cliente ou entregador verá o valor cobrado.</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="sim-km" className="text-xs font-bold text-muted-foreground">Distância:</Label>
+                  <Input
+                    id="sim-km"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={simKm}
+                    onChange={(e) => setSimKm(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-20 h-11 min-h-11 sm:h-9 sm:min-h-9 font-mono font-bold text-xs rounded-lg text-center"
+                  />
+                  <span className="text-xs font-mono text-muted-foreground">km</span>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold select-none bg-muted/40 px-3 py-2 min-h-11 sm:min-h-9 rounded-lg border border-border/60">
+                  <input
+                    type="checkbox"
+                    checked={simIncludeHelper}
+                    onChange={(e) => setSimIncludeHelper(e.target.checked)}
+                    className="rounded border-border text-primary size-4"
+                  />
+                  <span>Com Ajudante</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Resultados da simulação por modal */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {tables.map((table) => {
+                const calculatedLinear =
+                  table.base_fee_cents +
+                  (table.km_rate_cents * simKm) +
+                  (simIncludeHelper ? table.helper_fee_cents : 0);
+                const finalFee = Math.max(table.min_fare_cents, calculatedLinear);
+                const appliedMinFare = table.min_fare_cents > calculatedLinear;
+
+                return (
+                  <div
+                    key={`sim-${table.service_type}`}
+                    className={`p-4 rounded-lg border transition-colors duration-200 ${
+                      table.is_active
+                        ? "bg-background border-border/80"
+                        : "bg-muted/10 border-border/40 opacity-50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs pb-2">
+                      <span className="font-bold truncate text-foreground">{table.name.split("(")[0]}</span>
+                      {table.is_active ? (
+                        <Badge variant="outline" className="text-xs text-emerald-600 border-emerald-500/30">
+                          Ativo
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-xs text-muted-foreground">
+                          Inativo
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="text-lg font-mono font-bold text-foreground">
+                      {formatMoney(finalFee)}
+                    </div>
+
+                    <div className="text-xs text-muted-foreground flex items-center justify-between pt-1">
+                      <span>{simKm} km {simIncludeHelper && "+ Ajudante"}</span>
+                      {appliedMinFare && (
+                        <span className="text-warning-strong font-bold">(Piso Mínimo)</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ── GRID DE CONFIGURAÇÃO DOS MODAIS E TARIFAS ── */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {tables.map((table: PriceTableItem) => (
+              <div
+                key={table.service_type}
+                className="rounded-lg bg-card p-6 border border-border/70 space-y-5 transition-colors duration-200"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-border/50">
+                  <div className="flex items-center gap-3">
+                    <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                      {table.service_type === "moving_truck" ? (
+                        <Boxes className="size-5" />
+                      ) : table.service_type === "freight_van" ? (
+                        <Truck className="size-5" />
+                      ) : table.service_type === "ride_car" ? (
+                        <Car className="size-5" />
+                      ) : (
+                        <Zap className="size-5" />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-foreground leading-tight">{table.name}</h3>
+                      <Badge variant="outline" className="text-xs uppercase font-mono mt-1">
+                        {table.service_type}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold select-none bg-muted/30 px-3 py-2 min-h-11 sm:min-h-9 rounded-lg border border-border/60">
+                    <input
+                      type="checkbox"
+                      checked={table.is_active}
+                      onChange={(e) => handleUpdate(table.service_type, "is_active", e.target.checked)}
+                      className="rounded border-border text-primary size-4 cursor-pointer"
+                    />
+                    <span className={table.is_active ? "text-foreground font-bold" : "text-muted-foreground"}>
+                      {table.is_active ? "Ativo" : "Inativo"}
+                    </span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold text-muted-foreground">Tarifa de Saída (Base)</Label>
+                    <CurrencyField
+                      value={table.base_fee_cents}
+                      onChange={(cents) => handleUpdate(table.service_type, "base_fee_cents", cents || 0)}
+                      placeholder="0,00"
+                      className="h-11 min-h-11 text-sm font-mono rounded-lg bg-background border-border/80"
+                    />
+                    <p className="text-xs text-muted-foreground">Valor fixo de partida</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold text-muted-foreground">Valor por KM Rodado</Label>
+                    <CurrencyField
+                      value={table.km_rate_cents}
+                      onChange={(cents) => handleUpdate(table.service_type, "km_rate_cents", cents || 0)}
+                      placeholder="0,00"
+                      className="h-11 min-h-11 text-sm font-mono rounded-lg bg-background border-border/80"
+                    />
+                    <p className="text-xs text-muted-foreground">Adicional por KM linear</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold text-muted-foreground">Corrida Mínima</Label>
+                    <CurrencyField
+                      value={table.min_fare_cents}
+                      onChange={(cents) => handleUpdate(table.service_type, "min_fare_cents", cents || 0)}
+                      placeholder="0,00"
+                      className="h-11 min-h-11 text-sm font-mono rounded-lg bg-background border-border/80"
+                    />
+                    <p className="text-xs text-muted-foreground">Piso mínimo cobrado</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold text-muted-foreground">Taxa de Ajudante / Carga</Label>
+                    <CurrencyField
+                      value={table.helper_fee_cents}
+                      onChange={(cents) => handleUpdate(table.service_type, "helper_fee_cents", cents || 0)}
+                      placeholder="0,00"
+                      className="h-11 min-h-11 text-sm font-mono rounded-lg bg-background border-border/80"
+                    />
+                    <p className="text-xs text-muted-foreground">Mão de obra extra</p>
+                  </div>
+                </div>
+
+                {/* Estimativa de Referência (5 km) */}
+                <div className="p-4 rounded-lg bg-muted/20 border border-border/60 flex items-center justify-between text-xs">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground font-medium">Estimativa para 5 km:</span>
+                    <p className="font-bold text-foreground font-mono">
+                      {formatMoney(
+                        Math.max(
+                          table.min_fare_cents,
+                          table.base_fee_cents + (table.km_rate_cents * 5),
+                        )
+                      )}
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="text-xs font-mono">
+                    Cálculo em tempo real
                   </Badge>
                 </div>
               </div>
-
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold select-none bg-muted/30 px-3 py-1 rounded-lg border border-border/60">
-                <input
-                  type="checkbox"
-                  checked={table.is_active}
-                  onChange={(e) => handleUpdate(table.service_type, "is_active", e.target.checked)}
-                  className="rounded border-border text-primary size-4 cursor-pointer"
-                />
-                <span className={table.is_active ? "text-foreground font-bold" : "text-muted-foreground"}>
-                  {table.is_active ? "Ativo" : "Inativo"}
-                </span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground">Tarifa de Saída (Base)</Label>
-                <CurrencyField
-                  value={table.base_fee_cents}
-                  onChange={(cents) => handleUpdate(table.service_type, "base_fee_cents", cents || 0)}
-                  placeholder="0,00"
-                  className="h-10 text-sm font-mono rounded-lg bg-background border-border/80"
-                />
-                <p className="text-xs text-muted-foreground">Valor fixo de partida</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground">Valor por KM Rodado</Label>
-                <CurrencyField
-                  value={table.km_rate_cents}
-                  onChange={(cents) => handleUpdate(table.service_type, "km_rate_cents", cents || 0)}
-                  placeholder="0,00"
-                  className="h-10 text-sm font-mono rounded-lg bg-background border-border/80"
-                />
-                <p className="text-xs text-muted-foreground">Adicional por KM linear</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground">Corrida Mínima</Label>
-                <CurrencyField
-                  value={table.min_fare_cents}
-                  onChange={(cents) => handleUpdate(table.service_type, "min_fare_cents", cents || 0)}
-                  placeholder="0,00"
-                  className="h-10 text-sm font-mono rounded-lg bg-background border-border/80"
-                />
-                <p className="text-xs text-muted-foreground">Piso mínimo cobrado</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground">Taxa de Ajudante / Carga</Label>
-                <CurrencyField
-                  value={table.helper_fee_cents}
-                  onChange={(cents) => handleUpdate(table.service_type, "helper_fee_cents", cents || 0)}
-                  placeholder="0,00"
-                  className="h-10 text-sm font-mono rounded-lg bg-background border-border/80"
-                />
-                <p className="text-xs text-muted-foreground">Mão de obra extra</p>
-              </div>
-            </div>
-
-            {/* Estimativa de Referência (5 km) */}
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/60 flex items-center justify-between text-xs">
-              <div className="space-y-1">
-                <span className="text-xs text-muted-foreground font-medium">Estimativa para 5 km:</span>
-                <p className="font-bold text-foreground font-mono">
-                  {formatMoney(
-                    Math.max(
-                      table.min_fare_cents,
-                      table.base_fee_cents + (table.km_rate_cents * 5),
-                    )
-                  )}
-                </p>
-              </div>
-              <Badge variant="outline" className="text-xs font-mono">
-                Cálculo em tempo real
-              </Badge>
-            </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

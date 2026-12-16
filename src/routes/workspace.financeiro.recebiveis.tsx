@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Receipt, Clock, CheckCircle2, XCircle, FileText, Upload, Calendar, AlertCircle, Plus, Send, Search, Filter, Eye, Percent, Check, Building2, User, ShieldCheck, ChevronRight, ExternalLink, MessageSquare, Lock, Shield, TrendingUp, Star, Sliders, ArrowRight, ArrowDownRight, RefreshCw, ShoppingBag, Shirt, HeartHandshake, DollarSign, Wallet } from "lucide-react";
+import { Banknote, Receipt, Clock, CheckCircle2, XCircle, FileText, Upload, Calendar, AlertCircle, Plus, Send, Search, Filter, Eye, Percent, Check, Building2, User, ShieldCheck, ChevronRight, ExternalLink, MessageSquare, Lock, Shield, TrendingUp, Star, Sliders, ArrowRight, ArrowDownRight, RefreshCw, ShoppingBag, Shirt, HeartHandshake, DollarSign, Wallet, BarChart3 } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -51,7 +51,7 @@ function ReceivablesDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
 
   // Navegação Principal de Abas (Clean & Standby de BaaS)
-  const [mainTab, setMainTab] = useState<"carnes" | "operadoras" | "condicionais">("carnes");
+  const [mainTab, setMainTab] = useState<"dashboard" | "carnes" | "operadoras" | "condicionais">("carnes");
 
   // Módulo de Condicionais & Prova em Casa (Varejo de Moda - 100% Persistência Real em Banco)
   const [condicionaisFilter, setCondicionaisFilter] = useState<"all" | "open" | "due_today" | "overdue" | "closed">("all");
@@ -446,112 +446,258 @@ Assinatura da Loja (Consignante)`;
       .map((i: any) => i.id),
   );
 
+  const activeCondicionaisCount = condicionaisList.filter((c: any) => c.status !== "closed").length;
+  const condicionaisWithCustomerCount = condicionaisList
+    .filter((c: any) => c.status !== "closed")
+    .reduce((acc: number, c: any) => acc + (c.items || []).filter((i: any) => i.status === "with_customer").length, 0);
+  const condicionaisValueCents = condicionaisList
+    .filter((c: any) => c.status !== "closed")
+    .reduce(
+      (acc: number, c: any) =>
+        acc +
+        (c.items || [])
+          .filter((i: any) => i.status === "with_customer")
+          .reduce((sum: number, it: any) => sum + (it.priceCents || it.price_cents || 0), 0),
+      0,
+    );
+  const condicionaisBoughtCount = condicionaisList.reduce(
+    (acc: number, c: any) => acc + (c.items || []).filter((i: any) => i.status === "bought").length,
+    0,
+  );
+  const condicionaisReturnedCount = condicionaisList.reduce(
+    (acc: number, c: any) => acc + (c.items || []).filter((i: any) => i.status === "returned").length,
+    0,
+  );
+  const condicionaisResolvedCount = condicionaisBoughtCount + condicionaisReturnedCount;
+  const condicionaisConversionPct =
+    condicionaisResolvedCount > 0
+      ? ((condicionaisBoughtCount / condicionaisResolvedCount) * 100).toFixed(1)
+      : "0.0";
+
   return (
     <div className="space-y-6 w-full pb-28 font-sans px-0 sm:px-4 md:px-0">
-      {/* Top Header Dinâmico */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <PageHeader
-            title={
-              mainTab === "carnes"
-                ? "Recebíveis & Carnês"
-                : "Condicionais & Malas (Varejo)"
-            }
-          />
-          <p className="text-muted-foreground text-sm max-w-2xl mt-1">
-            {mainTab === "carnes" && "Controle de parcelamentos, conciliação de comprovantes e cobranças da loja."}
-            {mainTab === "condicionais" && "Gestão de peças e malas sob confiança de clientes para prova em casa no varejo de moda e calçados."}
-          </p>
+      <WorkspaceCanonicalToolbar
+        title="Recebíveis"
+        tabs={[
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "carnes", label: "Carnês", icon: Receipt, count: carnes.length },
+          { id: "operadoras", label: "Operadoras & Borderôs", icon: Building2 },
+          { id: "condicionais", label: "Condicionais", icon: Shirt, count: activeCondicionaisCount },
+        ]}
+        activeTab={mainTab}
+        onTabChange={(id) => setMainTab(id as "dashboard" | "carnes" | "operadoras" | "condicionais")}
+        onOpenDashboard={mainTab !== "dashboard" ? () => setMainTab("dashboard") : undefined}
+        dashboardLabel="Dashboard"
+        searchValue={mainTab === "carnes" ? searchTerm : mainTab === "condicionais" ? condicionaisSearch : undefined}
+        onSearchChange={
+          mainTab === "carnes"
+            ? setSearchTerm
+            : mainTab === "condicionais"
+            ? setCondicionaisSearch
+            : undefined
+        }
+        searchPlaceholder={
+          mainTab === "condicionais" ? "Buscar cliente ou mala..." : "Buscar por cliente, título..."
+        }
+        filters={
+          mainTab === "carnes"
+            ? [
+                {
+                  id: "status",
+                  label: "Status",
+                  value: activeFilter,
+                  defaultValue: "all",
+                  options: [
+                    { label: `Todos (${carnes.length})`, value: "all" },
+                    { label: "A Vencer (7d)", value: "due_soon" },
+                    { label: "Em Atraso", value: "late" },
+                    { label: "Conciliações", value: "pending_conciliation" },
+                    { label: "Quitados", value: "settled" },
+                  ],
+                  onChange: (val) => setActiveFilter(val as typeof activeFilter),
+                },
+              ]
+            : mainTab === "condicionais"
+            ? [
+                {
+                  id: "cond_status",
+                  label: "Situação",
+                  value: condicionaisFilter,
+                  defaultValue: "all",
+                  options: [
+                    { label: "Todas", value: "all" },
+                    { label: "Em Prova", value: "open" },
+                    { label: "Vence Hoje", value: "due_today" },
+                    { label: "Em Atraso", value: "overdue" },
+                    { label: "Finalizadas", value: "closed" },
+                  ],
+                  onChange: (val) => setCondicionaisFilter(val as typeof condicionaisFilter),
+                },
+              ]
+            : undefined
+        }
+        secondaryActions={
+          mainTab === "carnes" && selectedInstallmentIds.length > 0
+            ? [
+                {
+                  label: `Cobrar (${selectedInstallmentIds.length})`,
+                  icon: Send,
+                  onClick: () => setIsMassBillingOpen(true),
+                },
+                {
+                  label: "Cobrança Operadoras",
+                  icon: ExternalLink,
+                  onClick: () => void navigate({ to: "/workspace/turismo/comissoes" }),
+                },
+              ]
+            : [
+                {
+                  label: "Cobrança Operadoras",
+                  icon: ExternalLink,
+                  onClick: () => void navigate({ to: "/workspace/turismo/comissoes" }),
+                },
+              ]
+        }
+        primaryAction={
+          mainTab === "condicionais"
+            ? {
+                label: "Nova Condicional",
+                icon: Plus,
+                onClick: () => setIsCreateCondicionalOpen(true),
+              }
+            : mainTab !== "operadoras"
+            ? {
+                label: "Emitir Carnê",
+                icon: Plus,
+                onClick: () => setIsCreateModalOpen(true),
+              }
+            : undefined
+        }
+      />
+
+      {mainTab === "dashboard" && (
+        <div className="space-y-6">
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-foreground">Carnês & Carteira</h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-5 rounded-lg bg-card border border-border space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Total a Receber
+                  </span>
+                  <Banknote className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div className="text-xl font-bold text-foreground">
+                  {formatMoney(report?.totalReceivableCents || 0)}
+                </div>
+                <div className="text-xs text-muted-foreground">Carteira ativa em aberto</div>
+              </div>
+
+              <div className="p-5 rounded-lg bg-card border border-border space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Inadimplência Geral
+                  </span>
+                  <Percent className="h-4 w-4 text-rose-500" />
+                </div>
+                <div className="text-xl font-bold text-rose-600 dark:text-rose-400">
+                  {report?.defaultRatePercent || 0}%
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {formatMoney(report?.overdueAmountCents || 0)} em atraso ({report?.overdueCount || 0} parcelas)
+                </div>
+              </div>
+
+              <div className="p-5 rounded-lg bg-card border border-border/60 shadow-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Recebido no Mês
+                  </span>
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                </div>
+                <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatMoney(report?.receivedThisMonthCents || 0)}
+                </div>
+                <div className="text-xs text-muted-foreground">Liquidações confirmadas</div>
+              </div>
+
+              <div className="p-5 rounded-lg bg-card border border-border/60 shadow-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Conciliações Pendentes
+                  </span>
+                  <Clock className="h-4 w-4 text-warning-strong" />
+                </div>
+                <div className="text-xl font-bold text-warning-strong">
+                  {report?.pendingConciliationCount || 0}
+                </div>
+                <div className="text-xs text-muted-foreground">Aguardando análise da loja</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-foreground">Condicionais & Malas</h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-5 rounded-lg bg-card border border-border space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Peças em Prova
+                  </span>
+                  <Shirt className="size-4 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div className="text-xl font-bold text-foreground">
+                  {condicionaisWithCustomerCount} peças
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Em {activeCondicionaisCount} malas com clientes
+                </div>
+              </div>
+
+              <div className="p-5 rounded-lg bg-card border border-border space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Valor sob Confiança
+                  </span>
+                  <Banknote className="size-4 text-muted-foreground" />
+                </div>
+                <div className="text-xl font-bold text-indigo-600 dark:text-indigo-400">
+                  {formatMoney(condicionaisValueCents)}
+                </div>
+                <div className="text-xs text-muted-foreground">Potencial de faturamento em aberto</div>
+              </div>
+
+              <div className="p-5 rounded-lg bg-card border border-border space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Taxa de Conversão
+                  </span>
+                  <TrendingUp className="size-4 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                  {condicionaisConversionPct}%
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {condicionaisBoughtCount} compradas de {condicionaisResolvedCount} finalizadas
+                </div>
+              </div>
+
+              <div className="p-5 rounded-lg bg-card border border-border space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Vencimento Próximo
+                  </span>
+                  <AlertCircle className="size-4 text-warning-strong" />
+                </div>
+                <div className="text-xl font-bold text-warning-strong">
+                  {condicionaisList.filter((c: any) => c.status === "due_today" || c.status === "overdue").length}
+                </div>
+                <div className="text-xs text-muted-foreground">Malas vencendo hoje ou atrasadas</div>
+              </div>
+            </div>
+          </div>
         </div>
-
-        <div className="flex items-center gap-3">
-          <Button
-            asChild
-            variant="outline"
-            className="rounded-lg text-xs h-11 min-h-11 px-4 focus-visible:ring-2"
-          >
-            <a href="/workspace/turismo/comissoes">Cobrança Operadoras (Turismo)</a>
-          </Button>
-          {mainTab === "carnes" && (
-            <>
-              {selectedInstallmentIds.length > 0 && (
-                <Button
-                  className="rounded-lg bg-primary text-primary-foreground font-medium text-xs h-11 min-h-11 px-4"
-                  onClick={() => setIsMassBillingOpen(true)}
-                >
-                  <Send className="size-4 mr-2" /> Cobrar ({selectedInstallmentIds.length}) Selecionados
-                </Button>
-              )}
-              <Button
-                className="rounded-lg bg-foreground text-background hover:bg-foreground/90 font-medium text-xs h-11 min-h-11 px-4"
-                onClick={() => setIsCreateModalOpen(true)}
-              >
-                <Plus className="h-4 w-4 mr-2" /> Emitir Carnê
-              </Button>
-            </>
-          )}
-
-          {mainTab === "condicionais" && (
-            <Button
-              className="rounded-lg bg-foreground text-background hover:bg-foreground/90 font-medium text-xs h-11 min-h-11 px-4"
-              onClick={() => setIsCreateCondicionalOpen(true)}
-            >
-              <Plus className="h-4 w-4 mr-2" /> Nova Condicional
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Seletor de Abas Principais (Clean Paradigm) */}
-      <div className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-muted border border-border max-w-2xl">
-        <button
-          type="button"
-          onClick={() => setMainTab("carnes")}
-          className={cn("flex-1 flex items-center justify-center gap-2 h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-            mainTab === "carnes"
-              ? "bg-card border border-border text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Receipt className="h-4 w-4" />
-          <span>Carnês</span>
-          <Badge variant="secondary" className="text-xs px-2 py-1">
-            {carnes.length}
-          </Badge>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMainTab("operadoras")}
-          className={cn("flex-1 flex items-center justify-center gap-2 h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-            mainTab === "operadoras"
-              ? "bg-card border border-border text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Building2 className="h-4 w-4 text-primary" />
-          <span>Operadoras & Borderôs</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMainTab("condicionais")}
-          className={cn("flex-1 flex items-center justify-center gap-2 h-11 min-h-11 px-4 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-            mainTab === "condicionais"
-              ? "bg-card border border-border text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Shirt className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-          <span>Condicionais</span>
-          <Badge
-            variant="outline"
-            className="text-xs px-2 py-1 border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200"
-          >
-            {condicionaisList.filter((c: any) => c.status !== "closed").length} ativas
-          </Badge>
-        </button>
-      </div>
+      )}
 
       {mainTab === "operadoras" && (
         <OperatorBillingPanel competenceMonth={new Date().toISOString().slice(0, 7)} />
@@ -560,140 +706,6 @@ Assinatura da Loja (Consignante)`;
       {/* Conteúdo da Aba 1: Carnês & Caderninho */}
       {mainTab === "carnes" && (
         <>
-          {/* KPI Cards de Carteira (Clean Paradigm) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-lg bg-card border border-border space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Total a Receber
-            </span>
-            <Banknote className="h-4 w-4 text-muted-foreground" />
-          </div>
-          <div className="text-xl font-bold text-foreground">
-            {formatMoney(report?.totalReceivableCents || 0)}
-          </div>
-          <div className="text-xs text-muted-foreground">Carteira ativa em aberto</div>
-        </div>
-
-        <div className="p-5 rounded-lg bg-card border border-border space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Inadimplência Geral
-            </span>
-            <Percent className="h-4 w-4 text-rose-500" />
-          </div>
-          <div className="text-xl font-bold text-rose-600 dark:text-rose-400">
-            {report?.defaultRatePercent || 0}%
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {formatMoney(report?.overdueAmountCents || 0)} em atraso ({report?.overdueCount || 0} parcelas)
-          </div>
-        </div>
-
-        <div className="p-5 rounded-lg bg-card border border-border/60 shadow-xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Recebido no Mês
-            </span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-          </div>
-          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
-            {formatMoney(report?.receivedThisMonthCents || 0)}
-          </div>
-          <div className="text-xs text-muted-foreground">Liquidações confirmadas</div>
-        </div>
-
-        <div className="p-5 rounded-lg bg-card border border-border/60 shadow-xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Conciliações Pendentes
-            </span>
-            <Clock className="h-4 w-4 text-warning-strong" />
-          </div>
-          <div className="text-xl font-bold text-warning-strong ">
-            {report?.pendingConciliationCount || 0}
-          </div>
-          <div className="text-xs text-muted-foreground">Aguardando análise da loja</div>
-        </div>
-      </div>
-
-      {/* Barra de Filtros e Busca */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-        {/* Tabs de Filtro */}
-        <div className="flex items-center gap-2 p-1 rounded-lg bg-muted/60 border border-border/50 overflow-x-auto scroll-area-carousel">
-          <button
-            type="button"
-            onClick={() => setActiveFilter("all")}
-            className={cn("px-4 min-h-11 h-11 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              activeFilter === "all"
-                ? "bg-card border border-border text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Todos ({carnes.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter("due_soon")}
-            className={cn("px-4 min-h-11 h-11 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              activeFilter === "due_soon"
-                ? "bg-card border border-border text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            A Vencer (7d)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter("late")}
-            className={cn("px-4 min-h-11 h-11 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              activeFilter === "late"
-                ? "bg-card border border-border text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Em Atraso
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter("pending_conciliation")}
-            className={cn("px-4 min-h-11 h-11 text-xs font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              activeFilter === "pending_conciliation"
-                ? "bg-card border border-border text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Conciliações
-            {(report?.pendingConciliationCount || 0) > 0 && (
-              <span className="px-2 py-1 rounded-full bg-muted border border-border text-warning-strong font-bold text-xs">
-                {report?.pendingConciliationCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter("settled")}
-            className={cn("px-4 min-h-11 h-11 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              activeFilter === "settled"
-                ? "bg-card border border-border text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Quitados
-          </button>
-        </div>
-
-        {/* Campo de Busca */}
-        <div className="relative w-full sm:w-72">
-          <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por cliente, título..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 h-11 min-h-11 text-xs rounded-lg bg-card"
-          />
-        </div>
-      </div>
 
       {/* Lista de Carnês & Parcelas */}
       {carnes.length === 0 ? (
@@ -881,10 +893,12 @@ Assinatura da Loja (Consignante)`;
 
                               <Button
                                 size="sm"
-                                variant={isPending ? "default" : "outline"}
+                                variant="outline"
                                 className={cn(
                                   "h-11 min-h-11 px-4 text-xs rounded-lg font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                  isPending ? "bg-primary text-primary-foreground" : "text-foreground",
+                                  isPending
+                                    ? "bg-primary/10 text-primary border-primary/40 hover:bg-primary/20"
+                                    : "text-foreground",
                                 )}
                                 onClick={() => handleOpenConciliation(carne, inst)}
                               >
@@ -914,113 +928,6 @@ Assinatura da Loja (Consignante)`;
       {/* Conteúdo da Aba 2: Condicionais e Malas (Varejo de Moda) */}
       {mainTab === "condicionais" && (
         <div className="space-y-6">
-          {/* KPI Cards de Condicional */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-5 rounded-lg bg-card border border-border space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  Peças em Prova
-                </span>
-                <Shirt className="size-4 text-indigo-600 dark:text-indigo-400" />
-              </div>
-              <div className="text-xl font-bold text-foreground">
-                {condicionaisList
-                  .filter((c: any) => c.status !== "closed")
-                  .reduce((acc: number, c: any) => acc + (c.items || []).filter((i: any) => i.status === "with_customer").length, 0)}{" "}
-                peças
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Em {condicionaisList.filter((c: any) => c.status !== "closed").length} malas com clientes
-              </div>
-            </div>
-
-            <div className="p-5 rounded-lg bg-card border border-border space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  Valor sob Confiança
-                </span>
-                <Banknote className="size-4 text-muted-foreground" />
-              </div>
-              <div className="text-xl font-bold text-indigo-600 dark:text-indigo-400">
-                {formatMoney(
-                  condicionaisList
-                    .filter((c: any) => c.status !== "closed")
-                    .reduce(
-                      (acc: number, c: any) =>
-                        acc +
-                        (c.items || [])
-                          .filter((i: any) => i.status === "with_customer")
-                          .reduce((sum: number, it: any) => sum + (it.priceCents || it.price_cents || 0), 0),
-                      0,
-                    ),
-                )}
-              </div>
-              <div className="text-xs text-muted-foreground">Potencial de faturamento em aberto</div>
-            </div>
-
-            <div className="p-5 rounded-lg bg-card border border-border space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  Taxa de Conversão
-                </span>
-                <TrendingUp className="size-4 text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">68.4%</div>
-              <div className="text-xs text-muted-foreground">Média de peças aprovadas na prova</div>
-            </div>
-
-            <div className="p-5 rounded-lg bg-card border border-border space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  Vencimento Próximo
-                </span>
-                <AlertCircle className="size-4 text-warning-strong" />
-              </div>
-              <div className="text-xl font-bold text-warning-strong">
-                {condicionaisList.filter((c: any) => c.status === "due_today" || c.status === "overdue").length}
-              </div>
-              <div className="text-xs text-muted-foreground">Malas vencendo hoje ou atrasadas</div>
-            </div>
-          </div>
-
-          {/* Filtros e Busca de Condicionais */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 p-1 rounded-lg bg-muted border border-border overflow-x-auto scroll-area-carousel">
-              {(
-                [
-                  { key: "all", label: "Todas" },
-                  { key: "open", label: "Em Prova" },
-                  { key: "due_today", label: "Vence Hoje" },
-                  { key: "overdue", label: "Em Atraso" },
-                  { key: "closed", label: "Finalizadas" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setCondicionaisFilter(f.key)}
-                  className={cn("px-4 min-h-11 h-11 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-                    condicionaisFilter === f.key
-                      ? "bg-card border border-border text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Buscar cliente ou mala..."
-                value={condicionaisSearch}
-                onChange={(e) => setCondicionaisSearch(e.target.value)}
-                className="pl-9 h-11 min-h-11 text-xs rounded-lg bg-card border-border"
-              />
-            </div>
-          </div>
-
           {/* Listagem de Condicionais */}
           <div className="space-y-4">
             {condicionaisList
@@ -1111,7 +1018,8 @@ Assinatura da Loja (Consignante)`;
                         {!isClosed && (
                           <Button
                             size="sm"
-                            className="h-11 min-h-11 px-4 text-xs rounded-lg bg-foreground text-background hover:bg-foreground/90 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            variant="outline"
+                            className="h-11 min-h-11 px-4 text-xs rounded-lg border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={() => handleOpenReturnModal(cond)}
                           >
                             <CheckCircle2 className="size-4 mr-1" /> Conferir Baixa

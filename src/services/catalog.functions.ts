@@ -1195,8 +1195,11 @@ export const getPublicFaqs = createServerFn({ method: "GET" }).handler(async () 
  try {
  const db = await getAnonServerClient();
  const { resolveTenantStoreId } = await import("@/lib/tenant.server");
+ const { resolvePlatformGlobalFaqsServer } = await import("@/services/legal.functions");
  const storeId = await resolveTenantStoreId();
- if (!storeId) return PLATFORM_DEFAULT_FAQS;
+ if (!storeId) {
+   return await resolvePlatformGlobalFaqsServer(false);
+ }
 
  // 1. Check if store has faqs in settings
  const { data: store } = await db.from("stores").select("settings").eq("id", storeId).single();
@@ -1229,7 +1232,7 @@ export const getPublicFaqs = createServerFn({ method: "GET" }).handler(async () 
  }
  }
 
- return PLATFORM_DEFAULT_FAQS;
+ return await resolvePlatformGlobalFaqsServer(false);
  } catch (e) {
  console.error("[catalog.functions] getPublicFaqs error:", e);
  return PLATFORM_DEFAULT_FAQS;

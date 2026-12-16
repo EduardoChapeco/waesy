@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { StatTile } from "@/design-system/components";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import {
   listWorkspaceBookingServices,
   upsertBookingService,
@@ -80,7 +81,8 @@ function ServicesIndexPage() {
   const [form, setForm] = useState<ServiceEditorFormState>(INITIAL_SERVICE_FORM);
   const [materials, setMaterials] = useState<ServiceMaterialDraft[]>([]);
 
-  // Filters & Multi-Select
+  // Filters, View & Multi-Select
+  const [activeView, setActiveView] = useState<"services" | "dashboard">("services");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "archived">("all");
   const [modalityFilter, setModalityFilter] = useState<string>("all");
@@ -497,131 +499,83 @@ function ServicesIndexPage() {
   };
 
   return (
-    <div className="space-y-6 w-full animate-in fade-in duration-200">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Agenda"
+    <div className="space-y-5 w-full animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
         title="Serviços"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg font-semibold text-xs gap-2"
-            >
-              <Link to="/workspace/agenda">
-                <Calendar className="size-3.5" />
-                <span>Agenda</span>
-              </Link>
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg font-semibold text-xs gap-2"
-            >
-              <Link to="/workspace/agenda/recursos">
-                <Users className="size-3.5" />
-                <span>Equipe & Espaços</span>
-              </Link>
-            </Button>
-            <Button
-              type="button"
-              onClick={() => setIsSearchCatalogOpen(true)}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg font-semibold text-xs gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Star className="size-3.5 text-warning-strong" />
-              <span>Importar do Catálogo</span>
-            </Button>
-            <Button
-              type="button"
-              onClick={handleOpenCreate}
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg font-bold text-xs gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-3.5" />
-              <span>Novo Serviço</span>
-            </Button>
-          </div>
-        }
+        tabs={[
+          { id: "all", label: "Todos", count: counts.total },
+          { id: "active", label: "Ativos", count: counts.active },
+          { id: "archived", label: "Arquivados", count: counts.archived },
+          { id: "dashboard", label: "Dashboard" },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("services");
+            setStatusFilter(tabId as any);
+          }
+        }}
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Buscar serviço, descrição ou categoria..."
+        filters={[
+          {
+            id: "modality",
+            label: "Modalidade",
+            value: modalityFilter,
+            defaultValue: "all",
+            onChange: setModalityFilter,
+            options: [
+              { label: "Todas modalidades", value: "all" },
+              { label: "Presencial", value: "in_store" },
+              { label: "Domicílio", value: "at_home" },
+              { label: "Online", value: "online" },
+            ],
+          },
+          ...(availableCategories.length > 0
+            ? [
+                {
+                  id: "category",
+                  label: "Categoria",
+                  value: categoryFilter,
+                  defaultValue: "all",
+                  onChange: setCategoryFilter,
+                  options: [
+                    { label: "Todas categorias", value: "all" },
+                    ...availableCategories.map((cat) => ({
+                      label: cat.replace(/_/g, " "),
+                      value: cat,
+                    })),
+                  ],
+                },
+              ]
+            : []),
+        ]}
+        secondaryActions={[
+          {
+            label: "Importar do Catálogo",
+            icon: Star,
+            onClick: () => setIsSearchCatalogOpen(true),
+            variant: "outline",
+          },
+        ]}
+        primaryAction={{
+          label: "Novo Serviço",
+          icon: Plus,
+          onClick: handleOpenCreate,
+        }}
       />
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatTile label="Total de Serviços" value={counts.total} />
-        <StatTile label="Ativos na Vitrine" value={counts.active} />
-        <StatTile label="Ticket Médio" value={formatMoney(counts.avgPrice)} />
-        <StatTile label="Duração Média" value={`${counts.avgDuration} min`} />
-      </div>
-
-      {/* Filtros & Busca */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 rounded-xl border border-border/60 bg-card p-3">
-        <div className="relative flex-1 lg:max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar serviço, descrição ou categoria..."
-            className="pl-9 h-11 sm:h-9 text-xs rounded-lg"
-          />
+      {activeView === "dashboard" ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <StatTile label="Total de Serviços" value={counts.total} />
+          <StatTile label="Ativos na Vitrine" value={counts.active} />
+          <StatTile label="Ticket Médio" value={formatMoney(counts.avgPrice)} />
+          <StatTile label="Duração Média" value={`${counts.avgDuration} min`} />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg bg-muted/60 p-1 gap-1">
-            {(
-              [
-                { id: "all", label: `Todos (${counts.total})` },
-                { id: "active", label: `Ativos (${counts.active})` },
-                { id: "archived", label: `Arquivados (${counts.archived})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={cn(
-                  "h-9 sm:h-7 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  statusFilter === tab.id
-                    ? "bg-background text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <Select value={modalityFilter} onValueChange={setModalityFilter}>
-            <SelectTrigger className="h-11 sm:h-9 w-36 text-xs rounded-lg">
-              <SelectValue placeholder="Modalidade" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" className="text-xs">Todas modalidades</SelectItem>
-              <SelectItem value="in_store" className="text-xs">Presencial</SelectItem>
-              <SelectItem value="at_home" className="text-xs">Domicílio</SelectItem>
-              <SelectItem value="online" className="text-xs">Online</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {availableCategories.length > 0 && (
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="h-11 sm:h-9 w-36 text-xs rounded-lg">
-                <SelectValue placeholder="Categoria" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all" className="text-xs">Todas categorias</SelectItem>
-                {availableCategories.map((cat) => (
-                  <SelectItem key={cat} value={cat} className="text-xs capitalize">
-                    {cat.replace(/_/g, " ")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </div>
-      </div>
+      ) : null}
 
       {/* Barra de Ações em Lote */}
       <ServiceBulkActionsBar

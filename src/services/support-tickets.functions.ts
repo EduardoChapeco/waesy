@@ -1779,6 +1779,45 @@ export const listCustomerTickets = createServerFn({ method: "GET" }).handler(asy
   }));
 });
 
+export const listCustomerSupportContextOptions = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  if (!identity.id) return { orders: [], stores: [] };
+
+  const { data: recentOrders } = await supabase
+    .from("orders")
+    .select("id, order_number, status, total_cents, created_at, store_id, stores(id, name, slug)")
+    .eq("customer_id", identity.id)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  const orders = (recentOrders || []).map((o: any) => ({
+    id: String(o.id),
+    orderNumber: o.order_number || String(o.id).slice(0, 8),
+    status: o.status || "pending",
+    totalCents: Number(o.total_cents || 0),
+    createdAt: o.created_at,
+    storeId: String(o.store_id),
+    storeName: o.stores?.name || "Loja",
+  }));
+
+  const storeMap = new Map<string, { id: string; name: string; slug: string }>();
+  for (const o of recentOrders || []) {
+    if (o.store_id && !storeMap.has(String(o.store_id))) {
+      storeMap.set(String(o.store_id), {
+        id: String(o.store_id),
+        name: (o as any).stores?.name || "Loja",
+        slug: (o as any).stores?.slug || "",
+      });
+    }
+  }
+
+  return {
+    orders,
+    stores: Array.from(storeMap.values()),
+  };
+});
+
 export const createCustomerTicket = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -1795,15 +1834,51 @@ export const createCustomerTicket = createServerFn({ method: "POST" })
 
     if (!identity.id) throw new Error("Você precisa estar autenticado para abrir um chamado.");
 
-    // Resolve storeId: 1) payload explícito; 2) contexto do pedido; 3) loja da identidade
-    let effectiveStoreId = storeId || identity.store_id || null;
-    if (!effectiveStoreId && contextType === "order" && contextId) {
+    // Resolve storeId: 1) payload explícito; 2) contexto do pedido; 3) tenant da vitrine; 4) loja da identidade; 5) último pedido do cliente; 6) suporte institucional da plataforma Waesy
+    let effectiveStoreId = storeId || null;
+    if (!effectiveStoreId && contextId) {
       const { data: ord } = await supabase
         .from("orders")
         .select("store_id")
         .eq("id", contextId)
+        .eq("customer_id", identity.id)
         .maybeSingle();
       effectiveStoreId = ord?.store_id || null;
+    }
+    if (!effectiveStoreId) {
+      const { resolveTenantStoreId } = await import("@/lib/tenant.server");
+      effectiveStoreId = (await resolveTenantStoreId().catch(() => null)) || identity.store_id || null;
+    }
+    if (!effectiveStoreId) {
+      const { data: lastOrder } = await supabase
+        .from("orders")
+        .select("store_id")
+        .eq("customer_id", identity.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      effectiveStoreId = lastOrder?.store_id || null;
+    }
+    if (!effectiveStoreId) {
+      const { data: officialPlatformStore } = await supabase
+        .from("stores")
+        .select("id")
+        .in("slug", ["waesy", "usewaesy"])
+        .eq("is_active", true)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      effectiveStoreId = officialPlatformStore?.id || null;
+    }
+    if (!effectiveStoreId) {
+      const { data: fallbackPlatformStore } = await supabase
+        .from("stores")
+        .select("id")
+        .eq("is_active", true)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      effectiveStoreId = fallbackPlatformStore?.id || null;
     }
     if (!effectiveStoreId) {
       throw new Error("Loja de destino não identificada.");

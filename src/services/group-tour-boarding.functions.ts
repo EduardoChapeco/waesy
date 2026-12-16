@@ -83,6 +83,17 @@ function assertTenantBoardingAccess(identity: any, storeId: string) {
   }
 }
 
+async function assertTourBelongsToStore(db: any, tourId: string, storeId: string) {
+  const { data: tour } = await db
+    .from("tourism_experiences")
+    .select("id, store_id")
+    .eq("id", tourId)
+    .maybeSingle();
+  if (!tour || tour.store_id !== storeId) {
+    throw new Error("Excursão não encontrada ou não pertence à organização informada.");
+  }
+}
+
 export const createTourBoardingPoint = createServerFn({ method: "POST" })
   .validator(CreateBoardingPointSchema)
   .handler(async ({ data }) => {
@@ -134,6 +145,7 @@ export const listPassengerCheckins = createServerFn({ method: "GET" })
     assertTenantBoardingAccess(identity, data.store_id);
 
     const db = getServerClient();
+    await assertTourBelongsToStore(db, data.tour_id, data.store_id);
     const { data: logs, error } = await db
       .from("passenger_checkin_logs")
       .select("*")
@@ -151,6 +163,7 @@ export const togglePassengerCheckin = createServerFn({ method: "POST" })
     assertTenantBoardingAccess(identity, data.store_id);
 
  const db = getServerClient();
+ await assertTourBelongsToStore(db, data.tour_id, data.store_id);
 
  // Checar se já existe log para esta poltrona
  const { data: existing } = await db

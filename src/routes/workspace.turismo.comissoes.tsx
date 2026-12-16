@@ -76,7 +76,9 @@ import {
   History,
   Edit3,
   RefreshCw,
+  BarChart3,
 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/turismo/comissoes")({
@@ -829,16 +831,34 @@ function TravelSalesFinancialCompositionPage() {
 
   return (
     <div className="px-0 sm:px-6 py-4 sm:py-6 w-full space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-          Comissões
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <WorkspaceCanonicalToolbar
+        title="Comissões"
+        tabs={[
+          { id: "operacoes", label: "Operações" },
+          { id: "cobranca", label: "Operadoras" },
+          { id: "premiacoes", label: "Premiações" },
+          { id: "regras", label: "Regras" },
+          { id: "tributario", label: "Blindagem Fiscal" },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(next) => {
+          setActiveTab(next);
+          if (next === "premiacoes" && !agencyAnalytics) {
+            void loadAgencyAnalytics(competenceMonth);
+          }
+          if (next === "tributario" && !taxShieldLoaded) {
+            void loadTaxShieldAndClosings();
+          }
+        }}
+        searchPlaceholder="Buscar cliente, localizador, código..."
+        searchValue={activeTab === "operacoes" ? searchQuery : undefined}
+        onSearchChange={activeTab === "operacoes" ? setSearchQuery : undefined}
+        filterSlot={
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg tabular-nums text-xs"
             value={competenceMonth}
             onChange={(e) => {
               const nextMonth = e.target.value;
@@ -848,91 +868,20 @@ function TravelSalesFinancialCompositionPage() {
               }
             }}
           />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleRecalculateTiers}
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <RefreshCw className="size-4" />
-            <span>Recalcular Faixas</span>
-          </Button>
-          <Button
-            onClick={handleOpenNewSheet}
-            variant="default"
-            className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs sm:text-sm gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Plus className="size-4" />
-            <span>Nova Composição</span>
-          </Button>
-        </div>
-      </header>
-
-      {/* Faixa de Resumo Contábil (Linear/Stripe) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">Venda bruta</p>
-          <p className="text-xl font-semibold text-foreground tabular-nums">
-            {formatMoney(totals.grossSale)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Líquida: {formatMoney(totals.netSale)}
-          </p>
-        </div>
-
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">Receita agência</p>
-          <p
-            className={
-              totals.agencyRevenue > 0
-                ? "text-xl font-semibold text-primary tabular-nums"
-                : "text-xl font-semibold text-foreground tabular-nums"
-            }
-          >
-            {formatMoney(totals.agencyRevenue)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Comissão {formatMoney(totals.commission)} · Over {formatMoney(totals.overNet)}
-          </p>
-        </div>
-
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">Resultado líquido</p>
-          <p
-            className={
-              totals.netResult > 0
-                ? "text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums"
-                : totals.netResult < 0
-                  ? "text-xl font-semibold text-destructive tabular-nums"
-                  : "text-xl font-semibold text-foreground tabular-nums"
-            }
-          >
-            {formatMoney(totals.netResult)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Custos {formatMoney(totals.internalCosts)}
-            {totals.grossSale > 0
-              ? ` · ${((totals.netResult / totals.grossSale) * 100).toFixed(1)}%`
-              : ""}
-          </p>
-        </div>
-
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">A receber</p>
-          <p
-            className={
-              Math.max(0, totals.expectedReceipt - totals.received) > 0
-                ? "text-xl font-semibold text-warning-strong tabular-nums"
-                : "text-xl font-semibold text-foreground tabular-nums"
-            }
-          >
-            {formatMoney(Math.max(0, totals.expectedReceipt - totals.received))}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Recebido: {formatMoney(totals.received)}
-          </p>
-        </div>
-      </div>
+        }
+        secondaryActions={[
+          {
+            label: "Recalcular Faixas",
+            icon: RefreshCw,
+            onClick: handleRecalculateTiers,
+          },
+        ]}
+        primaryAction={{
+          label: "Nova Composição",
+          icon: Plus,
+          onClick: handleOpenNewSheet,
+        }}
+      />
 
       <Tabs
         value={activeTab}
@@ -947,27 +896,77 @@ function TravelSalesFinancialCompositionPage() {
         }}
         className="space-y-4 motion-reduce:transition-none"
       >
-        <TabsList className="w-full sm:w-auto justify-start overflow-x-auto carousel h-auto p-1 gap-1">
-          <TabsTrigger value="operacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Operações
-          </TabsTrigger>
-          <TabsTrigger value="cobranca" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Operadoras
-          </TabsTrigger>
-          <TabsTrigger value="premiacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Premiações
-          </TabsTrigger>
-          <TabsTrigger value="regras" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Regras
-          </TabsTrigger>
-          <TabsTrigger value="tributario" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Blindagem Fiscal
-          </TabsTrigger>
-        </TabsList>
+        <TabsContent value="dashboard" className="space-y-4">
+          {/* Faixa de Resumo Contábil (Linear/Stripe) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Venda bruta</p>
+              <p className="text-xl font-semibold text-foreground tabular-nums">
+                {formatMoney(totals.grossSale)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Líquida: {formatMoney(totals.netSale)}
+              </p>
+            </div>
+
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Receita agência</p>
+              <p
+                className={
+                  totals.agencyRevenue > 0
+                    ? "text-xl font-semibold text-primary tabular-nums"
+                    : "text-xl font-semibold text-foreground tabular-nums"
+                }
+              >
+                {formatMoney(totals.agencyRevenue)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Comissão {formatMoney(totals.commission)} · Over {formatMoney(totals.overNet)}
+              </p>
+            </div>
+
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Resultado líquido</p>
+              <p
+                className={
+                  totals.netResult > 0
+                    ? "text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums"
+                    : totals.netResult < 0
+                      ? "text-xl font-semibold text-destructive tabular-nums"
+                      : "text-xl font-semibold text-foreground tabular-nums"
+                }
+              >
+                {formatMoney(totals.netResult)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Custos {formatMoney(totals.internalCosts)}
+                {totals.grossSale > 0
+                  ? ` · ${((totals.netResult / totals.grossSale) * 100).toFixed(1)}%`
+                  : ""}
+              </p>
+            </div>
+
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">A receber</p>
+              <p
+                className={
+                  Math.max(0, totals.expectedReceipt - totals.received) > 0
+                    ? "text-xl font-semibold text-warning-strong tabular-nums"
+                    : "text-xl font-semibold text-foreground tabular-nums"
+                }
+              >
+                {formatMoney(Math.max(0, totals.expectedReceipt - totals.received))}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Recebido: {formatMoney(totals.received)}
+              </p>
+            </div>
+          </div>
+        </TabsContent>
 
         <TabsContent value="operacoes" className="space-y-4">
 
-      {/* ── Barra Enxuta de Busca & Filtros Consolidados (Operadora, Recebimento, Nota Fiscal) ── */}
+      {/* ── Barra Enxuta de Filtros Consolidados (Operadora, Recebimento, Nota Fiscal) ── */}
       {(() => {
         const activeCommissionFiltersCount =
           (operatorFilter !== "ALL" ? 1 : 0) +
@@ -980,16 +979,6 @@ function TravelSalesFinancialCompositionPage() {
         return (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-52 sm:max-w-sm">
-                <Search className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar cliente, localizador, código..."
-                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 pl-9 rounded-lg text-xs bg-card border-border/80"
-                />
-              </div>
-
               <Popover>
                 <PopoverTrigger asChild>
                   <Button

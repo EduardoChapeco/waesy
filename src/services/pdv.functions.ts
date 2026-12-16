@@ -295,6 +295,12 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
  if (orderErr || !order) {
  throw new Error("Pedido não encontrado no workspace.");
  }
+ const totalPaidInputCents = data.payments.reduce((acc, p) => acc + p.amountCents, 0);
+ if (totalPaidInputCents < Number(order.total_cents || 0)) {
+ throw new Error(
+   `Valor pago (${totalPaidInputCents} centavos) é inferior ao total do pedido (${order.total_cents} centavos).`,
+ );
+ }
  if (order.status === "paid") {
  const { data: existingPayments } = await supabase
  .from("pos_multi_payments")
@@ -377,8 +383,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
         if (!item.variant_sku) continue;
         const { data: variant } = await supabase
           .from("product_variants")
-          .select("id, product_id, stock_on_hand")
+          .select("id, product_id, stock_on_hand, products!inner(store_id)")
           .eq("sku", item.variant_sku)
+          .eq("products.store_id", identity.store_id)
           .maybeSingle();
 
         if (variant) {
@@ -448,9 +455,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                   if (rawVariantId && typeof rawVariantId === "string") {
                     const { data: matchedVar } = await supabase
                       .from("product_variants")
-                      .select("id, stock_on_hand")
+                      .select("id, stock_on_hand, products!inner(store_id)")
                       .eq("id", rawVariantId)
-                      .eq("store_id", identity.store_id)
+                      .eq("products.store_id", identity.store_id)
                       .maybeSingle();
                     if (matchedVar) {
                       targetVariantId = matchedVar.id;
@@ -462,9 +469,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                   if (!targetVariantId && bomItem.sku && typeof bomItem.sku === "string") {
                     const { data: matchedVar } = await supabase
                       .from("product_variants")
-                      .select("id, stock_on_hand")
+                      .select("id, stock_on_hand, products!inner(store_id)")
                       .eq("sku", bomItem.sku.trim())
-                      .eq("store_id", identity.store_id)
+                      .eq("products.store_id", identity.store_id)
                       .maybeSingle();
                     if (matchedVar) {
                       targetVariantId = matchedVar.id;
@@ -477,9 +484,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                   if (!targetVariantId && rawProdId && typeof rawProdId === "string") {
                     const { data: matchedVar } = await supabase
                       .from("product_variants")
-                      .select("id, stock_on_hand")
+                      .select("id, stock_on_hand, products!inner(store_id)")
                       .eq("product_id", rawProdId)
-                      .eq("store_id", identity.store_id)
+                      .eq("products.store_id", identity.store_id)
                       .limit(1)
                       .maybeSingle();
                     if (matchedVar) {
@@ -523,8 +530,7 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                     await supabase
                       .from("product_variants")
                       .update({ stock_on_hand: newIngStock, updated_at: new Date().toISOString() })
-                      .eq("id", targetVariantId)
-                      .eq("store_id", identity.store_id);
+                      .eq("id", targetVariantId);
 
                     if (activeLocationId) {
                       const { data: locInv } = await supabase
@@ -573,12 +579,11 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
     console.warn("[processPosMultiPayment] Baixa de estoque PDV ignorada ou falhou:", stockErr);
   }
 
-  // 5. Atualizar Pedido para 'paid' e atribuir canal de origem e margem limpa
+  // 5. Atualizar Pedido para 'processing' e atribuir canal de origem e margem limpa
   const totalPaidCents = data.payments.reduce((acc, p) => acc + p.amountCents, 0);
-  await supabase
+  const { error: orderUpdateErr } = await supabase
     .from("orders")
     .update({
-      payment_status: "paid",
       status: "processing",
       channel_origin: data.tableId ? "table" : "pdv",
       origin_channel: "pdv",
@@ -594,6 +599,10 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
     })
     .eq("id", data.orderId)
     .eq("store_id", identity.store_id);
+
+  if (orderUpdateErr) {
+    throw new Error("Erro ao atualizar status do pedido PDV: " + orderUpdateErr.message);
+  }
 
  // 5. Liberar mesa caso informada
  if (data.tableId) {

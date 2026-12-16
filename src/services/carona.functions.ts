@@ -166,7 +166,7 @@ export const listMatchingCaronas = createServerFn({ method: "GET" })
           driverId: r.driver_id,
           driverName: r.driver_name,
           driverAvatarUrl: r.driver_avatar_url || null,
-          driverRating: Number(r.driver_rating || 5),
+          driverRating: r.driver_rating != null ? Number(r.driver_rating) : null,
           originCity: r.origin_city,
           originState: r.origin_state || "SC",
           destinationCity: r.destination_city,
@@ -745,7 +745,7 @@ export const listIntercityBusSchedules = createServerFn({ method: "GET" })
         matched_alighting_city: alightingStop.city,
         matched_departure_time: boardingStop.time,
         matched_price_cents: computedPriceCents,
-        occupied_seats: occupiedBySchedule.get(sched.id) || [3, 4, 11, 12],
+        occupied_seats: occupiedBySchedule.get(sched.id) || [],
       });
     }
 
@@ -789,7 +789,7 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
     const db = getServerClient();
     const { data: scheduleRow } = await db
       .from("bus_routes_schedules")
-      .select("id, total_seats, is_active")
+      .select("id, total_seats, is_active, stops_json, base_price_cents")
       .eq("id", scheduleId)
       .maybeSingle();
     if (!scheduleRow || scheduleRow.is_active === false) {
@@ -798,6 +798,21 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
     if (seatNumber > Number(scheduleRow.total_seats || 0)) {
       throw new Error("Poltrona inexistente neste veículo.");
     }
+    const stopsArr = Array.isArray((scheduleRow as any).stops_json) ? ((scheduleRow as any).stops_json as any[]) : [];
+    const fromNorm = normalizeCityToken(boardingCity);
+    const toNorm = normalizeCityToken(alightingCity);
+    const fromStop = stopsArr.find((s) => {
+      const tok = normalizeCityToken(s?.city || "");
+      return tok === fromNorm || tok.includes(fromNorm) || fromNorm.includes(tok);
+    });
+    const toStop = stopsArr.find((s) => {
+      const tok = normalizeCityToken(s?.city || "");
+      return tok === toNorm || tok.includes(toNorm) || toNorm.includes(tok);
+    });
+    const authoritativePriceCents =
+      fromStop && toStop && Number(toStop.cumulativePriceCents) > Number(fromStop.cumulativePriceCents)
+        ? Math.max(1500, Number(toStop.cumulativePriceCents) - Number(fromStop.cumulativePriceCents))
+        : Math.max(1500, Number((scheduleRow as any).base_price_cents || pricePaidCents));
     const { data: seatTaken } = await db
       .from("bus_ticket_bookings")
       .select("id")
@@ -826,7 +841,7 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
         seat_number: seatNumber,
         boarding_city: boardingCity,
         alighting_city: alightingCity,
-        price_paid_cents: pricePaidCents,
+        price_paid_cents: authoritativePriceCents,
         qr_code_payload: qrCodePayload,
         ticket_signature: signature,
         status: "issued",
@@ -1116,7 +1131,22 @@ export const saveCaronaStopPoint = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para gerenciar pontos de parada.");
+    }
     const db = getServerClient();
+    const { data: ride } = await db
+      .from("carona_rides")
+      .select("id, driver_id")
+      .eq("id", data.rideId)
+      .maybeSingle();
+    if (!ride) {
+      throw new Error("Carona não encontrada.");
+    }
+    if (ride.driver_id !== identity.id && !identity.isPlatformAdmin) {
+      throw new Error("Acesso negado: apenas o condutor da carona pode gerenciar pontos de parada.");
+    }
     const payload = {
       ride_id: data.rideId,
       stop_order: data.stopOrder,

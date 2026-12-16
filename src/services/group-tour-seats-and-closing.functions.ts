@@ -27,6 +27,15 @@ import {
   type VehicleLayoutSnapshot,
 } from "@/lib/tourism/bus-seat-engine";
 import { syncTourismSaleToFinancialSheetServer } from "@/services/travel-commissions-unified.functions";
+import {
+  PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
+  normalizePaymentMethod,
+  summarizeTenders,
+  toTourCashMethod,
+  validateTenders,
+  type PaymentTender,
+} from "@/lib/payments/tender";
 
 function isManagerOrFinanceRole(role?: string | null, isPlatformAdmin?: boolean): boolean {
   if (isPlatformAdmin) return true;
@@ -179,6 +188,33 @@ export const listGroupTourSeatReservationsFn = createServerFn({ method: "GET" })
       maskSeatReservationForViewer(row as SeatReservationRecord, viewerRole, viewerProfileId),
     );
 
+    if (data.scope === "workspace" && scopedStoreId) {
+      const visibleIds = masked.filter((r) => !r.masked_for_seller && r.id).map((r) => r.id);
+      if (visibleIds.length > 0) {
+        const { data: payRows } = await db
+          .from("group_tour_reservation_payments")
+          .select("id, reservation_id, method, status, amount_cents, installments, due_date")
+          .eq("store_id", scopedStoreId)
+          .in("reservation_id", visibleIds)
+          .in("status", ["paid", "pending", "billed"]);
+
+        if (Array.isArray(payRows) && payRows.length > 0) {
+          const byRes = new Map<string, any[]>();
+          for (const p of payRows) {
+            const arr = byRes.get(p.reservation_id) || [];
+            arr.push(p);
+            byRes.set(p.reservation_id, arr);
+          }
+          for (const item of masked) {
+            const list = byRes.get(item.id);
+            if (list && list.length > 0) {
+              item.tenders = list;
+            }
+          }
+        }
+      }
+    }
+
     return {
       reservations: masked,
       viewerRole,
@@ -300,6 +336,20 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
       paymentMethod: z.enum(["pix", "credit_card", "cash", "corporate_card", "carne", "other"]).default("pix"),
       paymentStatus: z.enum(["pending", "deposit_paid", "paid", "exempt"]).default("paid"),
       amountPaidCents: z.number().int().min(0).default(0),
+      tenders: z
+        .array(
+          z.object({
+            method: z.enum(PAYMENT_METHODS),
+            amount_cents: z.number().int().positive(),
+            status: z.enum(["paid", "pending", "billed"]).default("paid"),
+            installments: z.number().int().min(1).max(48).optional(),
+            due_date: z.string().optional().nullable(),
+            financial_account_id: z.string().uuid().optional().nullable(),
+            payer_name: z.string().max(160).optional().nullable(),
+          }),
+        )
+        .max(10)
+        .optional(),
       chargeSeatFee: z.boolean().default(true),
       customSeatFeeCents: z.number().int().min(0).optional(),
       syncWithCentralCash: z.boolean().default(true),
@@ -308,7 +358,7 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, MANAGER_ROLES);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
     const db = getServerClient();
 
     // 1. Expirar holds vencidos e buscar excursão do tenant
@@ -355,6 +405,38 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
 
     const packagePriceCents = Number(tour.price_cents || 0);
     const totalAmountCents = packagePriceCents + seatFeeCents;
+
+    // Formas de pagamento: lista nova (multi-forma) ou legado (1 método + 1 valor)
+    const tenderList: PaymentTender[] = data.tenders?.length
+      ? data.tenders.map((t) => ({ ...t, status: t.status }))
+      : data.amountPaidCents > 0 && (data.paymentStatus === "paid" || data.paymentStatus === "deposit_paid")
+        ? [{ method: normalizePaymentMethod(data.paymentMethod), amount_cents: data.amountPaidCents, status: "paid" as const }]
+        : [];
+    const tenderCheck = validateTenders(tenderList, totalAmountCents);
+    if (!tenderCheck.ok) {
+      throw new Error(tenderCheck.errors.join(" "));
+    }
+    const tenderSummary = summarizeTenders(tenderList, totalAmountCents);
+    const effectiveAmountPaidCents = data.tenders?.length ? tenderSummary.paidCents : data.amountPaidCents;
+    if (effectiveAmountPaidCents > totalAmountCents) {
+      throw new Error("Valor recebido maior que o total da reserva.");
+    }
+    const effectivePaymentStatus = data.tenders?.length
+      ? effectiveAmountPaidCents >= totalAmountCents && totalAmountCents > 0
+        ? "paid"
+        : effectiveAmountPaidCents > 0
+          ? "deposit_paid"
+          : "pending"
+      : data.paymentStatus;
+    const distinctMethods = Array.from(new Set(tenderList.map((t) => t.method)));
+    const effectivePaymentMethod = data.tenders?.length
+      ? distinctMethods.length === 1
+        ? distinctMethods[0]
+        : distinctMethods.length > 1
+          ? "mixed"
+          : data.paymentMethod
+      : data.paymentMethod;
+    const warnings: string[] = [];
     const voucherCode = generateVoucherCode(data.tourId, data.seatNumber);
     const seatLabel = data.seatLabel || `P-${String(data.seatNumber).padStart(2, "0")}`;
     const nowIso = new Date().toISOString();
@@ -373,10 +455,10 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
           seat_fee_cents: seatFeeCents,
           package_price_cents: packagePriceCents,
           total_amount_cents: totalAmountCents,
-          amount_paid_cents: data.amountPaidCents,
+          amount_paid_cents: effectiveAmountPaidCents,
           status: "confirmed",
-          payment_status: data.paymentStatus,
-          payment_method: data.paymentMethod,
+          payment_status: effectivePaymentStatus,
+          payment_method: effectivePaymentMethod,
           booking_source: "manual_seller",
           hold_expires_at: null,
           lead_id: data.leadId !== undefined ? data.leadId : undefined,
@@ -416,10 +498,10 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
           seat_fee_cents: seatFeeCents,
           package_price_cents: packagePriceCents,
           total_amount_cents: totalAmountCents,
-          amount_paid_cents: data.amountPaidCents,
+          amount_paid_cents: effectiveAmountPaidCents,
           status: "confirmed",
-          payment_status: data.paymentStatus,
-          payment_method: data.paymentMethod,
+          payment_status: effectivePaymentStatus,
+          payment_method: effectivePaymentMethod,
           booking_source: "manual_seller",
           seller_profile_id: identity.id,
           lead_id: data.leadId || null,
@@ -446,39 +528,87 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
       savedRow = inserted;
     }
 
-    // 4. Sincronizar pagamento recebido no Caixa da Viagem + Caixa Central + Planilha de Comissões/DRE
-    if (data.amountPaidCents > 0 && (data.paymentStatus === "paid" || data.paymentStatus === "deposit_paid")) {
-      const safeAmountPaid = Math.min(data.amountPaidCents, Math.max(totalAmountCents, data.amountPaidCents));
-      const cashMethod =
-        data.paymentMethod === "cash" || data.paymentMethod === "pix" || data.paymentMethod === "corporate_card"
-          ? data.paymentMethod
-          : "other";
-      const cashDesc = `Reserva Manual ${seatLabel} — ${data.passengerName.trim()}${
-        seatFeeCents > 0 ? ` (inclui taxa assento)` : ""
-      }`;
-      const { data: cashRes } = await db.rpc("record_group_tour_cash_entry", {
-        p_store_id: identity.store_id,
-        p_tour_id: data.tourId,
-        p_entry_type: "inflow",
-        p_category: "passenger_payment",
-        p_description: cashDesc,
-        p_amount_cents: safeAmountPaid,
-        p_payment_method: cashMethod,
-        p_receipt_url: null,
-        p_occurred_at: nowIso,
-        p_sync_with_central_cash: data.syncWithCentralCash,
-        p_idempotency_key: savedRow.id,
-        p_actor_id: identity.id,
-        p_actor_role: identity.role || "seller",
-      });
-      const entryId = (cashRes as any)?.entry?.id || null;
-      const centralId = (cashRes as any)?.entry?.central_cash_register_entry_id || null;
-      if (entryId) {
-        await db
-          .from("group_tour_seat_reservations")
-          .update({ tour_cash_entry_id: entryId, central_cash_entry_id: centralId })
-          .eq("id", savedRow.id);
+    // 4. Sincronizar cada forma de pagamento recebida no Caixa da Viagem + Caixa Central + group_tour_reservation_payments
+    await db
+      .from("group_tour_reservation_payments")
+      .delete()
+      .eq("reservation_id", savedRow.id)
+      .eq("store_id", identity.store_id);
+
+    const baseCashDesc = `Reserva Manual ${seatLabel} — ${data.passengerName.trim()}${
+      seatFeeCents > 0 ? ` (inclui taxa assento)` : ""
+    }`;
+    let firstEntryId: string | null = null;
+    let firstCentralId: string | null = null;
+    const paymentRowsToInsert: any[] = [];
+
+    for (let i = 0; i < tenderList.length; i++) {
+      const t = tenderList[i];
+      let entryId: string | null = null;
+      let centralId: string | null = null;
+
+      if (t.status === "paid") {
+        const { data: cashRes, error: cashErr } = await db.rpc("record_group_tour_cash_entry", {
+          p_store_id: identity.store_id,
+          p_tour_id: data.tourId,
+          p_entry_type: "inflow",
+          p_category: "passenger_payment",
+          p_description: `${baseCashDesc} · ${PAYMENT_METHOD_LABELS[t.method]}`,
+          p_amount_cents: t.amount_cents,
+          p_payment_method: toTourCashMethod(t.method),
+          p_receipt_url: null,
+          p_occurred_at: nowIso,
+          p_sync_with_central_cash: data.syncWithCentralCash,
+          p_idempotency_key: i === 0 ? savedRow.id : `${savedRow.id}:${i}`,
+          p_actor_id: identity.id,
+          p_actor_role: identity.role || "seller",
+        });
+        if (cashErr) {
+          console.error("[createManualSeatReservationFn] Falha no caixa:", cashErr.message);
+          warnings.push(`Lançamento de caixa (${PAYMENT_METHOD_LABELS[t.method]}) não registrado.`);
+        } else {
+          entryId = (cashRes as any)?.entry?.id || null;
+          centralId = (cashRes as any)?.entry?.central_cash_register_entry_id || null;
+          if (!firstEntryId) {
+            firstEntryId = entryId;
+            firstCentralId = centralId;
+          }
+        }
       }
+
+      paymentRowsToInsert.push({
+        store_id: identity.store_id,
+        tour_id: data.tourId,
+        reservation_id: savedRow.id,
+        method: t.method,
+        status: t.status === "cancelled" ? "cancelled" : t.status,
+        amount_cents: t.amount_cents,
+        installments: t.installments || 1,
+        due_date: t.due_date || null,
+        financial_account_id: t.financial_account_id || null,
+        payer_name: t.payer_name || data.passengerName.trim(),
+        tour_cash_entry_id: entryId,
+        central_cash_entry_id: centralId,
+        created_by: identity.id,
+        updated_at: nowIso,
+      });
+    }
+
+    if (paymentRowsToInsert.length > 0) {
+      const { error: payInsErr } = await db
+        .from("group_tour_reservation_payments")
+        .insert(paymentRowsToInsert);
+      if (payInsErr) {
+        console.error("[createManualSeatReservationFn] Falha ao gravar tenders:", payInsErr.message);
+        warnings.push("Detalhes das formas de pagamento não foram gravados.");
+      }
+    }
+
+    if (firstEntryId) {
+      await db
+        .from("group_tour_seat_reservations")
+        .update({ tour_cash_entry_id: firstEntryId, central_cash_entry_id: firstCentralId })
+        .eq("id", savedRow.id);
     }
 
     // 4B. Sincronizar venda com motor unificado de Comissões & Relatórios Contábeis (travel_sale_financial_sheets)
@@ -500,8 +630,9 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
         taxesAndFeesCents: seatFeeCents,
         pricingSource: "group_tour_manual_seat",
       });
-    } catch {
-      // Falha não-bloqueante: reserva e caixa já persistidos
+    } catch (syncErr: any) {
+      console.error("[createManualSeatReservationFn] Falha ao sincronizar ficha de comissões/DRE:", syncErr?.message || syncErr);
+      warnings.push("Reserva salva, mas a sincronização com comissões/DRE falhou. Reconcilie a venda.");
     }
 
     // 5. Espelhar no JSONB legado `travel_group_tours.seats`
@@ -519,6 +650,7 @@ export const createManualSeatReservationFn = createServerFn({ method: "POST" })
     return {
       reservation: savedRow as SeatReservationRecord,
       voucherCode,
+      warnings,
     };
   });
 
@@ -534,12 +666,12 @@ export const cancelGroupTourSeatReservationFn = createServerFn({ method: "POST" 
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, MANAGER_ROLES);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
     const db = getServerClient();
 
     const { data: existing, error: fetchErr } = await db
       .from("group_tour_seat_reservations")
-      .select("id, store_id, seller_profile_id, seat_number, tour_cash_entry_id")
+      .select("id, store_id, seller_profile_id, seat_number, tour_cash_entry_id, voucher_code")
       .eq("id", data.reservationId)
       .eq("tour_id", data.tourId)
       .single();
@@ -560,20 +692,59 @@ export const cancelGroupTourSeatReservationFn = createServerFn({ method: "POST" 
 
     if (updErr) throw new Error(`Erro ao liberar poltrona: ${updErr.message}`);
 
-    // Estornar lançamento no caixa caso a reserva cancelada tenha gerado entrada financeira
-    if (existing.tour_cash_entry_id) {
+    // Estornar todos os lançamentos no caixa (multi-forma + legado)
+    const { data: tenderRows } = await db
+      .from("group_tour_reservation_payments")
+      .select("id, status, tour_cash_entry_id")
+      .eq("reservation_id", existing.id)
+      .eq("store_id", identity.store_id);
+
+    const cashIdsToReverse = new Set<string>();
+    if (existing.tour_cash_entry_id) cashIdsToReverse.add(existing.tour_cash_entry_id);
+    for (const tr of tenderRows || []) {
+      if (tr.tour_cash_entry_id) cashIdsToReverse.add(tr.tour_cash_entry_id);
+    }
+
+    let revIdx = 0;
+    for (const cashEntryId of cashIdsToReverse) {
       try {
         await db.rpc("reverse_group_tour_cash_entry", {
           p_store_id: identity.store_id,
-          p_entry_id: existing.tour_cash_entry_id,
+          p_entry_id: cashEntryId,
           p_reason: `Estorno por cancelamento da poltrona P-${String(existing.seat_number).padStart(2, "0")}`,
-          p_idempotency_key: `rev-${existing.id}`,
+          p_idempotency_key: revIdx === 0 ? `rev-${existing.id}` : `rev-${existing.id}:${revIdx}`,
           p_actor_id: identity.id,
           p_actor_role: identity.role || "staff",
         });
       } catch {
         // Não bloqueia liberação da poltrona caso já estornado
       }
+      revIdx++;
+    }
+
+    if ((tenderRows || []).length > 0) {
+      await db
+        .from("group_tour_reservation_payments")
+        .update({ status: "refunded", updated_at: new Date().toISOString() })
+        .eq("reservation_id", existing.id)
+        .eq("status", "paid");
+      await db
+        .from("group_tour_reservation_payments")
+        .update({ status: "cancelled", updated_at: new Date().toISOString() })
+        .eq("reservation_id", existing.id)
+        .in("status", ["pending", "billed"]);
+    }
+
+    if (existing.voucher_code) {
+      await db
+        .from("travel_sale_financial_sheets")
+        .update({
+          booking_status: "cancelada",
+          receivable_status: "cancelado",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("store_id", identity.store_id)
+        .eq("locator_code", existing.voucher_code);
     }
 
     // Usa sempre existing.seat_number do banco (nunca data.seatNumber do payload)
@@ -673,13 +844,29 @@ export const confirmGroupTourCheckoutPaymentFn = createServerFn({ method: "POST"
       boardingPoint?: string | null;
     }> = [];
 
-    const perSeatPaid = verifiedPaymentOk ? Math.floor(verifiedPaidCents / data.passengers.length) : 0;
+    const checkoutMethod = normalizePaymentMethod(data.paymentMethod);
+    const totalExpectedCents = data.passengers.reduce((sum, pax) => {
+      const h = activeHolds.find((row: any) => Number(row.seat_number) === pax.seatNumber);
+      return sum + Math.max(0, Number(h?.total_amount_cents ?? tour.price_cents ?? 0));
+    }, 0);
+    let remainingPaidToAllocate = verifiedPaymentOk ? verifiedPaidCents : 0;
 
-    for (const pax of data.passengers) {
+    for (let pIdx = 0; pIdx < data.passengers.length; pIdx++) {
+      const pax = data.passengers[pIdx];
       const hold = activeHolds.find((h: any) => Number(h.seat_number) === pax.seatNumber);
       if (!hold) {
         throw new Error(`Poltrona P-${String(pax.seatNumber).padStart(2, "0")} não está mais reservada para esta sessão.`);
       }
+      const seatTotalCents = Math.max(0, Number(hold.total_amount_cents ?? tour.price_cents ?? 0));
+      const seatPaidCents = !verifiedPaymentOk
+        ? 0
+        : pIdx === data.passengers.length - 1
+          ? remainingPaidToAllocate
+          : totalExpectedCents > 0
+            ? Math.min(remainingPaidToAllocate, Math.round((verifiedPaidCents * seatTotalCents) / totalExpectedCents))
+            : Math.floor(verifiedPaidCents / data.passengers.length);
+      remainingPaidToAllocate = Math.max(0, remainingPaidToAllocate - seatPaidCents);
+
       const voucherCode = verifiedPaymentOk || isOfflineOrAgencyFlow
         ? generateVoucherCode(data.tourId, pax.seatNumber)
         : null;
@@ -689,9 +876,9 @@ export const confirmGroupTourCheckoutPaymentFn = createServerFn({ method: "POST"
         .update({
           status: "confirmed",
           payment_status: verifiedPaymentOk ? "paid" : "pending",
-          payment_method: data.paymentMethod,
+          payment_method: checkoutMethod,
           payment_id: data.paymentTransactionId || null,
-          amount_paid_cents: perSeatPaid,
+          amount_paid_cents: seatPaidCents,
           hold_expires_at: null,
           hold_session_token: null,
           customer_profile_id: customerProfileId || hold.customer_profile_id,
@@ -708,6 +895,21 @@ export const confirmGroupTourCheckoutPaymentFn = createServerFn({ method: "POST"
         .eq("id", hold.id);
 
       if (confErr) throw new Error(`Erro ao confirmar poltrona ${pax.seatNumber}: ${confErr.message}`);
+
+      if (seatPaidCents > 0 || seatTotalCents > 0) {
+        await db.from("group_tour_reservation_payments").insert({
+          store_id: tour.store_id,
+          tour_id: data.tourId,
+          reservation_id: hold.id,
+          method: checkoutMethod,
+          status: verifiedPaymentOk ? "paid" : "pending",
+          amount_cents: seatPaidCents > 0 ? seatPaidCents : seatTotalCents,
+          installments: 1,
+          payer_name: pax.name.trim(),
+          external_ref: data.paymentTransactionId || null,
+          updated_at: nowIso,
+        });
+      }
 
       if (voucherCode) {
         issuedVouchers.push({
@@ -847,7 +1049,7 @@ export const getGroupTourMonthlyClosingFn = createServerFn({ method: "GET" })
 
     const month = data.competenceMonth || tour.competence_month || deriveCompetenceMonth(tour.departure_date);
 
-    const [resQ, costsQ, cashQ, closingQ] = await Promise.all([
+    const [resQ, costsQ, cashQ, closingQ, tendersQ] = await Promise.all([
       db
         .from("group_tour_seat_reservations")
         .select("package_price_cents, seat_fee_cents, total_amount_cents, amount_paid_cents, status")
@@ -869,6 +1071,12 @@ export const getGroupTourMonthlyClosingFn = createServerFn({ method: "GET" })
         .eq("store_id", identity.store_id)
         .eq("competence_month", month)
         .maybeSingle(),
+      db
+        .from("group_tour_reservation_payments")
+        .select("method, status, amount_cents")
+        .eq("tour_id", data.tourId)
+        .eq("store_id", identity.store_id)
+        .in("status", ["paid", "pending", "billed"]),
     ]);
 
     const confirmedRes = resQ.data || [];
@@ -880,12 +1088,26 @@ export const getGroupTourMonthlyClosingFn = createServerFn({ method: "GET" })
       const unit = Number(c.cost_cents || 0);
       return s + (c.is_fixed ? unit : unit * confirmedRes.length);
     }, 0);
-    const totalCashOutflowsCents = (cashQ.data || [])
-      .filter((e: any) => e.entry_type === "outflow" && !e.reversed_at)
+    const cashRows = (cashQ.data || []).filter((e: any) => !e.reversed_at);
+    const totalCashInflowsCents = cashRows
+      .filter((e: any) => e.entry_type === "inflow")
+      .reduce((s, e: any) => s + Number(e.amount_cents || 0), 0);
+    const totalCashOutflowsCents = cashRows
+      .filter((e: any) => e.entry_type === "outflow")
       .reduce((s, e: any) => s + Number(e.amount_cents || 0), 0);
 
     const netProfitCents =
       grossPackageRevenueCents + seatFeesRevenueCents - totalOperationalCostsCents - totalCashOutflowsCents;
+    const cashNetCents = totalReceivedCents + totalCashInflowsCents - totalCashOutflowsCents;
+
+    const tendersByMethod: Record<string, { paidCents: number; pendingCents: number }> = {};
+    for (const tr of tendersQ.data || []) {
+      const key = String(tr.method || "other");
+      const bucket = tendersByMethod[key] || { paidCents: 0, pendingCents: 0 };
+      if (tr.status === "paid") bucket.paidCents += Number(tr.amount_cents || 0);
+      else bucket.pendingCents += Number(tr.amount_cents || 0);
+      tendersByMethod[key] = bucket;
+    }
 
     return {
       competenceMonth: month,
@@ -895,8 +1117,11 @@ export const getGroupTourMonthlyClosingFn = createServerFn({ method: "GET" })
       totalReceivedCents,
       totalPendingCents,
       totalOperationalCostsCents,
+      totalCashInflowsCents,
       totalCashOutflowsCents,
       netProfitCents,
+      cashNetCents,
+      tendersByMethod,
       closing: closingQ.data || null,
     };
   });
@@ -907,6 +1132,7 @@ export const closeGroupTourMonthFn = createServerFn({ method: "POST" })
       tourId: z.string().uuid(),
       competenceMonth: z.string().regex(/^\d{4}-\d{2}$/),
       notes: z.string().optional().nullable(),
+      reopenReason: z.string().optional().nullable(),
     }),
   )
   .handler(async ({ data }) => {
@@ -917,11 +1143,25 @@ export const closeGroupTourMonthFn = createServerFn({ method: "POST" })
       throw new Error("FORBIDDEN_FINANCIAL_ACCESS: Somente gestores ou financeiro podem fechar o faturamento mensal da viagem.");
     }
 
+    const db = getServerClient();
+    const { data: existingClosing } = await db
+      .from("group_tour_monthly_closings")
+      .select("id, status, reopen_count")
+      .eq("store_id", identity.store_id)
+      .eq("tour_id", data.tourId)
+      .eq("competence_month", data.competenceMonth)
+      .maybeSingle();
+
+    const isReopen = existingClosing?.status === "closed";
+    const cleanReason = data.reopenReason?.trim() || "";
+    if (isReopen && cleanReason.length < 5) {
+      throw new Error("Este mês já está fechado. Informe um motivo de auditoria (mínimo 5 caracteres) para reconsolidar.");
+    }
+
     const summary = await getGroupTourMonthlyClosingFn({
       data: { tourId: data.tourId, competenceMonth: data.competenceMonth },
     });
 
-    const db = getServerClient();
     const nowIso = new Date().toISOString();
 
     const { data: closing, error } = await db
@@ -943,6 +1183,14 @@ export const closeGroupTourMonthFn = createServerFn({ method: "POST" })
           closed_by_profile_id: identity.id,
           closed_at: nowIso,
           notes: data.notes?.trim() || null,
+          ...(isReopen
+            ? {
+                reopen_reason: cleanReason,
+                reopened_at: nowIso,
+                reopened_by: identity.id,
+                reopen_count: Number(existingClosing?.reopen_count || 0) + 1,
+              }
+            : {}),
           updated_at: nowIso,
         },
         { onConflict: "store_id,tour_id,competence_month" },

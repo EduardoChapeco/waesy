@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { listTourCashEntries, createTourCashEntry, deleteTourCashEntry, getTourCashSummary, type TourCashEntryItem } from "@/services/group-tour-cash.functions";
 
 interface GroupTourCashLedgerProps {
@@ -72,12 +72,10 @@ export function GroupTourCashLedger({ tourId, storeId }: GroupTourCashLedgerProp
  e.preventDefault();
  if (!description.trim()) return toast.error("Informe a descrição do lançamento");
 
- const valFloat = parseFloat(amountStr.replace(",", "."));
- if (isNaN(valFloat) || valFloat <= 0) {
- return toast.error("Informe um valor válido maior que zero");
- }
-
- const amountCents = Math.round(valFloat * 100);
+  const amountCents = parseReaisToCents(amountStr, false);
+  if (!amountCents || amountCents <= 0) {
+    return toast.error("Informe um valor válido maior que zero");
+  }
 
  try {
  setSubmitting(true);

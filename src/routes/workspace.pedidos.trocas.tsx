@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useEffect, useMemo } from "react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,8 +9,7 @@ import { listExchanges, updateExchangeStatus } from "@/services/exchanges.functi
 import { inspectRmaItem } from "@/services/rma.functions";
 import { formatMoney } from "@/lib/money";
 import { EmptyState } from "@/components/state/states";
-import { Search, KanbanSquare, Table as TableIcon, CheckCircle2, Gift, RefreshCw, Banknote, XCircle, FileSpreadsheet, RotateCcw, Clock, ShieldCheck, ShieldAlert, AlertTriangle, Camera, ExternalLink } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { KanbanSquare, Table as TableIcon, CheckCircle2, Gift, RefreshCw, Banknote, XCircle, FileSpreadsheet, RotateCcw, Clock, ShieldCheck, ShieldAlert, AlertTriangle, Camera, ExternalLink, BarChart3 } from "lucide-react";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { formatDate } from "@/lib/datetime";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -412,6 +411,7 @@ function ExchangesDashboardPage() {
   const exchanges = Array.isArray(rawExchanges) ? rawExchanges : [];
   const router = useRouter();
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
   const [viewMode, setViewMode] = useState<"table" | "kanban">("kanban");
   const [searchQuery, setSearchQuery] = useState("");
   const [resolvingExchange, setResolvingExchange] = useState<any>(null);
@@ -571,126 +571,122 @@ function ExchangesDashboardPage() {
   return (
     <div
       className={
-        viewMode === "kanban" && filteredExchanges.length > 0
-          ? "w-full px-0 flex-1 min-h-0 flex flex-col gap-4 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden animate-in fade-in duration-200"
-          : "w-full px-0 space-y-6 pb-20 animate-in fade-in duration-200"
+        activeView === "operacao" && viewMode === "kanban" && filteredExchanges.length > 0
+          ? "w-full px-0 sm:px-4 flex-1 min-h-0 flex flex-col gap-4 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden animate-in fade-in duration-200"
+          : "w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200"
       }
     >
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+      <WorkspaceCanonicalToolbar
         title="Trocas"
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={handleExportCsv}
-              variant="outline"
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <FileSpreadsheet className="size-4 text-muted-foreground" />
-              <span>Exportar CSV</span>
-            </Button>
-            <div className="flex bg-muted/60 p-1 rounded-lg border border-border/60">
-              <Button
-                variant={viewMode === "kanban" ? "secondary" : "ghost"}
-                size="sm"
-                className="rounded-lg h-11 min-h-11 sm:h-8 text-xs font-semibold cursor-pointer"
-                onClick={() => setViewMode("kanban")}
-              >
-                <KanbanSquare className="h-3.5 w-3.5 mr-2" /> Kanban
-              </Button>
-              <Button
-                variant={viewMode === "table" ? "secondary" : "ghost"}
-                size="sm"
-                className="rounded-lg h-11 min-h-11 sm:h-8 text-xs font-semibold cursor-pointer"
-                onClick={() => setViewMode("table")}
-              >
-                <TableIcon className="h-3.5 w-3.5 mr-2" /> Tabela
-              </Button>
-            </div>
-          </div>
-        }
+        tabs={[
+          { id: "kanban", label: "Kanban", icon: KanbanSquare, count: filteredExchanges.length },
+          { id: "table", label: "Tabela", icon: TableIcon, count: filteredExchanges.length },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : viewMode}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setViewMode(tabId as "table" | "kanban");
+          }
+        }}
+        searchValue={activeView === "operacao" ? searchQuery : undefined}
+        onSearchChange={activeView === "operacao" ? setSearchQuery : undefined}
+        searchPlaceholder="Buscar por pedido, cliente ou motivo..."
+        secondaryAction={{
+          label: "Exportar CSV",
+          icon: FileSpreadsheet,
+          onClick: handleExportCsv,
+          variant: "outline",
+        }}
       />
 
-      {/* ── ALERTA DE SOLICITAÇÕES PENDENTES ── */}
-      {kpis.pendingCount > 0 && (
-        <div className="flex items-center justify-between p-4 rounded-lg bg-warning/10 border border-warning/30 text-warning-strong  text-xs">
-          <div className="flex items-center gap-3">
-            <AlertTriangle className="size-4 shrink-0 text-warning-strong" />
-            <span>
-              <strong>Atenção operacional:</strong> Você possui <strong>{kpis.pendingCount} solicitação(ões) de troca/devolução</strong> aguardando análise de recebimento ou resolução.
-            </span>
+      {activeView === "dashboard" ? (
+        <div className="space-y-6">
+          {/* ── ALERTA DE SOLICITAÇÕES PENDENTES ── */}
+          {kpis.pendingCount > 0 && (
+            <div className="flex items-center justify-between p-4 rounded-lg bg-warning/10 border border-warning/30 text-warning-strong text-xs">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="size-4 shrink-0 text-warning-strong" />
+                <span>
+                  <strong>Atenção operacional:</strong> Você possui <strong>{kpis.pendingCount} solicitação(ões) de troca/devolução</strong> aguardando análise de recebimento ou resolução.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ── KPIS OPERACIONAIS & FINANCEIROS ── */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
+              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                <RotateCcw className="size-3.5 text-blue-600" />
+                Total de Solicitações
+              </span>
+              <div className="text-2xl font-mono font-bold text-foreground">
+                {kpis.total}
+              </div>
+              <p className="text-xs text-muted-foreground font-mono">
+                {kpis.completedCount} concluídas com êxito
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
+              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                <Clock className="size-3.5 text-warning-strong" />
+                Em Triagem / Pendentes
+              </span>
+              <div className="text-2xl font-mono font-bold text-warning-strong">
+                {kpis.pendingCount}
+              </div>
+              <p className="text-xs text-muted-foreground font-mono">
+                {kpis.pendingCount > 0 ? "Aguardando conferência física" : "Todas as solicitações atendidas"}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
+              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                <Gift className="size-3.5 text-purple-600" />
+                Vale-Compras Gerados
+              </span>
+              <div className="text-2xl font-mono font-bold text-purple-600 dark:text-purple-400">
+                {formatMoney(kpis.storeCreditCents)}
+              </div>
+              <p className="text-xs text-muted-foreground font-mono">
+                Retenção de crédito na loja
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
+              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                <Banknote className="size-3.5 text-rose-600" />
+                Total Estornado
+              </span>
+              <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
+                {formatMoney(kpis.refundedCents)}
+              </div>
+              <p className="text-xs text-muted-foreground font-mono">
+                Reembolsos via Pix / Cartão
+              </p>
+            </div>
           </div>
         </div>
-      )}
+      ) : (
+        <>
+          {/* ── ALERTA DE SOLICITAÇÕES PENDENTES ── */}
+          {kpis.pendingCount > 0 && (
+            <div className="flex items-center justify-between p-4 rounded-lg bg-warning/10 border border-warning/30 text-warning-strong text-xs">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="size-4 shrink-0 text-warning-strong" />
+                <span>
+                  <strong>Atenção operacional:</strong> Você possui <strong>{kpis.pendingCount} solicitação(ões) de troca/devolução</strong> aguardando análise de recebimento ou resolução.
+                </span>
+              </div>
+            </div>
+          )}
 
-      {/* ── KPIS OPERACIONAIS & FINANCEIROS ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-card space-y-1">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <RotateCcw className="size-3.5 text-blue-600" />
-            Total de Solicitações
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {kpis.total}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.completedCount} concluídas com êxito
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-card space-y-1">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Clock className="size-3.5 text-warning-strong" />
-            Em Triagem / Pendentes
-          </span>
-          <div className="text-2xl font-mono font-bold text-warning-strong ">
-            {kpis.pendingCount}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.pendingCount > 0 ? "Aguardando conferência física" : "Todas as solicitações atendidas"}
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-card space-y-1">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Gift className="size-3.5 text-purple-600" />
-            Vale-Compras Gerados
-          </span>
-          <div className="text-2xl font-mono font-bold text-purple-600 dark:text-purple-400">
-            {formatMoney(kpis.storeCreditCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Retenção de crédito na loja
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-card space-y-1">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Banknote className="size-3.5 text-rose-600" />
-            Total Estornado
-          </span>
-          <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
-            {formatMoney(kpis.refundedCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Reembolsos via Pix / Cartão
-          </p>
-        </div>
-      </div>
-
-      {/* ── BARRA DE CONTROLE & BUSCA ── */}
-      <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center bg-card p-3 rounded-2xl">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por pedido, cliente ou motivo..."
-            className="pl-10 h-10 bg-background border-border/40 rounded-xl text-xs"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {filteredExchanges.length === 0 ? (
+          {filteredExchanges.length === 0 ? (
         <EmptyState
           title="Nenhuma solicitação de troca encontrada"
           description="Nenhuma troca ou devolução corresponde à busca atual ou todas as solicitações já foram concluídas."
@@ -839,6 +835,8 @@ function ExchangesDashboardPage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {resolvingExchange && (

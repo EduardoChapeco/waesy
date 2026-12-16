@@ -1832,7 +1832,7 @@ function TripPortalLoadedView({
                               </a>
                             </Button>
                           ) : (
-                            <span className="text-xs text-muted-foreground italic">Disponível em breve</span>
+                            <span className="text-xs text-muted-foreground italic">Aguardando emissão</span>
                           )}
                         </div>
                       );

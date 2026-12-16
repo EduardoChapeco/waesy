@@ -61,6 +61,14 @@ export interface SeatReservationRecord {
   voucher_issued_at?: string | null;
   is_own_reservation?: boolean;
   masked_for_seller?: boolean;
+  tenders?: Array<{
+    id?: string;
+    method: string;
+    status: string;
+    amount_cents: number;
+    installments?: number;
+    due_date?: string | null;
+  }>;
 }
 
 export interface SeatPricingPolicy {

@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { formatMoney } from "@/lib/money";
 import type { SeatCell } from "@/services/vehicle-layouts.functions";
 import {
@@ -65,13 +66,13 @@ function StructuralCell({ cell }: { cell: SeatCell }) {
     return (
       <div
         aria-hidden="true"
-        className="min-h-12 h-full w-full rounded-sm bg-muted/25"
+        className="h-14 w-full rounded-sm bg-muted/25"
       />
     );
   }
 
   if (cell.type === "empty" || cell.type === "seat") {
-    return <div aria-hidden="true" className="min-h-12" />;
+    return <div aria-hidden="true" className="h-14" />;
   }
 
   const label = cell.label || STRUCTURAL_ELEMENT_LABELS[cell.type] || cell.type;
@@ -79,30 +80,30 @@ function StructuralCell({ cell }: { cell: SeatCell }) {
   const iconMap: Record<string, React.ReactNode> = {
     driver: <Compass className="size-3.5 text-primary shrink-0" />,
     guide: <User className="size-3.5 text-primary shrink-0" />,
-    door: <DoorOpen className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />,
+    door: <DoorOpen className="size-3.5 text-success shrink-0" />,
     wc: <ShieldCheck className="size-3.5 text-warning-strong shrink-0" />,
     stairs: <Layers className="size-3.5 text-muted-foreground shrink-0" />,
-    frigobar: <Snowflake className="size-3.5 text-sky-600 dark:text-sky-400 shrink-0" />,
-    geladeira: <Snowflake className="size-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />,
+    frigobar: <Snowflake className="size-3.5 text-primary shrink-0" />,
+    geladeira: <Snowflake className="size-3.5 text-primary shrink-0" />,
     cafeteira: <Coffee className="size-3.5 text-warning-strong shrink-0" />,
     kitchen: <Utensils className="size-3.5 text-warning-strong shrink-0" />,
-    vip_room: <Sparkles className="size-3.5 text-purple-600 dark:text-purple-400 shrink-0" />,
+    vip_room: <Sparkles className="size-3.5 text-primary shrink-0" />,
     hall: <DoorOpen className="size-3.5 text-muted-foreground shrink-0" />,
   };
 
   return (
     <div
       className={cn(
-        "min-h-12 rounded-lg border border-border/70 bg-muted/40 px-2 py-1 flex flex-col items-center justify-center text-center gap-1",
-        cell.type === "vip_room" && "bg-purple-500/10 border-purple-500/30",
-        cell.type === "wc" && "bg-warning/10 border-warning/30",
-        (cell.type === "frigobar" || cell.type === "geladeira") && "bg-sky-500/10 border-sky-500/30",
-        (cell.type === "cafeteira" || cell.type === "kitchen") && "bg-warning/10 border-warning/30",
+        "h-14 rounded-lg bg-muted/50 px-2 flex flex-col items-center justify-center text-center gap-1",
+        cell.type === "vip_room" && "bg-primary/10",
+        cell.type === "wc" && "bg-warning/10",
+        (cell.type === "frigobar" || cell.type === "geladeira") && "bg-primary/10",
+        (cell.type === "cafeteira" || cell.type === "kitchen") && "bg-warning/10",
       )}
       aria-label={label}
     >
       {iconMap[cell.type]}
-      <span className="text-2xs font-bold uppercase tracking-tight text-foreground leading-none line-clamp-1">
+      <span className="text-2xs font-bold uppercase tracking-tight text-foreground leading-none break-words">
         {label}
       </span>
     </div>
@@ -126,6 +127,8 @@ export function BusSeatMap2D({
   onInspectSeat,
 }: BusSeatMap2DProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const { isCompact } = useWindowSizeClass();
+  const [mobileView, setMobileView] = useState<"list" | "map">("list");
 
   // Atualiza cronômetros de hold de 15min a cada segundo quando há holds ativos
   const hasActiveHolds = useMemo(() => {
@@ -303,7 +306,7 @@ export function BusSeatMap2D({
   const legendNode = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground px-1">
       <span className="inline-flex items-center gap-2">
-        <span className="size-3 rounded-sm bg-emerald-500/20 border border-emerald-500/60" />
+        <span className="size-3 rounded-sm bg-success/20 border border-success/60" />
         Livre ({stats.free})
       </span>
       {mode === "checkout" && (
@@ -333,12 +336,7 @@ export function BusSeatMap2D({
   const chassisNode = (
     <div
       className={cn(
-        "w-full max-w-md mx-auto rounded-2xl border-2 bg-card overflow-hidden",
-        coachTheme === "executive_dark"
-          ? "border-foreground/30"
-          : coachTheme === "panoramic_vip"
-            ? "border-primary/40"
-            : "border-border",
+        "w-full max-w-md mx-auto rounded-2xl bg-muted/30 overflow-hidden",
       )}
     >
       {/* Para-brisa / Cabeçalho do Piso */}
@@ -370,7 +368,7 @@ export function BusSeatMap2D({
             Array.from({ length: deckColsCount }).map((__, c) => {
               const cell = cellGridMap.get(`${r}:${c}`);
               if (!cell) {
-                return <div key={`${r}:${c}`} className="min-h-12" aria-hidden="true" />;
+                return <div key={`${r}:${c}`} className="h-14" aria-hidden="true" />;
               }
 
               if (cell.type !== "seat") {
@@ -434,7 +432,7 @@ export function BusSeatMap2D({
                   onClick={handleClick}
                   aria-label={seatTitle}
                   className={cn(
-                    "relative min-h-14 rounded-t-xl rounded-b-lg border px-2 py-1 flex flex-col items-center justify-between transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative h-14 rounded-xl border px-2 py-1 flex flex-col items-center justify-between transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isSelected || isHighlighted
                       ? "bg-primary text-primary-foreground border-primary cursor-pointer ring-2 ring-primary/40"
                       : isBlocked
@@ -445,7 +443,7 @@ export function BusSeatMap2D({
                             : "bg-foreground text-background border-foreground cursor-pointer"
                           : isHeld
                             ? "bg-warning/15 text-warning-strong border-warning/50 cursor-pointer"
-                            : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-900 dark:text-emerald-200 border-emerald-500/40 cursor-pointer",
+                            : "bg-success/10 hover:bg-success/20 text-foreground border-success/40 cursor-pointer",
                   )}
                 >
                   {isDocAlert && (
@@ -457,7 +455,7 @@ export function BusSeatMap2D({
                   {isBoarded && !isDocAlert && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500"
+                      className="absolute top-1 right-1 size-2 rounded-full bg-success"
                     />
                   )}
                   <span
@@ -472,7 +470,7 @@ export function BusSeatMap2D({
                             ? "bg-warning/60"
                             : isBlocked || isMaskedOtherSeller
                               ? "bg-muted-foreground/30"
-                              : "bg-emerald-500/50",
+                              : "bg-success/50",
                     )}
                   />
                   <div className="flex items-center gap-1 mt-1">
@@ -532,11 +530,8 @@ export function BusSeatMap2D({
     <div className="space-y-4">
       {/* ── Barra de Resumo, Política de Assento & Hold 15min ── */}
       {!hideSummaryHeader && (
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-muted/30 border border-border">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Bus className="size-5" />
-            </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-bold text-foreground">
@@ -550,20 +545,23 @@ export function BusSeatMap2D({
                     Marcação paga
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="text-2xs font-semibold text-emerald-700 dark:text-emerald-300 border-emerald-500/40">
+                  <Badge variant="outline" className="text-2xs font-semibold text-success border-success/40">
                     Marcação gratuita
                   </Badge>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">
-                {mode === "checkout"
-                  ? pricingPolicy?.require_payment_to_select_seat
+              {mode === "checkout" && (
+                <p className="text-xs text-muted-foreground">
+                  {pricingPolicy?.require_payment_to_select_seat
                     ? `Poltronas reservadas ficam bloqueadas por ${pricingPolicy?.seat_hold_minutes || 15} min até a confirmação do pagamento.`
-                    : "Selecione as poltronas desejadas para os passageiros."
-                  : viewerRole === "seller"
-                    ? "Você visualiza os detalhes apenas dos seus clientes. Poltronas de outros vendedores aparecem como ocupadas."
-                    : "Clique em qualquer poltrona para registrar reserva manual, emitir voucher ou gerenciar o passageiro."}
-              </p>
+                    : "Selecione as poltronas desejadas para os passageiros."}
+                </p>
+              )}
+              {mode === "workspace" && viewerRole === "seller" && (
+                <p className="text-xs text-muted-foreground">
+                  Você vê apenas seus clientes. Outras poltronas aparecem como ocupadas.
+                </p>
+              )}
             </div>
           </div>
 
@@ -582,7 +580,7 @@ export function BusSeatMap2D({
       {(Boolean(layout.supplier_name) ||
         (Array.isArray(layout.amenities_summary) && layout.amenities_summary.length > 0) ||
         (Array.isArray(layout.coach_photos) && layout.coach_photos.length > 0)) && (
-        <div className="p-4 rounded-xl bg-muted/20 border border-border space-y-3">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {layout.supplier_name && (
               <span className="text-xs font-bold text-foreground">
@@ -624,12 +622,52 @@ export function BusSeatMap2D({
         </div>
       )}
 
-      {sidebar ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {sidebar && isCompact ? (
+        <div className="space-y-4">
+          <div
+            role="tablist"
+            aria-label="Visualização"
+            className="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1"
+          >
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={mobileView === "list"}
+              variant={mobileView === "list" ? "default" : "ghost"}
+              onClick={() => setMobileView("list")}
+              className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2"
+            >
+              <Users className="size-4" />
+              <span>Lista</span>
+            </Button>
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={mobileView === "map"}
+              variant={mobileView === "map" ? "default" : "ghost"}
+              onClick={() => setMobileView("map")}
+              className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2"
+            >
+              <Bus className="size-4" />
+              <span>Mapa 2D</span>
+            </Button>
+          </div>
+          {mobileView === "list" ? (
+            sidebar
+          ) : (
+            <div className="space-y-3">
+              {deckTabsNode}
+              {legendNode}
+              {chassisNode}
+            </div>
+          )}
+        </div>
+      ) : sidebar ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
           {sidebarPosition === "left" ? (
             <>
-              <div className="lg:col-span-5 space-y-4">{sidebar}</div>
-              <div className="lg:col-span-7 space-y-3">
+              <div className="space-y-4">{sidebar}</div>
+              <div className="space-y-3 lg:sticky lg:top-4">
                 {deckTabsNode}
                 {legendNode}
                 {chassisNode}
@@ -637,12 +675,12 @@ export function BusSeatMap2D({
             </>
           ) : (
             <>
-              <div className="lg:col-span-5 space-y-3">
+              <div className="space-y-3 lg:sticky lg:top-4">
                 {deckTabsNode}
                 {legendNode}
                 {chassisNode}
               </div>
-              <div className="lg:col-span-7 space-y-4">{sidebar}</div>
+              <div className="space-y-4">{sidebar}</div>
             </>
           )}
         </div>

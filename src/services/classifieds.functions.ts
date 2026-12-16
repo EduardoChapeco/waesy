@@ -373,13 +373,21 @@ export const getPublicClassifieds = createServerFn({ method: "GET" })
         data.city !== "all" &&
         data.city !== "Todas as Cidades"
       ) {
-        const cCity = `%${data.city.trim()}%`;
-        query = query.or(`city.ilike.${cCity},location_text.ilike.${cCity}`);
+        const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+        const safeCity = sanitizePostgrestFilterValue(data.city.trim(), 100);
+        if (safeCity) {
+          const cCity = `%${safeCity}%`;
+          query = query.or(`city.ilike.${cCity},location_text.ilike.${cCity}`);
+        }
       }
 
       if (data?.search && data.search.trim()) {
-        const q = `%${data.search.trim()}%`;
-        query = query.or(`title.ilike.${q},content.ilike.${q},location_name.ilike.${q}`);
+        const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+        const safeSearch = sanitizePostgrestFilterValue(data.search.trim(), 120);
+        if (safeSearch) {
+          const q = `%${safeSearch}%`;
+          query = query.or(`title.ilike.${q},content.ilike.${q},location_name.ilike.${q}`);
+        }
       }
 
       const { data: classifieds, error } = await query;

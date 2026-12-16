@@ -1,12 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { DollarSign, CheckCircle2, Clock, Download, Calendar, Users, CreditCard, Building, Loader2, Inbox, Truck, Search, Eye, FileSpreadsheet, Coins, TrendingUp } from "lucide-react";
-import { PageHeader } from "@/components/commerce/page-header";
+import { CheckCircle2, Clock, CreditCard, Loader2, Inbox, Truck, Eye, FileSpreadsheet, Coins, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { toast } from "sonner";
@@ -22,12 +22,14 @@ export const Route = createFileRoute("/workspace/logistica/faturas")({
 
 function WorkspaceLogisticsInvoicesPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "paid">("all");
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
   const [selectedInvoice, setSelectedInvoice] = useState<LogisticsInvoiceDTO | null>(null);
 
-  const { data: invoices = [], isLoading } = useQuery<LogisticsInvoiceDTO[]>({
+  const { data: invoices = [], isLoading, isError, refetch } = useQuery<LogisticsInvoiceDTO[]>({
     queryKey: ["logistics_invoices"],
     queryFn: () => listLogisticsInvoices(),
   });
@@ -131,135 +133,110 @@ function WorkspaceLogisticsInvoicesPage() {
     toast.success("Extrato contábil de repasses exportado com sucesso!");
   };
 
+  if (isError) {
+    return (
+      <div className="w-full py-6">
+        <ErrorState
+          title="Não foi possível carregar faturas"
+          description="Tente atualizar os dados da frota."
+          onRetry={() => void refetch()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── HEADER DA PÁGINA ── */}
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Logística & Frota"
+      {/* ── TOOLBAR CANÔNICA ── */}
+      <WorkspaceCanonicalToolbar
         title="Faturas da Frota"
-        description="Controle financeiro de repasses quinzenais para motoristas autônomos e transportadoras parceiras."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={handleExportCSV}
-              variant="outline"
-              size="sm"
-              className="font-bold text-xs gap-2 h-11 min-h-11 sm:h-9 px-4 rounded-lg cursor-pointer"
-            >
-              <FileSpreadsheet className="size-4 text-emerald-600" />
-              <span>Exportar CSV</span>
-            </Button>
-            <Button
-              asChild
-              size="sm"
-              className="font-bold text-xs bg-primary text-primary-foreground gap-2 h-11 min-h-11 sm:h-9 px-4 rounded-lg cursor-pointer"
-            >
-              <Link to="/workspace/pedidos/frota">
-                <Truck className="size-4" />
-                <span>Gerenciar Frota</span>
-              </Link>
-            </Button>
-          </div>
-        }
+        tabs={[
+          { id: "all", label: "Todos", count: invoices.length },
+          { id: "pending", label: "Pendentes", count: kpis.pendingCount },
+          { id: "paid", label: "Liquidados", count: kpis.paidCount },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setStatusFilter(tabId as "all" | "pending" | "paid");
+          }
+        }}
+        searchPlaceholder="Buscar por entregador, telefone ou ciclo..."
+        searchValue={activeView === "operacao" ? searchQuery : undefined}
+        onSearchChange={activeView === "operacao" ? setSearchQuery : undefined}
+        secondaryAction={{
+          label: "Exportar CSV",
+          icon: FileSpreadsheet,
+          onClick: handleExportCSV,
+        }}
+        primaryAction={{
+          label: "Gerenciar Frota",
+          icon: Truck,
+          onClick: () => void navigate({ to: "/workspace/pedidos/frota" }),
+        }}
       />
 
-      {/* ── 4 KPIS NO PARADIGMA CLEAN ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Clock className="size-3.5 text-warning-strong" />
-            Pendente de Repasse
-          </span>
-          <div className="text-2xl font-mono font-bold text-warning-strong ">
-            {formatMoney(kpis.totalPendingCents)}
+      {activeView === "dashboard" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Clock className="size-3.5 text-warning-strong" />
+              Pendente de Repasse
+            </span>
+            <div className="text-2xl font-mono font-bold text-warning-strong">
+              {formatMoney(kpis.totalPendingCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              {kpis.pendingCount} fatura(s) em aberto
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.pendingCount} fatura(s) em aberto
-          </p>
-        </div>
 
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <CheckCircle2 className="size-3.5 text-emerald-600" />
-            Total Liquidado
-          </span>
-          <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
-            {formatMoney(kpis.totalPaidCents)}
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <CheckCircle2 className="size-3.5 text-emerald-600" />
+              Total Liquidado
+            </span>
+            <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {formatMoney(kpis.totalPaidCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              {kpis.paidCount} fatura(s) quitada(s)
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.paidCount} fatura(s) quitada(s)
-          </p>
-        </div>
 
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Truck className="size-3.5 text-primary" />
-            Corridas / Entregas
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {kpis.totalRides}
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Truck className="size-3.5 text-primary" />
+              Corridas / Entregas
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {kpis.totalRides}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Volume total apurado
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Volume total apurado
-          </p>
-        </div>
 
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Coins className="size-3.5 text-foreground" />
-            Ticket Médio por Frete
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {formatMoney(kpis.avgFareCents)}
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Coins className="size-3.5 text-foreground" />
+              Ticket Médio por Frete
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {formatMoney(kpis.avgFareCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Média por entrega realizada
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Média por entrega realizada
-          </p>
         </div>
-      </div>
-
-      {/* ── BARRA DE FERRAMENTAS E FILTROS ── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/70 shadow-2xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por entregador, telefone ou ciclo..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 h-10 rounded-lg bg-background border-border/80 text-xs font-mono"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 sm:pb-0">
-          <Button
-            variant={statusFilter === "all" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setStatusFilter("all")}
-            className="h-9 rounded-lg text-xs font-bold cursor-pointer min-h-11 sm:min-h-0"
-          >
-            Todos ({invoices.length})
-          </Button>
-          <Button
-            variant={statusFilter === "pending" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setStatusFilter("pending")}
-            className="h-9 rounded-lg text-xs font-bold cursor-pointer min-h-11 sm:min-h-0"
-          >
-            Pendentes ({kpis.pendingCount})
-          </Button>
-          <Button
-            variant={statusFilter === "paid" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setStatusFilter("paid")}
-            className="h-9 rounded-lg text-xs font-bold cursor-pointer min-h-11 sm:min-h-0"
-          >
-            Liquidados ({kpis.paidCount})
-          </Button>
-        </div>
-      </div>
-
-      {/* ── TABELA DE FATURAS ── */}
-      <div className="rounded-lg bg-card border border-border/70 overflow-hidden shadow-2xs">
+      ) : (
+      /* ── TABELA DE FATURAS ── */
+      <div className="rounded-lg bg-card border border-border/70 overflow-hidden">
         <div className="p-4 border-b border-border/50 bg-muted/20 flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
             Demonstrativo de Repasses ({filteredInvoices.length})
@@ -282,7 +259,7 @@ function WorkspaceLogisticsInvoicesPage() {
               <Button
                 asChild
                 variant="outline"
-                className="rounded-lg font-bold text-xs h-10 px-4 min-h-11 sm:min-h-0"
+                className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Link to="/workspace/pedidos/frota">
                   <Truck className="size-3.5 mr-2" />
@@ -306,7 +283,7 @@ function WorkspaceLogisticsInvoicesPage() {
                       className={
                         inv.status === "paid"
                           ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 text-xs font-bold"
-                          : "bg-warning/10 text-warning-strong border-warning/30    text-xs font-bold"
+                          : "bg-warning/10 text-warning-strong border-warning/30 text-xs font-bold"
                       }
                     >
                       {inv.status === "paid" ? "Liquidado" : "Pendente"}
@@ -332,7 +309,7 @@ function WorkspaceLogisticsInvoicesPage() {
                       onClick={() => setSelectedInvoice(inv)}
                       variant="outline"
                       size="sm"
-                      className="h-10 px-3 rounded-lg text-xs font-bold gap-1 cursor-pointer min-h-11 sm:min-h-0"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-bold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Eye className="size-3.5 text-muted-foreground" />
                       <span className="hidden sm:inline">Detalhes</span>
@@ -340,10 +317,11 @@ function WorkspaceLogisticsInvoicesPage() {
 
                     {inv.status === "pending" ? (
                       <Button
+                        variant="secondary"
                         onClick={() => handleMarkAsPaid(inv.id)}
                         disabled={settleMutation.isPending}
                         size="sm"
-                        className="h-10 px-4 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer shadow-2xs min-h-11 sm:min-h-0"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {settleMutation.isPending ? (
                           <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -365,6 +343,7 @@ function WorkspaceLogisticsInvoicesPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* ── MODAL / DIALOG DE COMPROVANTE DE REPASSE ── */}
       <Dialog open={!!selectedInvoice} onOpenChange={(open) => !open && setSelectedInvoice(null)}>
@@ -429,16 +408,17 @@ function WorkspaceLogisticsInvoicesPage() {
               variant="outline"
               size="sm"
               onClick={() => setSelectedInvoice(null)}
-              className="rounded-lg h-10 text-xs font-bold min-h-11 sm:min-h-0"
+              className="rounded-lg h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Fechar
             </Button>
             {selectedInvoice?.status === "pending" && (
               <Button
+                variant="secondary"
                 onClick={() => selectedInvoice && handleMarkAsPaid(selectedInvoice.id)}
                 disabled={settleMutation.isPending}
                 size="sm"
-                className="rounded-lg h-10 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground gap-2 shadow-2xs min-h-11 sm:min-h-0"
+                className="rounded-lg h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {settleMutation.isPending ? (
                   <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />

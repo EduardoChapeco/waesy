@@ -6,6 +6,7 @@ import { getServerIdentity, assertStoreAccess, assertManagerAccess, requirePlatf
 import { recordLedgerEntryCore } from "@/services/immutable-ledger.functions";
 import { buildBrandedClientPortalUrl } from "@/lib/branded-app-links";
 import { sanitizePhoneDigits } from "@/lib/phone-match";
+import { normalizePaymentMethod } from "@/lib/payments/tender";
 import {
   issueOrReuseCustomerAppTokenInternal,
   resolveScopedClientPortalToken,
@@ -933,13 +934,15 @@ export const approveInstallmentPayment = createServerFn({ method: "POST" })
           input.discountCents;
     const finalAmount = Math.max(0, Math.round(rawFinalAmount || 0));
 
+    const canonicalPaymentMethod = normalizePaymentMethod(input.paymentMethod);
+
     const { data: rpcResult, error: rpcErr } = await supabase.rpc(
       "approve_installment_conciliation",
       {
         p_installment_id: inst.id,
         p_approved_by: serverIdentity.id,
         p_final_amount_cents: finalAmount,
-        p_payment_method: input.paymentMethod,
+        p_payment_method: canonicalPaymentMethod,
         p_notes: input.notes || null,
       },
     );
@@ -990,7 +993,7 @@ export const approveInstallmentPayment = createServerFn({ method: "POST" })
         metadata: {
           receivable_id: rec.id,
           installment_number: inst.installment_number,
-          payment_method: input.paymentMethod,
+          payment_method: canonicalPaymentMethod,
           discount_cents: input.discountCents,
           waived_interest: input.waiveInterest,
         },

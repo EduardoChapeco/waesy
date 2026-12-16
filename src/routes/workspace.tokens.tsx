@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import { Coins, Copy, Loader2, TrendingDown, Sliders, CreditCard, CheckCircle2, Shield, Layers, ArrowDownLeft, ArrowUpRight, Star } from 'lucide-react';
+import { Coins, Copy, Loader2, TrendingDown, Sliders, CreditCard, CheckCircle2, Shield, Layers, ArrowDownLeft, ArrowUpRight, Star, BarChart3 } from 'lucide-react';
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -219,25 +220,27 @@ function WorkspaceTokensAuthorizedView({
  const purchasedTokens = Math.max(0, (wallet.balance || 0) - promoTokens);
 
  return (
- <div className="flex-1 overflow-y-auto no-scrollbar p-6 md:p-8 space-y-6 bg-background">
- {/* Header Silencioso */}
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
- <div>
- <h1 className="text-xl font-bold tracking-tight">Tokens</h1>
- <p className="text-xs text-muted-foreground mt-1">
- 0% de comissões sobre vendas. Pague apenas por utilidade e impulsos em micro-tokens.
- </p>
- </div>
+ <div className="flex-1 overflow-y-auto no-scrollbar px-0 sm:px-6 py-4 md:py-6 space-y-6 bg-background">
+ <WorkspaceCanonicalToolbar
+   title="Tokens"
+   tabs={[
+     { id: "visao_geral", label: "Visão Geral e Pacotes" },
+     { id: "calculadora", label: "Comparativo de Economia" },
+     { id: "faturamento", label: "Faturamento e Limites" },
+     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+   ]}
+   activeTab={activeTab}
+   onTabChange={setActiveTab}
+   primaryAction={{
+     label: "Recarregar Tokens",
+     icon: Coins,
+     onClick: () => handleOpenRecharge(wallet.packages[1] || wallet.packages[0]),
+   }}
+ />
 
- <Button
- onClick={() => handleOpenRecharge(wallet.packages[1] || wallet.packages[0])}
- className="gap-2 text-xs font-semibold h-9 min-h-11 sm:min-h-0"
- >
- <Coins className="size-3.5" />
- Recarregar Tokens
- </Button>
- </div>
-
+ {/* Tabs de Governança de Tokens */}
+ <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+ <TabsContent value="dashboard" className="space-y-4">
  {/* Grid de Métricas Dual-Pocket */}
  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
  <div className="p-4 rounded-lg border border-border/60 bg-card">
@@ -272,14 +275,7 @@ function WorkspaceTokensAuthorizedView({
  <span className="text-xs text-muted-foreground">+100k tokens por novo cliente</span>
  </div>
  </div>
-
- {/* Tabs de Governança de Tokens */}
- <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
- <TabsList className="waesy-tab-strip items-center justify-start gap-2 w-full sm:w-auto max-w-full min-w-0 p-1 rounded-lg h-11 min-h-11 sm:h-10 sm:min-h-10">
- <TabsTrigger value="visao_geral" className="text-xs shrink-0 whitespace-nowrap">Visão Geral e Pacotes</TabsTrigger>
- <TabsTrigger value="calculadora" className="text-xs shrink-0 whitespace-nowrap">Comparativo de Economia</TabsTrigger>
- <TabsTrigger value="faturamento" className="text-xs shrink-0 whitespace-nowrap">Faturamento e Limites</TabsTrigger>
- </TabsList>
+ </TabsContent>
 
  {/* Tab 1: Visão Geral */}
  <TabsContent value="visao_geral" className="space-y-6">

@@ -483,3 +483,34 @@ export const StudioTemplateFactory = NoopComponent;
 export const COPILOT_ARTIFACT_TYPE_LABELS: Record<string, string> = {};
 export const getSafeArtifactMediaUrl = () => null;
 export const CopilotArtifactPanel = NoopComponent;
+export const TripOverviewTab = NoopComponent;
+export const TripServicesTab = NoopComponent;
+export const TripDetailHeader = NoopComponent;
+export const INITIAL_SERVICE_FORM = {
+  title: "",
+  description: "",
+  duration_minutes: 30,
+  price_cents: 5000,
+  category: "geral",
+  gender_target: "todos",
+  modality: "in_store",
+  image_url: null,
+  status: "active",
+  included_items: [] as string[],
+  buffer_minutes_before: 0,
+  buffer_minutes_after: 0,
+  allows_overbooking: false,
+  guidelines: "",
+  cancellation_policy: "",
+  resource_ids: [] as string[],
+  default_commission_type: "percent",
+  default_commission_value: 0,
+  default_commission_base: "gross",
+};
+export const ServiceEditorSheet = NoopComponent;
+export const ServiceBulkEditDialog = NoopComponent;
+export const ServiceBulkActionsBar = NoopComponent;
+export const CrmDashboardView = NoopComponent;
+export const GroupTourPassenger360Dialog = NoopComponent;
+export const VideoStudioTimeline = NoopComponent;
+export const CartSheet = NoopComponent;

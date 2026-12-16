@@ -69,21 +69,31 @@ export async function handleCronScheduledTasks(
   }
 
   let marketingTick: Record<string, unknown> | null = null;
+  let marketingTickError: string | null = null;
   try {
     const { processDueCadencesAndFollowUpsAndOutbox } = await import("@/services/marketing-cadence.server");
     marketingTick = await processDueCadencesAndFollowUpsAndOutbox(db, { batchLimit: 25 });
-  } catch {}
+  } catch (err: any) {
+    marketingTickError = String(err?.message || err);
+    console.error("[cron:ai-scheduled-tasks] marketingTick failed:", marketingTickError);
+  }
 
   let regulatoryRemindersTick: Record<string, unknown> | null = null;
+  let regulatoryRemindersTickError: string | null = null;
   try {
     const { processUpcomingRegulatoryDeadlinesTick } = await import("@/services/travel-regulatory-reminders.server");
     regulatoryRemindersTick = (await processUpcomingRegulatoryDeadlinesTick(db)) as unknown as Record<string, unknown>;
-  } catch {}
+  } catch (err: any) {
+    regulatoryRemindersTickError = String(err?.message || err);
+    console.error("[cron:ai-scheduled-tasks] regulatoryRemindersTick failed:", regulatoryRemindersTickError);
+  }
 
   return Response.json({
-    success: true,
+    success: !marketingTickError && !regulatoryRemindersTickError,
     checkedAt: nowIso,
     executedCount: executed.length,
+    marketingTickError,
+    regulatoryRemindersTickError,
     executed,
     marketingTick,
     regulatoryRemindersTick,

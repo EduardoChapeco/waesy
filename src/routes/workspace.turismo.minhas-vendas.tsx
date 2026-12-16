@@ -6,7 +6,9 @@ import {
   Receipt,
   RefreshCw,
   SlidersHorizontal,
+  BarChart3,
 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
@@ -327,16 +329,28 @@ function MySalesAndAgencyDashboardPage() {
 
   return (
     <div className="px-0 sm:px-6 py-4 sm:py-6 space-y-6 w-full motion-reduce:transition-none">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-          {personal?.canInspectAnyAgent ? "Vendas" : "Minhas Vendas"}
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <WorkspaceCanonicalToolbar
+        title={personal?.canInspectAnyAgent ? "Vendas" : "Minhas Vendas"}
+        tabs={[
+          ...(personal?.canInspectAnyAgent ? [{ id: "agencia", label: "Equipe" }] : []),
+          {
+            id: "consultor",
+            label: selectedAgentId ? personal?.agent?.name || "Consultor" : "Minhas Vendas",
+          },
+          {
+            id: "recibos",
+            label: "Recibos",
+            count: receipts.length > 0 ? receipts.length : undefined,
+          },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        filterSlot={
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg tabular-nums text-xs"
             value={competenceMonth}
             onChange={(e) => {
               const nextMonth = e.target.value;
@@ -344,142 +358,191 @@ function MySalesAndAgencyDashboardPage() {
               void reloadData(nextMonth, selectedAgentId);
             }}
           />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={loading}
-            className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => reloadData(competenceMonth, selectedAgentId)}
-          >
-            {loading ? (
-              <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
-            ) : (
-              <RefreshCw className="size-4 mr-2" />
-            )}
-            Atualizar
-          </Button>
-          {selectedAgentId && (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => {
-                setSelectedAgentId("");
-                void reloadData(competenceMonth, "");
-              }}
-            >
-              Minhas Vendas
-            </Button>
-          )}
-          {personal?.canEditRules && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isRecalculating}
-              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={handleRecalculateMonth}
-            >
-              {isRecalculating ? (
-                <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <SlidersHorizontal className="size-4 mr-2" />
-              )}
-              Recalcular Mês
-            </Button>
-          )}
-        </div>
-      </header>
+        }
+        secondaryActions={[
+          {
+            label: "Atualizar",
+            icon: RefreshCw,
+            onClick: () => void reloadData(competenceMonth, selectedAgentId),
+            disabled: loading,
+            loading,
+          },
+          ...(selectedAgentId
+            ? [
+                {
+                  label: "Minhas Vendas",
+                  onClick: () => {
+                    setSelectedAgentId("");
+                    void reloadData(competenceMonth, "");
+                  },
+                },
+              ]
+            : []),
+        ]}
+        primaryAction={
+          personal?.canEditRules
+            ? {
+                label: isRecalculating ? "Recalculando..." : "Recalcular Mês",
+                icon: SlidersHorizontal,
+                onClick: handleRecalculateMonth,
+                disabled: isRecalculating,
+                loading: isRecalculating,
+              }
+            : undefined
+        }
+      />
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="h-auto p-1 gap-1 justify-start overflow-x-auto carousel w-full sm:w-auto">
-          {personal?.canInspectAnyAgent && (
-            <TabsTrigger value="agencia" className="h-11 min-h-11 px-4 text-xs font-semibold">
-              Equipe
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="consultor" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            {selectedAgentId ? personal?.agent?.name || "Consultor" : "Minhas Vendas"}
-          </TabsTrigger>
-          <TabsTrigger value="recibos" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            <span>Recibos</span>
-            {receipts.length > 0 && (
-              <span className="ml-2 text-2xs tabular-nums text-muted-foreground">
-                {receipts.length}
-              </span>
-            )}
-          </TabsTrigger>
-        </TabsList>
+        <TabsContent value="dashboard" className="space-y-6">
+          {personal?.canInspectAnyAgent && agency && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-foreground">Resumo da Agência</h2>
+              <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">Vendas brutas</p>
+                  <p className="text-xl font-semibold tabular-nums text-foreground">
+                    {formatMoney(agency.totals.grossSalesCents)}
+                  </p>
+                  <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
+                    <span className="tabular-nums">{agency.totals.salesCount} reserva(s)</span>
+                    {hasAgencyComparative && agencyGrowth && (
+                      <span
+                        className={
+                          agencyGrowth.growthPct > 0
+                            ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
+                            : agencyGrowth.growthPct < 0
+                              ? "text-destructive font-medium tabular-nums"
+                              : "text-muted-foreground tabular-nums"
+                        }
+                      >
+                        {agencyGrowth.growthPct > 0 ? "+" : ""}
+                        {agencyGrowth.growthPct.toFixed(1)}%
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-        {personal?.canInspectAnyAgent && agency && (
-          <TabsContent value="agencia" className="space-y-6">
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">Receita agência</p>
+                  <p className="text-xl font-semibold tabular-nums text-foreground">
+                    {formatMoney(agency.totals.agencyRevenueCents)}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    Líquido: {formatMoney(agency.totals.agencyProfitCents)}
+                  </p>
+                </div>
+
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">A pagar</p>
+                  <p
+                    className={
+                      (agency.totals.awardsEligibleCents || 0) > 0
+                        ? "text-xl font-semibold tabular-nums text-primary"
+                        : "text-xl font-semibold tabular-nums text-foreground"
+                    }
+                  >
+                    {formatMoney(agency.totals.awardsEligibleCents)}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    Pendente: {formatMoney(agency.totals.awardsPendingCents)}
+                  </p>
+                </div>
+
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">Pago no mês</p>
+                  <p
+                    className={
+                      (agency.totals.awardsPaidCents || 0) > 0
+                        ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                        : "text-xl font-semibold tabular-nums text-foreground"
+                    }
+                  >
+                    {formatMoney(agency.totals.awardsPaidCents)}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {agency.receipts.length} recibo(s)
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">
+              {selectedAgentId ? personal?.agent?.name || "Consultor" : "Meu Desempenho"}
+            </h2>
             <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
               <div className="py-4 px-3 sm:px-4 space-y-1">
                 <p className="text-xs text-muted-foreground">Vendas brutas</p>
                 <p className="text-xl font-semibold tabular-nums text-foreground">
-                  {formatMoney(agency.totals.grossSalesCents)}
+                  {formatMoney(summary?.totalGrossCents)}
                 </p>
                 <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
-                  <span className="tabular-nums">{agency.totals.salesCount} reserva(s)</span>
-                  {hasAgencyComparative && agencyGrowth && (
+                  <span className="tabular-nums">{summary?.salesCount || 0} reserva(s)</span>
+                  {hasPersonalComparative && grossGrowth && (
                     <span
                       className={
-                        agencyGrowth.growthPct > 0
+                        grossGrowth.growthPct > 0
                           ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
-                          : agencyGrowth.growthPct < 0
+                          : grossGrowth.growthPct < 0
                             ? "text-destructive font-medium tabular-nums"
                             : "text-muted-foreground tabular-nums"
                       }
                     >
-                      {agencyGrowth.growthPct > 0 ? "+" : ""}
-                      {agencyGrowth.growthPct.toFixed(1)}%
+                      {grossGrowth.growthPct > 0 ? "+" : ""}
+                      {grossGrowth.growthPct.toFixed(1)}%
                     </span>
                   )}
                 </div>
               </div>
 
               <div className="py-4 px-3 sm:px-4 space-y-1">
-                <p className="text-xs text-muted-foreground">Receita agência</p>
+                <p className="text-xs text-muted-foreground">Premiação</p>
                 <p className="text-xl font-semibold tabular-nums text-foreground">
-                  {formatMoney(agency.totals.agencyRevenueCents)}
+                  {formatMoney(summary?.totalAwardCents)}
                 </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  Líquido: {formatMoney(agency.totals.agencyProfitCents)}
+                <p className="text-xs text-muted-foreground">
+                  Faixa {tier?.tierName || "Base"}
                 </p>
               </div>
 
               <div className="py-4 px-3 sm:px-4 space-y-1">
-                <p className="text-xs text-muted-foreground">A pagar</p>
+                <p className="text-xs text-muted-foreground">A receber</p>
                 <p
                   className={
-                    (agency.totals.awardsEligibleCents || 0) > 0
+                    personalEligibleCents > 0
                       ? "text-xl font-semibold tabular-nums text-primary"
                       : "text-xl font-semibold tabular-nums text-foreground"
                   }
                 >
-                  {formatMoney(agency.totals.awardsEligibleCents)}
+                  {formatMoney(personalEligibleCents)}
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  Pendente: {formatMoney(agency.totals.awardsPendingCents)}
+                  Pendente: {formatMoney(summary?.pendingAwardCents)}
                 </p>
               </div>
 
               <div className="py-4 px-3 sm:px-4 space-y-1">
-                <p className="text-xs text-muted-foreground">Pago no mês</p>
+                <p className="text-xs text-muted-foreground">Recebido</p>
                 <p
                   className={
-                    (agency.totals.awardsPaidCents || 0) > 0
+                    (summary?.paidAwardCents || 0) > 0
                       ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
                       : "text-xl font-semibold tabular-nums text-foreground"
                   }
                 >
-                  {formatMoney(agency.totals.awardsPaidCents)}
+                  {formatMoney(summary?.paidAwardCents)}
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  {agency.receipts.length} recibo(s)
+                  {tier ? `${tier.basePct}% Base · ${tier.overPct}% Over` : "Regra da agência"}
                 </p>
               </div>
             </div>
+          </div>
+        </TabsContent>
 
+        {personal?.canInspectAnyAgent && agency && (
+          <TabsContent value="agencia" className="space-y-6">
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-foreground px-2 sm:px-0">Equipe</h2>
               <div className="overflow-x-auto table-container">
@@ -614,74 +677,6 @@ function MySalesAndAgencyDashboardPage() {
         )}
 
         <TabsContent value="consultor" className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">Vendas brutas</p>
-              <p className="text-xl font-semibold tabular-nums text-foreground">
-                {formatMoney(summary?.totalGrossCents)}
-              </p>
-              <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
-                <span className="tabular-nums">{summary?.salesCount || 0} reserva(s)</span>
-                {hasPersonalComparative && grossGrowth && (
-                  <span
-                    className={
-                      grossGrowth.growthPct > 0
-                        ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
-                        : grossGrowth.growthPct < 0
-                          ? "text-destructive font-medium tabular-nums"
-                          : "text-muted-foreground tabular-nums"
-                    }
-                  >
-                    {grossGrowth.growthPct > 0 ? "+" : ""}
-                    {grossGrowth.growthPct.toFixed(1)}%
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">Premiação</p>
-              <p className="text-xl font-semibold tabular-nums text-foreground">
-                {formatMoney(summary?.totalAwardCents)}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Faixa {tier?.tierName || "Base"}
-              </p>
-            </div>
-
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">A receber</p>
-              <p
-                className={
-                  personalEligibleCents > 0
-                    ? "text-xl font-semibold tabular-nums text-primary"
-                    : "text-xl font-semibold tabular-nums text-foreground"
-                }
-              >
-                {formatMoney(personalEligibleCents)}
-              </p>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                Pendente: {formatMoney(summary?.pendingAwardCents)}
-              </p>
-            </div>
-
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">Recebido</p>
-              <p
-                className={
-                  (summary?.paidAwardCents || 0) > 0
-                    ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
-                    : "text-xl font-semibold tabular-nums text-foreground"
-                }
-              >
-                {formatMoney(summary?.paidAwardCents)}
-              </p>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {tier ? `${tier.basePct}% Base · ${tier.overPct}% Over` : "Regra da agência"}
-              </p>
-            </div>
-          </div>
-
           {tier?.nextTier && (
             <div className="flex flex-wrap items-center justify-between gap-3 py-3 px-4 rounded-lg bg-muted/40 border border-border/50 text-xs">
               <span className="text-muted-foreground">

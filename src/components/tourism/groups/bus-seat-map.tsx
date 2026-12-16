@@ -12,7 +12,9 @@ import { GroupTourVoucherDialog } from "./group-tour-workspace-panels";
 import {
   GroupTourPassenger360Dialog,
   type Passenger360FormState,
+  type Passenger360TenderDraft,
 } from "./group-tour-passenger-360-dialog";
+import { normalizePaymentMethod, summarizeTenders, validateTenders, type PaymentTender } from "@/lib/payments/tender";
 import {
   buildFallbackSnapshotFromLegacySeats,
   computeDocumentValidityStatus,
@@ -67,9 +69,11 @@ export function BusSeatMap({
   const [serverReservations, setServerReservations] = useState<SeatReservationRecord[]>([]);
   const [effectiveRole, setEffectiveRole] = useState<SeatViewerRole>(viewerRole);
   const [loadingServer, setLoadingServer] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [seatSearch, setSeatSearch] = useState("");
   const [seatFilter, setSeatFilter] = useState<"all" | "occupied" | "free" | "doc_alert" | "pending_pay">("all");
   const [focusedSeatNum, setFocusedSeatNum] = useState<number | null>(null);
+  const [showFreeSeats, setShowFreeSeats] = useState(false);
 
   // Modal 360° de Reserva / Documentos / WhatsApp
   const [selectedSeatNum, setSelectedSeatNum] = useState<number | null>(null);
@@ -89,6 +93,7 @@ export function BusSeatMap({
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card" | "cash" | "carne">("pix");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "deposit_paid" | "pending">("paid");
   const [amountPaidReais, setAmountPaidReais] = useState("");
+  const [tenders, setTenders] = useState<Passenger360TenderDraft[]>([]);
   const [chargeSeatFee, setChargeSeatFee] = useState(true);
   const [syncWithCentralCash, setSyncWithCentralCash] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -100,13 +105,14 @@ export function BusSeatMap({
     if (!tourId) return;
     try {
       setLoadingServer(true);
+      setServerError(null);
       const res = await listGroupTourSeatReservationsFn({
         data: { tourId, scope: "workspace" },
       });
       setServerReservations(res.reservations || []);
       setEffectiveRole(res.viewerRole);
-    } catch {
-      // Fallback silencioso para modo offline/legado sem quebrar o mapa
+    } catch (err: any) {
+      setServerError(err?.message || "Não foi possível sincronizar as reservas de poltronas.");
     } finally {
       setLoadingServer(false);
     }
@@ -194,6 +200,30 @@ export function BusSeatMap({
     setAmountPaidReais(paid > 0 ? (paid / 100).toFixed(2) : "");
     setPaymentStatus((reservation?.payment_status as any) || "paid");
     setPaymentMethod((reservation?.payment_method as any) || "pix");
+    const initialMethod = normalizePaymentMethod(reservation?.payment_method || "pix");
+    const initialTenderStatus: "paid" | "pending" | "billed" =
+      reservation?.payment_status === "pending" ? "pending" : "paid";
+    if (Array.isArray(reservation?.tenders) && reservation.tenders.length > 0) {
+      setTenders(
+        reservation.tenders.map((t, idx) => ({
+          id: t.id || `t-${seatNumber}-${idx}`,
+          method: normalizePaymentMethod(t.method),
+          amountReais: t.amount_cents > 0 ? (t.amount_cents / 100).toFixed(2) : "",
+          status: t.status === "billed" ? "billed" : t.status === "pending" ? "pending" : "paid",
+          installments: t.installments || 1,
+        })),
+      );
+    } else {
+      setTenders([
+        {
+          id: `t-${seatNumber}-0`,
+          method: initialMethod,
+          amountReais: paid > 0 ? (paid / 100).toFixed(2) : "",
+          status: initialTenderStatus,
+          installments: 1,
+        },
+      ]);
+    }
   };
 
   const handleSaveManualReservation = async () => {
@@ -203,10 +233,26 @@ export function BusSeatMap({
       return;
     }
 
-    const amountPaidCents = Math.max(
-      0,
-      parseReaisToCents(String(amountPaidReais || "0"), true) ?? 0,
-    );
+    const totalDueCents = priceCents + (chargeSeatFee ? selectedFeeCents : 0);
+    const parsedTenders: PaymentTender[] = tenders
+      .map((t) => ({
+        method: t.method,
+        amount_cents: Math.max(0, parseReaisToCents(t.amountReais, true) ?? 0),
+        status: t.status,
+        installments: t.installments || 1,
+      }))
+      .filter((t) => t.amount_cents > 0);
+
+    const validation = validateTenders(parsedTenders, totalDueCents);
+    if (!validation.ok) {
+      toast.error(validation.errors.join(" "));
+      return;
+    }
+    const summary = summarizeTenders(parsedTenders, totalDueCents);
+    const amountPaidCents =
+      parsedTenders.length > 0
+        ? summary.paidCents
+        : Math.max(0, parseReaisToCents(String(amountPaidReais || "0"), true) ?? 0);
 
     if (tourId) {
       try {
@@ -234,6 +280,12 @@ export function BusSeatMap({
             paymentMethod,
             paymentStatus,
             amountPaidCents,
+            tenders: parsedTenders.length > 0 ? parsedTenders.map((t) => ({
+              method: t.method,
+              amount_cents: t.amount_cents,
+              status: t.status === "cancelled" ? "pending" : t.status,
+              installments: t.installments,
+            })) : undefined,
             chargeSeatFee,
             syncWithCentralCash,
           },
@@ -257,6 +309,9 @@ export function BusSeatMap({
         onSeatsChange(updated);
 
         toast.success(`Poltrona P-${String(selectedSeatNum).padStart(2, "0")} reservada e voucher emitido!`);
+        if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+          toast.warning(res.warnings.join(" "));
+        }
         setActiveVoucher({
           voucherCode: res.voucherCode,
           passengerName: passengerName.trim(),
@@ -392,6 +447,10 @@ export function BusSeatMap({
   }, [seatCellsList, seatFilter, seatSearch, returnDate, departureDate]);
 
   const occupiedCount = seatCellsList.filter((s) => s.isOccupied).length;
+  const hasListFilter = seatFilter !== "all" || seatSearch.trim().length > 0;
+  const visibleSeatList =
+    hasListFilter || showFreeSeats ? filteredSeatList : filteredSeatList.filter((s) => s.isOccupied);
+  const hiddenFreeCount = filteredSeatList.length - visibleSeatList.length;
   const docAlertCount = seatCellsList.filter((s) => {
     if (!s.isOccupied || s.reservation?.masked_for_seller) return false;
     const st =
@@ -407,12 +466,12 @@ export function BusSeatMap({
   const occupancyPct = totalSeatsCount > 0 ? Math.round((occupiedCount / totalSeatsCount) * 100) : 0;
 
   const workspaceSidebar = !readOnly ? (
-    <div className="rounded-xl border border-border bg-card overflow-hidden">
-      <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <Users className="size-4 text-primary" />
-            <h3 className="text-sm font-bold text-foreground">Passageiros & Poltronas</h3>
+            <h3 className="text-sm font-bold text-foreground">Passageiros</h3>
             <Badge variant="outline" className="text-2xs font-mono">
               {occupiedCount}/{totalSeatsCount} ({occupancyPct}%)
             </Badge>
@@ -423,13 +482,13 @@ export function BusSeatMap({
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            Clique no cliente para destacar a poltrona no mapa ou abra o Painel 360°.
+            {occupiedCount} ocupadas · {totalSeatsCount - occupiedCount} livres
           </p>
         </div>
         {toolbarAction}
       </div>
 
-      <div className="p-3 border-b border-border bg-muted/20 space-y-2">
+      <div className="space-y-2">
         <div className="relative">
           <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <Input
@@ -462,13 +521,23 @@ export function BusSeatMap({
         </div>
       </div>
 
-      <div className="max-h-96 overflow-y-auto divide-y divide-border">
-        {filteredSeatList.length === 0 ? (
+      {!hasListFilter && (showFreeSeats || hiddenFreeCount > 0) && (
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setShowFreeSeats((v) => !v)}
+          className="h-11 min-h-11 w-full justify-start px-3 text-xs font-semibold focus-visible:ring-2"
+        >
+          {showFreeSeats ? "Ocultar poltronas livres" : `Mostrar ${hiddenFreeCount} poltronas livres`}
+        </Button>
+      )}
+      <div className="max-h-screen overflow-y-auto divide-y divide-border">
+        {visibleSeatList.length === 0 ? (
           <div className="py-10 px-4 text-center text-xs text-muted-foreground">
             Nenhuma poltrona encontrada para o filtro atual.
           </div>
         ) : (
-          filteredSeatList.map((item) => {
+          visibleSeatList.map((item) => {
             const seatLabel = `P-${String(item.seatNumber).padStart(2, "0")}`;
             const isMasked = Boolean(item.reservation?.masked_for_seller);
             const isFocused = focusedSeatNum === item.seatNumber;
@@ -565,6 +634,7 @@ export function BusSeatMap({
     paymentMethod,
     paymentStatus,
     amountPaidReais,
+    tenders,
     chargeSeatFee,
     syncWithCentralCash,
   };
@@ -582,6 +652,7 @@ export function BusSeatMap({
     if (patch.paymentMethod !== undefined) setPaymentMethod(patch.paymentMethod);
     if (patch.paymentStatus !== undefined) setPaymentStatus(patch.paymentStatus);
     if (patch.amountPaidReais !== undefined) setAmountPaidReais(patch.amountPaidReais);
+    if (patch.tenders !== undefined) setTenders(patch.tenders);
     if (patch.chargeSeatFee !== undefined) setChargeSeatFee(patch.chargeSeatFee);
     if (patch.syncWithCentralCash !== undefined) setSyncWithCentralCash(patch.syncWithCentralCash);
   };
@@ -592,6 +663,22 @@ export function BusSeatMap({
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
           <span>Sincronizando reservas e bloqueios temporários...</span>
+        </div>
+      )}
+      {serverError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
+          <span>{serverError}</span>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void loadServerReservations()}
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold focus-visible:ring-2"
+          >
+            Tentar novamente
+          </Button>
         </div>
       )}
 

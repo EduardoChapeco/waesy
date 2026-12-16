@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { formatMoney } from "@/lib/money";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,7 +19,7 @@ import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { useRouter } from "@tanstack/react-router";
 import { formatDate } from "@/lib/datetime";
-import { CheckCircle2, Clock, DollarSign, Search, XCircle, CreditCard, QrCode, Banknote, Building2, TrendingUp, FileSpreadsheet, AlertCircle, Percent } from "lucide-react";
+import { CheckCircle2, Clock, DollarSign, Search, XCircle, CreditCard, QrCode, Banknote, Building2, TrendingUp, FileSpreadsheet, AlertCircle, Percent, BarChart3 } from "lucide-react";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
@@ -60,9 +60,10 @@ function AdminPaymentsPage() {
   const [globalPolicy, setGlobalPolicy] = useState<GlobalPaymentPolicy>(
     loaderData?.policy || createDefaultGlobalPaymentPolicy(),
   );
-  const [activeTab, setActiveTab] = useState<"ledger" | "policy" | "cofres" | "contas" | "methods">(() => {
+  const [activeTab, setActiveTab] = useState<"dashboard" | "ledger" | "policy" | "cofres" | "contas" | "methods">(() => {
     if (typeof window !== "undefined") {
       const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (tabParam === "dashboard") return "dashboard";
       if (tabParam === "policy") return "policy";
       if (tabParam === "cofres") return "cofres";
       if (tabParam === "contas") return "contas";
@@ -236,80 +237,105 @@ function AdminPaymentsPage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+      <WorkspaceCanonicalToolbar
         title="Pagamentos"
-        actions={
-          <Button
-            onClick={handleExportCsv}
-            variant="outline"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <FileSpreadsheet className="size-4 text-muted-foreground" />
-            <span>Exportar CSV</span>
-          </Button>
+        tabs={[
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "ledger", label: "Conciliação & Baixas", icon: CheckCircle2, count: payments.length },
+          { id: "policy", label: "Política Global", icon: Percent },
+          { id: "cofres", label: "Cofres CDI & Giro", icon: Banknote },
+          { id: "contas", label: "Contas & Caixas", icon: Building2 },
+          { id: "methods", label: "Recebimento", icon: CreditCard },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as typeof activeTab)}
+        onOpenDashboard={activeTab !== "dashboard" ? () => setActiveTab("dashboard") : undefined}
+        dashboardLabel="Dashboard"
+        searchValue={activeTab === "ledger" ? searchTerm : undefined}
+        onSearchChange={activeTab === "ledger" ? setSearchTerm : undefined}
+        searchPlaceholder="Buscar por cliente, pedido ou código..."
+        filters={
+          activeTab === "ledger"
+            ? [
+                {
+                  id: "status",
+                  label: "Status",
+                  value: statusFilter,
+                  defaultValue: "all",
+                  options: [
+                    { label: `Todos (${payments.length})`, value: "all" },
+                    { label: `Comprovantes (${kpis.processingCount})`, value: "processing" },
+                    { label: `Aguardando (${payments.filter((p) => p.status === "awaiting_payment").length})`, value: "awaiting" },
+                    { label: `Liquidados (${kpis.paidCount})`, value: "paid" },
+                  ],
+                  onChange: (val) => setStatusFilter(val as typeof statusFilter),
+                },
+              ]
+            : undefined
         }
+        secondaryAction={{
+          label: "Exportar CSV",
+          icon: FileSpreadsheet,
+          onClick: handleExportCsv,
+          variant: "outline",
+        }}
       />
 
-      {/* Navegação Central Financeira: Conciliação vs Política Global */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab("ledger")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "ledger"
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Conciliação & Baixas
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("policy")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "policy"
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Política Global & Canais
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("cofres")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "cofres"
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Cofres CDI & Giro
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("contas")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "contas"
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Contas & Caixas
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("methods")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "methods"
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Formas de Recebimento
-        </button>
-      </div>
+      {activeTab === "dashboard" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <CheckCircle2 className="size-3.5 text-emerald-600" />
+              Total Liquidado
+            </span>
+            <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {formatMoney(kpis.totalPaidCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              {kpis.paidCount} pagamentos confirmados
+            </p>
+          </div>
 
-      {activeTab === "methods" ? (
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Clock className="size-3.5 text-warning-strong" />
+              Aguardando Pagamento
+            </span>
+            <div className="text-2xl font-mono font-bold text-warning-strong">
+              {formatMoney(kpis.totalPendingCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              {kpis.processingCount > 0 ? `${kpis.processingCount} comprovante(s) em análise` : "Aguardando compensação"}
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <TrendingUp className="size-3.5 text-primary" />
+              Ticket Médio
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {formatMoney(kpis.avgTicketCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Média por pedido aprovado
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Percent className="size-3.5 text-foreground" />
+              Taxa de Liquidação
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {kpis.conversionPercent.toFixed(1)}%
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              {kpis.paidCount} de {kpis.totalTransactions} transações pagas
+            </p>
+          </div>
+        </div>
+      ) : activeTab === "methods" ? (
         <PaymentMethodsConfigPanel />
       ) : activeTab === "contas" ? (
         <FinancialAccountsManagerPanel />
@@ -322,121 +348,6 @@ function AdminPaymentsPage() {
         />
       ) : (
         <>
-
-      {/* ── KPIS FINANCEIROS NO PARADIGMA CLEAN ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <CheckCircle2 className="size-3.5 text-emerald-600" />
-            Total Liquidado
-          </span>
-          <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
-            {formatMoney(kpis.totalPaidCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.paidCount} pagamentos confirmados
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Clock className="size-3.5 text-warning-strong" />
-            Aguardando Pagamento
-          </span>
-          <div className="text-2xl font-mono font-bold text-warning-strong ">
-            {formatMoney(kpis.totalPendingCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.processingCount > 0 ? `${kpis.processingCount} comprovante(s) em análise` : "Aguardando compensação"}
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <TrendingUp className="size-3.5 text-primary" />
-            Ticket Médio
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {formatMoney(kpis.avgTicketCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            Média por pedido aprovado
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Percent className="size-3.5 text-foreground" />
-            Taxa de Liquidação
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {kpis.conversionPercent.toFixed(1)}%
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.paidCount} de {kpis.totalTransactions} transações pagas
-          </p>
-        </div>
-      </div>
-
-      {/* ── BARRA DE CONTROLE, FILTROS & BUSCA ── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border/70">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por cliente, pedido ou código..."
-            className="pl-10 h-10 rounded-lg text-xs bg-background"
-          />
-        </div>
-
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 self-start sm:self-auto overflow-x-auto scroll-area-carousel no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("all")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              statusFilter === "all"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Todos ({payments.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("processing")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              statusFilter === "processing"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Comprovantes ({kpis.processingCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("awaiting")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              statusFilter === "awaiting"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Aguardando ({payments.filter((p) => p.status === "awaiting_payment").length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("paid")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              statusFilter === "paid"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Liquidados ({kpis.paidCount})
-          </button>
-        </div>
-      </div>
 
       {/* ── TABELA DE TRANSAÇÕES FINANCEIRAS ── */}
       {filteredPayments.length === 0 ? (
@@ -505,15 +416,16 @@ function AdminPaymentsPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => setRejectModal({ isOpen: true, order: p })}
-                            className="h-8 rounded-lg text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-500/10 cursor-pointer min-h-11 sm:min-h-0"
+                            className="h-8 rounded-lg text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-500/10 cursor-pointer min-h-11 sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <XCircle className="size-3.5 mr-1" />
                             Recusar
                           </Button>
                           <Button
                             size="sm"
+                            variant="outline"
                             onClick={() => setApproveModal({ isOpen: true, order: p })}
-                            className="h-8 rounded-lg text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer min-h-11 sm:min-h-0"
+                            className="h-8 rounded-lg text-xs font-bold border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer min-h-11 sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <CheckCircle2 className="size-3.5 mr-1" />
                             Aprovar

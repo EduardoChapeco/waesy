@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { evaluateAgenticReadiness } from '@/lib/agentic/agentic-readiness-engine'
+import { computeOpenApiCoverageStats, WAESY_REST_ROUTE_CATALOG } from '@/lib/agentic/openapi-catalog'
 
 export const Route = createFileRoute('/_store/developers')({
   head: () => ({
@@ -38,6 +39,18 @@ function DevelopersPortalPage() {
     'Waesy Local Marketplace, Comercio, Servicos e Portal da Cidade',
   )
 
+  const openapiStats = useMemo(() => computeOpenApiCoverageStats(), [])
+  const functionCallingCompatibilityPct = useMemo(() => {
+    if (WAESY_REST_ROUTE_CATALOG.length === 0) return 0
+    const compatible = WAESY_REST_ROUTE_CATALOG.filter(
+      (route) =>
+        Boolean(route.operationId) &&
+        Boolean(route.summary) &&
+        Boolean(route.responseSchema),
+    ).length
+    return Math.round((compatible / WAESY_REST_ROUTE_CATALOG.length) * 100)
+  }, [])
+
   const readinessReport = useMemo(() => {
     return evaluateAgenticReadiness({
       url: 'https://waesy.com.br/',
@@ -64,15 +77,15 @@ function DevelopersPortalPage() {
       hasCliTool: true,
       hasTrustAnchors: true,
       hasRateLimitHeaders: true,
-      restSchemaCoveragePct: 100,
+      restSchemaCoveragePct: openapiStats.restSchemaCoveragePct,
       hasPredictableDevUrls: true,
       hasMcpServerHandshake: true,
-      functionCallingCompatibilityPct: 100,
+      functionCallingCompatibilityPct,
       hasVersioningAndDeprecationPolicy: true,
       hasGeoMeta: true,
       hasBacklinkGraph: true,
     })
-  }, [sampleTitle, sampleDescription, sampleH1])
+  }, [sampleTitle, sampleDescription, sampleH1, openapiStats.restSchemaCoveragePct, functionCallingCompatibilityPct])
 
   const jsonLd = {
     '@context': 'https://schema.org',

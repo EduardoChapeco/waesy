@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate, Link, isRedirect, useRouter } from "@tanstack/react-router";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone } from "lucide-react";
+import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone, BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { DigitalCompanionCard, type CompanionCardSectionItem, type CompanionRuleItem, type CompanionContactItem } from "@/components/documents/digital-companion-card";
 
@@ -280,6 +281,7 @@ function PdvTerminal() {
     [semantics],
   );
 
+  const [activeView, setActiveView] = useState<"terminal" | "dashboard">("terminal");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [posSettingsOpen, setPosSettingsOpen] = useState(false);
@@ -1318,240 +1320,269 @@ function PdvTerminal() {
 
  return (
  <div className="flex flex-col h-full max-h-screen overflow-hidden bg-background rounded-lg border border-border/80 shadow-xs">
- {/* ── BARRA SUPERIOR OPERACIONAL (POS Header) ── */}
- <header className="p-3 px-4 border-b border-border/70 bg-card flex flex-wrap items-center justify-between gap-3 shrink-0">
- <div className="flex items-center gap-2 flex-1 min-w-72 max-w-xl">
- <div className="relative flex-1">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
- <Input
- ref={searchInputRef}
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- placeholder={semantics.searchItemPlaceholder || "Buscar por nome ou código de barras... [F2]"}
- className="pl-9 h-11 min-h-11 text-xs rounded-lg bg-background border-border/80 focus-visible:ring-1"
- autoFocus
- />
- </div>
- <Button
- type="button"
- variant="outline"
- onClick={() => setScannerOpen(true)}
- title="Scanner de Código de Barras / Balança EAN-13"
- aria-label="Abrir leitor de código de barras"
- className="h-11 min-h-11 shrink-0 rounded-lg px-3 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <Barcode className="size-4 text-primary" aria-hidden="true" />
- <span className="hidden 2xl:inline text-xs font-semibold">Leitor</span>
- </Button>
- </div>
+ {/* ── BARRA CANÔNICA OPERACIONAL (POS Header) ── */}
+ <WorkspaceCanonicalToolbar
+   title="Frente de Caixa"
+   className="px-4 pt-3 pb-2 border-b border-border/70 bg-card shrink-0"
+   tabs={[
+     { id: "terminal", label: "Terminal PDV", icon: ShoppingCart },
+     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+   ]}
+   activeTab={activeView}
+   onTabChange={(val) => setActiveView(val as "terminal" | "dashboard")}
+   searchValue={searchQuery}
+   onSearchChange={setSearchQuery}
+   searchPlaceholder={semantics.searchItemPlaceholder || "Buscar por nome ou código de barras... [F2]"}
+   filterSlot={
+     <div className="flex flex-wrap items-center gap-2">
+       <Button
+         type="button"
+         variant="outline"
+         onClick={() => setScannerOpen(true)}
+         title="Scanner de Código de Barras / Balança EAN-13"
+         aria-label="Abrir leitor de código de barras"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 shrink-0 rounded-lg px-3 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+       >
+         <Barcode className="size-4 text-primary" aria-hidden="true" />
+         <span className="hidden 2xl:inline text-xs font-semibold">Leitor</span>
+       </Button>
 
- {/* Seletor de Modo de Atendimento Dinâmico por Nicho */}
- <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
- {availableModes.map((mode: any) => {
- const isSelected = serviceMode === mode.id;
- return (
- <button
- key={mode.id}
- type="button"
- onClick={() => setServiceMode(mode.id)}
- className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors duration-200 cursor-pointer ${
- isSelected
- ? "bg-primary text-primary-foreground shadow-xs"
- : "text-muted-foreground hover:text-foreground"
- } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
- >
- <span>{mode.label}</span>
- </button>
- );
- })}
- </div>
+       {/* Seletor de Modo de Atendimento Dinâmico por Nicho */}
+       <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
+         {availableModes.map((mode: any) => {
+           const isSelected = serviceMode === mode.id;
+           return (
+             <button
+               key={mode.id}
+               type="button"
+               onClick={() => setServiceMode(mode.id)}
+               className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors duration-200 cursor-pointer ${
+                 isSelected
+                   ? "bg-primary text-primary-foreground shadow-xs"
+                   : "text-muted-foreground hover:text-foreground"
+               } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+             >
+               <span>{mode.label}</span>
+             </button>
+           );
+         })}
+       </div>
 
- {/* Identificador Dinâmico (ex: Mesa, Comanda, Nome do Viajante, Reserva) */}
- {(() => {
- const currentModeObj = availableModes.find((m: any) => m.id === serviceMode);
- if (currentModeObj && currentModeObj.placeholder) {
- return (
- <div className="w-40">
- <Input
- placeholder={currentModeObj.placeholder}
- value={tableOrComandaNumber}
- onChange={(e) => setTableOrComandaNumber(e.target.value)}
- className="h-11 min-h-11 sm:h-9 text-xs rounded-lg font-mono text-center bg-background"
- />
- </div>
- );
- }
- return null;
- })()}
+       {/* Identificador Dinâmico (ex: Mesa, Comanda, Nome do Viajante, Reserva) */}
+       {(() => {
+         const currentModeObj = availableModes.find((m: any) => m.id === serviceMode);
+         if (currentModeObj && currentModeObj.placeholder) {
+           return (
+             <div className="w-40">
+               <Input
+                 placeholder={currentModeObj.placeholder}
+                 value={tableOrComandaNumber}
+                 onChange={(e) => setTableOrComandaNumber(e.target.value)}
+                 className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs rounded-lg font-mono text-center bg-background"
+               />
+             </div>
+           );
+         }
+         return null;
+       })()}
 
- {/* Ações Rápidas de Operação */}
- <div className="flex items-center gap-2">
- <Button
- type="button"
- variant="outline"
- size="sm"
- onClick={handleSuspendCurrentCart}
- disabled={cart.length === 0}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-2 px-3 focus-visible:ring-2"
- title="Suspender atendimento atual"
- >
- <MonitorPause className="size-3.5 text-warning" aria-hidden="true" />
- <span className="hidden xl:inline">Suspender</span>
- </Button>
+       <Button
+         type="button"
+         variant="outline"
+         size="sm"
+         onClick={handleSuspendCurrentCart}
+         disabled={cart.length === 0}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 px-3 focus-visible:ring-2"
+         title="Suspender atendimento atual"
+       >
+         <MonitorPause className="size-3.5 text-warning" aria-hidden="true" />
+         <span className="hidden xl:inline">Suspender</span>
+       </Button>
 
- {suspendedSales.length > 0 ? (
- <Button
- type="button"
- variant="outline"
- size="sm"
- onClick={() => setSuspendedModalOpen(true)}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-2 px-3 border-primary/40 text-primary focus-visible:ring-2"
- >
- <Clock className="size-3.5" aria-hidden="true" />
- <span>Suspensas ({suspendedSales.length})</span>
- </Button>
- ) : null}
+       {suspendedSales.length > 0 ? (
+         <Button
+           type="button"
+           variant="outline"
+           size="sm"
+           onClick={() => setSuspendedModalOpen(true)}
+           className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 px-3 border-primary/40 text-primary focus-visible:ring-2"
+         >
+           <Clock className="size-3.5" aria-hidden="true" />
+           <span>Suspensas ({suspendedSales.length})</span>
+         </Button>
+       ) : null}
 
- <Button
- variant="outline"
- size="sm"
- onClick={() => openQuickMovement("sangria")}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3"
- title="Sangria Rápida [F7]"
- >
- <ArrowUpRight className="size-3.5 text-rose-500" />
- <span className="hidden xl:inline">Sangria (F7)</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={() => openQuickMovement("sangria")}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3"
+         title="Sangria Rápida [F7]"
+       >
+         <ArrowUpRight className="size-3.5 text-rose-500" />
+         <span className="hidden xl:inline">Sangria (F7)</span>
+       </Button>
 
- <Button
- variant="outline"
- size="sm"
- onClick={() => openQuickMovement("suprimento")}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3"
- title="Suprimento Rápido [F8]"
- >
- <ArrowDownLeft className="size-3.5 text-emerald-500" />
- <span className="hidden xl:inline">Suprimento (F8)</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={() => openQuickMovement("suprimento")}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3"
+         title="Suprimento Rápido [F8]"
+       >
+         <ArrowDownLeft className="size-3.5 text-emerald-500" />
+         <span className="hidden xl:inline">Suprimento (F8)</span>
+       </Button>
 
- <Button
- variant="outline"
- size="sm"
- onClick={() => setPosSettingsOpen(true)}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
- title="Regras & Governança do PDV"
- >
- <Percent className="size-3.5 text-primary" />
- <span className="hidden xl:inline">Regras PDV</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={() => setPosSettingsOpen(true)}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
+         title="Regras & Governança do PDV"
+       >
+         <Percent className="size-3.5 text-primary" />
+         <span className="hidden xl:inline">Regras PDV</span>
+       </Button>
 
- <Button
- variant="outline"
- size="sm"
- onClick={handlePrintBlindClosing}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
- title="Fechamento de Turno"
- >
- <Printer className="size-3.5 text-primary" />
- <span className="hidden xl:inline">Conferência Cega</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={handlePrintBlindClosing}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
+         title="Fechamento de Turno"
+       >
+         <Printer className="size-3.5 text-primary" />
+         <span className="hidden xl:inline">Conferência Cega</span>
+       </Button>
 
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setShortcutsModalOpen(true)}
- className="size-11 min-h-11 sm:size-9 rounded-lg text-muted-foreground hover:text-foreground"
- title="Atalhos de Teclado"
- >
- <Keyboard className="size-4" />
- </Button>
+       <Button
+         variant="ghost"
+         size="icon"
+         onClick={() => setShortcutsModalOpen(true)}
+         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
+         title="Atalhos de Teclado"
+       >
+         <Keyboard className="size-4" />
+       </Button>
 
- <Button
- variant="ghost"
- size="icon"
- onClick={toggleFullscreen}
- className="size-11 min-h-11 sm:size-9 rounded-lg text-muted-foreground hover:text-foreground"
- title="Alternar Tela Cheia"
- >
- {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
- </Button>
+       <Button
+         variant="ghost"
+         size="icon"
+         onClick={toggleFullscreen}
+         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
+         title="Alternar Tela Cheia"
+       >
+         {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+       </Button>
 
- <Button
- variant="ghost"
- size="icon"
- onClick={() => {
-   if (typeof window !== "undefined") {
-     const isStandalone = new URLSearchParams(window.location.search).get("view") === "standalone";
-     const url = new URL(window.location.href);
-     if (isStandalone) {
-       url.searchParams.delete("view");
-       window.location.href = url.toString();
-     } else {
-       url.searchParams.set("view", "standalone");
-       window.open(url.toString(), "_blank");
-     }
+       <Button
+         variant="ghost"
+         size="icon"
+         onClick={() => {
+           if (typeof window !== "undefined") {
+             const isStandalone = new URLSearchParams(window.location.search).get("view") === "standalone";
+             const url = new URL(window.location.href);
+             if (isStandalone) {
+               url.searchParams.delete("view");
+               window.location.href = url.toString();
+             } else {
+               url.searchParams.set("view", "standalone");
+               window.open(url.toString(), "_blank");
+             }
+           }
+         }}
+         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
+         title="Abrir PDV em Janela Própria Dedicada (Modo PDV Puro)"
+       >
+         <ExternalLink className="size-4" />
+       </Button>
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         title="Cozinha (KDS)"
+       >
+         <Link to="/workspace/pdv/cozinha">
+           <ChefHat className="size-3.5 text-orange-500" />
+           <span className="hidden xl:inline">Cozinha</span>
+         </Link>
+       </Button>
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         title="Comandas"
+       >
+         <Link to="/workspace/pdv/comandas">
+           <Utensils className="size-3.5 text-warning-strong" />
+           <span className="hidden xl:inline">Comandas</span>
+         </Link>
+       </Button>
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         title="Mapa de Reservas do Salão"
+       >
+         <Link to="/workspace/reservas">
+           <Armchair className="size-3.5 text-primary" />
+           <span className="hidden xl:inline">Reservas</span>
+         </Link>
+       </Button>
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+       >
+         <Link to="/workspace/financeiro/caixa">
+           <Clock className="size-3.5 text-emerald-500" />
+           <span>Turno</span>
+         </Link>
+       </Button>
+     </div>
    }
- }}
- className="size-11 min-h-11 sm:size-9 rounded-lg text-muted-foreground hover:text-foreground"
- title="Abrir PDV em Janela Própria Dedicada (Modo PDV Puro)"
- >
- <ExternalLink className="size-4" />
- </Button>
+ />
 
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- title="Cozinha (KDS)"
- >
- <Link to="/workspace/pdv/cozinha">
- <ChefHat className="size-3.5 text-orange-500" />
- <span className="hidden xl:inline">Cozinha</span>
- </Link>
- </Button>
-
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- title="Comandas"
- >
- <Link to="/workspace/pdv/comandas">
- <Utensils className="size-3.5 text-warning-strong" />
- <span className="hidden xl:inline">Comandas</span>
- </Link>
- </Button>
-
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- title="Mapa de Reservas do Salão"
- >
- <Link to="/workspace/reservas">
- <Armchair className="size-3.5 text-primary" />
- <span className="hidden xl:inline">Reservas</span>
- </Link>
- </Button>
-
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- >
- <Link to="/workspace/financeiro/caixa">
- <Clock className="size-3.5 text-emerald-500" />
- <span>Turno</span>
- </Link>
- </Button>
- </div>
- </header>
-
- {/* ── ÁREA PRINCIPAL DO PDV ── */}
+ {activeView === "dashboard" ? (
+   <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6">
+     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Fundo de Troco Inicial</span>
+         <p className="text-2xl font-mono font-bold text-foreground">
+           {formatMoney(activeRegister?.initial_balance_cents || 0)}
+         </p>
+         <p className="text-xs text-muted-foreground">Turno ativo no terminal</p>
+       </div>
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Itens no Catálogo</span>
+         <p className="text-2xl font-mono font-bold text-primary">{flatProducts.length}</p>
+         <p className="text-xs text-muted-foreground">{categories.length} categorias disponíveis</p>
+       </div>
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Itens no Carrinho</span>
+         <p className="text-2xl font-mono font-bold text-foreground">
+           {cart.reduce((acc, item) => acc + item.qty, 0)}
+         </p>
+         <p className="text-xs text-muted-foreground">Subtotal: {formatMoney(cart.reduce((acc, item) => acc + item.unitPriceCents * item.qty, 0))}</p>
+       </div>
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Vendas Suspensas</span>
+         <p className="text-2xl font-mono font-bold text-warning-strong">{suspendedSales.length}</p>
+         <p className="text-xs text-muted-foreground">Aguardando retomada no caixa</p>
+       </div>
+     </div>
+   </div>
+ ) : (
+ /* ── ÁREA PRINCIPAL DO PDV ── */
  <div className="flex-1 flex flex-row min-h-0 overflow-hidden">
  {/* Coluna Esquerda: Catálogo Tátil de Produtos */}
  <div className="flex-1 flex flex-col min-w-0 border-r border-border/70 overflow-hidden">
@@ -1671,6 +1702,7 @@ function PdvTerminal() {
  {renderTicketBody()}
  </div>
  </div>
+ )}
 
  
       {/* ── DIALOG DE AUTORIZAÇÃO GERENCIAL (CANCELAMENTOS, DESCONTOS, ESTORNOS) ── */}

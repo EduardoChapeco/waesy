@@ -1,7 +1,8 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Calendar, Ticket, QrCode, Users, DollarSign, Plus, ArrowLeft, ExternalLink, Clock, MapPin, CheckCircle2, Utensils, Megaphone, Settings, Edit, Trash2, Gift, Search, Receipt, TrendingUp, Percent, Kanban, FileSpreadsheet, Layers, Mic2, ShieldCheck, FileText, ShoppingBag, ClipboardList, Store } from "lucide-react";
+import { Calendar, Ticket, QrCode, Users, DollarSign, Plus, ArrowLeft, ExternalLink, Clock, MapPin, CheckCircle2, Utensils, Megaphone, Settings, Edit, Trash2, Gift, Search, Receipt, TrendingUp, Percent, Kanban, FileSpreadsheet, Layers, Mic2, ShieldCheck, FileText, ShoppingBag, ClipboardList, Store, BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { EventoKanban } from "@/components/eventos/evento-kanban";
 import { EventoOrcamentos } from "@/components/eventos/evento-orcamentos";
 import { EventoCustos } from "@/components/eventos/evento-custos";
@@ -234,41 +235,30 @@ function SubPainelEventoPage() {
  return (
  <div className="space-y-6">
  {/* Topbar & Breadcrumb */}
- <div className="flex items-center justify-between gap-4">
+ <div className="flex flex-wrap items-center justify-between gap-4">
  <div className="flex items-center gap-3">
  <NativeBackButton fallbackHref="/workspace/eventos" />
  <div>
  <div className="flex items-center gap-2">
- <h1 className="text-xl font-bold text-foreground">{event.title}</h1>
  <Badge variant="outline" className="text-xs">
  {event.category || "Evento"}
  </Badge>
- </div>
  <p className="text-xs text-muted-foreground">
  {event.location} • {new Date(event.event_date).toLocaleDateString("pt-BR")}
  </p>
  </div>
  </div>
+ </div>
 
  <div className="flex items-center gap-2">
- <Button
- variant="outline"
- size="sm"
- onClick={() => setIsTeamSheetOpen(true)}
- className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold"
- >
- <Users className="size-4" />
- Escalar Equipe
- </Button>
-
- <Button asChild variant="outline" size="sm" className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold">
+ <Button asChild variant="outline" size="sm" className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold focus-visible:ring-2 focus-visible:ring-primary">
  <Link to="/workspace/eventos/$id/checkin" params={{ id: event.id }}>
  <QrCode className="size-4" />
  Portaria Fullscreen
  </Link>
  </Button>
 
- <Button asChild variant="ghost" size="sm" className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold">
+ <Button asChild variant="ghost" size="sm" className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold focus-visible:ring-2 focus-visible:ring-primary">
  <Link to="/evento/$id" params={{ id: event.id }} target="_blank">
  <ExternalLink className="size-4" />
  Vitrine Pública
@@ -277,8 +267,50 @@ function SubPainelEventoPage() {
  </div>
  </div>
 
- {/* KPI Cards Squircles do Evento com Faturamento Consolidado */}
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+ {/* Toolbar Canônica */}
+ <WorkspaceCanonicalToolbar
+ title={event.title}
+ tabs={[
+ { id: "ingressos", label: "Lotes", icon: Ticket, count: lots.length },
+ { id: "participantes", label: "Inscritos", icon: Users, count: tickets.length },
+ { id: "portaria", label: "Portaria", icon: QrCode },
+ { id: "subpaineis", label: "Bares & Praça", icon: Utensils },
+ { id: "pesquisas", label: "Pesquisas", icon: ClipboardList },
+ { id: "kanban", label: "Produção", icon: Kanban },
+ { id: "lineup", label: "Line-up", icon: Mic2 },
+ { id: "setores", label: "Setores e Mapa", icon: Layers },
+ { id: "orcamentos", label: "Orçamentos", icon: FileSpreadsheet },
+ { id: "custos", label: "DRE / Custos", icon: TrendingUp },
+ { id: "patrocinadores", label: "Patrocínio", icon: Megaphone },
+ { id: "documentos", label: "Alvarás & Legal", icon: FileText },
+ { id: "credenciais", label: "Credenciais", icon: QrCode },
+ { id: "auditoria", label: "Auditoria", icon: ShieldCheck },
+ { id: "loja", label: "Lojinha", icon: ShoppingBag },
+ { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+ ]}
+ activeTab={activeTab}
+ onTabChange={setActiveTab}
+ secondaryActions={[
+ {
+ label: "Escalar Equipe",
+ icon: Users,
+ onClick: () => setIsTeamSheetOpen(true),
+ },
+ ]}
+ primaryAction={{
+ label: "Novo Lote",
+ icon: Plus,
+ onClick: () => {
+ setActiveTab("ingressos");
+ setIsLotModalOpen(true);
+ },
+ }}
+ />
+
+ {/* Abas do Sub-Painel Recursivo */}
+ <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+ <TabsContent value="dashboard" className="space-y-4 mt-0">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
  <div className="bg-card rounded-lg p-4 border border-border/60 shadow-xs space-y-1">
  <span className="text-xs font-semibold text-muted-foreground">Ingressos Vendidos</span>
  <div className="text-2xl font-bold text-foreground">
@@ -328,71 +360,7 @@ function SubPainelEventoPage() {
  </span>
  </div>
  </div>
-
- {/* Abas do Sub-Painel Recursivo (Invariante B.39: Linha Única Horizontal Contínua) */}
- <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
- <TabsList className="waesy-tab-strip items-center justify-start gap-1 border-b border-border/40 pb-px mb-6 bg-transparent h-auto w-full rounded-none max-w-full min-w-0">
- <TabsTrigger value="ingressos" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Ticket className="size-3.5" />
- Lotes ({lots.length})
- </TabsTrigger>
- <TabsTrigger value="participantes" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Users className="size-3.5" />
- Inscritos ({tickets.length})
- </TabsTrigger>
- <TabsTrigger value="portaria" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <QrCode className="size-3.5" />
- Portaria
- </TabsTrigger>
- <TabsTrigger value="subpaineis" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Utensils className="size-3.5" />
- Bares & Praça
- </TabsTrigger>
- <TabsTrigger value="pesquisas" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <ClipboardList className="size-3.5" />
- Pesquisas
- </TabsTrigger>
- <TabsTrigger value="kanban" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Kanban className="size-3.5" />
- Produção
- </TabsTrigger>
- <TabsTrigger value="lineup" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Mic2 className="size-3.5" />
- Line-up
- </TabsTrigger>
- <TabsTrigger value="setores" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Layers className="size-3.5" />
- Setores e Mapa
- </TabsTrigger>
- <TabsTrigger value="orcamentos" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <FileSpreadsheet className="size-3.5" />
- Orçamentos
- </TabsTrigger>
- <TabsTrigger value="custos" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <TrendingUp className="size-3.5" />
- DRE / Custos
- </TabsTrigger>
- <TabsTrigger value="patrocinadores" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <Megaphone className="size-3.5" />
- Patrocínio
- </TabsTrigger>
- <TabsTrigger value="documentos" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <FileText className="size-3.5" />
- Alvarás & Legal
- </TabsTrigger>
- <TabsTrigger value="credenciais" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <QrCode className="size-3.5" />
- Credenciais
- </TabsTrigger>
- <TabsTrigger value="auditoria" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <ShieldCheck className="size-3.5" />
- Auditoria
- </TabsTrigger>
- <TabsTrigger value="loja" className="text-xs font-semibold gap-2 py-2 px-3 shrink-0 whitespace-nowrap rounded-t-lg data-[state=active]:bg-card data-[state=active]:border-b-2 data-[state=active]:border-primary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
- <ShoppingBag className="size-3.5" />
- Lojinha
- </TabsTrigger>
- </TabsList>
+ </TabsContent>
 
  {/* ── Aba 1: Lotes de Ingressos ── */}
  <TabsContent value="ingressos" className="space-y-4">

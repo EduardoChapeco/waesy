@@ -2956,6 +2956,16 @@ export const validateCredentialCheckin = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
+    const { data: ev } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (!ev || (ev.store_id !== identity.store_id && !identity.isPlatformAdmin)) {
+      throw new Error("Acesso negado: evento não pertence à sua organização.");
+    }
+
     const { data: credential, error: findError } = await supabase
       .from("eventos_credenciais")
       .select("*")

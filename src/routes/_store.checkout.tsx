@@ -18,7 +18,7 @@ import { processCheckout, getStoreCheckoutConfig, captureCheckoutAbandonedCartFn
 import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { trackInitiateCheckoutEvent } from "@/components/commerce/product-telemetry";
 import { collectClientAttribution } from "@/lib/attribution-collector";
-import { initiatePaymentTransaction, getPublicPaymentMethods, getGatewayStatus } from "@/services/payment.functions";
+import { initiatePaymentTransaction, getPublicPaymentMethods, getGatewayStatus, getGatewayPaymentConfig } from "@/services/payment.functions";
 import { calculateShipping } from "@/services/shipping.functions";
 import { getPublicStoreProfile } from "@/services/catalog.functions";
 import { getProfile } from "@/services/auth.functions";
@@ -78,12 +78,13 @@ export const Route = createFileRoute("/_store/checkout")({
       const resolvedStoreId =
         store || (matchingCart as any)?.storeId || undefined;
 
-      const [profileRes, paymentMethodsRes, gatewayStatus, checkoutConfigRes] =
+      const [profileRes, paymentMethodsRes, gatewayStatus, gatewayConfig, checkoutConfigRes] =
         resolvedStoreId
           ? await Promise.all([
               getPublicStoreProfile({ data: { storeId: resolvedStoreId } }),
               getPublicPaymentMethods({ data: { storeId: resolvedStoreId } }),
               getGatewayStatus({ data: { storeId: resolvedStoreId } }),
+              getGatewayPaymentConfig({ data: { storeId: resolvedStoreId } }).catch(() => null),
               getStoreCheckoutConfig({
                 data: {
                   storeId: resolvedStoreId,
@@ -91,14 +92,15 @@ export const Route = createFileRoute("/_store/checkout")({
                 },
               }),
             ])
-          : [null, [], false, null];
+          : [null, [], false, null, null];
 
       return {
         initialCart: matchingCart || EMPTY_CART_FALLBACK,
         globalCarts,
         storeProfile: profileRes || null,
         paymentMethods: paymentMethodsRes || [],
-        isGatewayConfigured: gatewayStatus || false,
+        isGatewayConfigured: Boolean(gatewayStatus || gatewayConfig?.configured),
+        gatewayPaymentConfig: gatewayConfig || null,
         userProfile: userProfile || null,
         userAddresses: userAddresses || [],
         checkoutConfig: (checkoutConfigRes as CheckoutDynamicConfig | null) || null,
@@ -160,6 +162,7 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
     userProfile,
     userAddresses,
     isGatewayConfigured,
+    gatewayPaymentConfig,
     checkoutConfig,
     appSlug,
   } = loaderData;
@@ -354,6 +357,12 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
 
   // Credit card states
   const [selectedInstallment, setSelectedInstallment] = useState<number>(1);
+  const [pendingPaymentOrder, setPendingPaymentOrder] = useState<{
+    orderId: string;
+    orderToken: string;
+    shortId?: string;
+    totalCents: number;
+  } | null>(null);
   const [creditCardData, setCreditCardData] = useState({
     number: "",
     holderName: "",
@@ -971,6 +980,62 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
 
  setIsSubmitting(true);
  try {
+       let resolvedCardToken: string | undefined;
+       const activeGatewayProvider = gatewayPaymentConfig?.provider || null;
+       const mpPublicKey =
+         gatewayPaymentConfig?.mercadoPagoPublicKey ||
+         (import.meta as any)?.env?.VITE_MERCADO_PAGO_PUBLIC_KEY ||
+         null;
+
+       if (formData.paymentMethod === "credit_card" && checkoutTotalCents > 0) {
+         if (activeGatewayProvider === "asaas" && !mpPublicKey) {
+           resolvedCardToken = undefined;
+         } else if (mpPublicKey) {
+           const cleanCardNumber = creditCardData.number.replace(/\D/g, "");
+           const expParts = creditCardData.expiryDate.split("/");
+           const expMonth = Number((expParts[0] || "").trim());
+           const rawYear = (expParts[1] || "").trim();
+           const expYear = rawYear.length === 2 ? 2000 + Number(rawYear) : Number(rawYear);
+           const cleanDoc = ((cpfRequested ? cpfDocument.trim() : "") || formData.customerDocument || "").replace(/\D/g, "");
+
+           const tokenRes = await fetch(
+             `https://api.mercadopago.com/v1/card_tokens?public_key=${encodeURIComponent(mpPublicKey)}`,
+             {
+               method: "POST",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({
+                 card_number: cleanCardNumber,
+                 security_code: creditCardData.cvv.replace(/\D/g, ""),
+                 expiration_month: expMonth,
+                 expiration_year: expYear,
+                 cardholder: {
+                   name: creditCardData.holderName.trim(),
+                   ...(cleanDoc.length >= 11
+                     ? {
+                         identification: {
+                           type: cleanDoc.length > 11 ? "CNPJ" : "CPF",
+                           number: cleanDoc,
+                         },
+                       }
+                     : {}),
+                 },
+               }),
+             },
+           );
+           const tokenJson = (await tokenRes.json().catch(() => ({}))) as Record<string, any>;
+           if (!tokenRes.ok || !tokenJson?.id) {
+             throw new Error(
+               "Não foi possível tokenizar o cartão com a operadora. Revise número, validade e CVV ou escolha pagamento via PIX.",
+             );
+           }
+           resolvedCardToken = String(tokenJson.id);
+         } else {
+           throw new Error(
+             "Pagamento online por cartão não está habilitado para esta loja no momento. Utilize PIX ou outra opção da loja.",
+           );
+         }
+       }
+
        const metamorphicNicheMetadata: Record<string, any> = {
         niche: isTourismNiche ? "tourism" : isDigitalNiche ? "digital" : isServiceNiche ? "services" : "retail",
         ...(isTourismNiche ? {
@@ -995,51 +1060,68 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
         utensilsRequested: utensilsRequested,
       };
 
-      const res = await processCheckout({
-        data: {
-          cartId: cart.id,
-          customerName: formData.customerName,
-          customerEmail: formData.customerEmail,
-          customerPhone: formData.customerPhone,
-          customerDocument: formData.customerDocument,
-          shippingMethod: isPhysicalDelivery ? formData.shippingMethod : "pickup",
-          shippingAddress:
-            (!isPhysicalDelivery || formData.shippingMethod === "pickup") ? undefined : formData.shippingAddress,
-          paymentMethod: formData.paymentMethod,
-          paymentMethodId:
-            formData.paymentMethod === "manual" ? formData.paymentMethodId : undefined,
-          giftCardCode: appliedGiftCard?.code || undefined,
-          useWzBalance: useWzBalance,
-          customFields: Object.keys(customFieldValues).length > 0 ? customFieldValues : undefined,
-          notes: orderNotes.trim() || undefined,
-          deliveryToDoor: isPhysicalDelivery ? deliveryToDoor : false,
-          doorDeliveryFeeCents: (isPhysicalDelivery && deliveryToDoor) ? doorDeliveryFeeCents : 0,
-          deliveryLocationType: isPhysicalDelivery ? (deliveryToDoor ? "apartment_door" : "apartment_reception") : undefined,
-          cpfOnReceipt: cpfRequested ? { requested: true, document: cpfDocument.trim() } : { requested: false },
-          substitutionPolicy: substitutionPolicy,
-          orderBump: isOrderBumpAccepted && orderBumpOffer ? {
-            ruleId: orderBumpOffer.ruleId,
-            productId: orderBumpOffer.productId,
-            variantId: orderBumpOffer.variantId,
-            offerPriceCents: orderBumpOffer.offerPriceCents,
-            title: orderBumpOffer.title,
-          } : undefined,
-          receiverInfo: receiverMode === "other"
-            ? { isOtherPerson: true, name: receiverName.trim(), phone: receiverPhone.trim() }
-            : { isOtherPerson: false },
-          utensilsRequested: utensilsRequested,
-          itemNotes: Object.keys(itemNotes).length > 0 ? itemNotes : undefined,
-          checkoutNicheMetadata: metamorphicNicheMetadata,
-          attribution: collectClientAttribution(),
-        },
-      });
+      const res = pendingPaymentOrder
+        ? {
+            status: "success" as const,
+            orderId: pendingPaymentOrder.orderId,
+            orderToken: pendingPaymentOrder.orderToken,
+            shortId: pendingPaymentOrder.shortId,
+            totalCents: pendingPaymentOrder.totalCents,
+          }
+        : await processCheckout({
+            data: {
+              cartId: cart.id,
+              customerName: formData.customerName,
+              customerEmail: formData.customerEmail,
+              customerPhone: formData.customerPhone,
+              customerDocument: formData.customerDocument,
+              shippingMethod: isPhysicalDelivery ? formData.shippingMethod : "pickup",
+              shippingAddress:
+                (!isPhysicalDelivery || formData.shippingMethod === "pickup") ? undefined : formData.shippingAddress,
+              paymentMethod: formData.paymentMethod,
+              paymentMethodId:
+                formData.paymentMethod === "manual" ? formData.paymentMethodId : undefined,
+              installments:
+                formData.paymentMethod === "credit_card" ? selectedInstallment : undefined,
+              passengerCount: isTourismNiche ? passengerCount : undefined,
+              giftCardCode: appliedGiftCard?.code || undefined,
+              useWzBalance: useWzBalance,
+              customFields: Object.keys(customFieldValues).length > 0 ? customFieldValues : undefined,
+              notes: orderNotes.trim() || undefined,
+              deliveryToDoor: isPhysicalDelivery ? deliveryToDoor : false,
+              doorDeliveryFeeCents: (isPhysicalDelivery && deliveryToDoor) ? doorDeliveryFeeCents : 0,
+              deliveryLocationType: isPhysicalDelivery ? (deliveryToDoor ? "apartment_door" : "apartment_reception") : undefined,
+              cpfOnReceipt: cpfRequested ? { requested: true, document: cpfDocument.trim() } : { requested: false },
+              substitutionPolicy: substitutionPolicy,
+              orderBump: isOrderBumpAccepted && orderBumpOffer ? {
+                ruleId: orderBumpOffer.ruleId,
+                productId: orderBumpOffer.productId,
+                variantId: orderBumpOffer.variantId,
+                offerPriceCents: orderBumpOffer.offerPriceCents,
+                title: orderBumpOffer.title,
+              } : undefined,
+              receiverInfo: receiverMode === "other"
+                ? { isOtherPerson: true, name: receiverName.trim(), phone: receiverPhone.trim() }
+                : { isOtherPerson: false },
+              utensilsRequested: utensilsRequested,
+              itemNotes: Object.keys(itemNotes).length > 0 ? itemNotes : undefined,
+              checkoutNicheMetadata: metamorphicNicheMetadata,
+              attribution: collectClientAttribution(),
+            },
+          });
 
          if ((res as any)?.status === "error") {
           throw new Error((res as any)?.message || "Não foi possível finalizar o pedido.");
         }
 
+        const authoritativeAmountCents =
+          typeof (res as any)?.totalCents === "number"
+            ? Number((res as any).totalCents)
+            : checkoutTotalCents;
+
         // Zero-Amnésia: salvar endereço em Meus Endereços se requisitado
         if (
+          !pendingPaymentOrder &&
           formData.shippingMethod !== "pickup" &&
           saveAddressToBook &&
           (showNewAddressForm || !userAddresses || userAddresses.length === 0)
@@ -1066,20 +1148,44 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  if (
  formData.shippingMethod !== "manual_quote" &&
  formData.paymentMethod !== "manual" &&
- checkoutTotalCents > 0
+ authoritativeAmountCents > 0 &&
+ (res as any)?.orderStatus !== "confirmed"
  ) {
  try {
- await initiatePaymentTransaction({
+ const payRes = await initiatePaymentTransaction({
  data: {
  orderId: (res as any).orderId || (res as any).orderToken,
  publicToken: (res as any).orderToken as string,
  method: formData.paymentMethod === "credit_card" ? "credit_card" : "pix",
- amountCents: checkoutTotalCents,
+ amountCents: authoritativeAmountCents,
+ cardToken: resolvedCardToken,
+ installments: formData.paymentMethod === "credit_card" ? selectedInstallment : undefined,
  },
  });
+ setPendingPaymentOrder(null);
+ if (formData.paymentMethod === "credit_card" && (payRes as any)?.invoiceUrl && typeof window !== "undefined") {
+   window.open((payRes as any).invoiceUrl, "_blank", "noopener,noreferrer");
+ }
  } catch (payErr: unknown) {
  console.warn("Transação de gateway:", payErr);
- toast.error("Instabilidade temporária no gateway. Consulte o status no seu pedido.");
+ if (formData.paymentMethod === "credit_card") {
+   setPendingPaymentOrder({
+     orderId: String((res as any).orderId || (res as any).orderToken),
+     orderToken: String((res as any).orderToken),
+     shortId: (res as any)?.shortId,
+     totalCents: authoritativeAmountCents,
+   });
+   await refreshCart().catch(() => {});
+   toast.error(
+     humanizeErrorMessage(
+       payErr,
+       "Pagamento com cartão não aprovado. Revise os dados do cartão ou alterne para PIX para concluir.",
+     ),
+   );
+   setActiveStep(3);
+   return;
+ }
+ toast.error("Cobrança PIX será exibida nos detalhes do pedido.");
  }
  }
 

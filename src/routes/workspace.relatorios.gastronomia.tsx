@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TrendingUp, ShoppingBag, UtensilsCrossed, Bike, Store, Coffee, ChefHat, PackageCheck, BarChart3, Flame } from "lucide-react";
 import { getGastronomyReports, type GastronomyReportsDTO } from "@/services/order.functions";
 import { getStoreSettings } from "@/services/store.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { formatMoney } from "@/lib/money";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -101,19 +102,19 @@ function PeakHoursHeatmap({ peakHoursMap }: { peakHoursMap: Record<string, numbe
  {/* Legenda */}
  <div className="flex items-center gap-3 mt-3 text-xs text-muted-foreground">
  <div className="flex items-center gap-1">
- <div className="size-2.5 rounded bg-muted/20" />
+ <div className="size-3 rounded bg-muted/20" />
  <span>0 pedidos</span>
  </div>
  <div className="flex items-center gap-1">
- <div className="size-2.5 rounded bg-emerald-500/20" />
+ <div className="size-3 rounded bg-emerald-500/20" />
  <span>Baixo</span>
  </div>
  <div className="flex items-center gap-1">
- <div className="size-2.5 rounded bg-warning/25" />
+ <div className="size-3 rounded bg-warning/25" />
  <span>Médio</span>
  </div>
  <div className="flex items-center gap-1">
- <div className="size-2.5 rounded bg-red-500/40" />
+ <div className="size-3 rounded bg-red-500/40" />
  <span>Pico</span>
  </div>
  </div>
@@ -156,7 +157,7 @@ function ProductBar({
  </span>
  <span className="text-xs font-mono text-muted-foreground shrink-0">{count}x · {formatMoney(revenueCents)}</span>
  </div>
- <div className="h-1.5 bg-muted/40 rounded-full overflow-hidden">
+ <div className="h-2 bg-muted/40 rounded-full overflow-hidden">
  <div
  className={cn(
  "h-full rounded-full transition-colors duration-200",
@@ -195,7 +196,7 @@ function ChannelBar({
  <span className="text-sm font-bold">{label}</span>
  <span className="text-xs font-mono text-muted-foreground">{count} · {pct}%</span>
  </div>
- <div className="h-1.5 bg-muted/40 rounded-full overflow-hidden">
+ <div className="h-2 bg-muted/40 rounded-full overflow-hidden">
  <div className={cn("h-full rounded-full", colorCn.replace("bg-", "bg-").split("/")[0])} style={{ width: `${pct}%` }} />
  </div>
  </div>
@@ -206,6 +207,8 @@ function ChannelBar({
 // ─── Página Principal ───────────────────────────────────────────────────
 function GastronomyReportsPage() {
  const { reports: loaderData, store } = ((Route.useLoaderData?.() as any) || {});
+ const [activeTab, setActiveTab] = useState<"operacao" | "dashboard">("operacao");
+ const [searchQuery, setSearchQuery] = useState("");
 
  const { data: reports, isLoading } = useQuery({
  queryKey: ["gastronomy-reports"],
@@ -229,6 +232,12 @@ function GastronomyReportsPage() {
  reports.channelBreakdown.table + reports.channelBreakdown.delivery + reports.channelBreakdown.counter;
  const topCount = reports.topProducts[0]?.count ?? 1;
 
+ const filteredTopProducts = searchQuery.trim()
+   ? reports.topProducts.filter((p: any) =>
+       String(p.title || "").toLowerCase().includes(searchQuery.toLowerCase()),
+     )
+   : reports.topProducts;
+
  return (
  <NicheOperationalGuard
  targetNiche="gastronomy"
@@ -236,63 +245,79 @@ function GastronomyReportsPage() {
  toolDescription="Métricas de tempo de preparo de cozinha, canais de pedidos (mesa, balcão, delivery) e pratos mais vendidos aplicam-se a negócios de alimentação e gastronomia."
  store={store}
  >
- <div className="w-full space-y-6">
- <PageHeader title="Gastronomia" />
+ <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+ <WorkspaceCanonicalToolbar
+   title="Gastronomia"
+   tabs={[
+     { id: "operacao", label: "Operação & Produtos", icon: UtensilsCrossed },
+     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+   ]}
+   activeTab={activeTab}
+   onTabChange={(val) => setActiveTab(val as "operacao" | "dashboard")}
+   searchValue={activeTab === "operacao" ? searchQuery : undefined}
+   onSearchChange={activeTab === "operacao" ? setSearchQuery : undefined}
+   searchPlaceholder="Filtrar produtos mais vendidos..."
+ />
 
- {/* ── KPIs Hoje ── */}
- <section>
- <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-3">Hoje</p>
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
- <KpiCard
- label="Faturamento"
- value={formatMoney(reports.revenueTodayCents)}
- sub="pedidos concluídos"
- icon={TrendingUp}
- iconCn="bg-emerald-500/10 text-emerald-600"
- highlight
- />
- <KpiCard
- label="Ticket Médio"
- value={formatMoney(reports.ticketAverageCents)}
- sub="por pedido"
- icon={UtensilsCrossed}
- iconCn="bg-blue-500/10 text-blue-600"
- />
- <KpiCard
- label="Pedidos"
- value={String(reports.ordersTodayCount)}
- sub={`${reports.itemsSoldToday} itens vendidos`}
- icon={ShoppingBag}
- iconCn="bg-purple-500/10 text-purple-600"
- />
- <KpiCard
- label="Na Cozinha Agora"
- value={String(reports.ordersInProgress + reports.ordersReady)}
- sub={`${reports.ordersInProgress} em preparo · ${reports.ordersReady} prontos`}
- icon={ChefHat}
- iconCn="bg-warning/10 text-warning-strong"
- />
- </div>
- </section>
+ {activeTab === "dashboard" ? (
+   <div className="space-y-6">
+     {/* ── KPIs Hoje ── */}
+     <section>
+       <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-3">Hoje</p>
+       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+         <KpiCard
+           label="Faturamento"
+           value={formatMoney(reports.revenueTodayCents)}
+           sub="pedidos concluídos"
+           icon={TrendingUp}
+           iconCn="bg-emerald-500/10 text-emerald-600"
+           highlight
+         />
+         <KpiCard
+           label="Ticket Médio"
+           value={formatMoney(reports.ticketAverageCents)}
+           sub="por pedido"
+           icon={UtensilsCrossed}
+           iconCn="bg-blue-500/10 text-blue-600"
+         />
+         <KpiCard
+           label="Pedidos"
+           value={String(reports.ordersTodayCount)}
+           sub={`${reports.itemsSoldToday} itens vendidos`}
+           icon={ShoppingBag}
+           iconCn="bg-purple-500/10 text-purple-600"
+         />
+         <KpiCard
+           label="Na Cozinha Agora"
+           value={String(reports.ordersInProgress + reports.ordersReady)}
+           sub={`${reports.ordersInProgress} em preparo · ${reports.ordersReady} prontos`}
+           icon={ChefHat}
+           iconCn="bg-warning/10 text-warning-strong"
+         />
+       </div>
+     </section>
 
- {/* ── KPIs do Mês ── */}
- <section>
- <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-3">Este Mês</p>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
- <KpiCard
- label="Faturamento do Mês"
- value={formatMoney(reports.revenueMonthCents)}
- icon={TrendingUp}
- iconCn="bg-primary/10 text-primary"
- />
- <KpiCard
- label="Pedidos do Mês"
- value={String(reports.ordersMonthCount)}
- icon={PackageCheck}
- iconCn="bg-muted/60"
- />
- </div>
- </section>
+     {/* ── KPIs do Mês ── */}
+     <section>
+       <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-3">Este Mês</p>
+       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+         <KpiCard
+           label="Faturamento do Mês"
+           value={formatMoney(reports.revenueMonthCents)}
+           icon={TrendingUp}
+           iconCn="bg-primary/10 text-primary"
+         />
+         <KpiCard
+           label="Pedidos do Mês"
+           value={String(reports.ordersMonthCount)}
+           icon={PackageCheck}
+           iconCn="bg-muted/60"
+         />
+       </div>
+     </section>
+   </div>
+ ) : (
+   <div className="space-y-6">
 
  {/* ── Linha: Canais + Top Produtos ── */}
  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -355,11 +380,11 @@ function GastronomyReportsPage() {
  <h2 className="text-sm font-semibold">Produtos Mais Vendidos</h2>
  <Badge variant="outline" className="text-xs font-mono">este mês</Badge>
  </div>
- {reports.topProducts.length === 0 ? (
+ {filteredTopProducts.length === 0 ? (
  <p className="text-xs text-muted-foreground py-4 text-center">Nenhuma venda registrada neste mês.</p>
  ) : (
  <div className="space-y-3">
- {reports.topProducts.map((product: any, idx: number) => (
+ {filteredTopProducts.map((product: any, idx: number) => (
  <ProductBar
  key={product.title}
  rank={idx + 1}
@@ -372,6 +397,8 @@ function GastronomyReportsPage() {
  </div>
  )}
  </div>
+   </div>
+ )}
  </div>
  </NicheOperationalGuard>
  );

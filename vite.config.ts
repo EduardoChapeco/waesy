@@ -398,6 +398,20 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/chat/QuickAnswersManagerModal" },
   { subpath: "components/builder/StudioTemplateFactory" },
   { subpath: "components/chat/copilot-artifact-panel" },
+  // DEC-663: Painéis/editores pesados exclusivos de /workspace/* para folga estrutural < 24.5 MiB no Worker SSR
+  { subpath: "components/tourism/trips/detail/TripOverviewTab" },
+  { subpath: "components/tourism/trips/detail/TripServicesTab" },
+  { subpath: "components/tourism/trips/detail/TripDetailHeader" },
+  { subpath: "components/workspace/agenda/service-editor-sheet" },
+  { subpath: "components/workspace/agenda/service-bulk-edit-dialog" },
+  { subpath: "components/workspace/agenda/service-bulk-actions-bar" },
+  { subpath: "components/tourism/groups/group-tour-content-editor" },
+  { subpath: "components/tourism/vouchers/VoucherSidebarEditor" },
+  { subpath: "components/workspace/crm/crm-dashboard-view" },
+  { subpath: "components/finance/CashSafesAndWorkingCapitalPanel" },
+  { subpath: "components/tourism/groups/group-tour-passenger-360-dialog" },
+  { subpath: "components/studio/video-studio-timeline" },
+  { subpath: "components/commerce/cart-sheet" },
 ];
 
 const isSsrClientOnlyComponent = createSsrClientOnlyMatcher(SSR_CLIENT_ONLY_COMPONENTS);

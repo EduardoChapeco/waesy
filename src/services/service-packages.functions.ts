@@ -9,6 +9,13 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { resolveTenantStoreId } from "@/lib/server-access";
 import { calculateStockDeduction } from "@/lib/inventory/unit-consumption";
+import {
+  PAYMENT_METHODS,
+  normalizePaymentMethod,
+  toCashRegisterMethod,
+  validateTenders,
+  type PaymentTender,
+} from "@/lib/payments/tender";
 
 // --- SCHEMAS ---
 
@@ -1520,6 +1527,17 @@ export const sellPackageOrServiceAtPos = createServerFn({ method: "POST" })
       customer_name: z.string().optional(),
       purchase_mode: z.enum(["one_time", "subscription"]).default("one_time"),
       discount_cents: z.number().int().min(0).default(0),
+      tenders: z
+        .array(
+          z.object({
+            method: z.enum(PAYMENT_METHODS),
+            amount_cents: z.number().int().positive(),
+            status: z.enum(["paid", "pending", "billed"]).default("paid"),
+            installments: z.number().int().min(1).max(48).optional(),
+          }),
+        )
+        .max(10)
+        .optional(),
     }),
   )
   .handler(async ({ data: input }) => {
@@ -1565,14 +1583,34 @@ export const sellPackageOrServiceAtPos = createServerFn({ method: "POST" })
     const finalTotalCents = Math.max(0, unitPriceCents * input.qty - input.discount_cents);
     const targetCustomerId = input.customer_id || null;
 
+    const tenderList: PaymentTender[] = input.tenders?.length
+      ? input.tenders.map((t) => ({ ...t, status: t.status }))
+      : finalTotalCents > 0
+        ? [{ method: normalizePaymentMethod(input.payment_method), amount_cents: finalTotalCents, status: "paid" as const }]
+        : [];
+    if (input.tenders?.length) {
+      const check = validateTenders(tenderList, finalTotalCents);
+      if (!check.ok) {
+        throw new Error(check.errors.join(" "));
+      }
+    }
+
     // 1. Criar Pedido PDV
+    const distinctPosMethods = Array.from(new Set(tenderList.map((t) => t.method)));
+    const orderPayMethod =
+      distinctPosMethods.length > 1
+        ? "mixed"
+        : distinctPosMethods.length === 1
+          ? distinctPosMethods[0]
+          : mappedPayMethod;
+
     const { data: orderData } = await supabase
       .from("orders")
       .insert({
         store_id: storeId,
         customer_id: targetCustomerId,
         status: "paid",
-        payment_method: mappedPayMethod,
+        payment_method: orderPayMethod,
         total_cents: finalTotalCents,
         delivery_type: "in_store",
         delivery_address: {
@@ -1585,17 +1623,23 @@ export const sellPackageOrServiceAtPos = createServerFn({ method: "POST" })
 
     const orderId = orderData?.id || null;
 
-    // 2. Registrar entrada no Caixa Aberto (se houver register_id)
+    // 2. Registrar entrada no Caixa Aberto por forma recebida (se houver register_id)
     if (input.register_id) {
-      await supabase.from("cash_register_entries").insert({
-        cash_register_id: input.register_id,
-        order_id: orderId,
-        entry_type: "sale",
-        amount_cents: finalTotalCents,
-        payment_method: input.payment_method,
-        notes: `PDV: ${itemTitle} (${input.qty}x)`,
-        created_by: identity.id,
-      }).then(() => null, () => null);
+      const paidTenders = tenderList.filter((t) => t.status === "paid");
+      for (const t of paidTenders) {
+        await supabase
+          .from("cash_register_entries")
+          .insert({
+            cash_register_id: input.register_id,
+            order_id: orderId,
+            entry_type: "sale",
+            amount_cents: t.amount_cents,
+            payment_method: toCashRegisterMethod(t.method),
+            notes: `PDV: ${itemTitle} (${input.qty}x)`,
+            created_by: identity.id,
+          })
+          .then(() => null, () => null);
+      }
     }
 
     // 3. Registrar Transação Financeira

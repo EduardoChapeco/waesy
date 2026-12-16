@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SheetPage } from "@/components/ui/sheet-page";
@@ -63,6 +63,7 @@ import {
   Stethoscope,
   Kanban,
   Table as TableIcon,
+  BarChart3,
 } from "lucide-react";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 
@@ -116,8 +117,8 @@ function HrPayrollPage() {
   const { balances: staffBalances, employees: storeEmployees, store } = loaderData;
   const router = useRouter();
 
-  // Aba ativa: Folha Mensal, Dossiês de Colaboradores ou Simulador CLT
-  const [activeTab, setActiveTab] = useState<"folha" | "colaboradores" | "simulador" | "atestados">("folha");
+  // Aba ativa: Folha Mensal, Dossiês de Colaboradores, Simulador CLT ou Dashboard
+  const [activeTab, setActiveTab] = useState<"folha" | "colaboradores" | "simulador" | "atestados" | "dashboard">("folha");
 
   // Competência selecionada (ex: 2026-11)
   const currentMonthPeriod = useMemo(() => {
@@ -699,152 +700,93 @@ function HrPayrollPage() {
         totalEmployees={storeEmployees.length}
       />
 
-      {/* ── CABEÇALHO SOBERANO RH & DP ── */}
-      <PageHeader
-        title="Folha de Pagamento Contábil CLT/PJ"
-        description="Gestão contábil de vencimentos, horas extras, encargos INSS/IRRF, holerites em PDF e integração com a tesouraria."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              onClick={handleOpenNewEmployee}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <UserPlus className="size-3.5 text-primary" />
-              <span>+ Novo Colaborador</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={() => setIsMedicalModalOpen(true)}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Stethoscope className="size-3.5 text-primary" />
-              <span>+ Atestado Médico</span>
-            </Button>
-
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Link to="/workspace/rh/ponto">
-                <Clock className="size-3.5 text-primary" />
-                <span>Ponto & Banco de Horas</span>
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleExportCsv}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
-              <span>Exportar CSV</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleClosePayroll}
-              disabled={isClosingPayroll}
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              {isClosingPayroll ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-                  <span>Fechando...</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="size-3.5" />
-                  <span>Fechar Competência & Lançar no Financeiro</span>
-                </>
-              )}
-            </Button>
+      {/* ── TOOLBAR CANÔNICA DE RH & DP ── */}
+      <WorkspaceCanonicalToolbar
+        title="Folha de Pagamento"
+        tabs={[
+          { id: "folha", label: "Folha Mensal", count: storeEmployees.length },
+          { id: "colaboradores", label: "Dossiês & Benefícios", count: storeEmployees.length },
+          { id: "simulador", label: "Rescisão & Férias" },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as typeof activeTab)}
+        viewModes={
+          activeTab === "folha"
+            ? [
+                { id: "spreadsheet", label: "Planilha", icon: TableIcon },
+                { id: "kanban", label: "Kanban", icon: Kanban },
+                { id: "cards", label: "Cartões", icon: Users },
+              ]
+            : undefined
+        }
+        activeViewMode={payrollViewMode}
+        onViewModeChange={(mode) => setPayrollViewMode(mode as "spreadsheet" | "kanban" | "cards")}
+        searchPlaceholder="Buscar por colaborador ou cargo..."
+        searchValue={activeTab === "folha" ? searchTerm : undefined}
+        onSearchChange={activeTab === "folha" ? setSearchTerm : undefined}
+        filterSlot={
+          <div className="flex items-center gap-2 shrink-0">
+            <Calendar className="size-4 text-primary shrink-0" />
+            <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
+              <SelectTrigger aria-label="Competência" className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-44 rounded-lg text-xs font-mono font-bold bg-background">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="rounded-lg">
+                <SelectItem value="2026-11">11/2026 (Novembro)</SelectItem>
+                <SelectItem value="2026-10">10/2026 (Outubro)</SelectItem>
+                <SelectItem value="2026-09">09/2026 (Setembro)</SelectItem>
+                <SelectItem value="2026-08">08/2026 (Agosto)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         }
+        secondaryActions={[
+          {
+            label: "Novo Colaborador",
+            icon: UserPlus,
+            onClick: handleOpenNewEmployee,
+          },
+          {
+            label: "Atestado Médico",
+            icon: Stethoscope,
+            onClick: () => setIsMedicalModalOpen(true),
+          },
+          {
+            label: "Ponto & Banco",
+            icon: Clock,
+            onClick: () => void router.navigate({ to: "/workspace/rh/ponto" }),
+          },
+          {
+            label: "Exportar CSV",
+            icon: FileSpreadsheet,
+            onClick: handleExportCsv,
+          },
+        ]}
+        primaryAction={{
+          label: isClosingPayroll ? "Fechando..." : "Fechar Competência",
+          icon: ShieldCheck,
+          onClick: handleClosePayroll,
+          disabled: isClosingPayroll,
+          loading: isClosingPayroll,
+        }}
       />
 
-      <div className="p-3 rounded-xl border border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2 text-foreground">
-          <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>
-            <strong>Apuração Comercial:</strong> Comissões e premiações comerciais de turismo são apuradas no módulo comercial com recibos próprios e documentação fiscal.
-          </span>
-        </div>
-        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-          <Link to="/workspace/turismo/minhas-vendas">Abrir Painel & Recibos de Premiação</Link>
-        </Button>
-      </div>
-
-      {/* ── BARRA DE SELEÇÃO DE COMPETÊNCIA & ABAS SOBERANAS ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-3 rounded-lg border border-border min-w-0">
-        {/* Seletor de Competência */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Calendar className="size-4 text-primary shrink-0" />
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Competência:</span>
-          <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-            <SelectTrigger className="h-11 min-h-11 sm:h-9 w-44 rounded-lg text-xs font-mono font-bold bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="rounded-lg">
-              <SelectItem value="2026-11">11/2026 (Novembro)</SelectItem>
-              <SelectItem value="2026-10">10/2026 (Outubro)</SelectItem>
-              <SelectItem value="2026-09">09/2026 (Setembro)</SelectItem>
-              <SelectItem value="2026-08">08/2026 (Agosto)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {/* Abas com scroll horizontal interno */}
-        <div className="waesy-tab-strip items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 min-w-0 max-w-full">
-          <button
-            type="button"
-            onClick={() => setActiveTab("folha")}
-            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-              activeTab === "folha"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Folha Mensal & Edição
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("colaboradores")}
-            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-              activeTab === "colaboradores"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Dossiês & Benefícios ({storeEmployees.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("simulador")}
-            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-              activeTab === "simulador"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Playbook Rescisão & Férias
-          </button>
-        </div>
-      </div>
-
-      {/* ── CONTEÚDO DA ABA 1: FOLHA MENSAL & EDIÇÃO RÁPIDA ── */}
-      {activeTab === "folha" && (
+      {/* ── CONTEÚDO DA ABA DASHBOARD: KPIS & APURAÇÃO COMERCIAL ── */}
+      {activeTab === "dashboard" && (
         <div className="space-y-6">
+          <div className="p-3 rounded-xl border border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-foreground">
+              <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                <strong>Apuração Comercial:</strong> Comissões e premiações comerciais de turismo são apuradas no módulo comercial com recibos próprios e documentação fiscal.
+              </span>
+            </div>
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+              <Link to="/workspace/turismo/minhas-vendas">Abrir Painel & Recibos de Premiação</Link>
+            </Button>
+          </div>
+
           {/* KPIS CONSOLIDADOS DE FOLHA */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
@@ -899,67 +841,12 @@ function HrPayrollPage() {
               </p>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* BARRA DE CONTROLE & ALTERNADOR DE MODO (PLANILHA VS KANBAN VS CARDS) */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <Input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por colaborador ou cargo..."
-                className="pl-10 h-11 min-h-11 sm:h-9 rounded-lg text-xs bg-background"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground font-bold">Visualização:</span>
-              <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60">
-                <button
-                  type="button"
-                  onClick={() => setPayrollViewMode("spreadsheet")}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    payrollViewMode === "spreadsheet"
-                      ? "bg-background text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                >
-                  <span className="flex items-center gap-2">
-                    <TableIcon className="size-3.5" />
-                    <span>Planilha</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPayrollViewMode("kanban")}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    payrollViewMode === "kanban"
-                      ? "bg-background text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                >
-                  <span className="flex items-center gap-2">
-                    <Kanban className="size-3.5" />
-                    <span>Kanban</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPayrollViewMode("cards")}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    payrollViewMode === "cards"
-                      ? "bg-background text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                >
-                  <span className="flex items-center gap-2">
-                    <Users className="size-3.5" />
-                    <span>Cartões</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
+      {/* ── CONTEÚDO DA ABA 1: FOLHA MENSAL & EDIÇÃO RÁPIDA ── */}
+      {activeTab === "folha" && (
+        <div className="space-y-6">
 
           {/* VISÃO 1: KANBAN DE FECHAMENTO DE FOLHA */}
           {payrollViewMode === "kanban" && (

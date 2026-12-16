@@ -1,5 +1,36 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-665: Excursões — Ondas 2, 3, 6 e 7 (Multi-Tenders SQL, Cancelamento/Estorno DRE, Custos→Contas a Pagar, Fechamento Auditado, Pacotes & Recebíveis)
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-665
+- **Contexto:** Continuação de `DEC-664` (`SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`) para fechar os achados F6, F7, F8, F12 e paridade entre módulos.
+- **Decisão Adotada:**
+  1. **Onda 2 (SQL `20270822000000_group_tour_multi_tenders_and_closings_audit.sql`):** Criada `group_tour_reservation_payments` com RLS `FORCE ROW LEVEL SECURITY` e `REVOKE` de escrita direta; adicionadas colunas de auditoria de reabertura em `group_tour_monthly_closings` (`reopen_reason`, `reopened_at`, `reopened_by`, `reopen_count`) e vínculo `financial_obligation_id`/`due_date`/`supplier_name` em `group_tour_costs`. (Migration não aplicada ao banco remoto — aguarda autorização explícita).
+  2. **Onda 3 (`group-tour-seats-and-closing.functions.ts`):** `createManualSeatReservationFn` e `confirmGroupTourCheckoutPaymentFn` persistem `group_tour_reservation_payments` (com rateio proporcional por poltrona no checkout, F12); `cancelGroupTourSeatReservationFn` estorna todos os lançamentos de caixa da reserva, marca tenders como `refunded`/`cancelled` e cancela a ficha vinculada em `travel_sale_financial_sheets` (F6).
+  3. **Onda 6 (`group-tour-seats-and-closing.functions.ts`, `group-tour-workspace-panels.tsx`, `group-tours.functions.ts`):** `getGroupTourMonthlyClosingFn` retorna visão Competência × Caixa (`cashNetCents`, `totalCashInflowsCents`, `tendersByMethod`); `closeGroupTourMonthFn` exige `reopenReason` (>=5 chars) para reconsolidar mês fechado (F7); `createGroupTourCost`/`deleteGroupTourCost` sincronizam custos fixos com `financial_obligations` (F8).
+  4. **Onda 7 (`service-packages.functions.ts`, `receivables.functions.ts`):** `sellPackageOrServiceAtPos` aceita `tenders[]` validados via `validateTenders` com `toCashRegisterMethod`; `approveInstallmentPayment` normaliza `paymentMethod` via `normalizePaymentMethod`.
+- **Fundamentação Teórica:** `SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`, `AGENTS.md` (B.4, B.8, B.11, B.25, B.31).
+- **Consequências:** Testes Vitest, `check-bff-table-contracts` e `design-lint` validados; `typecheck` global segue bloqueado por erro preexistente em `workspace.avaliacoes.tsx`.
+
+## DEC-664: Excursões — Layout Minimalista/Mobile, Multi-Pagamento no Painel 360° & BFF (Ondas 3, 4 e 5)
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-664
+- **Contexto:** Continuação da `DEC-663` (`SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`): (1) `/workspace/turismo/grupos` possuía apenas grade de cards sem modo lista; (2) `/workspace/turismo/grupos/$id` acumulava caixas aninhadas, alturas desalinhadas entre poltronas e células estruturais, lista de 26 linhas vazias e ausência de alternância mobile Lista/Mapa 2D; (3) `createManualSeatReservationFn` e `GroupTourPassenger360Dialog` aceitavam apenas 1 método + 1 valor e silenciavam falhas de caixa/DRE; (4) `group-tour-cash-ledger.tsx` e `group-tour-budget.tsx` ainda usavam `parseFloat` em valores monetários.
+- **Decisão Adotada:**
+  1. **Layout & Mobile (`workspace.turismo.grupos.index.tsx`, `workspace.turismo.grupos.$id.tsx`, `bus-seat-map-2d.tsx`, `bus-seat-map.tsx`):** Adicionado alternador `Lista` (padrão) / `Grade` na lista de excursões com tabela desktop e linhas empilhadas no mobile; unificada altura `h-14` entre poltronas e células estruturais; removidas caixas aninhadas, `border-2`, textos explicativos e cores literais; no mobile (`useWindowSizeClass`), alternância `Lista | Mapa 2D` sem duplicação de DOM; lista de passageiros exibe ocupadas primeiro com toggle para livres e alerta recuperável em erro de sincronização (`DL-13`).
+  2. **Multi-Pagamento BFF & UI (`group-tour-seats-and-closing.functions.ts`, `group-tour-passenger-360-dialog.tsx`, `bus-seat-map.tsx`):** Adicionado suporte a `tenders[]` validado via `validateTenders`/`summarizeTenders` (bloqueia soma maior que o total, lança caixa por forma recebida com idempotência por índice e retorna `warnings[]` explícitos em vez de silenciar falhas); painel 360° ganhou editor multi-linha (`Adicionar forma`, método SSOT, status, parcelas 1–48x, resumo Recebido/A receber/Saldo aberto).
+  3. **Integridade Monetária (`group-tour-cash-ledger.tsx`, `group-tour-budget.tsx`):** Substituído `parseFloat` por `parseReaisToCents`.
+- **Fundamentação Teórica:** `SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`, `AGENTS.md` (B.4, B.8, B.11, B.25, B.31), `layout-adaptivity`, `anti-ai-design`.
+- **Consequências:** `vitest` (`20/20` em `tender.test.ts` + `tourism-bus2d-seats-rbac-closing.test.ts`) e zero violações no `design-lint` nos arquivos modificados; `typecheck` global bloqueado por erro de sintaxe preexistente em `src/routes/workspace.avaliacoes.tsx` (fora do escopo); Onda 2 (migration SQL / RPC atômica) aguarda autorização explícita e respostas sobre receita bruta vs margem, taxa de assento e política de reembolso.
+
+## DEC-663: Excursões — Auditoria, SSOT de Meios de Pagamento (Ondas 0–1)
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-663
+- **Contexto:** Auditoria aprovada identificou 6 vocabulários de meios de pagamento, reserva de poltrona com 1 única forma, ausência de atomicidade reserva/caixa/DRE e layout de `/workspace/turismo/grupos/$id` com containeritis e grids aninhados.
+- **Decisão Adotada:** Criada `docs/specs/SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md` e o módulo puro `src/lib/payments/tender.ts` (enum canônico, adaptadores legados, validação de soma, parcelamento) com testes. Nenhum SQL, BFF ou UI alterado. Ondas 2–7 aguardam autorização e respostas sobre receita bruta vs margem, taxa de assento e política de reembolso.
+- **Fundamentação Teórica:** `AGENTS.md` B.5, B.10, B.31; invariante de centavos inteiros.
+- **Consequências:** Base única para as próximas ondas; consumidores legados ainda não migrados.
+
 ## DEC-660: Módulo 2 (Financeiro, Caixa, Comissões & Fechamentos) — FASE 2 (Anti-Backdoor, RPCs, Propagação Caixa/DRE e Parsers)
 - **Data (ISO):** 2026-12-15
 - **ID da Decisão:** DEC-660
@@ -13074,3 +13105,52 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Decisão Adotada:** Refatoração cirúrgica nos 7 primitivos canônicos (`tabs.tsx`, `menubar.tsx`, `dropdown-menu.tsx`, `workspace-canonical-toolbar.tsx`, `workspace-sidebar-flyout.tsx`, `top-bar.tsx`, `waesy-sales-tabs.tsx`) propagando automaticamente para todo o ecossistema Waesy.
 - **Fundamentação Teórica:** `docs/design/DESIGN.md` 4.0, `docs/design/DESIGN-LINT.md` (DL-01, DL-03, DL-14, DL-15), WAI-ARIA Authoring Practices (Tabs Pattern), WCAG 2.2 AA.
 - **Consequências:** Zero violações no Design Lint Ratchet (0/2.673 arquivos), contraste WCAG aprovado e cobertura de testes da toolbar preservada.
+
+
+---
+
+### DEC-663: Fechamento End-to-End das Lacunas Residuais (Ondas 1–4)
+- **Data (ISO):** `2026-12-16`
+- **ID da Decisão:** DEC-663
+- **Contexto:** A auditoria de completude ([AUDITORIA_COMPLETUDE_PEDIDOS_VS_CODIGO_REAL.md](file:///C:/Users/Excel%C3%AAncia%20Tour%20SMO/.gemini/antigravity/brain/5dccd688-8b22-4256-bb53-a437841047a8/AUDITORIA_COMPLETUDE_PEDIDOS_VS_CODIGO_REAL.md)) identificou 5 itens não feitos (`N-01..N-05`) e 7 parciais (`P-01..P-07`) especificados em [SPEC-20261216-CLOSING-RESIDUAL-GAPS-E2E.md](file:///c:/Users/Excel%C3%AAncia%20Tour%20SMO/Documents/waesy/docs/specs/SPEC-20261216-CLOSING-RESIDUAL-GAPS-E2E.md).
+- **Decisão Adotada:**
+  1. **Onda 1 (Transacional & Busca):** Paridade server-side de cálculo de checkout (`checkout.functions.ts`), tokenização de cartão Mercado Pago + bloqueio de falso-confirmado (`payment.functions.ts`, `_store.checkout.tsx`), abertura de chamado civil com seletor de pedido/loja e fallback (`support-tickets.functions.ts`, `_store.conta.suporte.tsx`), e filtro de cidade na busca (`_store.buscar.tsx`).
+  2. **Onda 2 (CMS, SSR Shims & Workspace):** FAQ Global editável em `/admin-master/termos` (`legal.functions.ts`, `catalog.functions.ts`, `admin-master.termos.tsx`), 10 shims SSR client-only em `vite.config.ts` e `server-client-noop-shim.ts`, e padronização de rotas `/workspace/*` com `WorkspaceCanonicalToolbar` + aba `Dashboard`.
+  3. **Onda 3 (AI Squad, Code Generator, Video Studio & OpenAPI/Docs):** Planejador LLM + determinístico em `ai-builder-squad.ts`, gerador JSX/Tailwind sem `<pre>` JSON bruto em `builder-project-generator.ts`, `VideoStudioEditor` com canvas/timeline funcional (`video-studio-editor.tsx`, `video-studio-timeline.tsx`), e catálogo OpenAPI 3.1 unificado (`openapi-catalog.ts`, `api.openapi[.]json.ts`, `_store.developers.tsx`, `_store.docs.tsx`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-CLOSING-RESIDUAL-GAPS-E2E.md`, `AGENTS.md` (B.4–B.11, B.20).
+- **Consequências:** 7/7 gates estáticos aprovados com `0` violações (`design-lint --ratchet` em 2.676 arquivos, `dead-code`, `circular-deps`, `type-duplications`, `zero-trust`, `bff-contracts`, `check:schema`); `8/8` suítes Vitest (`36/36` testes) aprovadas; `npm run build` aprovado (`dist/_worker.js/index.js` = `24.990 MiB`, `[client-leak] OK`); `tsc --noEmit` excedeu 14m21s sem concluir nesta execução (pendente de conclusão/cache incremental).
+
+
+---
+
+### DEC-664: Padronização Integral das 22 Rotas `/workspace/*`, Orçamento SSR e Higienização de `docs/` (Onda 5)
+- **Data (ISO):** `2026-12-16`
+- **ID da Decisão:** DEC-664
+- **Contexto:** Após a Onda 4 (`DEC-663`), restavam 22 rotas operacionais em `src/routes/workspace.*.tsx` com grids de KPIs inline sem `WorkspaceCanonicalToolbar`, 12 dumps temporários na raiz de `docs/` e apenas `10 KB` de folga no bundle SSR (`24,990 MiB / 25,000 MiB`).
+- **Decisão Adotada:**
+  1. **Padronização `WorkspaceCanonicalToolbar` + Aba `Dashboard` (`REQ-W5-01`):** Migradas todas as 22 rotas restantes (`workspace.associacao`, `cms.stories`, `configuracoes.index`, `configuracoes.integracoes`, `estoque.alertas`, `eventos.$id`, `financeiro.caixa.lancamentos`, `financeiro.caixa.turnos`, `financeiro.funcionarios`, `licitacoes`, `marketing.telemetria`, `onboarding.revisao`, `pdv.comandas`, `pdv.index`, `pedidos.tempo-preparo`, `pedidos.trocas`, `relatorios.gastronomia`, `relatorios.metas`, `rh.folha`, `tokens`, `turismo.comissoes`, `turismo.minhas-vendas`), elevando a cobertura para `72` rotas com `0` rotas com KPIs inline órfãos.
+  2. **Shims SSR Client-Only (`REQ-W5-02`):** Adicionados `GroupTourPassenger360Dialog`, `VideoStudioTimeline` e `CartSheet` em `vite.config.ts` e `src/lib/server-client-noop-shim.ts`.
+  3. **Higienização `docs/` (`REQ-W5-03`):** Removidos os 12 arquivos temporários não-Markdown (`.ini`, `.sty`, `.txt`, `.json`) da raiz de `docs/`, preservando `docs/specs/`, `docs/design/` e `docs/audits/`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-WAVE5-WORKSPACE-STANDARDIZATION-AND-SSR-BUDGET.md`, `AGENTS.md` (B.4–B.11).
+- **Consequências:** 7/7 gates estáticos aprovados com `0` violações (`design-lint --ratchet`: `0` P0/P1/P2/P3 em 2.676 arquivos; `dead-code`: `0` órfãos em 3.418 arquivos; `circular-deps`: `0` ciclos; `type-duplications`: `0` duplicados; `zero-trust`: `0` violações; `bff-contracts`: `0` órfãs; `check:schema`: `OK`); `8/8` suítes Vitest (`36/36` testes) aprovadas; `npm run build` aprovado (`[client-leak] OK — 811 chunks`, `dist/_worker.js/index.js` reduzido para `24,940 MiB`).
+
+
+---
+
+### DEC-665: Remediação P0 & P1 Multi-Vertical End-to-End (Ondas 6 e 7)
+- **Data (ISO):** `2026-12-16`
+- **ID da Decisão:** DEC-665
+- **Contexto:** A auditoria forense das 5 verticais ([AUDITORIA_FORENSE_COMPLETA_VERTICAIS_E_SISTEMAS.md](file:///C:/Users/Excel%C3%AAncia%20Tour%20SMO/.gemini/antigravity/brain/5dccd688-8b22-4256-bb53-a437841047a8/AUDITORIA_FORENSE_COMPLETA_VERTICAIS_E_SISTEMAS.md)) comprovou 10 achados P0 e 8 achados P1 em Auth/IDOR, Check-in de Eventos, Embarque de Excursões, PDV, Mobilidade/Waesy Go, Carona, Pedidos, Observabilidade e Anti-Fake.
+- **Decisão Adotada:**
+  1. **Onda 6 (P0 Segurança & Quebras Críticas):**
+     - Redação defensiva de PII em `getLeadConsentBundle` (`legal-telemetry.functions.ts`), `assertStoreAccess` em `recordStaffActionLog` (`admin-360-governance.functions.ts`) e verificação de propriedade em `listAiArtifactVersions` (`ai-artifact-compiler.functions.ts`).
+     - Correção completa de `workspace.eventos.$id.checkin.tsx` (desempacotamento do loader e colunas reais `nome`/`tipo`/`cargo`/`nivel_acesso`) + isolamento `store_id` em `validateCredentialCheckin` (`events.functions.ts`).
+     - Validação `tour_id ∈ store_id` em `group-tour-boarding.functions.ts`.
+     - Correção de `pdv.functions.ts` (`processPosMultiPayment` valida soma >= `total_cents`, remove coluna inexistente `payment_status`, escopa `product_variants` via `products!inner(store_id)`), `mobility.functions.ts` (preço server-side no espelho `orders`, trava atômica em `acceptMobilityRequest`, tolerância >= 3 min em `cancelByCustomerNoShow`), `waesy-go.functions.ts` (`checkCourierWaitingPenalty` com checagem de posse), `carona.functions.ts` (tarifa server-side em `bookIntercityBusTicket`, auth/posse em `saveCaronaStopPoint`), e remoção de fallback sem `store_id` em `order.functions.ts`.
+  2. **Onda 7 (P1 Integridade, Anti-Fake & Observabilidade):**
+     - Liberação de `"seller"` em `group-tour-seats-and-closing.functions.ts`; filtro `.is("reversed_at", null)` e `data.store_id` em `group-tour-cash.functions.ts`.
+     - Sanitização PostgREST `.or()` via `sanitizePostgrestFilterValue` em `classifieds.functions.ts`, `search.functions.ts` e `legal.functions.ts`.
+     - Logs estruturados nos blocos `catch` de `api.cron.ai-scheduled-tasks.ts` e `whatsapp-ai-orchestrator.server.ts`, e retorno explícito `source`/`usedAi`/`aiFallbackReason` em `ai-builder-composition.functions.ts`.
+     - Remoção de ratings `5.0` e assentos `[3,4,11,12]` fake (`carona.functions.ts`, `_store.conta.empresa.tsx`, `_store.motorista.$slug.tsx`), criação de `_store.ajuda.tsx` -> `/faq`, `enabled: Boolean(storeId)` em `workspace.turismo.vouchers.index.tsx` e substituição de `"Disponível em breve"` em `viajante.viagem.$id.tsx`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-WAVE6-P0-SECURITY-AND-CRITICAL-FIXES.md`, `AGENTS.md` (B.4–B.11, B.24, B.33).
+- **Consequências:** `9/9` suítes Vitest (`42/42` testes, incluindo `wave6-p0-security-integrity.test.ts` `6/6`) aprovadas; `7/7` gates estáticos aprovados com `0` violações em `3.420` arquivos; `npm run build` aprovado (`[client-leak] OK — 811 chunks`). Pendências restantes para Ondas 8–9: `ErrorStates`/padronização das `97` rotas `workspace.*.tsx`, migração `confirm()` em `admin-master.*`, `vite@8.3.7` / `zod v4` e otimização de `tsc --noEmit`.

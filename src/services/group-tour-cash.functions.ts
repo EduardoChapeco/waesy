@@ -150,7 +150,8 @@ export const getTourCashSummary = createServerFn({ method: "GET" })
  .from("group_tour_cash_ledger")
  .select("entry_type, category, amount_cents")
  .eq("tour_id", data.tour_id)
- .eq("store_id", data.store_id);
+ .eq("store_id", data.store_id)
+ .is("reversed_at", null);
 
  if (error) throw error;
 
@@ -174,7 +175,7 @@ export const getTourCashSummary = createServerFn({ method: "GET" })
    .from("tourism_experiences")
    .select("price_cents, seats")
    .eq("id", data.tour_id)
-   .eq("store_id", identity.store_id)
+   .eq("store_id", data.store_id)
    .maybeSingle();
 
  const pricePerSeat = Number(tour?.price_cents || 0);

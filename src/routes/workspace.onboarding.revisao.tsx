@@ -1,10 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { parseReaisToCents } from "@/lib/money";
-import { useState, useEffect } from "react";
+import { parseReaisToCents, formatMoney } from "@/lib/money";
+import { useState, useEffect, useMemo } from "react";
 import { toast } from "sonner";
-import { Package, CheckCircle2, Camera, Layers, Barcode, Table, Plus, Trash2, ArrowRight, ShieldCheck, Search, ExternalLink, Loader2, Cpu } from "lucide-react";
+import { Package, CheckCircle2, Camera, Layers, Barcode, Table, Plus, Trash2, ArrowRight, ShieldCheck, Search, ExternalLink, Loader2, Cpu, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/design-system/components";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +51,7 @@ export function OnboardingReviewPage() {
   const nicheSemantics = getNicheSemantics(store);
   const isTourism = nicheSpec.id === "tourism";
   const isGastronomy = nicheSpec.id === "gastronomy";
-  const [activeTab, setActiveTab] = useState<"multimodal" | "master_catalog" | "traditional">("multimodal");
+  const [activeTab, setActiveTab] = useState<"multimodal" | "master_catalog" | "traditional" | "dashboard">("multimodal");
 
   // Estado Multimodal (dados reais obtidos da sessão de visão)
   const [items, setItems] = useState<ExtractedItem[]>([]);
@@ -218,45 +218,83 @@ export function OnboardingReviewPage() {
     }
   };
 
-  return (
-    <div className="flex-1 flex flex-col w-full min-h-full bg-background text-foreground pb-20">
-      {/* TopBar Operacional */}
-      <header className="sticky top-0 z-30 bg-background/95 border-b border-border/40 px-4 sm:px-8 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-semibold text-sm">
-            <Cpu className="size-5 text-foreground" />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold text-foreground tracking-tight">
-              {isTourism
-                ? "Revisão de Tarifários e Roteiros"
-                : "Revisão e Cadastro de Catálogo"}
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              {isTourism
-                ? "Leitura de Orçamentos e PDFs · Cadastro Rápido de Pacotes"
-                : "Leitura Automática de Fotos · Catálogo de Produtos · Cadastro Rápido"}
-            </p>
-          </div>
-        </div>
+  const dashboardMetrics = useMemo(() => {
+    const totalExtracted = items.length;
+    const avgPriceCents = totalExtracted > 0
+      ? Math.round(items.reduce((acc, it) => acc + (Number(it.price_cents) || 0), 0) / totalExtracted)
+      : 0;
+    const categoriesCount = new Set(items.map((it) => it.category).filter(Boolean)).size;
+    return {
+      totalExtracted,
+      avgPriceCents,
+      categoriesCount,
+      catalogCount: catalogItems.length,
+    };
+  }, [items, catalogItems]);
 
-        {/* Abas Superiores sem scrollbar visível */}
-        <nav className="waesy-tab-strip w-full sm:w-auto shrink-0">
-          <SegmentedControl
-            size="sm"
-            value={activeTab}
-            onChange={(val) => setActiveTab(val as any)}
-            options={[
-              { id: "multimodal", label: "Revisão por Foto", icon: <Camera className="size-3.5" />, badge: String(items.length) },
-              { id: "master_catalog", label: "Master Catalog (500 SKUs)", icon: <Barcode className="size-3.5" /> },
-              { id: "traditional", label: "Modo Tradicional (Sem IA)", icon: <Table className="size-3.5" /> },
-            ]}
-          />
-        </nav>
-      </header>
+  return (
+    <div className="flex-1 flex flex-col w-full min-h-full bg-background text-foreground pb-20 px-0 sm:px-4 space-y-6">
+      <WorkspaceCanonicalToolbar
+        title={isTourism ? "Revisão de Tarifários e Roteiros" : "Revisão e Cadastro de Catálogo"}
+        tabs={[
+          { id: "multimodal", label: "Revisão por Foto", icon: Camera, count: items.length },
+          { id: "master_catalog", label: "Master Catalog", icon: Barcode, count: catalogItems.length || undefined },
+          { id: "traditional", label: "Cadastro Manual", icon: Table },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(val) => setActiveTab(val as any)}
+        searchValue={activeTab === "master_catalog" ? searchQuery : undefined}
+        onSearchChange={
+          activeTab === "master_catalog"
+            ? (val) => {
+                setSearchQuery(val);
+                loadMasterCatalogItems(val, barcodeQuery);
+              }
+            : undefined
+        }
+        searchPlaceholder="Buscar no Master Catalog..."
+        primaryAction={
+          activeTab === "multimodal" && items.length > 0
+            ? {
+                label: isApproving ? "Aprovando..." : `Aprovar Todos (${items.length})`,
+                icon: CheckCircle2,
+                onClick: handleApproveAll,
+                disabled: isApproving,
+                loading: isApproving,
+              }
+            : undefined
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <div className="flex-1 w-full px-0 sm:px-4 md:px-0 py-4 sm:py-6 space-y-6 animate-in fade-in duration-200">
+      <div className="flex-1 w-full space-y-6 animate-in fade-in duration-200">
+        {activeTab === "dashboard" && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Itens Extraídos</span>
+                <p className="text-2xl font-mono font-bold text-foreground">{dashboardMetrics.totalExtracted}</p>
+                <p className="text-xs text-muted-foreground">{dashboardMetrics.categoriesCount} categorias identificadas</p>
+              </div>
+              <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Preço Médio Extraído</span>
+                <p className="text-2xl font-mono font-bold text-primary">{formatMoney(dashboardMetrics.avgPriceCents)}</p>
+                <p className="text-xs text-muted-foreground">Média dos itens em revisão</p>
+              </div>
+              <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Master Catalog</span>
+                <p className="text-2xl font-mono font-bold text-foreground">{dashboardMetrics.catalogCount}</p>
+                <p className="text-xs text-muted-foreground">SKUs carregados para importação</p>
+              </div>
+              <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Status da Sessão</span>
+                <p className="text-2xl font-mono font-bold text-foreground">{sessionStatus || "Aguardando"}</p>
+                <p className="text-xs text-muted-foreground">{sessionId ? `Sessão #${sessionId.slice(0, 8)}` : "Sem sessão vinculada"}</p>
+              </div>
+            </div>
+          </div>
+        )}
         {/* ABA 1: REVISÃO MULTIMODAL HUMAN-IN-THE-LOOP */}
         {activeTab === "multimodal" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

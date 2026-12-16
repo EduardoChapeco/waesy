@@ -29,6 +29,7 @@ import { Route as StoreAcougueRouteImport } from './routes/_store.acougue'
 import { Route as StoreAfiliadosRouteImport } from './routes/_store.afiliados'
 import { Route as StoreAgendaRouteImport } from './routes/_store.agenda'
 import { Route as StoreAgendarRouteImport } from './routes/_store.agendar'
+import { Route as StoreAjudaRouteImport } from './routes/_store.ajuda'
 import { Route as StoreBebidasRouteImport } from './routes/_store.bebidas'
 import { Route as StoreBelezaRouteImport } from './routes/_store.beleza'
 import { Route as StoreBuscaRouteImport } from './routes/_store.busca'
@@ -606,6 +607,11 @@ const StoreAgendaRoute = StoreAgendaRouteImport.update({
 const StoreAgendarRoute = StoreAgendarRouteImport.update({
   id: '/agendar',
   path: '/agendar',
+  getParentRoute: () => StoreRoute,
+} as any)
+const StoreAjudaRoute = StoreAjudaRouteImport.update({
+  id: '/ajuda',
+  path: '/ajuda',
   getParentRoute: () => StoreRoute,
 } as any)
 const StoreBebidasRoute = StoreBebidasRouteImport.update({
@@ -3174,6 +3180,7 @@ export interface FileRoutesByFullPath {
   '/afiliados': typeof StoreAfiliadosRoute
   '/agenda': typeof StoreAgendaRoute
   '/agendar': typeof StoreAgendarRouteWithChildren
+  '/ajuda': typeof StoreAjudaRoute
   '/bebidas': typeof StoreBebidasRoute
   '/beleza': typeof StoreBelezaRoute
   '/busca': typeof StoreBuscaRoute
@@ -3669,6 +3676,7 @@ export interface FileRoutesByTo {
   '/acougue': typeof StoreAcougueRoute
   '/afiliados': typeof StoreAfiliadosRoute
   '/agenda': typeof StoreAgendaRoute
+  '/ajuda': typeof StoreAjudaRoute
   '/bebidas': typeof StoreBebidasRoute
   '/beleza': typeof StoreBelezaRoute
   '/busca': typeof StoreBuscaRoute
@@ -4164,6 +4172,7 @@ export interface FileRoutesById {
   '/_store/afiliados': typeof StoreAfiliadosRoute
   '/_store/agenda': typeof StoreAgendaRoute
   '/_store/agendar': typeof StoreAgendarRouteWithChildren
+  '/_store/ajuda': typeof StoreAjudaRoute
   '/_store/bebidas': typeof StoreBebidasRoute
   '/_store/beleza': typeof StoreBelezaRoute
   '/_store/busca': typeof StoreBuscaRoute
@@ -4666,6 +4675,7 @@ export interface FileRouteTypes {
     | '/afiliados'
     | '/agenda'
     | '/agendar'
+    | '/ajuda'
     | '/bebidas'
     | '/beleza'
     | '/busca'
@@ -5161,6 +5171,7 @@ export interface FileRouteTypes {
     | '/acougue'
     | '/afiliados'
     | '/agenda'
+    | '/ajuda'
     | '/bebidas'
     | '/beleza'
     | '/busca'
@@ -5655,6 +5666,7 @@ export interface FileRouteTypes {
     | '/_store/afiliados'
     | '/_store/agenda'
     | '/_store/agendar'
+    | '/_store/ajuda'
     | '/_store/bebidas'
     | '/_store/beleza'
     | '/_store/busca'
@@ -6355,6 +6367,13 @@ declare module '@tanstack/react-router' {
       path: '/agendar'
       fullPath: '/agendar'
       preLoaderRoute: typeof StoreAgendarRouteImport
+      parentRoute: typeof StoreRoute
+    }
+    '/_store/ajuda': {
+      id: '/_store/ajuda'
+      path: '/ajuda'
+      fullPath: '/ajuda'
+      preLoaderRoute: typeof StoreAjudaRouteImport
       parentRoute: typeof StoreRoute
     }
     '/_store/bebidas': {
@@ -9917,6 +9936,7 @@ interface StoreRouteChildren {
   StoreAfiliadosRoute: typeof StoreAfiliadosRoute
   StoreAgendaRoute: typeof StoreAgendaRoute
   StoreAgendarRoute: typeof StoreAgendarRouteWithChildren
+  StoreAjudaRoute: typeof StoreAjudaRoute
   StoreBebidasRoute: typeof StoreBebidasRoute
   StoreBelezaRoute: typeof StoreBelezaRoute
   StoreBuscaRoute: typeof StoreBuscaRoute
@@ -10032,6 +10052,7 @@ const StoreRouteChildren: StoreRouteChildren = {
   StoreAfiliadosRoute: StoreAfiliadosRoute,
   StoreAgendaRoute: StoreAgendaRoute,
   StoreAgendarRoute: StoreAgendarRouteWithChildren,
+  StoreAjudaRoute: StoreAjudaRoute,
   StoreBebidasRoute: StoreBebidasRoute,
   StoreBelezaRoute: StoreBelezaRoute,
   StoreBuscaRoute: StoreBuscaRoute,

@@ -29,6 +29,7 @@ import {
   updateGroupTourSeatPolicyFn,
 } from "@/services/group-tour-seats-and-closing.functions";
 import type { SeatSelectionMode, TransportMode } from "@/lib/tourism/bus-seat-engine";
+import { PAYMENT_METHOD_LABELS, normalizePaymentMethod } from "@/lib/payments/tender";
 
 // ─── 1. Modal de Voucher Digital de Poltrona / Viagem ─────────────────────────
 
@@ -347,6 +348,7 @@ export function GroupTourMonthlyClosingPanel({
   const [loading, setLoading] = useState(true);
   const [closingBusy, setClosingBusy] = useState(false);
   const [notes, setNotes] = useState("");
+  const [reopenReason, setReopenReason] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadClosing = async (targetMonth: string) => {
@@ -369,12 +371,23 @@ export function GroupTourMonthlyClosingPanel({
   }, [tourId, month]);
 
   const handleCloseMonth = async () => {
+    const isClosed = data?.closing?.status === "closed";
+    if (isClosed && reopenReason.trim().length < 5) {
+      toast.error("Informe o motivo de auditoria (mín. 5 caracteres) para reconsolidar um mês fechado.");
+      return;
+    }
     try {
       setClosingBusy(true);
       await closeGroupTourMonthFn({
-        data: { tourId, competenceMonth: month, notes: notes || null },
+        data: {
+          tourId,
+          competenceMonth: month,
+          notes: notes || null,
+          reopenReason: isClosed ? reopenReason.trim() : null,
+        },
       });
       toast.success(`Faturamento da viagem fechado para competência ${month}!`);
+      setReopenReason("");
       await loadClosing(month);
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível fechar o faturamento mensal.");
@@ -488,19 +501,43 @@ export function GroupTourMonthlyClosingPanel({
 
             <div className="p-4 rounded-xl bg-card border border-border space-y-1">
               <span className="text-xs text-muted-foreground flex items-center gap-2">
-                <TrendingUp className="size-3.5 text-emerald-600" /> Resultado Líquido
+                <TrendingUp className="size-3.5 text-success" /> Competência × Caixa
               </span>
               <p
-                className={`text-xl font-black font-mono ${
-                  data.netProfitCents >= 0 ? "text-emerald-600" : "text-destructive"
+                className={`text-xl font-black font-mono tabular-nums ${
+                  data.netProfitCents >= 0 ? "text-success" : "text-destructive"
                 }`}
               >
                 {formatMoney(data.netProfitCents)}
               </p>
-              <span className="text-2xs text-muted-foreground">
-                Competência {data.competenceMonth}
+              <span className="text-2xs text-muted-foreground font-mono tabular-nums">
+                Caixa real: {formatMoney(data.cashNetCents ?? 0)} · {data.competenceMonth}
               </span>
             </div>
+        </div>
+      )}
+
+      {data?.tendersByMethod && Object.keys(data.tendersByMethod).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {Object.entries(data.tendersByMethod).map(([method, totals]: [string, any]) => (
+            <Badge key={method} variant="outline" className="font-mono tabular-nums text-xs px-3 py-1">
+              {PAYMENT_METHOD_LABELS[normalizePaymentMethod(method)]}:{" "}
+              {formatMoney(Number(totals?.paidCents || 0))}
+              {Number(totals?.pendingCents || 0) > 0 ? ` (+${formatMoney(Number(totals.pendingCents))} aberto)` : ""}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      {data?.closing?.status === "closed" && (
+        <div className="space-y-2 max-w-xl">
+          <Label className="text-xs font-bold">Motivo de Auditoria para Reconsolidar *</Label>
+          <Input
+            value={reopenReason}
+            onChange={(e) => setReopenReason(e.target.value)}
+            placeholder="Ex: Ajuste de custo de pedágio confirmado após fechamento"
+            className="h-11 text-xs rounded-lg"
+          />
         </div>
       )}
 

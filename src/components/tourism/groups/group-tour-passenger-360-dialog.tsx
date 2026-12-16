@@ -6,11 +6,13 @@ import {
   FileText,
   Loader2,
   MessageCircle,
+  Plus,
   ScanLine,
   Send,
   ShieldCheck,
   Ticket,
   Trash,
+  Trash2,
   Upload,
   UserCheck,
 } from "lucide-react";
@@ -21,7 +23,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
+import {
+  PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
+  summarizeTenders,
+  validateTenders,
+  type PaymentMethod,
+  type PaymentTender,
+} from "@/lib/payments/tender";
 import {
   computeDocumentValidityStatus,
   type SeatReservationRecord,
@@ -30,6 +40,14 @@ import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions"
 import { dispatchDocumentViaStoreWhatsApp } from "@/services/whatsapp-messaging.functions";
 import { openOrCreateWhatsAppThreadForLead } from "@/services/chat-quick-actions.functions";
 import type { SeatCell } from "@/services/vehicle-layouts.functions";
+
+export interface Passenger360TenderDraft {
+  id: string;
+  method: PaymentMethod;
+  amountReais: string;
+  status: "paid" | "pending" | "billed";
+  installments: number;
+}
 
 export interface Passenger360FormState {
   passengerName: string;
@@ -44,6 +62,7 @@ export interface Passenger360FormState {
   paymentMethod: "pix" | "credit_card" | "cash" | "carne";
   paymentStatus: "paid" | "deposit_paid" | "pending";
   amountPaidReais: string;
+  tenders: Passenger360TenderDraft[];
   chargeSeatFee: boolean;
   syncWithCentralCash: boolean;
 }
@@ -352,73 +371,198 @@ export function GroupTourPassenger360Dialog({
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-muted/30 border border-border space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Valor do pacote</span>
-                <strong className="font-mono text-foreground">{formatMoney(priceCents)}</strong>
-              </div>
-              {selectedFeeCents > 0 && (
-                <div className="flex items-center justify-between text-xs">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
+            {(() => {
+              const totalDueCents = priceCents + (form.chargeSeatFee ? selectedFeeCents : 0);
+              const parsedTenders: PaymentTender[] = (form.tenders || [])
+                .map((t) => ({
+                  method: t.method,
+                  amount_cents: Math.max(0, parseReaisToCents(t.amountReais, true) ?? 0),
+                  status: t.status,
+                  installments: t.installments || 1,
+                }))
+                .filter((t) => t.amount_cents > 0);
+              const validation = validateTenders(parsedTenders, totalDueCents);
+              const summary = summarizeTenders(parsedTenders, totalDueCents);
+
+              const handleAddTender = () => {
+                const nextAmount = validation.remainingCents > 0 ? (validation.remainingCents / 100).toFixed(2) : "";
+                onChangeForm({
+                  tenders: [
+                    ...(form.tenders || []),
+                    {
+                      id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      method: "pix",
+                      amountReais: nextAmount,
+                      status: "paid",
+                      installments: 1,
+                    },
+                  ],
+                });
+              };
+
+              const updateTender = (idx: number, patch: Partial<Passenger360TenderDraft>) => {
+                const next = (form.tenders || []).map((row, i) => (i === idx ? { ...row, ...patch } : row));
+                onChangeForm({ tenders: next });
+              };
+
+              const removeTender = (idx: number) => {
+                onChangeForm({ tenders: (form.tenders || []).filter((_, i) => i !== idx) });
+              };
+
+              return (
+                <div className="p-4 rounded-xl bg-muted/30 border border-border space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Valor do pacote</span>
+                    <strong className="font-mono tabular-nums text-foreground">{formatMoney(priceCents)}</strong>
+                  </div>
+                  {selectedFeeCents > 0 && (
+                    <div className="flex items-center justify-between text-xs">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <Switch
+                          checked={form.chargeSeatFee}
+                          onCheckedChange={(v) => onChangeForm({ chargeSeatFee: v })}
+                        />
+                        <span>Cobrar taxa da poltrona</span>
+                      </label>
+                      <strong className="font-mono tabular-nums text-primary">
+                        {form.chargeSeatFee ? `+${formatMoney(selectedFeeCents)}` : "Isenta"}
+                      </strong>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-border/60">
+                    <span className="text-xs font-bold text-foreground">Formas de pagamento</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleAddTender}
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 focus-visible:ring-2"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>Adicionar forma</span>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {(form.tenders || []).map((tender, idx) => {
+                      const showInstallments =
+                        tender.method === "credit" || tender.method === "boleto" || tender.method === "carne";
+                      return (
+                        <div
+                          key={tender.id}
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end rounded-lg bg-background p-2 border border-border/70"
+                        >
+                          <div className="sm:col-span-4 space-y-1">
+                            <Label className="text-2xs font-bold">Forma</Label>
+                            <select
+                              value={tender.method}
+                              onChange={(e) => updateTender(idx, { method: e.target.value as PaymentMethod })}
+                              className="w-full h-11 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {PAYMENT_METHODS.map((m) => (
+                                <option key={m} value={m}>
+                                  {PAYMENT_METHOD_LABELS[m]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="sm:col-span-3 space-y-1">
+                            <Label className="text-2xs font-bold">Status</Label>
+                            <select
+                              value={tender.status}
+                              onChange={(e) => updateTender(idx, { status: e.target.value as any })}
+                              className="w-full h-11 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <option value="paid">Recebido</option>
+                              <option value="pending">A receber</option>
+                              <option value="billed">Faturado</option>
+                            </select>
+                          </div>
+
+                          <div className={showInstallments ? "sm:col-span-2 space-y-1" : "sm:col-span-4 space-y-1"}>
+                            <Label className="text-2xs font-bold">Valor (R$)</Label>
+                            <Input
+                              value={tender.amountReais}
+                              onChange={(e) => updateTender(idx, { amountReais: e.target.value })}
+                              placeholder="0,00"
+                              className="h-11 text-xs rounded-lg font-mono tabular-nums"
+                            />
+                          </div>
+
+                          {showInstallments && (
+                            <div className="sm:col-span-2 space-y-1">
+                              <Label className="text-2xs font-bold">Parc.</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={48}
+                                value={tender.installments}
+                                onChange={(e) =>
+                                  updateTender(idx, {
+                                    installments: Math.max(1, Math.min(48, Number(e.target.value) || 1)),
+                                  })
+                                }
+                                className="h-11 text-xs rounded-lg font-mono tabular-nums"
+                              />
+                            </div>
+                          )}
+
+                          <div className="sm:col-span-1 flex justify-end">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Remover forma de pagamento"
+                              disabled={(form.tenders || []).length <= 1}
+                              onClick={() => removeTender(idx)}
+                              className="size-11 rounded-lg text-muted-foreground hover:text-destructive focus-visible:ring-2"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/60 text-xs">
+                    <div>
+                      <span className="text-2xs text-muted-foreground block">Recebido</span>
+                      <strong className="font-mono tabular-nums text-success">{formatMoney(summary.paidCents)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-2xs text-muted-foreground block">A receber</span>
+                      <strong className="font-mono tabular-nums text-foreground">
+                        {formatMoney(summary.pendingCents + summary.billedCents)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-2xs text-muted-foreground block">Saldo aberto</span>
+                      <strong className="font-mono tabular-nums text-warning-strong">
+                        {formatMoney(validation.remainingCents)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {!validation.ok && (
+                    <p role="alert" className="text-xs font-semibold text-destructive">
+                      {validation.errors.join(" ")}
+                    </p>
+                  )}
+
+                  <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
+                    <span className="text-2xs text-muted-foreground">
+                      Lançar recebimentos no Caixa da Viagem + Caixa Central
+                    </span>
                     <Switch
-                      checked={form.chargeSeatFee}
-                      onCheckedChange={(v) => onChangeForm({ chargeSeatFee: v })}
+                      checked={form.syncWithCentralCash}
+                      onCheckedChange={(v) => onChangeForm({ syncWithCentralCash: v })}
                     />
-                    <span>Cobrar taxa da poltrona</span>
                   </label>
-                  <strong className="font-mono text-primary">
-                    {form.chargeSeatFee ? `+${formatMoney(selectedFeeCents)}` : "Isenta"}
-                  </strong>
                 </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                <div className="space-y-1">
-                  <Label className="text-2xs font-bold">Forma de Pagamento</Label>
-                  <select
-                    value={form.paymentMethod}
-                    onChange={(e) => onChangeForm({ paymentMethod: e.target.value as any })}
-                    className="w-full h-11 rounded-lg border border-input bg-background px-3 text-xs"
-                  >
-                    <option value="pix">PIX</option>
-                    <option value="credit_card">Cartão</option>
-                    <option value="cash">Dinheiro</option>
-                    <option value="carne">Carnê / Boleto</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-2xs font-bold">Status Financeiro</Label>
-                  <select
-                    value={form.paymentStatus}
-                    onChange={(e) => onChangeForm({ paymentStatus: e.target.value as any })}
-                    className="w-full h-11 rounded-lg border border-input bg-background px-3 text-xs"
-                  >
-                    <option value="paid">Pago integral</option>
-                    <option value="deposit_paid">Sinal pago</option>
-                    <option value="pending">Pendente</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-2xs font-bold">Valor Recebido (R$)</Label>
-                  <Input
-                    value={form.amountPaidReais}
-                    onChange={(e) => onChangeForm({ amountPaidReais: e.target.value })}
-                    placeholder="0.00"
-                    className="h-11 text-xs rounded-lg font-mono"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
-                <span className="text-2xs text-muted-foreground">
-                  Lançar recebimento no Caixa da Viagem + Caixa Central
-                </span>
-                <Switch
-                  checked={form.syncWithCentralCash}
-                  onCheckedChange={(v) => onChangeForm({ syncWithCentralCash: v })}
-                />
-              </label>
-            </div>
+              );
+            })()}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="flex items-center gap-2">

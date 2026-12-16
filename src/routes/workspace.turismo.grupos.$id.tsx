@@ -156,13 +156,13 @@ function WorkspaceGroupTourDetailPage() {
  return (
  <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
  {/* ── 1. TOP HEADER DA VIAGEM ── */}
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/80">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
  <div className="flex items-center gap-3">
  <NativeBackButton fallbackHref="/workspace/turismo/grupos" />
 
  <div className="space-y-1 min-w-0">
  <div className="flex items-center gap-2 flex-wrap">
- <h1 className="text-sm font-bold text-foreground truncate max-w-xs sm:max-w-md">
+ <h1 className="text-base font-bold text-foreground break-words">
  {tour.title}
  </h1>
  <Badge variant="outline" className="text-xs font-mono font-bold">
@@ -173,7 +173,7 @@ function WorkspaceGroupTourDetailPage() {
  <Loader2 className="size-3 animate-spin motion-reduce:animate-none text-primary" /> Salvando...
  </span>
  ) : (
- <span className="flex items-center gap-1 text-xs text-emerald-600 font-mono">
+ <span className="flex items-center gap-1 text-xs text-success font-mono">
  <Check className="size-3" /> Atualizado
  </span>
  )}

@@ -18,10 +18,12 @@ import { toast } from "sonner";
 import { DiscoveryControlBar, type ViewModeType, type FilterChipOption } from "@/components/commerce/discovery-control-bar";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { MapLibreCanvas, type MapMarkerItem } from "@/components/mobility/maplibre-canvas";
+import { resolveActiveCity } from "@/lib/city-helper";
 
 const SearchSchema = z.object({
   q: z.string().optional(),
   tipo: z.enum(["product", "event", "classified", "store", "recipe"]).optional(),
+  city: z.string().optional(),
 });
 
 export const Route = createFileRoute("/_store/buscar")({
@@ -29,24 +31,26 @@ export const Route = createFileRoute("/_store/buscar")({
   validateSearch: SearchSchema,
   loader: async ({ location }) => {
     try {
-      const q = (location.search as { q?: string }).q;
+      const searchObj = (location.search || {}) as Record<string, unknown>;
+      const q = typeof searchObj.q === "string" ? searchObj.q : undefined;
+      const activeCity = resolveActiveCity(searchObj);
       const [discoveryData, userAffinities] = await Promise.all([
         getSearchDiscoveryData().catch(() => null),
         getUserTopAffinities({ data: { limit: 5 } }).catch(() => []),
       ]);
 
       if (!q || q.trim().length < 2) {
-        return { result: null, query: q ?? "", discoveryData, userAffinities };
+        return { result: null, query: q ?? "", activeCity: activeCity || null, discoveryData, userAffinities };
       }
       try {
-        const result = await federatedSearch({ data: { query: q.trim() } });
-        return { result, query: q, discoveryData, userAffinities };
+        const result = await federatedSearch({ data: { query: q.trim(), city: activeCity } });
+        return { result, query: q, activeCity: activeCity || null, discoveryData, userAffinities };
       } catch {
-        return { result: null, query: q, discoveryData, userAffinities };
+        return { result: null, query: q, activeCity: activeCity || null, discoveryData, userAffinities };
       }
     } catch (err) {
       console.error("[loader:_store.buscar] Unhandled loader error:", err);
-      return { result: null, query: "", discoveryData: null, userAffinities: [] };
+      return { result: null, query: "", activeCity: null, discoveryData: null, userAffinities: [] };
     }
   },
   pendingComponent: PageSkeleton,
@@ -430,12 +434,14 @@ function SearchPage() {
   const {
     result: initialResult = null,
     query: initialQuery = "",
+    activeCity: initialActiveCity = null,
     discoveryData = null,
     userAffinities = [],
   } = ((Route.useLoaderData() as any) || {});
   const navigate = useNavigate();
   const { isCompact } = useWindowSizeClass();
   const [input, setInput] = useState(initialQuery ?? "");
+  const [cityFilter, setCityFilter] = useState<string | undefined>(() => initialActiveCity || resolveActiveCity());
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
@@ -585,8 +591,9 @@ function SearchPage() {
     const sortToUse = overrideFilters?.sort ?? selectedSort;
 
     try {
+      const effectiveCity = overrideFilters && "city" in (overrideFilters as any) ? (overrideFilters as any).city : cityFilter;
       const [res, facetedRes] = await Promise.all([
-        federatedSearch({ data: { query: trimmed } }),
+        federatedSearch({ data: { query: trimmed, city: effectiveCity } }),
         searchFacetedCatalog({
           data: {
             query: trimmed,
@@ -686,6 +693,27 @@ function SearchPage() {
         onFilterClick={() => setIsFilterSheetOpen(true)}
         activeFiltersCount={activeFiltersCount}
       />
+
+      {cityFilter && (
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className="text-xs font-medium px-3 py-1 rounded-full flex items-center gap-2">
+            <span>Cidade: {cityFilter}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setCityFilter(undefined);
+                if (input && input.trim().length >= 2) {
+                  void handleSearch(input, { city: undefined } as any);
+                }
+              }}
+              aria-label="Buscar em todas as cidades"
+              className="size-11 min-h-11 min-w-11 sm:size-6 sm:min-h-0 sm:min-w-0 rounded-full flex items-center justify-center hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="size-3" />
+            </button>
+          </Badge>
+        </div>
+      )}
 
       {/* ── 2. Estado Inicial de Descoberta Visual (Instagram / Mercado Livre Style) ── */}
       {!input && !hasResults && (

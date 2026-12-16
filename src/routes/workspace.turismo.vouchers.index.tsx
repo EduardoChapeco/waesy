@@ -64,6 +64,7 @@ export default function WorkspaceVouchersPage() {
     isLoading,
   } = useQuery({
     queryKey: ["travel-vouchers", storeId, selectedType],
+    enabled: Boolean(storeId),
     queryFn: () =>
       listTravelVouchers({
         data: { store_id: storeId, type: selectedType },

@@ -819,6 +819,8 @@ export const createGroupTourCost = createServerFn({ method: "POST" })
  description: z.string().min(1, "Descrição do custo obrigatória"),
  cost_cents: z.number().int().min(0),
  is_fixed: z.boolean().default(true),
+ due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+ supplier_name: z.string().max(160).optional().nullable(),
  })
  )
  .handler(async ({ data }) => {
@@ -830,7 +832,7 @@ export const createGroupTourCost = createServerFn({ method: "POST" })
 
  const { data: tourRow, error: tourErr } = await supabase
    .from("tourism_experiences")
-   .select("id, store_id")
+   .select("id, store_id, title, departure_date")
    .eq("id", data.tour_id)
    .maybeSingle();
  if (tourErr || !tourRow) throw new Error("Excursão não encontrada.");
@@ -846,11 +848,47 @@ export const createGroupTourCost = createServerFn({ method: "POST" })
  description: data.description.trim(),
  cost_cents: data.cost_cents,
  is_fixed: data.is_fixed,
+ due_date: data.due_date || null,
+ supplier_name: data.supplier_name?.trim() || null,
  })
  .select()
  .single();
 
  if (error) throw error;
+
+ if (created?.id && data.is_fixed && data.cost_cents > 0 && tourRow.store_id) {
+   const dueDate =
+     data.due_date ||
+     (tourRow.departure_date && /^\d{4}-\d{2}-\d{2}/.test(tourRow.departure_date)
+       ? tourRow.departure_date.slice(0, 10)
+       : new Date().toISOString().slice(0, 10));
+   const { data: ob } = await supabase
+     .from("financial_obligations")
+     .insert({
+       store_id: tourRow.store_id,
+       title: `${tourRow.title || "Excursão"} — ${data.description.trim()}`,
+       category: "supplier",
+       supplier_name: data.supplier_name?.trim() || "Fornecedor da Excursão",
+       amount_cents: data.cost_cents,
+       due_date: dueDate,
+       status: "pending",
+       recurrence: "none",
+       source_type: "manual",
+       source_id: created.id,
+       created_by: identity.id,
+     })
+     .select("id")
+     .maybeSingle();
+
+   if (ob?.id) {
+     await supabase
+       .from("group_tour_costs")
+       .update({ financial_obligation_id: ob.id })
+       .eq("id", created.id);
+     (created as any).financial_obligation_id = ob.id;
+   }
+ }
+
  return created;
  });
 
@@ -865,7 +903,7 @@ export const deleteGroupTourCost = createServerFn({ method: "POST" })
 
  const { data: costRow, error: cErr } = await supabase
    .from("group_tour_costs")
-   .select("id, tour_id")
+   .select("id, tour_id, financial_obligation_id")
    .eq("id", data.cost_id)
    .maybeSingle();
  if (cErr || !costRow) throw new Error("Item de custo não encontrado.");
@@ -877,6 +915,15 @@ export const deleteGroupTourCost = createServerFn({ method: "POST" })
    .maybeSingle();
  if (!tourRow || (tourRow.store_id !== identity.store_id && identity.role !== "platform_admin")) {
    throw new Error("Acesso negado para excluir custo de outra agência.");
+ }
+
+ if ((costRow as any).financial_obligation_id) {
+   await supabase
+     .from("financial_obligations")
+     .update({ status: "cancelled", updated_at: new Date().toISOString() })
+     .eq("id", (costRow as any).financial_obligation_id)
+     .eq("store_id", tourRow.store_id)
+     .neq("status", "paid");
  }
 
  const { error } = await supabase
