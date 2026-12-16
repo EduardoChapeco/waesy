@@ -13063,3 +13063,14 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   4. **Onda 4 & 8 (Observabilidade, Testes & Skill):** Eliminados 13 blocos `catch {}` vazios em Módulos 3–4; criada suíte de regressão `src/services/__tests__/forensic-zero-trust-wave2.test.ts`; persistida skill canônica `.agents/skills/forensic-zero-trust-audit/SKILL.md`.
 - **Fundamentação Teórica:** OWASP ASVS 5.0 / API Security Top 10 (BOLA CWE-639, CWE-862, CWE-682, CWE-307), `AGENTS.md` (B.4–B.11, B.31).
 - **Consequências:** Zero violações P0/P1 no Design Lint (0/2.673 arquivos), 0 tabelas órfãs no BFF (750/919), 5/5 testes de regressão Zero-Trust aprovados; pendência explícita de revisão de `zod` v4 (breaking change) e restauração dos testes `omnichannel-crm-inbox-dedupe.test.ts` após rollback parcial de worktree.
+
+
+---
+
+### DEC-662: Refatoração Canônica de Menus, Menu Tools & Menu Tabs (Apple HIG + WCAG 2.2 AA)
+- **Data (ISO):** `2026-12-15`
+- **ID da Decisão:** DEC-662
+- **Contexto:** Auditoria ponta a ponta dos 127 arquivos de navegação, menus, toolbars e abas (`SPEC-DESIGN-MENUS-TOOLS-TABS-REFACTOR.md`) revelou: (1) `TabsList` quebrava em múltiplas linhas (`flex-wrap`) no mobile e não propagava `variant="line"` via Context; (2) `Menubar` e `DropdownMenu` tinham alvos < 44px no mobile (`h-9`/`py-1`/`py-2`), `cursor-default`, ícones fora da grade 4px (`h-3.5 w-3.5`) e ausência de `:focus-visible:ring-2` no `Menubar`; (3) `WorkspaceCanonicalToolbar` usava cores literais (`text-blue-500`, `text-emerald-500`, `text-purple-500`, `text-rose-500`, `text-sky-500`), ícones `size-3.5` e não possuía navegação por setas WAI-ARIA no `role="tablist"`; (4) `TopBar`, `WorkspaceSidebarFlyout` e `waesy-sales-tabs` tinham lacunas de foco teclado, grade 4px e piso tátil 44px.
+- **Decisão Adotada:** Refatoração cirúrgica nos 7 primitivos canônicos (`tabs.tsx`, `menubar.tsx`, `dropdown-menu.tsx`, `workspace-canonical-toolbar.tsx`, `workspace-sidebar-flyout.tsx`, `top-bar.tsx`, `waesy-sales-tabs.tsx`) propagando automaticamente para todo o ecossistema Waesy.
+- **Fundamentação Teórica:** `docs/design/DESIGN.md` 4.0, `docs/design/DESIGN-LINT.md` (DL-01, DL-03, DL-14, DL-15), WAI-ARIA Authoring Practices (Tabs Pattern), WCAG 2.2 AA.
+- **Consequências:** Zero violações no Design Lint Ratchet (0/2.673 arquivos), contraste WCAG aprovado e cobertura de testes da toolbar preservada.

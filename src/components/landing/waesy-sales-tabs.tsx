@@ -38,10 +38,10 @@ export function WaesySalesTabs({
     <Tabs value={tab} onValueChange={setTab} className="space-y-6">
       <div className="overflow-x-auto waesy-tab-strip pb-1">
         <TabsList className="inline-flex h-11 min-h-11 bg-muted/60 p-1 rounded-xl border border-border/60">
-          <TabsTrigger value="pro" className="h-9 px-4 text-xs font-semibold rounded-lg">Waesy Pro</TabsTrigger>
-          <TabsTrigger value="verticais" className="h-9 px-4 text-xs font-semibold rounded-lg">Subsistemas Verticais</TabsTrigger>
-          <TabsTrigger value="modulos" className="h-9 px-4 text-xs font-semibold rounded-lg">Módulos e Planos</TabsTrigger>
-          <TabsTrigger value="marketplace" className="h-9 px-4 text-xs font-semibold rounded-lg">Waesy Marketplace</TabsTrigger>
+          <TabsTrigger value="pro" className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg">Waesy Pro</TabsTrigger>
+          <TabsTrigger value="verticais" className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg">Subsistemas Verticais</TabsTrigger>
+          <TabsTrigger value="modulos" className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg">Módulos e Planos</TabsTrigger>
+          <TabsTrigger value="marketplace" className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg">Waesy Marketplace</TabsTrigger>
         </TabsList>
       </div>
 
