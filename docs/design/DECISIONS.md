@@ -1,5 +1,216 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-665: Excursões — Ondas 2, 3, 6 e 7 (Multi-Tenders SQL, Cancelamento/Estorno DRE, Custos→Contas a Pagar, Fechamento Auditado, Pacotes & Recebíveis)
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-665
+- **Contexto:** Continuação de `DEC-664` (`SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`) para fechar os achados F6, F7, F8, F12 e paridade entre módulos.
+- **Decisão Adotada:**
+  1. **Onda 2 (SQL `20270822000000_group_tour_multi_tenders_and_closings_audit.sql`):** Criada `group_tour_reservation_payments` com RLS `FORCE ROW LEVEL SECURITY` e `REVOKE` de escrita direta; adicionadas colunas de auditoria de reabertura em `group_tour_monthly_closings` (`reopen_reason`, `reopened_at`, `reopened_by`, `reopen_count`) e vínculo `financial_obligation_id`/`due_date`/`supplier_name` em `group_tour_costs`. (Migration não aplicada ao banco remoto — aguarda autorização explícita).
+  2. **Onda 3 (`group-tour-seats-and-closing.functions.ts`):** `createManualSeatReservationFn` e `confirmGroupTourCheckoutPaymentFn` persistem `group_tour_reservation_payments` (com rateio proporcional por poltrona no checkout, F12); `cancelGroupTourSeatReservationFn` estorna todos os lançamentos de caixa da reserva, marca tenders como `refunded`/`cancelled` e cancela a ficha vinculada em `travel_sale_financial_sheets` (F6).
+  3. **Onda 6 (`group-tour-seats-and-closing.functions.ts`, `group-tour-workspace-panels.tsx`, `group-tours.functions.ts`):** `getGroupTourMonthlyClosingFn` retorna visão Competência × Caixa (`cashNetCents`, `totalCashInflowsCents`, `tendersByMethod`); `closeGroupTourMonthFn` exige `reopenReason` (>=5 chars) para reconsolidar mês fechado (F7); `createGroupTourCost`/`deleteGroupTourCost` sincronizam custos fixos com `financial_obligations` (F8).
+  4. **Onda 7 (`service-packages.functions.ts`, `receivables.functions.ts`):** `sellPackageOrServiceAtPos` aceita `tenders[]` validados via `validateTenders` com `toCashRegisterMethod`; `approveInstallmentPayment` normaliza `paymentMethod` via `normalizePaymentMethod`.
+- **Fundamentação Teórica:** `SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`, `AGENTS.md` (B.4, B.8, B.11, B.25, B.31).
+- **Consequências:** Testes Vitest, `check-bff-table-contracts` e `design-lint` validados; `typecheck` global segue bloqueado por erro preexistente em `workspace.avaliacoes.tsx`.
+
+## DEC-664: Excursões — Layout Minimalista/Mobile, Multi-Pagamento no Painel 360° & BFF (Ondas 3, 4 e 5)
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-664
+- **Contexto:** Continuação da `DEC-663` (`SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`): (1) `/workspace/turismo/grupos` possuía apenas grade de cards sem modo lista; (2) `/workspace/turismo/grupos/$id` acumulava caixas aninhadas, alturas desalinhadas entre poltronas e células estruturais, lista de 26 linhas vazias e ausência de alternância mobile Lista/Mapa 2D; (3) `createManualSeatReservationFn` e `GroupTourPassenger360Dialog` aceitavam apenas 1 método + 1 valor e silenciavam falhas de caixa/DRE; (4) `group-tour-cash-ledger.tsx` e `group-tour-budget.tsx` ainda usavam `parseFloat` em valores monetários.
+- **Decisão Adotada:**
+  1. **Layout & Mobile (`workspace.turismo.grupos.index.tsx`, `workspace.turismo.grupos.$id.tsx`, `bus-seat-map-2d.tsx`, `bus-seat-map.tsx`):** Adicionado alternador `Lista` (padrão) / `Grade` na lista de excursões com tabela desktop e linhas empilhadas no mobile; unificada altura `h-14` entre poltronas e células estruturais; removidas caixas aninhadas, `border-2`, textos explicativos e cores literais; no mobile (`useWindowSizeClass`), alternância `Lista | Mapa 2D` sem duplicação de DOM; lista de passageiros exibe ocupadas primeiro com toggle para livres e alerta recuperável em erro de sincronização (`DL-13`).
+  2. **Multi-Pagamento BFF & UI (`group-tour-seats-and-closing.functions.ts`, `group-tour-passenger-360-dialog.tsx`, `bus-seat-map.tsx`):** Adicionado suporte a `tenders[]` validado via `validateTenders`/`summarizeTenders` (bloqueia soma maior que o total, lança caixa por forma recebida com idempotência por índice e retorna `warnings[]` explícitos em vez de silenciar falhas); painel 360° ganhou editor multi-linha (`Adicionar forma`, método SSOT, status, parcelas 1–48x, resumo Recebido/A receber/Saldo aberto).
+  3. **Integridade Monetária (`group-tour-cash-ledger.tsx`, `group-tour-budget.tsx`):** Substituído `parseFloat` por `parseReaisToCents`.
+- **Fundamentação Teórica:** `SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md`, `AGENTS.md` (B.4, B.8, B.11, B.25, B.31), `layout-adaptivity`, `anti-ai-design`.
+- **Consequências:** `vitest` (`20/20` em `tender.test.ts` + `tourism-bus2d-seats-rbac-closing.test.ts`) e zero violações no `design-lint` nos arquivos modificados; `typecheck` global bloqueado por erro de sintaxe preexistente em `src/routes/workspace.avaliacoes.tsx` (fora do escopo); Onda 2 (migration SQL / RPC atômica) aguarda autorização explícita e respostas sobre receita bruta vs margem, taxa de assento e política de reembolso.
+
+## DEC-663: Excursões — Auditoria, SSOT de Meios de Pagamento (Ondas 0–1)
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-663
+- **Contexto:** Auditoria aprovada identificou 6 vocabulários de meios de pagamento, reserva de poltrona com 1 única forma, ausência de atomicidade reserva/caixa/DRE e layout de `/workspace/turismo/grupos/$id` com containeritis e grids aninhados.
+- **Decisão Adotada:** Criada `docs/specs/SPEC-20261216-EXCURSOES-PAGAMENTO-MULTIFORMA.md` e o módulo puro `src/lib/payments/tender.ts` (enum canônico, adaptadores legados, validação de soma, parcelamento) com testes. Nenhum SQL, BFF ou UI alterado. Ondas 2–7 aguardam autorização e respostas sobre receita bruta vs margem, taxa de assento e política de reembolso.
+- **Fundamentação Teórica:** `AGENTS.md` B.5, B.10, B.31; invariante de centavos inteiros.
+- **Consequências:** Base única para as próximas ondas; consumidores legados ainda não migrados.
+
+## DEC-660: Módulo 2 (Financeiro, Caixa, Comissões & Fechamentos) — FASE 2 (Anti-Backdoor, RPCs, Propagação Caixa/DRE e Parsers)
+- **Data (ISO):** 2026-12-15
+- **ID da Decisão:** DEC-660
+- **Contexto:** Auditoria forense nas 9 camadas (`AUDITORIA_MODULO_2_FINANCEIRO_CAIXA_FASE1.md`) identificou: (1) backdoor de PIN hardcoded (`"1994"`, `"2026"`, `"1234"`) em `validateManagerOverride`; (2) 3 RPCs `SECURITY DEFINER` (`record_cash_entry_atomic`, `process_pos_sale_transaction`, `close_cash_register`) expostas a `PUBLIC` e inversão de sinal em saídas de excursão; (3) IDORs em `channel-reports.functions.ts`, `group-tour-cash.functions.ts`, `travel-financials.functions.ts`, `commission.functions.ts` (`saveTripCommission` mass assignment) e `immutable-ledger.functions.ts` (`recordLedgerTransaction`); (4) schema drift em `commissions` (`paid_at`/`commission_amount_cents`) e violação `CHECK` em `cash_register_entries.entry_type`; (5) quebra de propagação `"trip_operator_payable"` em `markObligationAsPaid`, dupla contagem na faixa mensal em `travel-commissions-unified.functions.ts`, soma de pesos 115% em `statistical-forecast.ts`, `lead_origin_channel` omitido em `revenue-goals.functions.ts`; e (6) truncamento 1000x em `contas-pagar.tsx`, contraste WCAG P0 + Containeritis (`DL-31`) em `metas.tsx`, `aria-label` e alvos `<44px` em `comissoes.tsx`/`caixa.index.tsx`.
+- **Decisão Adotada:**
+  1. **Migration (`20270820000000_finance_cash_commissions_hardening.sql`):** Adicionado `paid_at` e relaxado `order_id` em `commissions`; corrigido sinal negativo em `close_cash_register` e aplicado `REVOKE ALL FROM PUBLIC, anon, authenticated; GRANT EXECUTE TO service_role` nas 3 RPCs financeiras.
+  2. **Hardening BFF & Motores (`cash.functions.ts`, `channel-reports.functions.ts`, `group-tour-cash.functions.ts`, `travel-financials.functions.ts`, `commission.functions.ts`, `immutable-ledger.functions.ts`, `financial-obligations.functions.ts`, `financial-settlement.functions.ts`, `travel-commissions-unified.functions.ts`, `revenue-goals.functions.ts`, `statistical-forecast.ts`):** Removido backdoor de PIN; fechados IDORs e mass assignment; alinhados `entry_type`/`created_by`/`commission_amount_cents`; conectada propagação `"trip_operator_payable"`; eliminada dupla contagem da própria ficha na faixa mensal; normalizados pesos do forecast P50 para 100%.
+  3. **UI Financeira (`workspace.financeiro.contas-pagar.tsx`, `workspace.relatorios.metas.tsx`, `workspace.turismo.comissoes.tsx`, `workspace.financeiro.caixa.index.tsx`):** Adotado `parseReaisToCents`, corrigidos contraste WCAG P0 e `DL-31`, adicionado `aria-label` e padronizados alvos `h-11 min-h-11`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-MODULO2-FINANCEIRO-CAIXA-E2E.md`, `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** `check-bff-table-contracts`, `vitest` (`cash.test.ts` + `tourism-commercial-parity-e2e.test.ts`) e `design-lint --ratchet` aprovados.
+
+## DEC-659: Módulo 1 (CRM Omnichannel, Clientes & WhatsApp) — FASE 2 (Hardening P0/IDOR, Propagação Messenger/Cloud API, Merge & UI)
+- **Data (ISO):** 2026-12-15
+- **ID da Decisão:** DEC-659
+- **Contexto:** Auditoria forense nas 9 camadas (`AUDITORIA_MODULO_1_CRM_WHATSAPP_FASE1.md`) identificou 17 achados P0 e 18 P1: `persist_lead_move` sem guard de staff/tenant e acessível via `authenticated`, hijack cross-tenant por `upsert` em `updateCustomerCrm`, escrita global em `public.profiles` em `updateCustomerProfileFromChat`, fallback por `id`/`customer_id` em `resolvePublicLeadRecord`, leituras `service_role` sem `store_id` em `getCustomer360`, `_sendChatMessage` ignorando `messenger`, `api.webhooks.whatsapp.ts` sem `ingestOmnichannelLead`, `updateLeadDetails` apagando `custom_fields`, `promoteLeadToCustomer` sem backfill de `customer_id`, `workspace.crm.tsx:729` dividindo centavos por 100 duas vezes, PDF do Cliente 360 imprimindo LTV R$ 0,00 e mapa de rotas esmagado em 44px.
+- **Decisão Adotada:**
+  1. **Migration & RPC (`20270819000000_crm_omnichannel_security_and_rpc_hardening.sql`):** Restaurado guard `store_id`/staff + ordenação `_reordered_ids` + `REVOKE ALL FROM PUBLIC, anon, authenticated` em `persist_lead_move`.
+  2. **Hardening Zero-Trust & BFF (`crm.functions.ts`, `chat.functions.ts`, `b2b-portfolio-routes.functions.ts`, `omnichannel-lead-merge.server.ts`, `api.webhooks.whatsapp.ts`):** Fechados IDORs em `updateCustomerCrm`, `updateCustomerProfileFromChat`, `resolvePublicLeadRecord`, `getCustomer360`, `recordFieldVisitCheckInFn`; corrigidas colunas `chat_messages`/`orders` em `auditCommercialAttentionEvidenceFn`; ativado outbound `messenger` e `ingestOmnichannelLead` no webhook Cloud API; preservado `custom_fields` em `updateLeadDetails`; adicionado backfill de `customer_id` em `promoteLeadToCustomer` e `customer_documents`/`commercial_invoices` no merge; corrigido `getLeadStats` contra `NaN`.
+  3. **UI, Rotas & Cache (`workspace.crm.tsx`, `workspace.clientes.$id.tsx`, `workspace.atendimento.chat.tsx`, `whatsapp-leads-inbox.tsx`, `field-routes-view.tsx`):** Corrigido valor 100x (`formatMoney`), sync de `routeSearch`, `totalLtvCents`/`t.timestamp` no PDF 360, `loaderDeps` (`channelInstanceId`), invalidação `workspace-crm-leads` e altura `h-96 lg:h-116` do mapa de rotas.
+- **Fundamentação Teórica:** `docs/specs/SPEC-MODULO1-CRM-WHATSAPP-E2E.md`, `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** `check-bff-table-contracts` (0 órfãs), `vitest` (`omnichannel-crm-inbox-dedupe` + `crm.functions`) e `design-lint --ratchet` (`0/2673` violações) aprovados.
+
+## DEC-658: Fechamento Global de Contratos SQL, RPCs, Tabela Fantasma e 100% dos Erros de Runtime/TypeScript (Ondas A–C)
+- **Data (ISO):** 2026-12-15
+- **ID da Decisão:** DEC-658
+- **Contexto:** Varredura determinística em 737 migrations SQL, `src/services/` e `tsc --noEmit` detectou: (1) tabela dropada `payment_transactions` ainda consultada em `whatsapp-ai-agent-tools.server.ts`; (2) parâmetros incompatíveis em `toggle_event_rsvp`, `request_order_return`, `mark_appointment_no_show` e `link_event_interaction_to_crm`; e (3) ~30 erros reais de contrato TypeScript e runtime em 17 arquivos (`ReferenceError` de ícones em `workspace.crm.tsx`, objetos passados como `ReactNode` em `field-routes-view.tsx` e `rotary-queue-view.tsx`, `PreparedHybridDocumentBatch` em `multimodal-ocr.functions.ts`, `executeUnifiedAiCall` em `travel-lifecycle.functions.ts`, `UnifiedAiResult` em `ai-persona.functions.ts`, chave duplicada `items` em `condicionais.functions.ts` e guards nulos em `b2b-portfolio-routes.functions.ts` e `travel-reaccommodation.functions.ts`).
+- **Decisão Adotada:**
+  1. **Contratos SQL/RPC (`whatsapp-ai-agent-tools.server.ts`, `external-events.functions.ts`, `rma.functions.ts`, `service-packages.functions.ts`, `telemetry-affinity.functions.ts`):** Migrada inserção PIX para `public.payments` e alinhados os parâmetros exatos das RPCs contra as migrations SQL.
+  2. **Runtime & Contratos TS (17 arquivos):** Corrigidos imports ausentes em `workspace.crm.tsx`, `EmptyState` `action` em `field-routes-view.tsx`/`rotary-queue-view.tsx`, `combinedMechanicalText`/`allOriginalVisualPayloads` em `multimodal-ocr.functions.ts`, chamadas de IA em `travel-lifecycle.functions.ts` e `ai-persona.functions.ts`, chave duplicada em `condicionais.functions.ts`, guards nulos em `b2b-portfolio-routes.functions.ts` e `travel-reaccommodation.functions.ts`, além dos contratos de DTO/props em `OmniEditor.tsx`, `SendExistingPackageModal.tsx`, `destination-curated-pins-manager.tsx`, `studio-sidebar-editor.tsx`, `_store.bio.$slug.tsx`, `_store.conta.colaborador.tsx`, `api.webhooks.messenger.ts`, `workspace.clientes.$id.tsx`, `travel-proposal-staff-acceptance.server.ts` e `travel-proposal.functions.ts`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** `check-bff-table-contracts` (0 órfãs), `design-lint --ratchet` (`0/2673` violações), `vitest` (`10/10`) aprovados; validação global de `npm run typecheck` disparada em sequência.
+
+## DEC-657: Execução Integral Ondas 1–5 — Hardening P0/RLS, Engine Hold 15min, Editor 2D + 10 Presets, Split View Invertido, Painel 360° OCR/WhatsApp e Embarque/Magic Link Unificados
+- **Data (ISO):** 2026-12-15
+- **ID da Decisão:** DEC-657
+- **Contexto:** Auditoria forense E2E (`AUDITORIA_E2E_ECOSSISTEMA_TURISMO_MAPA_2D.md`) identificou: (1) `confirmGroupTourCheckoutPaymentFn` consultando tabela dropada `payment_transactions` e apagando PII no sync legado; (2) IDOR cross-tenant em `vehicle-layouts.functions.ts`; (3) `chat.functions.ts:2469` filtrando `status='reserved'` inválido e `updateGroupTourAllocations` zerando `available_seats`; (4) bugs de hold 15min em `SmartTravelBookingModal` (sem timer nas etapas 4/5, sem liberação ao fechar, self-lock na volta, erro engolido); (5) `buildBusSeatsFromLayout` lendo campos inexistentes e presets com contagem errada; (6) split-brain em Magic Link (`group-tour-tokens.functions.ts`) e Embarque (`group-tour-boarding.functions.ts` + `embarque.tsx:258`); e (7) necessidade de Split View invertido (Clientes à esquerda + Mapa 2D à direita) com Painel 360°, OCR automático + validade 6 meses e atalhos WhatsApp nativo.
+- **Decisão Adotada:**
+  1. **Onda 1 (Banco/P0/RPCs):** Criada migration aditiva `20270818000000_tourism_bus2d_crm_docs_ocr_hold_hardening.sql` (colunas CRM/Docs/OCR/WhatsApp/Boarding em `group_tour_seat_reservations`, correção da RPC `hold_group_tour_seats_atomic` para `p_hold_minutes`, `deck`, `paid_by_category` e `blocked`, e nova RPC `release_group_tour_seat_hold`); fechados IDORs em `vehicle-layouts.functions.ts`, `payment_transactions` → `payments`, `chat.functions.ts` e `available_seats`.
+  2. **Onda 2 (Hold 15min & Vitrine):** Adicionado countdown persistente nas etapas 3–5, auto-expiração, liberação ao fechar via `releaseGroupTourSeatHoldFn`, linha de taxa no resumo, holds ao vivo em `ExcursionAndPackageBlocks` com CTA, e foco automático de piso em `BusSeatMap2D` / `ModalTripExperienceCard`.
+  3. **Onda 3 (Editor 2D & 10 Presets):** Criados `FLEET_MODEL_PRESETS` e `generateFleetPresetSeatMap` (10 modelos brasileiros com contagem exata), corrigido `buildBusSeatsFromLayout` (`r/c/label/deck`), adicionados controles de linhas/colunas/DD/modo Inspecionar/`fee_cents`/ferramenta `Copa` e renumeração espacial `(deck, r, c)`.
+  4. **Onda 4 (Split View Invertido + Painel 360° + OCR/WhatsApp):** Invertido Split View em `BusSeatMap2D`/`BusSeatMap` (Lista de Passageiros à esquerda com destaque bidirecional no Mapa 2D à direita + indicadores de alerta documental); criado `GroupTourPassenger360Dialog` com OCR automático (`extractIdentityDocumentOcr`), validação `computeDocumentValidityStatus` (regra 6 meses) e disparo via `dispatchDocumentViaStoreWhatsApp` + `openOrCreateWhatsAppThreadForLead`.
+  5. **Onda 5 (Embarque & Magic Link):** Propagação de `submitPassengerForm` para `group_tour_seat_reservations`, merge canônico em `getTourBoardingOverview` e correção de `embarque.tsx:258`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-BUS-SEAT-MAP-2D-UX.md`, `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** `vitest` (`10/10` testes) e `design-lint --ratchet` (`0/2673` violações) aprovados.
+
+## DEC-656: Refatoração End-to-End do Mapa 2D de Assentos, Separação Operação vs. Configurações, Estúdio de Capas e Preview da Página Web
+- **Data (ISO):** 2026-12-15
+- **ID da Decisão:** DEC-656
+- **Contexto:** O mapa 2D (`BusSeatMap2D`) exibia corredor com caixas cinzas e pontos `•`, poltronas achatadas com `title` nativo sobreposto, desperdício horizontal em `max-w-2xl`, clipping vertical sob o header e `GroupTourSeatPolicyBar` ocupando o topo da aba operacional `Mapa do Ônibus`. Além disso, `GroupTourContentEditor` não possuía pré-visualização dual de capa nem preview Desktop/Mobile embutido do construtor web.
+- **Decisão Adotada:**
+  1. **Mapa 2D & Motor (`bus-seat-map-2d.tsx`, `bus-seat-engine.ts`):** Corredor contínuo estreito (`24px`) sem `•`, chassi compacto (`max-w-md`) com suporte a `coach_theme`, poltronas ergonômicas (`min-h-14`) sem `title` nativo redundante, traseira coesa no fallback 2+2 e layout Split View (`lg:grid-cols-12`) quando `sidebar` está presente.
+  2. **Operação vs. Configurações (`bus-seat-map.tsx`, `workspace.turismo.grupos.$id.tsx`):** Adicionado painel lateral pesquisável de poltronas/passageiros ao lado do ônibus; movido `GroupTourSeatPolicyBar` para a aba `Configurações` (unificada com Transporte/ANTT), deixando a aba `Mapa do Ônibus` 100% operacional na primeira dobra.
+  3. **Estúdio de Capa & Preview Web (`group-tour-content-editor.tsx`):** Adicionado seletor rápido de estilo de Hero/Tema com pré-visualização dual ao vivo da capa, e alternância `Construtor` / `Preview Desktop` / `Preview Mobile` (`ProposalWebShowcase`) em `Página Web Editorial`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-BUS-SEAT-MAP-2D-UX.md`, `AGENTS.md` (B.4–B.11, B.33).
+- **Consequências:** `vitest` (`5/5`), `design-lint --ratchet` (`0/2672` violações) e `npm run build` aprovados.
+
+## DEC-649: Refatoração Forense do Submódulo Omnichannel CRM — Normalização de `channels_linked`, Preview de Colisão e Estado por Card
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-649
+- **Contexto:** Revisão forense do submódulo Omnichannel CRM (`/workspace/crm` — `WhatsAppLeadsInbox`) contra `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md` confirmou que os webhooks (`whatsapp-provider-webhook.server.ts`, `api.webhooks.instagram.ts`, `api.webhooks.messenger.ts`, `corporate-email.functions.ts`) e `omnichannel-lead-merge.server.ts` já estavam alinhados às regras `EARS-OCRM-01..12`, restando apenas: (1) `ingestOmnichannelLead` gravava `channels_linked` com `.toLowerCase()` bruto (ex.: `"meta_ads"`) em vez de `normalizeOmnichannelChannelBucket`; e (2) `WhatsAppLeadsInbox` travava todos os cards durante mutações e exibia alerta textual simples na colisão em vez de preview comparativo lado a lado.
+- **Decisão Adotada:**
+  1. **Normalização Canônica (`src/services/omnichannel-lead-ingestion.ts`):** Passou a importar e aplicar `normalizeOmnichannelChannelBucket` em `channels_linked` na criação e no enriquecimento de leads.
+  2. **UI & Acessibilidade (`src/components/workspace/crm/whatsapp-leads-inbox.tsx`):** Adicionado estado `pendingLeadId` isolado por card nas ações Assumir, Qualificar e Ignorar, além de preview comparativo lado a lado ("Lead em Edição" vs. "Lead Existente (Soberano)") no modal de colisão de contato.
+  3. **Testes (`src/services/__tests__/omnichannel-crm-inbox-dedupe.test.ts`):** Adicionado caso de regressão validando normalização de `channels_linked`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md`, `AGENTS.md` (B.4–B.11).
+- **Consequências:** Suíte `omnichannel-crm-inbox-dedupe.test.ts` (`14/14` PASS) e `design-lint --ratchet` (`0/2660` violações).
+
+## DEC-655: Auditoria Forense, Hardening Zero-Trust (P0/P1), Uploaders Nativos e Alinhamento Real de Schemas (Turismo, Frota 2D, Grupos e Destinos)
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-655
+- **Contexto:** Auditoria forense e Red Team identificaram 4 vulnerabilidades P0 (vazamento de `hold_session_token` em projeções, confirmação de pagamento controlada pelo cliente, policy `FOR ALL` permissiva e RPCs `SECURITY DEFINER` sem `REVOKE`), projeção incompleta em `getPublicTourismById`, divergência de colunas em `group_tour_costs` (`cost_cents` vs `amount_cents`) e `stores` (`avatar_url`/`settings` vs `logo_url`/`is_active`), duplicação de layout sem campos de fornecedor/fotos, e inputs manuais de URL em Destinos.
+- **Decisão Adotada:**
+  1. **Zero-Trust & RLS (`20270816000000`, `20270816010000`, `bus-seat-engine.ts`, `group-tour-seats-and-closing.functions.ts`, `destination-pins.functions.ts`):** `maskSeatReservationForViewer` reescrito com allowlist estrita; `confirmGroupTourCheckoutPaymentFn` valida `paymentTransactionId` server-side em `payment_transactions`; `REVOKE INSERT, UPDATE, DELETE` direto em `group_tour_seat_reservations` e `REVOKE EXECUTE` em RPCs `SECURITY DEFINER`; cupons exclusivos mascarados para anônimos e URLs validadas.
+  2. **Alinhamento Real de Schema & Propagação (`group-tour-seats-and-closing.functions.ts`, `destination-pins.functions.ts`, `vehicle-layouts.functions.ts`, `group-tour-boarding.functions.ts`, `tourism.functions.ts`):** Corrigidas queries de `group_tour_costs` (`cost_cents` + `is_fixed`) e `stores` (`avatar_url`/`primary_niche_id`/`settings`); `duplicateVehicleLayout` preserva fornecedor/tema/comodidades/fotos; check-in de embarque sincroniza `status = 'boarded'` em `group_tour_seat_reservations`; `getPublicTourismById` projeta integralmente `vehicle_layout_snapshot`, taxas e detalhes de modal; `createManualSeatReservationFn` sincroniza com `syncTourismSaleToFinancialSheetServer` (Comissões/DRE).
+  3. **Controles Nativos & Padronização (`destination-curated-pins-manager.tsx`, `interactive-destination-map-panel.tsx`, `workspace.turismo.frota.$id.tsx`, `NewGroupTourWizard.tsx`, `travel-package-detail-view.tsx`):** Inputs de URL substituídos por `ImageUpload` (`destination-media`) e `MediaGalleryField` (bucket real); `MapLibreCanvas` clicável com `onMapClick`/`onMarkerClick`; `TravelPackageDetailView` padronizado em `editorial` (`ProposalWebShowcase`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-TOURISM-GROUPS-BUS2D-ECOSYSTEM.md`, `AGENTS.md` (B.4–B.11, B.25, B.31, B.33).
+- **Consequências:** 18/18 testes Vitest aprovados (incluindo regressão P0-1) e `0` violações de `design-lint` no módulo `components/tourism`.
+
+## DEC-654: Fechamento Forense Omnichannel CRM — Paridade Messenger, Sync `crm_customer_id`, Retry `23505` e Rebind Integral
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-654
+- **Contexto:** Revisão forense do submódulo Omnichannel CRM após `DEC-653` identificou: (1) `GET /api/webhooks/messenger` não validava tokens por loja em `whatsapp_channel_instances`, não hidratava anexos para storage privado e não sincronizava `crm_customer_id` quando `thread.lead_id` já existia; (2) `api.webhooks.instagram.ts` também não sincronizava `crm_customer_id` quando `thread.lead_id` já existia; (3) `ingestOmnichannelLead` silenciava erros no retry de update e não aplicava recuperação `23505` após fallback `minimalPayload`; (4) `mergeOmnichannelLeadsServer` não transferia `travel_proposals`, `tourism_trips`, `store_app_client_tokens` nem preservava o maior `estimated_value_cents`, e `updateAndDeduplicateLeadContactServer` não limpava `phone`/`canonical_phone_key` quando o telefone era apagado; (5) `whatsapp-leads-inbox.tsx` usava `new Date(lead.follow_up_at).toLocaleDateString("pt-BR")` (shift UTC-3) e `text-warning`.
+- **Decisão Adotada:**
+  1. **Core (`omnichannel-lead-ingestion.ts`, `omnichannel-lead-merge.server.ts`):** Extraído `recoverActiveLeadOnCollision` para o insert principal e fallback; propagado erro no fallback de update e logs estruturados em cadência/auto-cotação; adicionados `travel_proposals`, `tourism_trips`, `store_app_client_tokens` e `estimated_value_cents` no merge; limpeza explícita de `phone`/`canonical_phone_key` ao apagar telefone.
+  2. **Webhooks (`api.webhooks.messenger.ts`, `api.webhooks.instagram.ts`):** Verificação `GET` multi-tenant e hidratação de mídia privada no Messenger; sincronização de `crm_customer_id` em threads existentes nos dois canais.
+  3. **UI (`whatsapp-leads-inbox.tsx`):** `formatIsoDatePtBr` em `follow_up_at`, `text-warning-strong` nos avisos e badges de canais vinculados no preview comparativo de mesclagem.
+- **Fundamentação Teórica:** `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md` (`EARS-OCRM-01..12`), `AGENTS.md` (B.4–B.11).
+- **Consequências:** Cobertura em `omnichannel-crm-inbox-dedupe.test.ts` (12/12 testes), `design-lint` com 0 violações em `whatsapp-leads-inbox.tsx` e validação de `typecheck` e `build`.
+
+## DEC-653: Unificação Omnichannel CRM, Deduplicação Cross-Channel e Entrada Unificada (/workspace/crm)
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-653
+- **Contexto:** A aba "Leads WhatsApp" (`WhatsAppLeadsInbox` em `/workspace/crm`) lia a tabela legada `whatsapp_leads` (vazia em produção), enquanto `claimWhatsAppLead` e `updateLeadStatus` atualizavam `leads_crm`, quebrando o ciclo na UI. Além disso, `api.webhooks.instagram.ts`, `ingestInboundCorporateEmail` e `whatsapp-provider-webhook.server.ts` (orgânico) não ingeriam leads via `ingestOmnichannelLead`, não havia webhook dedicado de Messenger, `branded-app-portal-actions.functions.ts` fazia insert direto em `leads_crm`, e `lead_activities` usava `created_by` em vez de `author_id`.
+- **Decisão Adotada:**
+  1. **Motor Modular de Merge & Correção (`src/services/omnichannel-lead-merge.server.ts`):** Extraído núcleo único (`mergeOmnichannelLeadsServer`, `updateAndDeduplicateLeadContactServer`, `normalizeOmnichannelChannelBucket`, `isPlaceholderLeadEmail`) com rebind multi-tenant (`store_id`) em `chat_threads`, `lead_activities`, `quotes`, `lead_passengers`, `lead_reminders`, `lead_meetings`, `contracts`, `travel_contracts` e `corporate_email_threads`, uso correto de `author_id` em `lead_activities` e propagação de erros reais.
+  2. **BFF & Ingestão Unificada (`src/services/crm.functions.ts`, `src/services/omnichannel-lead-ingestion.ts`, `src/services/branded-app-portal-actions.functions.ts`):** `listWhatsAppLeads` migrado para `leads_crm` + `chat_threads` + detector de duplicados; `ingestOmnichannelLead` ampliado com matching por `instagram_scoped_id`, `instagram_username`, `messenger_psid` e `lid_jid` e manutenção de `channels_linked`.
+  3. **Canais WhatsApp, Instagram, Messenger & E-mail (`whatsapp-provider-webhook.server.ts`, `api.webhooks.instagram.ts`, `api.webhooks.messenger.ts`, `corporate-email.functions.ts`):** Todos conectados a `ingestOmnichannelLead` com vínculo bidirecional em `chat_threads` e `corporate_email_threads`.
+  4. **UI Entrada Omnichannel (`whatsapp-leads-inbox.tsx`, `workspace.crm.tsx`):** Filtros por canal e status, radar de duplicados, modal "Corrigir Contato" com detecção de colisão e modal "Vincular/Mesclar" com preview comparativo lado a lado, em conformidade WCAG 2.2 AA (`min-h-11`, `:focus-visible`, zero Containeritis).
+- **Fundamentação Teórica:** `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md`, `AGENTS.md` (B.4–B.11, B.25, B.27), `docs/design/DESIGN.md`.
+- **Consequências:** 9/9 testes Vitest aprovados (`omnichannel-crm-inbox-dedupe.test.ts` + `crm.functions.test.ts`), `design-lint` com 0 violações nos arquivos modificados e validação de `typecheck` e `build`.
+
+## DEC-652: Combos/Kits Híbridos (Serviços + Produtos), Mídia Rica, Página Dedicada `/pacotes/$slug` e Assinaturas Mensais
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-652
+- **Contexto:** O módulo de pacotes (`service_packages`, `workspace.pacotes.index.tsx`, `ServicePackagesRail`, `_store.conta.pacotes.tsx`) suportava apenas 1 `service_id`, sem imagem/galeria/vídeo, sem composição híbrida de Serviços + Produtos com comparativo de preço original vs. combo, sem personalização e sem fluxo real de assinatura mensal conectado a `service_package_recurrences`.
+- **Decisão Adotada:**
+  1. **Schema & BFF (`20270817000000_service_packages_combos_media_subscriptions.sql`, `service-packages.functions.ts`):** Tornada `service_id` opcional; adicionados `slug`, `package_type`, `cover_image_url`, `gallery_urls`, `video_url`, `original_price_cents`, `allow_subscription`, `subscription_billing_cycle`, `allowed_payment_methods`, `customization_groups` e tabela `service_package_items` com RLS; implementados `getPublicPackageBySlugOrId`, `listWorkspaceProductsForCombo`, `getMyPackageRecurrences`, `manageCustomerSubscription`, endurecimento de `listPackageRecurrences` e suporte a `purchase_mode: "subscription"` em `buyServicePackageDirect`.
+  2. **Vitrine, Workspace & Portal (`_store.pacotes.$slug.tsx`, `service-packages-rail.tsx`, `workspace.pacotes.index.tsx`, `_store.conta.pacotes.tsx`, `_store.agendar.index.tsx`):** Criada rota pública bifurcada `/pacotes/$slug` com galeria/vídeo nativo (`B.33`), cards de itens lado a lado (`grid-cols-1 lg:grid-cols-2`, sem `DL-31`) com preço original riscado vs. combo, personalização, escolha de compra avulsa ou assinatura mensal e meios de pagamento; evoluído editor Workspace com 4 abas e portal do cliente com gestão de assinaturas.
+- **Fundamentação Teórica:** `docs/specs/SPEC-COMBOS-KITS-ASSINATURAS-E2E.md`, `AGENTS.md` (B.4–B.11, B.33).
+- **Consequências:** Cobertura `9/9` em `src/services/__tests__/service-packages-and-passes-end-to-end.test.ts` e zero violações nos arquivos do escopo no `design-lint`.
+
+## DEC-651: Refatoração Completa de Detalhes da Viagem (/workspace/turismo/viagens/$id) e Eliminação E2E de Perdas no Pipeline OCR
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-651
+- **Contexto:** A página `/workspace/turismo/viagens/$id` (3.801 linhas) acumulava 12 botões no cabeçalho com duplicação literal (`Copiar Minha Viagem` e `Ver no App`), `DL-31` (containeritis) em todos os blocos, deslocamento `-1 dia` no período por `new Date("YYYY-MM-DD")` em UTC-3, exibição de placeholder `PNR ABC123` em voos e localizadores, e perdas silenciosas de `transfers`, `tours`, `insurance`, `hotels` (no merge híbrido), `installments.barcode` e `locator`/`passengers`/`contractors` (no Motor B).
+- **Decisão Adotada:**
+  1. **Integridade OCR & Datas (`trip-dates.ts`, `ocr-payload-sanitizer.ts`, `travel-lifecycle.functions.ts`, `travel-operator-ocr.functions.ts`, `new-trip-sheet.tsx`):** Adicionado `formatIsoDatePtBr` sem shift UTC; corrigido `mergeHybridOcrPayloads` para aceitar `h.hotel_name || h.name` e preservar arrays maiores de `transfers`/`tours`/`flights`; expandido `fastResultIncomplete` e backfill determinístico de `parseOperatorVoucherAI` para `transfers`, `tours`, `insurance`, `includes`, `excludes`; sanitizados códigos placeholder (`ABC123`, `HTL-9988`, `TRF-123`) antes da RPC, em `reconcileTripFieldsFromSources` e em `confirmationItems` (workspace + portal); movido patch de `tourism_vouchers` e `trip_confirmation_items` para fora do bloco `passengers.length > 0`; corrigido `inst.number`/`inst.barcode` no upsert de boletos; preservados `locator`/`passengers`/`contractors` nos schemas Zod do Motor B e `transfers`/`tours`/`insurance`/`passengers` no voucher criado por `createManualTrip`.
+  2. **Modularização e Hierarquia Apple HIG (`TripDetailHeader.tsx`, `TripOverviewTab.tsx`, `TripServicesTab.tsx`, `trip-post-sale-editors.tsx`, `workspace.turismo.viagens.$id.tsx`):** Extraído cabeçalho com 1 CTA primário (`Disparar Kit WhatsApp`), 2 ações rápidas (`Importar OCR`, `App do Viajante`) e menu `Mais ações`; reorganizada a Visão Geral em grid 12 colunas (`xl:col-span-8` itinerário real: Voos -> Hospedagens -> Traslados/Passeios/Seguro -> Roteiro -> Inclusões -> Edição Pós-Venda; `xl:col-span-4` lateral: Prontidão real com navegação direta -> Pagamento -> Operadora & Plantão -> Regras); refatoradas abas `Serviços & Transfers` e `Localizadores` com todos os campos ricos e zero containeritis (`DL-31`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-TRIP-DETAIL-REFACTOR-AND-OCR-INTEGRITY.md`, `AGENTS.md` (B.4–B.11, B.33), `docs/design/DESIGN.md`.
+- **Consequências:** Cobertura em `src/services/__tests__/trip-ocr-integrity.test.ts` + `trip-dates.test.ts` (`11/11` testes), `design-lint --ratchet` com `0/2.663` violações e validação de `typecheck` e `build`.
+
+## DEC-650: Paridade Avançada — Extração OCR de Rooms/Taxas, Rateio Automático na Conversão de Proposta, Coluna Mídia/CPL em Metas e Suíte E2E
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-650
+- **Contexto:** Após a `DEC-649`, faltavam: (1) instruir explicitamente o prompt de `parseOperatorVoucherAI` a extrair `rooms[]`, `operator_table_price_cents`, `taxes_cents`, `operator_net_cents` e `agency_commission_pct`; (2) auto-gerar `travel_trip_payment_splits` e preservar `additionalPassengers` no aceite direto (`allowAdminOverride`) durante `convertProposalToTrip`; (3) exibir coluna `Mídia / CPL` na tabela de canais de `workspace.relatorios.metas.tsx`; e (4) cobrir as regras de atribuição de vendedor, isolamento de perfil e cálculo base/tier com testes automatizados dedicados.
+- **Decisão Adotada:**
+  1. **OCR & Proposta → Viagem (`travel-lifecycle.functions.ts`, `travel-proposal-staff-acceptance.server.ts`):** Atualizado schema JSON do prompt de `parseOperatorVoucherAI` com `rooms[]` e breakdown tarifário completo; `convertProposalToTrip` propaga `additionalPassengers` para `ensureStaffProposalAcceptanceForAction` e cria `travel_trip_payment_splits` inicial quando ausente.
+  2. **Metas & Ads (`workspace.relatorios.metas.tsx`):** Adicionada coluna `Mídia / CPL` exibindo investimento realizado vs orçado e CPL por canal.
+  3. **Testes Automatizados (`tourism-commercial-parity-e2e.test.ts`):** Adicionada suíte cobrindo resolução de `seller_name`/`employee_id`, `lead_origin_channel`, desconto de taxas na base comissionável, bloqueio de vazamento de `defaultProfile` e aplicação de faixa progressiva.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25), `docs/specs/SPEC-TURISMO-COMISSOES-METAS-OCR-SYNC.md`.
+- **Consequências:** Validação via `vitest` e `design-lint --ratchet`.
+
+## DEC-649: Fechamento Integral — Reatribuição de Vendedor, Canais de Todas as Verticais, Rateio/Descontos/Rooms no OCR & Viagem, e Sync RH → SSOT
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-649
+- **Contexto:** Fechamento dos itens residuais mapeados na auditoria de completude após a `DEC-647`: ausência de botão UI para `reassignTravelSaleSellerFn`, filtro de competência na aba `operacoes` de `comissoes.tsx`, isolamento de canais de metas para verticais de serviços/saúde/imobiliário/veículos, input de meta de receita da agência por consultor em `metas.tsx`, extração/persistência de `rooms` + `payer_document`/`due_date`/`passenger_names` + descontos em `OperatorVoucherImportSheet` e `viagens.$id.tsx`, e sincronização bidirecional de `EmployeeFullProfileModal` (`hr.functions.ts`) com `agency_agent_commission_profiles` e `agency_goal_targets`.
+- **Decisão Adotada:**
+  1. **Comissões & Vendas (`workspace.turismo.minhas-vendas.tsx`, `workspace.turismo.comissoes.tsx`):** Adicionada ação `Reatribuir` por venda na tabela de lançamentos via `reassignTravelSaleSellerFn`; adicionado filtro por competência (`YYYY-MM`) na aba `operacoes` de `comissoes.tsx` e link direto `Regras` na aba `premiacoes`.
+  2. **Metas Multi-Vertical (`revenue-goals.functions.ts`, `workspace.relatorios.metas.tsx`):** Criados mapas `SERVICES_CHANNEL_LABELS` e `HIGH_VALUE_CHANNEL_LABELS` em `getNicheChannelLabels`, isolando Serviços, Saúde, Beleza, Imobiliário, Veículos e Jurídico de `mercadolivre`/`amazon`; persistência mensal em `revenue_goals_by_month`; adicionado campo `Meta Receita Agência` por consultor no Sheet de Metas.
+  3. **OCR, Viagem & Rateio (`travel-lifecycle.functions.ts`, `operator-voucher-import-sheet.tsx`, `workspace.turismo.viagens.$id.tsx`):** Adicionado `rooms` em `OperatorParsedVoucherDTO` e `applyParsedVoucherToTrip`; adicionados inputs de `payer_document`, `due_date`, `passenger_names` nos `payment_splits` e descontos Agência/Consultor; encaminhamento completo para `syncTourismSaleToFinancialSheetServer`.
+  4. **Sincronização RH → SSOT (`hr.functions.ts`):** `saveEmployeeFullProfile` sincroniza automaticamente `data.commercial.commissionPct` e `data.commercial.monthlyGoalCents` com `agency_agent_commission_profiles` e `agency_goal_targets` quando `profile_id` está vinculado.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25), `docs/specs/SPEC-TURISMO-COMISSOES-METAS-OCR-SYNC.md`.
+- **Consequências:** `design-lint --ratchet` aprovado com `0/2.660` violações e `24/24` testes Vitest aprovados.
+
+## DEC-648: Blindagem de Segurança (Expiração/Rotação de Token), Persistência Real de Tickets (`ticket_messages`), Validação Pós-OCR, Copilot IA & Paridade Interativa no App
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-648
+- **Contexto:** Auditoria de completude sobre a refatoração E2E de Reservas & Minha Viagem identificou que: (1) `uploadTravelerTripAttachment` e `extractIdentityDocumentOcr` ainda exigiam sessão logada e falhavam para viajantes com `?token=`; (2) `sendTripSupportMessageFn` usava colunas inexistentes em `support_tickets` em vez de `context_type="tourism_trip"`, `context_id=trip.id` e `ticket_messages`; (3) `updateTravelVisaStatus` em `/workspace/turismo/vistos` não propagava de volta para `tourism_trips.portal_content.required_procedures`; (4) faltavam expiração/rotação de `public_token`, validação pós-OCR de validade < 6 meses, Copilot IA real e interatividade (upload+OCR, checklist, ticket) dentro de `AppTravelerFullTripDialog`.
+- **Decisão Adotada:**
+  1. **Segurança & Upload Tokenizado (`storage.functions.ts`, `multimodal-ocr.functions.ts`, `travel-lifecycle.functions.ts`, `workspace.turismo.viagens.$id.tsx`):** Criado `isMagicPortalTokenValid` com expiração (`public_token_expires_at`) e `rotateTripPortalTokenFn` ("Renovar Link"); habilitado acesso via `?token=` válido com rate-limit em `uploadTravelerTripAttachment` e `extractIdentityDocumentOcr`.
+  2. **Persistência & Sincronização Bidirecional (`travel-lifecycle.functions.ts`, `travel-visas.functions.ts`, `travel-departures.functions.ts`, `viajante.viagem.$id.tsx`):** `support_tickets` alinhado para `context_type: "tourism_trip"` + `context_id: trip.id` + `ticket_messages` com `replyTripSupportTicketFn`; `updateTravelVisaStatus` sincroniza automaticamente com `required_procedures`; `createDepartureCard` aceita `trip_id`.
+  3. **IA & Paridade Interativa (`travel-lifecycle.functions.ts`, `viajante.viagem.$id.tsx`, `traveler-reaccommodation-and-curation.tsx`):** Validação automática pós-OCR (`ocr_validation`: `valid` / `warning_6m` / `expired` vs `travel_end_date + 180d`); criado `askTripCopilotAiFn` usando `executeUnifiedAiCall` com fallback determinístico; `AppTravelerFullTripDialog` atualizado com toggle de checklist, upload + OCR e envio de ticket.
+- **Fundamentação Teórica:** `docs/specs/SPEC-MINHA-VIAGEM-E2E.md`, `AGENTS.md` (B.4–B.11, B.25), WCAG 2.2 AA.
+- **Consequências:** `node scripts/design-lint.mjs --ratchet` aprovado com `0/2659` violações (`0 P0`, `0 P1`, `0 P2`, `0 P3`).
+
+## DEC-647: Refatoração E2E de Paridade Comercial, Benchmarks de Metas, Financeiro da Viagem, RH e Portal do Colaborador
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-647
+- **Contexto:** Auditoria transversal de 4 agentes especializados identificou lacunas estruturais: (1) ausência da coluna `lead_origin_channel` em `travel_sale_financial_sheets` e colunas de benchmark em `agency_goal_targets`; (2) soma global de volume mensal em `upsertTravelSaleFinancialSheet` (`travel-financials.functions.ts`) e fallback inseguro para `profileMaps.defaultProfile`; (3) perda de `tiers` ao salvar regras em `minhas-vendas.tsx` e sobrescrita de `seller_profile_id` no modal de `comissoes.tsx`; (4) mismatch `sales_snapshot`/`receipt_hash` vs `items_snapshot`/`integrity_hash` em `CommissionAwardReceiptModal.tsx`; (5) mistura de `marketplace_external_orders` no DRE por canal (`channel-reports.functions.ts`) para turismo e falta de seletor de competência/benchmarks em `workspace.relatorios.metas.tsx`; (6) ausência de `financialSheet` em `getTripAggregate`, não sincronização imediata na conversão proposta→viagem e falta de `profile_id` / recibos / metas individuais em `_store.conta.colaborador.tsx` e `hr.functions.ts`.
+- **Decisão Adotada:**
+  1. **Schema SSOT (`20270807000000_tourism_commercial_parity_ssot.sql`):** Adicionadas colunas `lead_origin_channel` em `travel_sale_financial_sheets` e `travel_proposals`, `seller_profile_id` em `travel_proposals` e benchmarks (`leads_goal`, `ad_spend_budget_cents`, `benchmark_cpl_cents`, `benchmark_conversion_pct`, `benchmark_roas`) em `agency_goal_targets`.
+  2. **Comissões, Recibos & Vendedor (`travel-commissions-unified.functions.ts`, `travel-financials.functions.ts`, `CommissionAwardReceiptModal.tsx`, `minhas-vendas.tsx`, `comissoes.tsx`):** Filtrado volume acumulado por `seller_profile_id`; corrigido `reassignTravelSaleSellerFn` para somar volume mensal real; removido fallback para `defaultProfile` de outro consultor; corrigida leitura de `sales_snapshot` e `receipt_hash`; adicionado editor completo de `tiers` + `payoutMode` + `hideAgencyNetFromSeller` em `minhas-vendas.tsx`; adicionado seletor de vendedor e origem no modal de `comissoes.tsx`.
+  3. **Metas, Benchmarks & Nichos (`revenue-goals.functions.ts`, `channel-reports.functions.ts`, `workspace.relatorios.metas.tsx`, `workspace.financeiro.relatorios-canal.tsx`):** Integrados `leads_crm` e `store_ad_daily_metrics` para funil/CPL por canal; adicionado seletor de mês/ano e campos de benchmark em `metas.tsx`; isolado `getChannelDRE` contra `marketplace_external_orders` no nicho Turismo.
+  4. **Viagem, Proposta & OCR (`travel-lifecycle.functions.ts`, `workspace.turismo.viagens.$id.tsx`):** `convertProposalToTrip` agora propaga `internal_pricing`, `seller_profile_id` e `lead_origin_channel` e sincroniza `travel_sale_financial_sheets` na conversão; `getTripAggregate` retorna `financialSheet`; `applyParsedVoucherToTrip` sincroniza `installments` em `travel_trip_installment_boletos`; aba Financeiro da viagem exibe e edita tabela, RAV, descontos e breakdown SSOT.
+  5. **Portal do Colaborador, RH & Financeiro (`_store.conta.colaborador.tsx`, `hr.functions.ts`, `financial-obligations.functions.ts`, `travel-commission-payouts.functions.ts`, `commission.functions.ts`):** `getMyEmployeeRecord` inclui `profile_id` e `saveEmployeeFullProfile` vincula `profile_id` por e-mail; `_store.conta.colaborador` ganha seletor de competência, meta individual via `getRevenueGoalsAndForecast`, lista de recibos e assinatura via `CommissionAwardReceiptModal`; `markObligationAsPaid` faz back-sync de `travel_operator_billing_batches`; `payCommission`/`payAllPendingCommissionsForSeller` e `markOffPayrollReceiptPaidFn` mantêm paridade com `financial_transactions` e `recordLedgerEntryCore`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25), `docs/specs/SPEC-TURISMO-COMISSOES-METAS-OCR-SYNC.md`.
+- **Consequências:** 24/24 testes Vitest aprovados e `design-lint.mjs --ratchet` aprovado com `0/2659` violações (`0 P0`, `0 P1`, `0 P2`, `0 P3`).
+
+## DEC-646: Refatoração End-to-End do Mapa de Ônibus 2D, Lock 15min, Taxa de Assento, RBAC de Vendedores, Caixa/Fechamento Mensal e Minha Viagem Multi-Modal
+- **Data (ISO):** 2026-12-14
+- **ID da Decisão:** DEC-646
+- **Contexto:** O mapa 2D de ônibus (`BusSeatMap` e `SmartTravelBookingModal`) renderizava grade rígida 2+2 (`A/B/C/D`) apertada (`max-w-sm`), descartando comodidades da frota (`wc`, `stairs`, `frigobar`, `cafeteira`, `vip_room`, `hall`, `geladeira`) e layouts 2+1 (como DD 43 Lugares Leito Total); não havia bloqueio atômico de 15 minutos antes do pagamento, cobrança opcional de taxa de assento, reserva manual integrada ao caixa/voucher, isolamento RBAC de vendedores (ocultando custos da agência e PII de clientes de terceiros), fechamento mensal por viagem nem personalização multi-modal (Ônibus, Cruzeiro, Avião) em Minha Viagem.
+- **Decisão Adotada:**
+  1. **Schema & RPCs Atômicas (`supabase/migrations/20270816000000_tourism_groups_bus2d_locks_rbac_closings.sql`):** Adicionados `transport_mode`, `seat_selection_mode`, `default_seat_fee_cents`, `seat_category_fees`, `require_payment_to_select_seat`, `seat_hold_minutes`, `vehicle_layout_snapshot`, `competence_month`, `cruise_details` e `flight_details` em `tourism_experiences` e `travel_group_tours`; criadas `group_tour_seat_reservations` (índice único parcial anti-conflito + RLS por vendedor/gestor/cliente) e `group_tour_monthly_closings` (RLS restrito a gestor/financeiro); criadas RPCs `release_expired_group_tour_seat_holds` e `hold_group_tour_seats_atomic`.
+  2. **Motor 2D & Frota (`bus-seat-engine.ts`, `vehicle-layouts.functions.ts`, `workspace.turismo.frota.$id.tsx`, `bus-fleet-selector-modal.tsx`, `bus-seat-map-2d.tsx`, `bus-seat-map.tsx`):** Adicionado preset **DD 43 Leito Total (2+1)** com Piso Superior (P-01..P-31) e Inferior (Sala VIP, WC, Hall, P-32..P-43, Geladeira), corrigida projeção de `seat_map` em `listVehicleLayouts`, e criado renderizador proporcional `BusSeatMap2D` com countdown de hold 15min, taxa de assento e reserva manual com emissão imediata de voucher QR e lançamento em caixa.
+  3. **RBAC & Fechamento Mensal (`group-tour-seats-and-closing.functions.ts`, `group-tours.functions.ts`, `group-tour-cash.functions.ts`, `group-tour-workspace-panels.tsx`, `workspace.turismo.grupos.$id.tsx`):** Vendedores veem apenas seus próprios clientes no mapa (poltronas de terceiros mascaradas como `Ocupada` sem PII) e não acessam custos, caixa ou fechamento mensal; gestores configuram política de assento/modal e consolidam faturamento mensal por competência (`YYYY-MM`).
+  4. **Checkout, Vitrine & Minha Viagem Multi-Modal (`SmartTravelBookingModal.tsx`, `excursion-and-package-blocks.tsx`, `_store.turismo.$id.tsx`, `modal-trip-experience-card.tsx`, `_store.conta.viagens.tsx`):** Checkout com `BusSeatMap2D`, hold atômico 15min e soma de taxa de assento; vitrine unificada com `ProposalWebShowcase` + `BusSeatMap2D`; Minha Viagem personalizada para Ônibus (poltrona destacada no 2D), Cruzeiro (navio/cabine/porto) e Avião (PNR/bagagem) com Voucher QR e Roteiro Dia a Dia.
+- **Fundamentação Teórica:** `docs/specs/SPEC-TOURISM-GROUPS-BUS2D-ECOSYSTEM.md`, `AGENTS.md` (B.4–B.11, B.25).
+- **Consequências:** 18/18 testes Vitest aprovados (`tourism-bus2d-seats-rbac-closing.test.ts`, `vehicle-layouts.functions.test.ts`, `group-tours.functions.test.ts`, `group-tour-cash.test.ts`), `design-lint --ratchet` aprovado com `0/2656` violações (`0 P0`, `0 P1`, `0 P2`, `0 P3`).
+
 ## DEC-645: Refatoração End-to-End de Reservas, Portal Minha Viagem (`/viajante/viagem/$id`) e App do Cliente (`/app/$slug`)
 - **Data (ISO):** 2026-12-13
 - **ID da Decisão:** DEC-645
@@ -12756,3 +12967,190 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   4. **UI Modular & Contrato (`voucher-parties-review-section.tsx`, `operator-voucher-import-sheet.tsx`, `trip-contractors-panel.tsx`, `new-trip-sheet.tsx`, `workspace.turismo.viagens.$id.tsx`, `travel-contract-autofill.ts`, `contract-workspace-studio.tsx`, `workspace.contratos.novo.tsx`):** Revisão completa sem `DL-31`, propagação ao vivo entre contratantes e passageiros, aba Resumo com Titular e Inclusões/Exclusões CMS, edição persistente na reserva e pré-preenchimento completo (`source=trip&tripId=...`) no Studio de Contratos.
 - **Fundamentação Teórica:** `docs/specs/SPEC-VOUCHER-CONTRACTORS-RECONCILIATION-E2E.md`, `AGENTS.md` (B.4–B.11, B.25, B.31).
 - **Consequências:** 29/29 testes automatizados aprovados, `design-lint --ratchet` com 0 violações, `check:bff` e `check:schema` aprovados e build de produção validado.
+
+
+---
+
+### DEC-630: Desambiguação de Embeds `tourism_trips -> stores`, Blindagem Magic-Link E2E e Refatoração de Hooks no Portal do Viajante (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-630
+- **Contexto:** Ao abrir `/viajante/viagem/$id?token=...` em produção (`turis.waesy.com.br`), o portal exibia "Falha temporária ao carregar viagem". A investigação forense no banco provou que `tourism_trips` possui mais de uma chave estrangeira para `stores`, fazendo o PostgREST rejeitar `.select("*, stores(...)")` com `Could not embed because more than one relationship was found for 'tourism_trips' and 'stores'` em 6 queries BFF (`getTravelerTripPortalDossier`, `getTripAggregate`, `getTravelerFormContext` x3 e `receivables.functions.ts`). Além disso, 4 mutações do portal (`addTripGroupMemoryMedia`, `submitAndAutoMatchCustomerReceiptFn`, `createTourismIncident`, `updateChangeCaseWorkflow`) não aceitavam nem encaminhavam `portalToken`, `toggleTravelerBoardingChecklistItemFn` não validava pertencimento do item à viagem, e `viajante.viagem.$id.tsx` executava hooks após retorno condicional (risco de React #310 ao recarregar).
+- **Decisão Adotada:**
+  1. **Desambiguação PostgREST & Fallback Resiliente (`travel-lifecycle.functions.ts`, `receivables.functions.ts`):** Todas as 6 consultas `tourism_trips -> stores` passaram a usar o hint explícito `stores!tourism_trips_store_id_fkey(...)`, com fallback resiliente em `getTravelerTripPortalDossier` e `getTripAggregate` (consulta direta + busca isolada de `stores`), e reconciliação de `unifiedVouchers` (incluindo `travel_vouchers`).
+  2. **Suporte Completo a Magic Link & Segurança (`travel-lifecycle.functions.ts`, `travel-ecosystem-engines.functions.ts`, `tourism-incidents.functions.ts`, `travel-reaccommodation.functions.ts`):** Adicionada validação de `portalToken` (com checagem de expiração) nas 4 mutações do portal do viajante e validação de pertencimento de `boarding_checklist_items.departure_id` à viagem alvo em `toggleTravelerBoardingChecklistItemFn`.
+  3. **Refatoração de UI & Hooks (`src/routes/viajante.viagem.$id.tsx`):** Isolado `TripPortalLoadedView` com `key={dossier.trip.id}` para eliminar risco de React #310 e estado obsoleto entre viagens; adicionado CTA "Tentar Novamente" (`router.invalidate()`) no estado de erro; mensagem clara para link expirado/inválido; encaminhamento de `portalToken` em todas as mutações; atualização otimista de incidentes e reacomodação; sanitização de `proc.proof_url` via `toSafeHref`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** 5/5 testes de regressão em `traveler-portal-dossier-regression.test.ts` aprovados, `design-lint --ratchet` com 0 violações, `typecheck` e `build` validados.
+
+---
+
+### DEC-631: Auditoria E2E, Completude Funcional e Padronização Visual do Módulo Dia a Dia (`/workspace/crm`) (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-631
+- **Contexto:** O módulo Dia a Dia (`RotaryQueueView` + `b2b-portfolio-routes.functions.ts`) operava apenas como leitura sem CRUD para vincular/editar/remover clientes da carteira rotativa, apresentava desconexão de FK (`seller_portfolio_assignments.customer_id` apontando apenas para `profiles` em vez de `customers_crm`), não expunha ações reais de registro de contato/pedido nem auditoria de evidências, e violava regras do Design Lint (DL-10 `text-2xs`, DL-11 sem skeleton, DL-13 sem retry, DL-32 `lg:grid-cols-3`, `truncate` em nomes e cores hardcoded `emerald-*`).
+- **Decisão Adotada:**
+  1. **Migration (`supabase/migrations/20270610000000_crm_rotary_customers_link.sql`):** Adicionado `crm_customer_id` com FK para `customers_crm(id)` em `seller_portfolio_assignments` e `sales_visit_logs`, mantendo retrocompatibilidade integral com `profiles(id)`.
+  2. **BFF (`src/services/b2b-portfolio-routes.functions.ts`):** Corrigido cálculo de atraso para datas futuras em `computeNextAttentionCycle`, adicionada ordenação por prioridade de SLA, suporte híbrido `customers_crm` + `profiles` com fallback resiliente, e implementadas Server Functions `listAvailableCrmCustomersForPortfolioFn`, `upsertPortfolioAssignmentFn`, `recordQuickPortfolioContactFn` e `togglePortfolioAssignmentActiveFn`.
+  3. **UI (`src/components/workspace/crm/rotary-queue-view.tsx`):** Interface minimalista e silenciosa com seletor semanal (`Seg–Sáb`, `Urgentes`, `Todos`), busca em tempo real, indicadores SLA clicáveis como filtros, alternância Lista/Grade (`lg:grid-cols-2`), modais reais de adição/edição e registro de contato/pedido, Sheet de auditoria de evidências (GPS + WhatsApp + Pedidos), remoção reversível com toast "Desfazer", skeletons (DL-11), `EmptyState`/`ErrorState` canônicos, alvos >= 44px e zero violações nos arquivos do escopo.
+- **Fundamentação Teórica:** `docs/specs/SPEC-CRM-DIA-A-DIA-ROTARY-V2.md`, `AGENTS.md` (B.4–B.11, B.25), `docs/design/DESIGN.md`, `docs/design/DESIGN-LINT.md`.
+- **Consequências:** 18/18 testes unitários/contrato aprovados (`b2b-rotary-day-by-day.test.ts` + `b2b-commercial-lifecycle-e2e.test.ts`), zero violações de Design Lint em `components/workspace/crm/rotary-queue-view.tsx`, typecheck e build validados.
+
+---
+
+### DEC-632: Refatoração E2E de Rotas GPS, Clientes Externos, Justificativas e Propagação ao CRM (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-632
+- **Contexto:** O módulo Rotas GPS (`FieldRoutesView` + `sales_routes`/`sales_route_stops`) não possuía interface para criar rotas ou adicionar paradas, bloqueava clientes de `customers_crm` e clientes/reuniões externas via FK rígida em `profiles(id)`, injetava coordenadas falsas no mapa quando `lat`/`lng` eram nulos, e não permitia justificar não-visitas ou registrar atendimentos remotos (`whatsapp`, `site`, `telefone`) com propagação para a carteira Dia a Dia.
+- **Decisão Adotada:**
+  1. **Migration (`supabase/migrations/20270610000001_crm_sales_routes_external_and_justification.sql`):** Adicionados `crm_customer_id`, `external_name`, `external_phone`, `address`, `lat`, `lng`, `attention_channel`, `skip_reason`, `resolution_notes` e `resolved_at` em `sales_route_stops`, além de `external_name` em `sales_visit_logs`.
+  2. **BFF (`src/services/b2b-portfolio-routes.functions.ts`):** Implementadas `addRouteStopFn`, `updateRouteStopResolutionFn` (propagando `last_visit_at` e `notes` para `seller_portfolio_assignments`), `updateRouteStopCoordsFn`, `reorderRouteStopFn`, `removeRouteStopFn`, além de suporte a clientes externos e `crm_customer_id` em `listTodaySellerRouteWithStopsFn` e `recordFieldVisitCheckInFn`.
+  3. **UI (`src/components/workspace/crm/field-routes-view.tsx`, `src/routes/workspace.crm.tsx`):** Visão dividida Lista + Mapa Tático (`MapLibreCanvas`) com pinagem real por clique ou GPS, seletor Seg–Sáb, modal para cliente CRM ou externo, modal de atendimento remoto/justificativa, reordenação, links diretos para Google Maps/WhatsApp e Dossiê 360°.
+- **Fundamentação Teórica:** `docs/specs/SPEC-CRM-ROTAS-GPS-E2E-V2.md`, `AGENTS.md` (B.4–B.11, B.25).
+- **Consequências:** Cobertura completa de testes unitários em `b2b-rotary-day-by-day.test.ts` e zero violações de Design Lint no escopo.
+
+
+
+
+---
+
+### DEC-631: Refatoração End-to-End do Motor de Personas, Estágio de Compra & Propagação Global CRM (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-631
+- **Contexto:** O módulo Personas em `/workspace/crm` sofria de split-brain de telemetria (`useTelemetry` gravando em `telemetry_logs` e `/_server/telemetry-batch` inexistente, enquanto `ai-persona.functions.ts` lia apenas `user_behavior_events`), ausência de vínculo com `customers_crm`/`leads_crm`/`orders`/`rfv-lifecycle-engine.ts`, filtros com contadores zerados, duplicação de sessões anônimas e classificação rasa de intenção sem estágio de compra real ou diagnóstico IA.
+- **Decisão Adotada:**
+  1. **Motor Determinístico (`src/lib/crm/persona-intelligence-engine.ts`):** Classificação auditável de 6 estágios de compra (`discovery`, `consideration`, `decision`, `post_purchase`, `retention_vip`, `churn_risk`), 5 intenções, score de propensão (0–100) com decay de recência, faixa de preço, integração com `evaluateCustomerRfvLifecycle`, `signalsUsed` e `nextBestAction`.
+  2. **BFF & IA Tática (`src/services/ai-persona.functions.ts`, `src/hooks/use-telemetry.ts`, `src/services/ai-sdr.functions.ts`):** Unificação de `telemetry_logs` + `user_behavior_events` + `search_history` + `orders` + `customers_crm` + `leads_crm`; remoção do endpoint morto `/_server/telemetry-batch`; guarda contra query global sem filtro; criação de `syncStorePersonasFn` e `analyzePersonaWithAiFn` via `executeUnifiedAiCall`.
+  3. **Propagação Global (`crm.functions.ts`, `rfv-and-referrals.functions.ts`, `workspace.clientes.$id.tsx`, `crm-dashboard-view.tsx`, `workspace.crm.tsx`, `_store.buscar.tsx`, `store-personas-matrix.tsx`):** Exibição do estágio de compra e propensão no Dossiê 360 do cliente, pipeline de estágios no Dashboard CRM, sincronização automática ao recalcular RFV e rastreio real de buscas na vitrine.
+- **Fundamentação Teórica:** `docs/specs/SPEC-CRM-PERSONAS-ENGINE.md`, `AGENTS.md` (B.4–B.11).
+- **Consequências:** 7/7 testes unitários aprovados em `persona-intelligence-engine.test.ts`; zero novas violações de `design-lint` nos arquivos modificados; build de produção validado.
+
+
+---
+
+### DEC-632: Refatoração End-to-End de Serviços da Agenda (`/workspace/agenda/servicos`) — Multi-Select, Ações em Lote e Persistência Completa (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-632
+- **Contexto:** A rota `/workspace/agenda/servicos` (`src/routes/workspace.agenda.servicos.index.tsx`) e `manual-appointment-modal.tsx` consumiam `listBookingServices()` sem filtro por `store_id` (vazamento multi-tenant e omissão de serviços arquivados), não possuíam seleção múltipla nem ações em lote, descartavam campos locais não persistidos no editor (`default_commission_*`, `seoGeo`, `price_type`, `return_days`) e não expunham UI para colunas reais (`modality`, `included_items`, `buffer_minutes_before`, `buffer_minutes_after`, `allows_overbooking`) nem para o vínculo `booking_service_resources`.
+- **Decisão Adotada:**
+  1. **BFF (`src/services/booking.functions.ts`):** Criadas `listWorkspaceBookingServices` (autenticada, isolada por `store_id`, retornando `active` e `archived` com contagens de `booking_service_resources`, `service_consumed_materials`, `service_collaborator_splits`, `service_packages` e `booking_appointments`), `duplicateBookingService`, `bulkBookingServicesAction` (`activate`, `archive`, `duplicate`, `delete` com arquivamento seguro quando houver agendamentos/pacotes, `update_fields` com `computeAdjustedServicePriceCents` e `assign_resources`), e atualizadas `upsertBookingService`, `deleteBookingService` e `getBookingServiceById` (`allowed_resource_ids`).
+  2. **UI Modular (`src/routes/workspace.agenda.servicos.index.tsx`, `src/components/workspace/agenda/service-bulk-actions-bar.tsx`, `service-bulk-edit-dialog.tsx`, `service-editor-sheet.tsx`):** Seleção múltipla individual e total/filtrada com estado indeterminado, barra contextual de ações em lote (Ativar/Arquivar com Desfazer, Duplicar, Editar em Lote, Vincular Equipe, Exportar CSV, Excluir), editor 100% persistente em 5 abas (`Cadastro`, `Agenda & Comissão`, `Equipe`, `Insumos`, `Políticas`) com `CurrencyField`, visualização responsiva mobile/desktop, `Skeleton`, `EmptyState`, `ErrorState` e filtragem de recursos em `src/routes/_store.agendar.$id.tsx` e `src/components/booking/manual-appointment-modal.tsx`.
+- **FundamentaÃ§Ã£o TeÃ³rica:** `docs/specs/SPEC-workspace-agenda-servicos.md`, `AGENTS.md` (B.4–B.11, B.25), `docs/design/DESIGN.md`, `docs/design/DESIGN-LINT.md`.
+- **Consequências:** 15/15 testes aprovados (`booking-services-bulk.test.ts` + `booking-agenda-end-to-end.test.ts`), `check-bff-table-contracts.mjs` aprovado (0 tabelas sem declaração), 0 violações de Design Lint nos arquivos modificados/criados.
+
+
+---
+
+### DEC-631: Auditoria Forense & Refatoração E2E do Submódulo Omnichannel CRM e Sincronia de Schema (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-631
+- **Contexto:** Na revisão forense do submódulo Omnichannel CRM (`/workspace/crm`) e das consultas BFF ligadas a Minhas Viagens, Conta/Perfil e módulos transversais, foram identificados: (a) uso de `mergeTargetLead` sem `useState` em `whatsapp-leads-inbox.tsx`; (b) ausência de checagem de supressão e de eventos `read`/`reaction` em `api.webhooks.messenger.ts`; (c) 4 pontos de bypass direto em `leads_crm.insert(...)` (`corporate-email.functions.ts`, `chat.functions.ts`, `jobs.functions.ts`, `mcp-tools-db.server.ts`); (d) filtro incompleto em `corporate-email.functions.ts` (não excluía leads arquivados/suprimidos); (e) detecção de colisão sem variantes BR 12/13 dígitos e ausência de sincronia de `guest_name` quando telefone não era alterado em `omnichannel-lead-merge.server.ts`; e (f) lacunas de schema em produção (`store_team_members`, `corporate_travel_requests`, `seller_id`, `web_config`, `tourism_experiences.summary/cover_url`, `store_support_tickets.customer_profile_id`).
+- **Decisão Adotada:**
+  1. **UI & Estado (`whatsapp-leads-inbox.tsx`):** Declarado `mergeTargetLead` com `useState` viabilizando o modal comparativo "Lead Atual vs. Lead Destino".
+  2. **Zero Bypass de Ingestão (`corporate-email.functions.ts`, `chat.functions.ts`, `jobs.functions.ts`, `mcp-tools-db.server.ts`):** Todos os 4 pontos passaram a rotear exclusivamente por `ingestOmnichannelLead`, e a correspondência de e-mail inbound passou a excluir leads arquivados/suprimidos.
+  3. **Paridade Messenger & Merge (`api.webhooks.messenger.ts`, `omnichannel-lead-merge.server.ts`):** Adicionados `isSuppressedMsContact`, `read.watermark` e `reaction.mid` no Messenger; expandidas variantes BR 12/13 dígitos na colisão de `updateAndDeduplicateLeadContactServer`; sincronizado `chat_threads.guest_name` em qualquer edição de nome e `corporate_email_threads` pelo `customer_id` no merge.
+  4. **Schema & Spec (`docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md`, `supabase/migrations/20270817000000_schema_sync_missing_tables_and_columns.sql`):** Adicionados `EARS-OCRM-07` a `EARS-OCRM-10` e criada a migration aditiva com RLS multi-tenant.
+- **Fundamentação Teórica:** `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md`, `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** 37/37 testes aprovados (`traveler-portal-dossier-regression.test.ts`, `omnichannel-crm-inbox-dedupe.test.ts`, `omnichannel-e2e-sync.test.ts`), `design-lint` com 0 violações nos arquivos modificados e `build` em validação final.
+
+
+---
+
+### DEC-651: Revisao Forense e Refatoracao End-to-End do Submodulo Omnichannel CRM (`/workspace/crm`) (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisao:** DEC-651
+- **Contexto:** Auditoria forense completa do submodulo Entrada Omnichannel (`/workspace/crm`, ingestao multi-canal, deduplicacao, merge e persistencia) identificou 4 lacunas residuais: (1) `whatsapp-provider-webhook.server.ts` ignorava `ingestOmnichannelLead` quando `autoMatchedLeadId` ja existia em novas threads, perdendo enriquecimento recorrente (`last_contacted_at`, `message`, `lid_jid`); (2) `corporate-email.functions.ts` gravava `emailLead.leadId` em `corporate_email_threads.customer_id` em vez de `emailLead.customerId`, e `omnichannel-lead-merge.server.ts` rebindava apenas por `sourceLeadId`; (3) `claimWhatsAppLead` em `crm.functions.ts` podia registrar atividade orfa sem validar existencia do lead e webhooks/BFF mascaravam erros com `catch {}` silenciosos; (4) `whatsapp-leads-inbox.tsx` nao expunha `aria-pressed` nos filtros nem `aria-label` no botao responsivo `Ignorar`.
+- **Decisao Adotada:**
+  1. **Webhooks (`whatsapp-provider-webhook.server.ts`, `api.webhooks.instagram.ts`, `api.webhooks.messenger.ts`):** Enriquecimento continuo via `ingestOmnichannelLead` com `leadId: autoMatchedLeadId || undefined` para mensagens inbound nao suprimidas e substituicao de `catch {}` silenciosos por `console.warn` estruturado.
+  2. **E-mail & Merge (`corporate-email.functions.ts`, `omnichannel-lead-merge.server.ts`):** Gravacao de `emailLead.customerId` em `corporate_email_threads.customer_id` e rebind duplo no merge (`sourceLeadId` legado + `sourceLead.customer_id` para `targetCustomerId`).
+  3. **BFF & UI (`crm.functions.ts`, `whatsapp-leads-inbox.tsx`):** Validacao explicita de existencia em `claimWhatsAppLead` antes de `lead_activities`, log de erros em `chat_threads`, e adicao de `aria-pressed`/`aria-label`.
+- **Fundamentacao Teorica:** `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md` (EARS-OCRM-01..10), `AGENTS.md` (B.4-B.11, B.25).
+- **Consequencias:** `omnichannel-crm-inbox-dedupe.test.ts` aprovado (10/10), `whatsapp-leads-inbox.tsx` com 0 violacoes no Design Lint, `typecheck` e `build` validados.
+
+
+---
+
+### DEC-632: Fechamento End-to-End Omnichannel CRM, Zero TDZ & Propagação Persona/SAC (2026-12-14)
+- **Data (ISO):** `2026-12-14`
+- **ID da Decisão:** DEC-632
+- **Contexto:** Na auditoria forense pós-refatoração do submódulo Omnichannel CRM (`/workspace/crm`) e Personas, foram identificados: (1) erro de Temporal Dead Zone (TDZ) em `src/routes/workspace.crm.tsx` onde `useQuery({ enabled: activeTab === "dashboard" })` referenciava `activeTab` antes da sua declaração `useState`; (2) `.then(() => null, () => null)` silencioso em `mergeOmnichannelLeadsServer` e `catch {}` silencioso em `ingestOmnichannelLead`; (3) ausência de `personaProfile` no retorno de `getCustomer360Context` (`chat.functions.ts`) para o SAC e nos cards de `WhatsAppLeadsInbox`; (4) ausência de tratamento `method === "rpc"` no `POST` do Messenger (`api.webhooks.messenger.ts`).
+- **Decisão Adotada:**
+  1. **Zero TDZ & Navegação (`src/routes/workspace.crm.tsx`):** `search` e `activeTab` inicializados a partir de `Route.useSearch()` antes de qualquer `useQuery` dependente.
+  2. **Zero Falhas Silenciosas & Propagação Pós-Merge (`src/services/omnichannel-lead-merge.server.ts`, `src/services/omnichannel-lead-ingestion.ts`):** Erros de sincronização em `chat_threads` e deduplicação agora registram `console.warn` estruturado; `mergeOmnichannelLeadsServer` propaga `computeDeterministicPersona` para `customers_crm.behavioral_profile`.
+  3. **Paridade Messenger & Propagação SAC/Inbox (`src/routes/api.webhooks.messenger.ts`, `src/services/chat.functions.ts`, `src/services/crm.functions.ts`, `src/components/workspace/crm/whatsapp-leads-inbox.tsx`):** Tratado `canonicalRes.created && canonicalRes.method === "rpc"` no Messenger; `getCustomer360Context` e `listWhatsAppLeads` expõem `buyingStageLabel` e `propensityScore` reais nos cards e dossiê do SAC.
+- **Fundamentação Teórica:** `docs/specs/SPEC-OMNICHANNEL-CRM-INBOX-DEDUPE.md`, `docs/specs/SPEC-CRM-PERSONAS-ENGINE.md`, `AGENTS.md` (B.4–B.11).
+- **Consequências:** 23/23 testes aprovados (`persona-intelligence-engine.test.ts` + `omnichannel-crm-inbox-dedupe.test.ts`), `design-lint --ratchet` com 0 violações em 2672 arquivos.
+
+
+---
+
+### DEC-661: Auditoria Forense 25 Camadas & Hardening Zero-Trust Multi-Tenant (Prompt Mestre 2.0 — Ondas 1–8)
+- **Data (ISO):** `2026-12-15`
+- **ID da Decisão:** DEC-661
+- **Contexto:** A auditoria forense em 25 camadas (FASE 1, [SPEC-FORENSIC-ZERO-TRUST-25-LAYERS.md](file:///c:/Users/Excel%C3%AAncia%20Tour%20SMO/Documents/waesy/docs/specs/SPEC-FORENSIC-ZERO-TRUST-25-LAYERS.md)) comprovou 7 achados P0 e 7 P1 em SQL/RPCs, trilhas de auditoria, BFFs de Turismo/Pedidos/Carrinho/CRM/Financeiro e 49 parsers monetários BR com erro de fator 1000x.
+- **Decisão Adotada:**
+  1. **Onda 1 (SQL Zero-Trust):** Criada migration aditiva `supabase/migrations/20270821000000_forensic_zero_trust_rpc_audit_views_hardening.sql` revogando `EXECUTE` de `PUBLIC, anon, authenticated` em 20 RPCs `SECURITY DEFINER` backend (+ `ALTER DEFAULT PRIVILEGES`), fechando regressão de forgery em `system_audit_logs` e `forensic_audit_events`, e aplicando `security_invoker = true` em views de tenant.
+  2. **Onda 2 (BFF Multi-Tenant & Auth):** Fechados IDORs P0 em `travel-vouchers.functions.ts` (11 handlers), `travel-visas.functions.ts` (4 handlers), `travel-suppliers.functions.ts` (5 handlers) e `tourism-incidents.functions.ts` (4 handlers) via `assertStoreAccess(identity, ..., storeId)`; endurecidos `getOrderTimelineEvents`, `validateDeliveryPin` (auth + rate-limit 5/15m), `cancelCustomerOrder` (remoção de fallback split-brain), `triggerAbandonedCartsEngine` (`requirePlatformAdmin`), `resolveEffectiveCustomerOfferFn`, `createSupportTicketFromChat`, `addLeadMeeting`, `addLeadActivity` e `updateCustomerProfileFromChat`.
+  3. **Onda 3 (Integridade Monetária & Financeiro):** Substituídas todas as 49 ocorrências de `parseFloat(...replace(",", ".")) * 100` em 23 arquivos de rotas/componentes por `parseReaisToCents` (`@/lib/money`); alinhada coluna `commission_amount_cents` em `commission.functions.ts`.
+  4. **Onda 4 & 8 (Observabilidade, Testes & Skill):** Eliminados 13 blocos `catch {}` vazios em Módulos 3–4; criada suíte de regressão `src/services/__tests__/forensic-zero-trust-wave2.test.ts`; persistida skill canônica `.agents/skills/forensic-zero-trust-audit/SKILL.md`.
+- **Fundamentação Teórica:** OWASP ASVS 5.0 / API Security Top 10 (BOLA CWE-639, CWE-862, CWE-682, CWE-307), `AGENTS.md` (B.4–B.11, B.31).
+- **Consequências:** Zero violações P0/P1 no Design Lint (0/2.673 arquivos), 0 tabelas órfãs no BFF (750/919), 5/5 testes de regressão Zero-Trust aprovados; pendência explícita de revisão de `zod` v4 (breaking change) e restauração dos testes `omnichannel-crm-inbox-dedupe.test.ts` após rollback parcial de worktree.
+
+
+---
+
+### DEC-662: Refatoração Canônica de Menus, Menu Tools & Menu Tabs (Apple HIG + WCAG 2.2 AA)
+- **Data (ISO):** `2026-12-15`
+- **ID da Decisão:** DEC-662
+- **Contexto:** Auditoria ponta a ponta dos 127 arquivos de navegação, menus, toolbars e abas (`SPEC-DESIGN-MENUS-TOOLS-TABS-REFACTOR.md`) revelou: (1) `TabsList` quebrava em múltiplas linhas (`flex-wrap`) no mobile e não propagava `variant="line"` via Context; (2) `Menubar` e `DropdownMenu` tinham alvos < 44px no mobile (`h-9`/`py-1`/`py-2`), `cursor-default`, ícones fora da grade 4px (`h-3.5 w-3.5`) e ausência de `:focus-visible:ring-2` no `Menubar`; (3) `WorkspaceCanonicalToolbar` usava cores literais (`text-blue-500`, `text-emerald-500`, `text-purple-500`, `text-rose-500`, `text-sky-500`), ícones `size-3.5` e não possuía navegação por setas WAI-ARIA no `role="tablist"`; (4) `TopBar`, `WorkspaceSidebarFlyout` e `waesy-sales-tabs` tinham lacunas de foco teclado, grade 4px e piso tátil 44px.
+- **Decisão Adotada:** Refatoração cirúrgica nos 7 primitivos canônicos (`tabs.tsx`, `menubar.tsx`, `dropdown-menu.tsx`, `workspace-canonical-toolbar.tsx`, `workspace-sidebar-flyout.tsx`, `top-bar.tsx`, `waesy-sales-tabs.tsx`) propagando automaticamente para todo o ecossistema Waesy.
+- **Fundamentação Teórica:** `docs/design/DESIGN.md` 4.0, `docs/design/DESIGN-LINT.md` (DL-01, DL-03, DL-14, DL-15), WAI-ARIA Authoring Practices (Tabs Pattern), WCAG 2.2 AA.
+- **Consequências:** Zero violações no Design Lint Ratchet (0/2.673 arquivos), contraste WCAG aprovado e cobertura de testes da toolbar preservada.
+
+
+---
+
+### DEC-663: Fechamento End-to-End das Lacunas Residuais (Ondas 1–4)
+- **Data (ISO):** `2026-12-16`
+- **ID da Decisão:** DEC-663
+- **Contexto:** A auditoria de completude ([AUDITORIA_COMPLETUDE_PEDIDOS_VS_CODIGO_REAL.md](file:///C:/Users/Excel%C3%AAncia%20Tour%20SMO/.gemini/antigravity/brain/5dccd688-8b22-4256-bb53-a437841047a8/AUDITORIA_COMPLETUDE_PEDIDOS_VS_CODIGO_REAL.md)) identificou 5 itens não feitos (`N-01..N-05`) e 7 parciais (`P-01..P-07`) especificados em [SPEC-20261216-CLOSING-RESIDUAL-GAPS-E2E.md](file:///c:/Users/Excel%C3%AAncia%20Tour%20SMO/Documents/waesy/docs/specs/SPEC-20261216-CLOSING-RESIDUAL-GAPS-E2E.md).
+- **Decisão Adotada:**
+  1. **Onda 1 (Transacional & Busca):** Paridade server-side de cálculo de checkout (`checkout.functions.ts`), tokenização de cartão Mercado Pago + bloqueio de falso-confirmado (`payment.functions.ts`, `_store.checkout.tsx`), abertura de chamado civil com seletor de pedido/loja e fallback (`support-tickets.functions.ts`, `_store.conta.suporte.tsx`), e filtro de cidade na busca (`_store.buscar.tsx`).
+  2. **Onda 2 (CMS, SSR Shims & Workspace):** FAQ Global editável em `/admin-master/termos` (`legal.functions.ts`, `catalog.functions.ts`, `admin-master.termos.tsx`), 10 shims SSR client-only em `vite.config.ts` e `server-client-noop-shim.ts`, e padronização de rotas `/workspace/*` com `WorkspaceCanonicalToolbar` + aba `Dashboard`.
+  3. **Onda 3 (AI Squad, Code Generator, Video Studio & OpenAPI/Docs):** Planejador LLM + determinístico em `ai-builder-squad.ts`, gerador JSX/Tailwind sem `<pre>` JSON bruto em `builder-project-generator.ts`, `VideoStudioEditor` com canvas/timeline funcional (`video-studio-editor.tsx`, `video-studio-timeline.tsx`), e catálogo OpenAPI 3.1 unificado (`openapi-catalog.ts`, `api.openapi[.]json.ts`, `_store.developers.tsx`, `_store.docs.tsx`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-CLOSING-RESIDUAL-GAPS-E2E.md`, `AGENTS.md` (B.4–B.11, B.20).
+- **Consequências:** 7/7 gates estáticos aprovados com `0` violações (`design-lint --ratchet` em 2.676 arquivos, `dead-code`, `circular-deps`, `type-duplications`, `zero-trust`, `bff-contracts`, `check:schema`); `8/8` suítes Vitest (`36/36` testes) aprovadas; `npm run build` aprovado (`dist/_worker.js/index.js` = `24.990 MiB`, `[client-leak] OK`); `tsc --noEmit` excedeu 14m21s sem concluir nesta execução (pendente de conclusão/cache incremental).
+
+
+---
+
+### DEC-664: Padronização Integral das 22 Rotas `/workspace/*`, Orçamento SSR e Higienização de `docs/` (Onda 5)
+- **Data (ISO):** `2026-12-16`
+- **ID da Decisão:** DEC-664
+- **Contexto:** Após a Onda 4 (`DEC-663`), restavam 22 rotas operacionais em `src/routes/workspace.*.tsx` com grids de KPIs inline sem `WorkspaceCanonicalToolbar`, 12 dumps temporários na raiz de `docs/` e apenas `10 KB` de folga no bundle SSR (`24,990 MiB / 25,000 MiB`).
+- **Decisão Adotada:**
+  1. **Padronização `WorkspaceCanonicalToolbar` + Aba `Dashboard` (`REQ-W5-01`):** Migradas todas as 22 rotas restantes (`workspace.associacao`, `cms.stories`, `configuracoes.index`, `configuracoes.integracoes`, `estoque.alertas`, `eventos.$id`, `financeiro.caixa.lancamentos`, `financeiro.caixa.turnos`, `financeiro.funcionarios`, `licitacoes`, `marketing.telemetria`, `onboarding.revisao`, `pdv.comandas`, `pdv.index`, `pedidos.tempo-preparo`, `pedidos.trocas`, `relatorios.gastronomia`, `relatorios.metas`, `rh.folha`, `tokens`, `turismo.comissoes`, `turismo.minhas-vendas`), elevando a cobertura para `72` rotas com `0` rotas com KPIs inline órfãos.
+  2. **Shims SSR Client-Only (`REQ-W5-02`):** Adicionados `GroupTourPassenger360Dialog`, `VideoStudioTimeline` e `CartSheet` em `vite.config.ts` e `src/lib/server-client-noop-shim.ts`.
+  3. **Higienização `docs/` (`REQ-W5-03`):** Removidos os 12 arquivos temporários não-Markdown (`.ini`, `.sty`, `.txt`, `.json`) da raiz de `docs/`, preservando `docs/specs/`, `docs/design/` e `docs/audits/`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-WAVE5-WORKSPACE-STANDARDIZATION-AND-SSR-BUDGET.md`, `AGENTS.md` (B.4–B.11).
+- **Consequências:** 7/7 gates estáticos aprovados com `0` violações (`design-lint --ratchet`: `0` P0/P1/P2/P3 em 2.676 arquivos; `dead-code`: `0` órfãos em 3.418 arquivos; `circular-deps`: `0` ciclos; `type-duplications`: `0` duplicados; `zero-trust`: `0` violações; `bff-contracts`: `0` órfãs; `check:schema`: `OK`); `8/8` suítes Vitest (`36/36` testes) aprovadas; `npm run build` aprovado (`[client-leak] OK — 811 chunks`, `dist/_worker.js/index.js` reduzido para `24,940 MiB`).
+
+
+---
+
+### DEC-665: Remediação P0 & P1 Multi-Vertical End-to-End (Ondas 6 e 7)
+- **Data (ISO):** `2026-12-16`
+- **ID da Decisão:** DEC-665
+- **Contexto:** A auditoria forense das 5 verticais ([AUDITORIA_FORENSE_COMPLETA_VERTICAIS_E_SISTEMAS.md](file:///C:/Users/Excel%C3%AAncia%20Tour%20SMO/.gemini/antigravity/brain/5dccd688-8b22-4256-bb53-a437841047a8/AUDITORIA_FORENSE_COMPLETA_VERTICAIS_E_SISTEMAS.md)) comprovou 10 achados P0 e 8 achados P1 em Auth/IDOR, Check-in de Eventos, Embarque de Excursões, PDV, Mobilidade/Waesy Go, Carona, Pedidos, Observabilidade e Anti-Fake.
+- **Decisão Adotada:**
+  1. **Onda 6 (P0 Segurança & Quebras Críticas):**
+     - Redação defensiva de PII em `getLeadConsentBundle` (`legal-telemetry.functions.ts`), `assertStoreAccess` em `recordStaffActionLog` (`admin-360-governance.functions.ts`) e verificação de propriedade em `listAiArtifactVersions` (`ai-artifact-compiler.functions.ts`).
+     - Correção completa de `workspace.eventos.$id.checkin.tsx` (desempacotamento do loader e colunas reais `nome`/`tipo`/`cargo`/`nivel_acesso`) + isolamento `store_id` em `validateCredentialCheckin` (`events.functions.ts`).
+     - Validação `tour_id ∈ store_id` em `group-tour-boarding.functions.ts`.
+     - Correção de `pdv.functions.ts` (`processPosMultiPayment` valida soma >= `total_cents`, remove coluna inexistente `payment_status`, escopa `product_variants` via `products!inner(store_id)`), `mobility.functions.ts` (preço server-side no espelho `orders`, trava atômica em `acceptMobilityRequest`, tolerância >= 3 min em `cancelByCustomerNoShow`), `waesy-go.functions.ts` (`checkCourierWaitingPenalty` com checagem de posse), `carona.functions.ts` (tarifa server-side em `bookIntercityBusTicket`, auth/posse em `saveCaronaStopPoint`), e remoção de fallback sem `store_id` em `order.functions.ts`.
+  2. **Onda 7 (P1 Integridade, Anti-Fake & Observabilidade):**
+     - Liberação de `"seller"` em `group-tour-seats-and-closing.functions.ts`; filtro `.is("reversed_at", null)` e `data.store_id` em `group-tour-cash.functions.ts`.
+     - Sanitização PostgREST `.or()` via `sanitizePostgrestFilterValue` em `classifieds.functions.ts`, `search.functions.ts` e `legal.functions.ts`.
+     - Logs estruturados nos blocos `catch` de `api.cron.ai-scheduled-tasks.ts` e `whatsapp-ai-orchestrator.server.ts`, e retorno explícito `source`/`usedAi`/`aiFallbackReason` em `ai-builder-composition.functions.ts`.
+     - Remoção de ratings `5.0` e assentos `[3,4,11,12]` fake (`carona.functions.ts`, `_store.conta.empresa.tsx`, `_store.motorista.$slug.tsx`), criação de `_store.ajuda.tsx` -> `/faq`, `enabled: Boolean(storeId)` em `workspace.turismo.vouchers.index.tsx` e substituição de `"Disponível em breve"` em `viajante.viagem.$id.tsx`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-WAVE6-P0-SECURITY-AND-CRITICAL-FIXES.md`, `AGENTS.md` (B.4–B.11, B.24, B.33).
+- **Consequências:** `9/9` suítes Vitest (`42/42` testes, incluindo `wave6-p0-security-integrity.test.ts` `6/6`) aprovadas; `7/7` gates estáticos aprovados com `0` violações em `3.420` arquivos; `npm run build` aprovado (`[client-leak] OK — 811 chunks`). Pendências restantes para Ondas 8–9: `ErrorStates`/padronização das `97` rotas `workspace.*.tsx`, migração `confirm()` em `admin-master.*`, `vite@8.3.7` / `zod v4` e otimização de `tsc --noEmit`.

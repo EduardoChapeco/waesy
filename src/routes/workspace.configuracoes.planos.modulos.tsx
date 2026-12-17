@@ -10,7 +10,7 @@ import { formatMoney } from "@/lib/money";
 import { SubscriptionModuleNav } from "@/components/workspace/billing/SubscriptionModuleNav";
 import { SubscriptionPendingBanner, type PendingUpgradeInfo } from "@/components/workspace/billing/SubscriptionPendingBanner";
 import { SubscriptionPaymentModal } from "@/components/workspace/billing/SubscriptionPaymentModal";
-import { useSubscriptionActions } from "@/components/workspace/billing/useSubscriptionActions";
+import { useSubscriptionActions } from "@/components/workspace/billing/use-subscription-actions";
 
 export const Route = createFileRoute("/workspace/configuracoes/planos/modulos")({
   staleTime: 60_000,

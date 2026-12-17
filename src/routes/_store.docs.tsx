@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { computeOpenApiCoverageStats, WAESY_REST_ROUTE_CATALOG } from '@/lib/agentic/openapi-catalog'
 
 export const Route = createFileRoute('/_store/docs')({
   head: () => ({
@@ -26,6 +27,9 @@ export const Route = createFileRoute('/_store/docs')({
 })
 
 function TechnicalDocsPage() {
+  const coverage = computeOpenApiCoverageStats()
+  const tags = Array.from(new Set(WAESY_REST_ROUTE_CATALOG.flatMap((r) => r.tags))).slice(0, 12)
+  const featuredRoutes = WAESY_REST_ROUTE_CATALOG.slice(0, 8)
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:py-12 space-y-8 text-foreground">
       <header className="space-y-3 border-b border-border pb-6">
@@ -103,6 +107,35 @@ function TechnicalDocsPage() {
             Ler Instrucoes de Agente
           </a>
         </article>
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-border p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">5. Cobertura OpenAPI 3.1 ({coverage.totalRoutes} rotas)</h2>
+          <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground">
+            {coverage.restSchemaCoveragePct}% schema coverage
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {tags.map((tag) => (
+            <span key={tag} className="rounded-md bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+              {tag}
+            </span>
+          ))}
+        </div>
+        <ul className="divide-y divide-border text-sm">
+          {featuredRoutes.map((route) => (
+            <li key={`${route.method}-${route.path}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground">
+                  {route.method}
+                </span>
+                <code className="text-xs font-medium text-foreground">{route.path}</code>
+              </div>
+              <span className="text-xs text-muted-foreground">{route.summary}</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <footer className="flex flex-wrap gap-3 border-t border-border pt-6">

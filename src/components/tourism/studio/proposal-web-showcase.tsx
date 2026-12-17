@@ -299,7 +299,7 @@ export function ProposalWebShowcase({
   const { data: relatedCatalogOffers = [] } = useQuery({
     queryKey: [
       "related-real-travel-offers",
-      (proposal as any).store_id || null,
+      (proposal as any).store_id || (proposal as any).public_store_id || null,
       proposal.destination_city || null,
       Math.round((quoteTotals.total || 0) * 100),
       proposal.title || null,
@@ -307,7 +307,7 @@ export function ProposalWebShowcase({
     queryFn: () =>
       getRelatedRealTravelOffersFn({
         data: {
-          storeId: (proposal as any).store_id || null,
+          storeId: (proposal as any).store_id || (proposal as any).public_store_id || null,
           destination: proposal.destination_city || null,
           targetPriceCents: quoteTotals.total ? Math.round(quoteTotals.total * 100) : null,
           excludeTitle: proposal.title || null,

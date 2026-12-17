@@ -20,7 +20,9 @@ import {
   Search,
   ExternalLink,
   ChevronRight,
+  BarChart3,
 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -73,7 +75,7 @@ export default function WorkspaceAssociacaoPage() {
   const router = useRouter();
   const { storeId, initialMetrics, initialMembers } = Route.useLoaderData();
 
-  const [activeTab, setActiveTab] = useState<"membros" | "metricas">("membros");
+  const [activeTab, setActiveTab] = useState<"membros" | "metricas" | "dashboard">("membros");
   const [filterStatus, setFilterStatus] = useState<"all" | "approved" | "pending">("all");
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -169,150 +171,101 @@ export default function WorkspaceAssociacaoPage() {
   });
 
   return (
-    <div className="w-full p-4 sm:p-6 space-y-6">
-      {/* ── CABEÇALHO DO WORKSPACE ── */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-border/50">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              Rede de Empresas Associadas
-            </h1>
-            <Badge variant="outline" className="font-mono text-xs border-primary/30 text-primary">
-              Clube B2B
-            </Badge>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Gestão de filiações, tabela de descontos mútuos e metrificação de negócios gerados pela entidade.
-          </p>
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+      {/* ── TOOLBAR CANÔNICA ── */}
+      <WorkspaceCanonicalToolbar
+        title="Rede de Empresas Associadas"
+        tabs={[
+          { id: "membros", label: "Associadas", icon: Building2, count: members.length },
+          { id: "metricas", label: "Negócios B2B", icon: TrendingUp, count: metrics?.recentTransactions?.length || 0 },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tabId) => setActiveTab(tabId as "membros" | "metricas" | "dashboard")}
+        searchPlaceholder="Buscar empresa por nome..."
+        searchValue={activeTab === "membros" ? searchTerm : undefined}
+        onSearchChange={activeTab === "membros" ? setSearchTerm : undefined}
+        filters={
+          activeTab === "membros"
+            ? [
+                {
+                  id: "status",
+                  label: "Status",
+                  value: filterStatus,
+                  defaultValue: "all",
+                  options: [
+                    { label: "Todos", value: "all" },
+                    { label: "Aprovados", value: "approved" },
+                    { label: "Pendentes", value: "pending" },
+                  ],
+                  onChange: (val) => setFilterStatus(val as "all" | "approved" | "pending"),
+                },
+              ]
+            : undefined
+        }
+        primaryAction={{
+          label: "Registrar Negócio B2B",
+          icon: Plus,
+          onClick: () => setIsRegisterTxOpen(true),
+        }}
+      />
+
+      {/* ── ABA DASHBOARD: 4 KPI CARDS DE DESEMPENHO DA ASSOCIAÇÃO ── */}
+      {activeTab === "dashboard" && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
+            <div className="flex items-center justify-between text-muted-foreground text-xs">
+              <span>Empresas Associadas</span>
+              <Users className="size-4 text-primary" />
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-foreground">
+              {metrics?.activeMembersCount || 0}
+            </p>
+            <p className="text-2xs text-muted-foreground">
+              {metrics?.pendingMembersCount || 0} solicitações pendentes
+            </p>
+          </Card>
+
+          <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
+            <div className="flex items-center justify-between text-muted-foreground text-xs">
+              <span>Negócios Gerados</span>
+              <DollarSign className="size-4 text-emerald-500" />
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-foreground">
+              {formatMoney((metrics?.totalGrossCents || 0) / 100)}
+            </p>
+            <p className="text-2xs text-muted-foreground">Volume transacionado na rede</p>
+          </Card>
+
+          <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
+            <div className="flex items-center justify-between text-muted-foreground text-xs">
+              <span>Economia em Descontos</span>
+              <Percent className="size-4 text-blue-500" />
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-foreground">
+              {formatMoney((metrics?.totalDiscountCents || 0) / 100)}
+            </p>
+            <p className="text-2xs text-muted-foreground">Benefício direto aos associados</p>
+          </Card>
+
+          <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
+            <div className="flex items-center justify-between text-muted-foreground text-xs">
+              <span>Transações B2B</span>
+              <Handshake className="size-4 text-warning" />
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-foreground">
+              {metrics?.totalTransactionsCount || 0}
+            </p>
+            <p className="text-2xs text-muted-foreground">
+              {metrics?.directCount || 0} checkout / {metrics?.offlineCount || 0} offline
+            </p>
+          </Card>
         </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Button
-            type="button"
-            variant="default"
-            onClick={() => setIsRegisterTxOpen(true)}
-            className="h-11 min-h-11 px-4 rounded-lg font-semibold text-xs gap-2 cursor-pointer w-full sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Plus className="size-4 shrink-0" />
-            <span>Registrar Negócio B2B</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* ── 4 KPI CARDS DE DESEMPENHO DA ASSOCIAÇÃO ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground text-xs">
-            <span>Empresas Associadas</span>
-            <Users className="size-4 text-primary" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-foreground">
-            {metrics?.activeMembersCount || 0}
-          </p>
-          <p className="text-2xs text-muted-foreground">
-            {metrics?.pendingMembersCount || 0} solicitações pendentes
-          </p>
-        </Card>
-
-        <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground text-xs">
-            <span>Negócios Gerados</span>
-            <DollarSign className="size-4 text-emerald-500" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-foreground">
-            {formatMoney((metrics?.totalGrossCents || 0) / 100)}
-          </p>
-          <p className="text-2xs text-muted-foreground">Volume transacionado na rede</p>
-        </Card>
-
-        <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground text-xs">
-            <span>Economia em Descontos</span>
-            <Percent className="size-4 text-blue-500" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-foreground">
-            {formatMoney((metrics?.totalDiscountCents || 0) / 100)}
-          </p>
-          <p className="text-2xs text-muted-foreground">Benefício direto aos associados</p>
-        </Card>
-
-        <Card className="p-4 rounded-lg border-border/60 bg-card space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground text-xs">
-            <span>Transações B2B</span>
-            <Handshake className="size-4 text-warning" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-foreground">
-            {metrics?.totalTransactionsCount || 0}
-          </p>
-          <p className="text-2xs text-muted-foreground">
-            {metrics?.directCount || 0} checkout / {metrics?.offlineCount || 0} offline
-          </p>
-        </Card>
-      </div>
-
-      {/* ── NAVEGAÇÃO DE ABAS CANÔNICA (Piso 44px) ── */}
-      <div className="flex items-center gap-2 border-b border-border/50 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("membros")}
-          className={cn(
-            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-            activeTab === "membros"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          )}
-        >
-          <Building2 className="size-4" />
-          <span>Empresas & Solicitações ({members.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("metricas")}
-          className={cn(
-            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-            activeTab === "metricas"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          )}
-        >
-          <TrendingUp className="size-4" />
-          <span>Métricas de Negócios ({metrics?.recentTransactions?.length || 0})</span>
-        </button>
-      </div>
+      )}
 
       {/* ── CONTEÚDO DA ABA 1: MEMBROS & FILIAÇÕES ── */}
       {activeTab === "membros" && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="relative w-full sm:w-72">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <Input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar empresa por nome..."
-                className="h-11 pl-9 rounded-lg text-xs bg-card"
-              />
-            </div>
-
-            <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40 w-full sm:w-auto">
-              {(["all", "approved", "pending"] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setFilterStatus(st)}
-                  className={cn(
-                    "h-11 min-h-11 px-4 rounded-lg text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary flex-1 sm:flex-initial",
-                    filterStatus === st
-                      ? "bg-background text-foreground font-bold shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {st === "all" ? "Todos" : st === "approved" ? "Aprovados" : "Pendentes"}
-                </button>
-              ))}
-            </div>
-          </div>
 
           {filteredMembers.length === 0 ? (
             <Card className="p-8 text-center rounded-lg border-border/60 bg-card space-y-2">

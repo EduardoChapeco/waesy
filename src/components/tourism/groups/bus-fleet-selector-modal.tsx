@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { listVehicleLayouts } from '@/services/vehicle-layouts.functions';
 import type { BusSeatDTO } from '@/services/group-tours.functions';
+import type { VehicleLayoutSnapshot } from '@/lib/tourism/bus-seat-engine';
 
 interface BusFleetSelectorModalProps {
   isOpen?: boolean;
@@ -20,12 +21,26 @@ interface BusFleetSelectorModalProps {
     driverName: string;
     driverPhone: string;
     newSeats: BusSeatDTO[];
+    vehicleLayoutId?: string;
+    vehicleLayoutName?: string;
+    layoutSnapshot?: VehicleLayoutSnapshot;
   }) => void;
 }
 
 export function buildBusSeatsFromLayout(
   selected: {
-    seat_map?: Array<{ type?: string; seat_number?: number; row?: number; column?: string; floor?: number }>;
+    seat_map?: Array<{
+      type?: string;
+      r?: number;
+      c?: number;
+      label?: string;
+      deck?: number;
+      status?: string;
+      seat_number?: number;
+      row?: number;
+      column?: string;
+      floor?: number;
+    }>;
     total_capacity?: number;
   },
   currentSeats: BusSeatDTO[] = [],
@@ -45,18 +60,37 @@ export function buildBusSeatsFromLayout(
   const newSeats: BusSeatDTO[] = [];
   const cols: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
   const rawSeatMap = Array.isArray(selected.seat_map) ? selected.seat_map : [];
-  const mappedSeats = rawSeatMap.filter((c) => c.type === 'seat');
+  const mappedSeats = rawSeatMap
+    .filter((c) => c.type === 'seat')
+    .sort((a, b) => {
+      const numA = Number(String(a.label || a.seat_number || "").replace(/\D+/g, "")) || 0;
+      const numB = Number(String(b.label || b.seat_number || "").replace(/\D+/g, "")) || 0;
+      if (numA !== numB) return numA - numB;
+      return (Number(a.deck || 1) - Number(b.deck || 1)) || (Number(a.r || 0) - Number(b.r || 0)) || (Number(a.c || 0) - Number(b.c || 0));
+    });
 
   if (mappedSeats.length > 0) {
     mappedSeats.forEach((cell, idx) => {
-      const seatNum = Number(cell.seat_number || idx + 1);
+      const parsedFromLabel = Number(String(cell.label || "").replace(/\D+/g, ""));
+      const seatNum = Number.isFinite(parsedFromLabel) && parsedFromLabel > 0
+        ? parsedFromLabel
+        : Number(cell.seat_number || idx + 1);
       const pass = passengerMap.get(seatNum);
+      const colIdx = typeof cell.c === "number"
+        ? (cell.c >= 3 ? cell.c - 1 : cell.c)
+        : (idx % 4);
+      const resolvedCol = (cell.column && cols.includes(cell.column as 'A' | 'B' | 'C' | 'D')
+        ? cell.column
+        : cols[Math.max(0, Math.min(3, colIdx))]) as 'A' | 'B' | 'C' | 'D';
+      const resolvedFloor = (Number(cell.deck ?? cell.floor ?? 1) === 2 ? 2 : 1) as 1 | 2;
+      const resolvedRow = typeof cell.r === "number" ? cell.r + 1 : Number(cell.row || Math.floor(idx / 4) + 1);
+
       newSeats.push({
         seat_number: seatNum,
-        row: Number(cell.row || Math.floor(idx / 4) + 1),
-        column: (cell.column && cols.includes(cell.column as 'A' | 'B' | 'C' | 'D') ? cell.column : cols[idx % 4]) as 'A' | 'B' | 'C' | 'D',
-        floor: (Number(cell.floor) === 2 ? 2 : 1) as 1 | 2,
-        status: pass?.name ? 'reserved' : 'free',
+        row: resolvedRow,
+        column: resolvedCol,
+        floor: resolvedFloor,
+        status: cell.status === 'blocked' ? 'blocked' : pass?.name ? 'reserved' : 'free',
         passenger_name: pass?.name || null,
         passenger_document: pass?.doc || null,
         passenger_phone: pass?.phone || null,
@@ -126,6 +160,25 @@ export function BusFleetSelectorModal({
     if (!selected) return;
 
     const newSeats = buildBusSeatsFromLayout(selected as any, currentSeats);
+    const rawSeatMap = Array.isArray((selected as any).seat_map) ? (selected as any).seat_map : [];
+    const layoutSnapshot: VehicleLayoutSnapshot | undefined =
+      rawSeatMap.length > 0
+        ? {
+            layout_id: selected.id,
+            name: selected.name,
+            vehicle_type: (selected as any).vehicle_type || 'bus',
+            supplier_name: (selected as any).supplier_name || null,
+            coach_theme: (selected as any).coach_theme || 'modern_light',
+            amenities_summary: Array.isArray((selected as any).amenities_summary) ? (selected as any).amenities_summary : [],
+            coach_photos: Array.isArray((selected as any).coach_photos) ? (selected as any).coach_photos : [],
+            rows: Number((selected as any).rows || 12),
+            cols: Number((selected as any).cols || 5),
+            is_double_decker: Boolean((selected as any).is_double_decker),
+            deck1_label: (selected as any).deck1_label || 'Piso Inferior',
+            deck2_label: (selected as any).deck2_label || 'Piso Superior',
+            seat_map: rawSeatMap,
+          }
+        : undefined;
 
     onSelectVehicle({
       busCompanyName: selected.name || 'Frota da Agência',
@@ -133,6 +186,9 @@ export function BusFleetSelectorModal({
       driverName: (selected as any).driver_name || '',
       driverPhone: (selected as any).driver_phone || '',
       newSeats,
+      vehicleLayoutId: selected.id,
+      vehicleLayoutName: selected.name,
+      layoutSnapshot,
     });
     handleClose();
   };

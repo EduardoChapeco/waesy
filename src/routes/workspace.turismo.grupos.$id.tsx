@@ -2,7 +2,7 @@ import { BusFleetSelectorModal } from "@/components/tourism/groups/bus-fleet-sel
 import { createFileRoute, Link, Outlet, useChildMatches } from "@tanstack/react-router";
 import { useState, useCallback } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Bus, Users, Building, FileText, Download, Check, Loader2, Calendar, MapPin, Phone, ShieldCheck, DollarSign, Link2, UserCheck, Wallet, Globe, ExternalLink } from "lucide-react";
+import { ArrowLeft, Bus, Users, Building, FileText, Download, Check, Loader2, Calendar, MapPin, Phone, ShieldCheck, DollarSign, Link2, UserCheck, Wallet, Globe, ExternalLink, Settings } from "lucide-react";
 import { GroupTourContentEditor } from "@/components/tourism/groups/group-tour-content-editor";
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
@@ -17,6 +17,11 @@ import { RoomingListManager } from "@/components/tourism/groups/rooming-list-man
 import { GroupTourBudgetManager } from "@/components/tourism/groups/group-tour-budget";
 import { GroupTourCashLedger } from "@/components/tourism/groups/group-tour-cash-ledger";
 import { GenerateMagicLinkModal } from "@/components/tourism/groups/generate-magic-link-modal";
+import {
+  GroupTourMonthlyClosingPanel,
+  GroupTourSeatPolicyBar,
+} from "@/components/tourism/groups/group-tour-workspace-panels";
+import { updateGroupTourSeatPolicyFn } from "@/services/group-tour-seats-and-closing.functions";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/$id")({ head: () => ({ meta: [{ title: "Gestão da Excursão e Ônibus | Workspace" }] }),
@@ -74,13 +79,22 @@ function WorkspaceGroupTourDetailPage() {
  driverName: string;
  driverPhone: string;
  newSeats: BusSeatDTO[];
+ vehicleLayoutId?: string;
+ vehicleLayoutName?: string;
+ layoutSnapshot?: any;
  }) => {
  setBusCompany(data.busCompanyName);
  setBusPlate(data.busPlate);
  setDriverName(data.driverName);
  setDriverPhone(data.driverPhone);
  if (tour) {
- setTour({ ...tour, seats: data.newSeats });
+ setTour({
+ ...tour,
+ seats: data.newSeats,
+ vehicle_layout_id: data.vehicleLayoutId || tour.vehicle_layout_id,
+ vehicle_layout_name: data.vehicleLayoutName || tour.vehicle_layout_name,
+ vehicle_layout_snapshot: data.layoutSnapshot || tour.vehicle_layout_snapshot,
+ });
  }
  saveMutation.mutate({
  busCompanyName: data.busCompanyName,
@@ -89,7 +103,16 @@ function WorkspaceGroupTourDetailPage() {
  driverPhone: data.driverPhone,
  seats: data.newSeats,
  });
- toast.success('Ônibus vinculado da Frota 2D e mapa de poltronas atualizado!');
+ if (tour && data.layoutSnapshot) {
+ void updateGroupTourSeatPolicyFn({
+ data: {
+ tourId: tour.id,
+ vehicleLayoutId: data.vehicleLayoutId || null,
+ vehicleLayoutSnapshot: data.layoutSnapshot,
+ },
+ }).catch(() => {});
+ }
+ toast.success('Ônibus vinculado da Frota 2D e croqui completo atualizado!');
  };
  
  const handleSaveOperational = () => {
@@ -133,13 +156,13 @@ function WorkspaceGroupTourDetailPage() {
  return (
  <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
  {/* ── 1. TOP HEADER DA VIAGEM ── */}
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/80">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
  <div className="flex items-center gap-3">
  <NativeBackButton fallbackHref="/workspace/turismo/grupos" />
 
  <div className="space-y-1 min-w-0">
  <div className="flex items-center gap-2 flex-wrap">
- <h1 className="text-sm font-bold text-foreground truncate max-w-xs sm:max-w-md">
+ <h1 className="text-base font-bold text-foreground break-words">
  {tour.title}
  </h1>
  <Badge variant="outline" className="text-xs font-mono font-bold">
@@ -150,7 +173,7 @@ function WorkspaceGroupTourDetailPage() {
  <Loader2 className="size-3 animate-spin motion-reduce:animate-none text-primary" /> Salvando...
  </span>
  ) : (
- <span className="flex items-center gap-1 text-xs text-emerald-600 font-mono">
+ <span className="flex items-center gap-1 text-xs text-success font-mono">
  <Check className="size-3" /> Atualizado
  </span>
  )}
@@ -225,6 +248,8 @@ function WorkspaceGroupTourDetailPage() {
  <Building className="size-3.5 shrink-0" />
  <span>Rooming List</span>
  </TabsTrigger>
+ {tour.can_view_financials !== false && (
+ <>
  <TabsTrigger value="orcamento" className="min-h-11 sm:min-h-9 text-xs rounded-lg font-bold gap-2 py-2 shrink-0 whitespace-nowrap cursor-pointer flex items-center justify-center">
  <DollarSign className="size-3.5 shrink-0" />
  <span>Orçamento</span>
@@ -233,9 +258,15 @@ function WorkspaceGroupTourDetailPage() {
  <Wallet className="size-3.5 shrink-0" />
  <span>Caixa da Viagem</span>
  </TabsTrigger>
+ <TabsTrigger value="fechamento" className="min-h-11 sm:min-h-9 text-xs rounded-lg font-bold gap-2 py-2 shrink-0 whitespace-nowrap cursor-pointer flex items-center justify-center">
+ <Calendar className="size-3.5 shrink-0" />
+ <span>Fechamento Mensal</span>
+ </TabsTrigger>
+ </>
+ )}
  <TabsTrigger value="transporte" className="min-h-11 sm:min-h-9 text-xs rounded-lg font-bold gap-2 py-2 shrink-0 whitespace-nowrap cursor-pointer flex items-center justify-center">
- <ShieldCheck className="size-3.5 shrink-0" />
- <span>Veículo / ANTT</span>
+ <Settings className="size-3.5 shrink-0" />
+ <span>Configurações</span>
  </TabsTrigger>
  <TabsTrigger value="conteudo" className="min-h-11 sm:min-h-9 text-xs rounded-lg font-bold gap-2 py-2 shrink-0 whitespace-nowrap cursor-pointer flex items-center justify-center">
  <Globe className="size-3.5 shrink-0" />
@@ -243,20 +274,40 @@ function WorkspaceGroupTourDetailPage() {
  </TabsTrigger>
  </TabsList>
 
- {/* ABA 1: MAPA DO ÔNIBUS */}
+ {/* ABA 1: MAPA DO ÔNIBUS (100% OPERAÇÃO) */}
  <TabsContent value="onibus" className="space-y-4">
- <div className="flex justify-end">
+ <BusSeatMap
+ tourId={tour.id}
+ tourTitle={tour.title}
+ destination={tour.destination}
+ departureDate={tour.departure_date}
+ departureTime={tour.departure_time}
+ returnDate={tour.return_date}
+ transportMode={(tour.transport_mode as any) || "bus"}
+ priceCents={tour.price_cents}
+ seats={tour.seats}
+ layoutSnapshot={tour.vehicle_layout_snapshot || null}
+ pricingPolicy={{
+ seat_selection_mode: (tour.seat_selection_mode as any) || "free",
+ default_seat_fee_cents: Number(tour.default_seat_fee_cents || 0),
+ seat_category_fees: tour.seat_category_fees || {},
+ require_payment_to_select_seat: tour.require_payment_to_select_seat !== false,
+ seat_hold_minutes: Number(tour.seat_hold_minutes || 15),
+ }}
+ viewerRole={tour.viewer_role || "manager"}
+ onSeatsChange={handleSeatsChange}
+ toolbarAction={
  <Button
  type="button"
  variant="outline"
  onClick={() => setFleetModalOpen(true)}
- className="h-11 min-h-11 px-4 text-xs font-bold gap-2 rounded-lg"
+ className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg shrink-0"
  >
  <Bus className="size-4 text-primary" />
- <span>Selecionar Veículo da Frota</span>
+ <span>Trocar Veículo</span>
  </Button>
- </div>
- <BusSeatMap seats={tour.seats} onSeatsChange={handleSeatsChange} />
+ }
+ />
  </TabsContent>
 
  {/* ABA 2: ROOMING LIST DE HOTÉIS */}
@@ -264,6 +315,8 @@ function WorkspaceGroupTourDetailPage() {
  <RoomingListManager rooms={tour.rooms} onRoomsChange={handleRoomsChange} tourTitle={tour.title} />
  </TabsContent>
 
+ {tour.can_view_financials !== false && (
+ <>
  {/* ABA 3: CUSTOS & FINANCEIRO */}
  <TabsContent value="orcamento" className="space-y-4">
  <GroupTourBudgetManager
@@ -279,12 +332,44 @@ function WorkspaceGroupTourDetailPage() {
  <GroupTourCashLedger tourId={tour.id} storeId={tour.store_id || ""} />
  </TabsContent>
 
- {/* ABA 5: DADOS OPERACIONAIS DO TRANSPORTE */}
- <TabsContent value="transporte" className="space-y-4">
- <div className="p-6 rounded-lg bg-card border border-border/80 space-y-4 max-w-xl">
+ {/* ABA 4B: FECHAMENTO MENSAL DA VIAGEM */}
+ <TabsContent value="fechamento" className="space-y-4">
+ <GroupTourMonthlyClosingPanel
+ tourId={tour.id}
+ defaultCompetenceMonth={tour.competence_month}
+ />
+ </TabsContent>
+ </>
+ )}
+
+ {/* ABA 5: CONFIGURAÇÕES DA VIAGEM (MODAL, ASSENTOS & TRANSPORTE ANTT) */}
+ <TabsContent value="transporte" className="space-y-6">
+ {tour.can_view_financials !== false && (
+ <GroupTourSeatPolicyBar
+ tourId={tour.id}
+ initialMode={(tour.transport_mode as any) || "bus"}
+ initialSeatMode={(tour.seat_selection_mode as any) || "free"}
+ initialDefaultFeeCents={Number(tour.default_seat_fee_cents || 0)}
+ initialRequirePayment={tour.require_payment_to_select_seat !== false}
+ initialHoldMinutes={Number(tour.seat_hold_minutes || 15)}
+ onSaved={(patch) => setTour({ ...tour, ...patch })}
+ />
+ )}
+ <div className="p-6 rounded-lg bg-card border border-border/80 space-y-4 max-w-2xl">
+ <div className="flex flex-wrap items-center justify-between gap-2">
  <h3 className="text-sm font-bold text-foreground">
- Identificação do Transporte Rodoviário
+ Identificação do Transporte Rodoviário (ANTT)
  </h3>
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => setFleetModalOpen(true)}
+ className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg"
+ >
+ <Bus className="size-4 text-primary" />
+ <span>Trocar Veículo da Frota</span>
+ </Button>
+ </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
  <div className="space-y-1">

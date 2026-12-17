@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { z } from "zod";
-import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw } from 'lucide-react';
+import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw, BarChart3 } from 'lucide-react';
+import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, getGlobalPaymentPolicy, executeHardRefresh, getHardRefreshPreview } from "@/services/store.functions";
 import { saveAgencyPromoBanners } from "@/services/travel-proposal.functions";
 import type { ProposalAgencyPromoBannerItem } from "@/lib/tourism/proposal-normalization";
 import { listIntegrationSettings } from "@/services/integrations.functions";
@@ -13,7 +14,7 @@ import { getAuditLog } from "@/services/audit.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
 import { listManualPaymentMethods, saveManualPaymentMethod, deleteManualPaymentMethod } from "@/services/payment.functions";
 import { uploadStoreMedia } from "@/services/storage.functions";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,7 +22,7 @@ import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageUpload } from "@/components/ui/image-upload";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { CitySelect } from "@/components/ui/city-select";
 import { AddressField } from "@/components/ui/address-field";
 import { ErrorState } from "@/components/state/states";
@@ -64,6 +65,7 @@ export const ConfigTabSearchSchema = z.object({
       "sistema",
       "auditoria",
       "seo",
+      "dashboard",
     ])
     .optional(),
 });
@@ -77,7 +79,8 @@ export type CanonicalConfigTab =
   | "horarios"
   | "politicas"
   | "checkout"
-  | "sistema";
+  | "sistema"
+  | "dashboard";
 
 export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConfigTab {
   const normalized = String(rawTab || "").trim().toLowerCase();
@@ -128,6 +131,9 @@ export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConf
     normalized === "danger"
   ) {
     return "sistema";
+  }
+  if (normalized === "dashboard" || normalized === "resumo" || normalized === "metricas") {
+    return "dashboard";
   }
   return "vitrine";
 }
@@ -666,6 +672,9 @@ function WorkspaceConfiguracoesContent({
 
   // Formas de Pagamento & Gateway
   const [pixKey, setPixKey] = useState(store?.pix_key || "");
+  const [whatsappPhone, setWhatsappPhone] = useState(
+    store?.settings?.whatsapp_phone || store?.phone || "",
+  );
   const [paymentInstructions, setPaymentInstructions] = useState(store?.payment_instructions || "");
   const [paymentProcessingMode, setPaymentProcessingMode] = useState<"platform_gateway" | "direct_store">(
     store?.payment_processing_mode || store?.settings?.payment_processing_mode || "platform_gateway"
@@ -936,6 +945,7 @@ function WorkspaceConfiguracoesContent({
           bannerUrl: bannerUrl.trim() || undefined,
           faviconUrl: faviconUrl.trim() || undefined,
           phone: phone.trim() || undefined,
+          whatsapp_phone: whatsappPhone.trim() || null,
           email: email.trim() || undefined,
           cnpj: cnpj.trim() || undefined,
           corporate_name: corporateName.trim() || undefined,
@@ -1102,95 +1112,85 @@ function WorkspaceConfiguracoesContent({
 
  return (
  <div className="space-y-6 animate-in fade-in duration-200 motion-reduce:animate-none w-full px-0 sm:px-4 md:px-0 pb-20">
- {/* ── 1. Header Minimalista & Direto ── */}
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow={`${unitLabel} • ${currentNiche.name}`}
- title="Configurações"
- actions={
- <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/onboarding">
-                <CheckCircle2 className="size-4 text-primary" />
-                <span>Ativação</span>
-              </Link>
-            </Button>
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/privacidade-loja">
-                <ShieldCheck className="size-4 text-primary" />
-                <span>Privacidade</span>
-              </Link>
-            </Button>
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/sessoes">
-                <ShieldCheck className="size-4 text-primary" />
-                <span>Sessões</span>
-              </Link>
-            </Button>
-
-            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/equipe">
-                <Building2 className="size-4" />
-                <span>Equipe</span>
-              </Link>
-            </Button>
-
- <Button
- onClick={handleSaveAll}
- disabled={isSaving}
- size="sm"
- className="rounded-lg text-xs font-semibold gap-2 bg-foreground text-background hover:bg-foreground/90 h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- {isSaving ? (
- <>
- <Loader2 className="size-4 animate-spin" />
- <span>Salvando...</span>
- </>
- ) : (
- <>
- <Save className="size-4" />
- <span>Salvar</span>
- </>
- )}
- </Button>
- </div>
- }
+ {/* ── 1. Toolbar Canônica ── */}
+ <WorkspaceCanonicalToolbar
+   title="Configurações"
+   tabs={[
+     { id: "vitrine", label: "Vitrine" },
+     { id: "marca", label: "Marca & Voz" },
+     { id: "conhecimento", label: "Base de Conhecimento" },
+     { id: "contato", label: "Contato" },
+     ...(hasDeliveryModule ? [{ id: "entrega", label: "Entrega" }] : []),
+     { id: "horarios", label: "Horários" },
+     { id: "politicas", label: "Políticas" },
+     { id: "checkout", label: "Checkout" },
+     { id: "sistema", label: "Sistema" },
+     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+   ]}
+   activeTab={activeTab}
+   onTabChange={handleTabChange}
+   secondaryActions={[
+     {
+       label: "Ativação",
+       icon: CheckCircle2,
+       onClick: () => navigate({ to: "/workspace/onboarding" }),
+     },
+     {
+       label: "Privacidade",
+       icon: ShieldCheck,
+       onClick: () => navigate({ to: "/workspace/configuracoes/privacidade-loja" }),
+     },
+     {
+       label: "Sessões",
+       icon: ShieldCheck,
+       onClick: () => navigate({ to: "/workspace/configuracoes/sessoes" }),
+     },
+     {
+       label: "Equipe",
+       icon: Building2,
+       onClick: () => navigate({ to: "/workspace/configuracoes/equipe" }),
+     },
+   ]}
+   primaryAction={{
+     label: isSaving ? "Salvando..." : "Salvar",
+     icon: isSaving ? Loader2 : Save,
+     onClick: handleSaveAll,
+     disabled: isSaving,
+     loading: isSaving,
+   }}
  />
 
  {/* ── 2. Abas de Governança Nichadas (Sincronizadas com ?tab=) ── */}
  <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-6">
- <TabsList className="waesy-tab-strip items-center justify-start snap-x bg-muted/60 p-1 rounded-lg w-full gap-1 max-w-full min-w-0">
- <TabsTrigger value="vitrine" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Vitrine
- </TabsTrigger>
- <TabsTrigger value="marca" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Marca & Voz
- </TabsTrigger>
- <TabsTrigger value="conhecimento" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Base de Conhecimento
- </TabsTrigger>
- <TabsTrigger value="contato" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Contato
- </TabsTrigger>
- {hasDeliveryModule && (
- <TabsTrigger value="entrega" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Entrega
- </TabsTrigger>
- )}
- <TabsTrigger value="horarios" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Horários
- </TabsTrigger>
- <TabsTrigger value="politicas" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Políticas
- </TabsTrigger>
- <TabsTrigger value="checkout" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Checkout
- </TabsTrigger>
- <TabsTrigger value="sistema" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
- Sistema
- </TabsTrigger>
- </TabsList>
+
+ <TabsContent value="dashboard" className="space-y-6">
+   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Módulos Ativos</span>
+       <p className="text-2xl font-bold text-foreground">{enabledModules.length}</p>
+       <p className="text-xs text-muted-foreground">{unitLabel} • {currentNiche.name}</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Pagamentos Manuais</span>
+       <p className="text-2xl font-bold text-foreground">{(initialManualMethods || []).length}</p>
+       <p className="text-xs text-muted-foreground">Formas de recebimento</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Integrações Ativas</span>
+       <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+         {(initialIntegrations || []).filter((i: any) => i.is_active).length}
+       </p>
+       <p className="text-xs text-muted-foreground">Conectores habilitados</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Base de Conhecimento</span>
+       <p className="text-2xl font-bold text-primary">
+         {initialContextSummary?.chunksCount ?? 0}
+       </p>
+       <p className="text-xs text-muted-foreground">Documentos indexados para IA</p>
+     </Card>
+   </div>
+ </TabsContent>
 
  {/* ABA 1: Marca & Vitrine */}
  <TabsContent value="vitrine" className="space-y-6">
@@ -1552,15 +1552,28 @@ function WorkspaceConfiguracoesContent({
  </p>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
  <div className="space-y-2">
  <Label className="text-xs font-bold text-foreground flex items-center gap-1">
  <Phone className="size-3 text-primary" />
- WhatsApp Comercial
+ Telefone Comercial
  </Label>
  <Input
  value={phone}
  onChange={(e) => setPhone(e.target.value)}
+ placeholder="(49) 3622-0000"
+ className="rounded-lg text-xs h-11 min-h-11"
+ />
+ </div>
+
+ <div className="space-y-2">
+ <Label className="text-xs font-bold text-foreground flex items-center gap-1">
+ <Phone className="size-3 text-success" />
+ WhatsApp Oficial de Vendas
+ </Label>
+ <Input
+ value={whatsappPhone}
+ onChange={(e) => setWhatsappPhone(e.target.value)}
  placeholder="(49) 99999-9999"
  className="rounded-lg text-xs h-11 min-h-11"
  />

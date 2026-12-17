@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useId } from "react";
 import { CustomerEmailHistoryPanel } from "@/components/email/CustomerEmailHistoryPanel";
+import { SendExistingPackageModal } from "@/components/tourism/crm/SendExistingPackageModal";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
 import { sanitizeRichTextToPlain } from "@/lib/tourism/proposal-normalization";
 import { computeCustomerTouchpointJourney } from "@/lib/attribution-journey";
@@ -503,6 +504,7 @@ export function TourismPipeCardDossier({
 
   // OCR de Cotações & Orçamentos de Operadoras (B2B)
   const [isQuoteOcrModalOpen, setIsQuoteOcrModalOpen] = useState(false);
+  const [isSendPackageModalOpen, setIsSendPackageModalOpen] = useState(false);
   const [isScanningQuoteOcr, setIsScanningQuoteOcr] = useState(false);
   const [extractedOcrQuote, setExtractedOcrQuote] = useState<OperatorQuoteExtractionResult | null>(null);
   const [quoteOcrRawText, setQuoteOcrRawText] = useState("");
@@ -4856,7 +4858,16 @@ export function TourismPipeCardDossier({
                       Cotações & Propostas ({effectiveProposals.length})
                     </h3>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsSendPackageModalOpen(true)}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Send className="size-3.5 text-primary" />
+                      <span>Enviar Pacote / Grupo</span>
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -8026,6 +8037,14 @@ export function TourismPipeCardDossier({
         onViewFullDossier={() => {
           setActiveSection("customer360");
         }}
+      />
+
+      {/* ── DIALOG 5B: ENVIAR PACOTE / GRUPO DA VITRINE ── */}
+      <SendExistingPackageModal
+        open={isSendPackageModalOpen}
+        onOpenChange={setIsSendPackageModalOpen}
+        customerName={lead?.customer_name || lead?.name || null}
+        customerPhone={lead?.customer_phone || lead?.phone || null}
       />
 
       {/* ── DIALOG 6: IMPORTADOR & SCANNER OCR DE COTAÇÕES DE OPERADORAS B2B ── */}

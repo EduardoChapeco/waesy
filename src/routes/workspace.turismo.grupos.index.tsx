@@ -1,7 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bus, Plus, Calendar, Users, MapPin, Clock, CheckCircle2, Trash, Building, UserCheck } from "lucide-react";
+import { Bus, Plus, Calendar, Users, MapPin, Clock, CheckCircle2, Trash, Building, UserCheck, List, LayoutGrid } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -38,6 +41,128 @@ export const Route = createFileRoute("/workspace/turismo/grupos/")({
   component: WorkspaceGroupToursIndexPage,
 });
 
+interface ToursListViewProps {
+  tours: GroupTourDTO[];
+  statusLabel: (status: string) => string;
+  onDuplicate: (id: string) => Promise<unknown>;
+  onDelete: (id: string) => Promise<unknown>;
+}
+
+function tourOccupancy(t: GroupTourDTO) {
+  const occupied = (t.seats || []).filter((s) => s.status === "reserved").length;
+  const pct = t.total_seats > 0 ? Math.round((occupied / t.total_seats) * 100) : 0;
+  return { occupied, pct };
+}
+
+function OccupancyBar({ pct }: { pct: number }) {
+  return (
+    <div className="h-2 w-full rounded-full bg-muted overflow-hidden" aria-hidden="true">
+      <div
+        className={`h-full waesy-progress-fill ${pct >= 80 ? "bg-success" : pct >= 50 ? "bg-primary" : "bg-warning"}`}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+function TourRowActions({ t, onDuplicate, onDelete }: { t: GroupTourDTO } & Pick<ToursListViewProps, "onDuplicate" | "onDelete">) {
+  return (
+    <div className="flex items-center gap-2">
+      <Button asChild className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold focus-visible:ring-2">
+        <Link to={`/workspace/turismo/grupos/${t.id}` as any}>Abrir</Link>
+      </Button>
+      <CrudActionsMenu
+        entityName="Excursão"
+        editUrl={`/workspace/turismo/grupos/${t.id}`}
+        onDuplicate={async () => {
+          await onDuplicate(t.id);
+        }}
+        onDelete={async () => {
+          await onDelete(t.id);
+        }}
+        deleteConfirmTitle={`Excluir excursão "${t.title}"?`}
+        deleteConfirmDescription="Esta ação removerá permanentemente a viagem em grupo, suas reservas de poltronas e histórico de embarque."
+      />
+    </div>
+  );
+}
+
+function ToursListView({ tours, statusLabel, onDuplicate, onDelete }: ToursListViewProps) {
+  const { isCompact } = useWindowSizeClass();
+
+  if (isCompact) {
+    return (
+      <ul className="divide-y divide-border/60">
+        {tours.map((t) => {
+          const { occupied, pct } = tourOccupancy(t);
+          return (
+            <li key={t.id} className="py-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-bold text-foreground break-words">{t.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t.destination} · {formatIsoDatePtBr(t.departure_date)} às {t.departure_time}
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-xs shrink-0">{statusLabel(t.status)}</Badge>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">{occupied}/{t.total_seats} poltronas</span>
+                  <span className="font-mono font-bold text-foreground tabular-nums">{formatMoney(t.price_cents)}</span>
+                </div>
+                <OccupancyBar pct={pct} />
+              </div>
+              <TourRowActions t={t} onDuplicate={onDuplicate} onDelete={onDelete} />
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Excursão</TableHead>
+          <TableHead>Saída</TableHead>
+          <TableHead className="w-56">Ocupação</TableHead>
+          <TableHead className="text-right">Valor</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead className="w-40"><span className="sr-only">Ações</span></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {tours.map((t) => {
+          const { occupied, pct } = tourOccupancy(t);
+          return (
+            <TableRow key={t.id}>
+              <TableCell>
+                <p className="text-sm font-bold text-foreground break-words">{t.title}</p>
+                <p className="text-xs text-muted-foreground">{t.destination}</p>
+              </TableCell>
+              <TableCell>
+                <p className="text-xs text-foreground">{formatIsoDatePtBr(t.departure_date)} às {t.departure_time}</p>
+                <p className="text-xs text-muted-foreground">{t.departure_city}</p>
+              </TableCell>
+              <TableCell>
+                <div className="space-y-1">
+                  <p className="text-xs font-mono tabular-nums text-foreground">{occupied}/{t.total_seats} ({pct}%)</p>
+                  <OccupancyBar pct={pct} />
+                </div>
+              </TableCell>
+              <TableCell className="text-right font-mono font-bold tabular-nums">{formatMoney(t.price_cents)}</TableCell>
+              <TableCell><Badge variant="outline" className="text-xs">{statusLabel(t.status)}</Badge></TableCell>
+              <TableCell><TourRowActions t={t} onDuplicate={onDuplicate} onDelete={onDelete} /></TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
 export default function WorkspaceGroupToursIndexPage() {
   const { tours: initialTours, layouts = [], store } = (Route.useLoaderData as any)();
   const queryClient = useQueryClient();
@@ -46,6 +171,7 @@ export default function WorkspaceGroupToursIndexPage() {
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [isNewSheetOpen, setIsNewSheetOpen] = useState(false);
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
   const { data: tours, refetch, isLoading } = useQuery({
     queryKey: ["agency-group-tours", selectedStatus, search],
@@ -185,6 +311,30 @@ export default function WorkspaceGroupToursIndexPage() {
           searchValue={search}
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
+          viewSwitcher={
+            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg">
+              <Button
+                size="sm"
+                variant={viewMode === "table" ? "default" : "ghost"}
+                onClick={() => setViewMode("table")}
+                aria-pressed={viewMode === "table"}
+                className="h-11 min-h-11 sm:h-9 px-3 rounded-md text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <List className="size-3.5" />
+                <span className="hidden sm:inline">Lista</span>
+              </Button>
+              <Button
+                size="sm"
+                variant={viewMode === "cards" ? "default" : "ghost"}
+                onClick={() => setViewMode("cards")}
+                aria-pressed={viewMode === "cards"}
+                className="h-11 min-h-11 sm:h-9 px-3 rounded-md text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <LayoutGrid className="size-3.5" />
+                <span className="hidden sm:inline">Grade</span>
+              </Button>
+            </div>
+          }
           dashboardLabel="Métricas da Frota"
           primaryAction={{
             label: "Nova Excursão (Studio)",
@@ -227,8 +377,16 @@ export default function WorkspaceGroupToursIndexPage() {
             </Button>
           </div>
         ) : (
-          <div className="waesy-card-grid gap-4">
-            {filteredTours.map((t: GroupTourDTO) => {
+          <div className={viewMode === "cards" ? "waesy-card-grid gap-4" : "w-full"}>
+            {viewMode === "table" && (
+              <ToursListView
+                tours={filteredTours}
+                statusLabel={getGroupStatusLabel}
+                onDuplicate={(id) => duplicateMutation.mutateAsync(id)}
+                onDelete={(id) => deleteMutation.mutateAsync(id)}
+              />
+            )}
+            {viewMode === "cards" && filteredTours.map((t: GroupTourDTO) => {
               const occupiedSeats = (t.seats || []).filter((s) => s.status === "reserved").length;
               const occupancyPct = t.total_seats > 0 ? Math.round((occupiedSeats / t.total_seats) * 100) : 0;
 

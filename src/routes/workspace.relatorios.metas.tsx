@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { CurrencyField } from "@/components/ui/currency-field";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatMoney } from "@/lib/money";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
-import { Target, TrendingUp, Calendar, DollarSign, ShoppingCart, Receipt, FileSpreadsheet, Settings2, CheckCircle2, AlertCircle, Clock, Star, ArrowUpRight, SlidersHorizontal, Loader2, ShieldCheck, Users } from "lucide-react";
+import { Target, TrendingUp, Calendar, DollarSign, ShoppingCart, Receipt, FileSpreadsheet, Settings2, CheckCircle2, AlertCircle, Clock, Star, ArrowUpRight, SlidersHorizontal, Loader2, ShieldCheck, Users, BarChart3 } from "lucide-react";
 import { getRevenueGoalsAndForecast, saveRevenueGoals, generateGoalsAiInsightsFn, RevenueGoalsAndForecastDTO } from "@/services/revenue-goals.functions";
 
 export const Route = createFileRoute("/workspace/relatorios/metas")({
@@ -106,6 +106,8 @@ function RevenueGoalsPage() {
   const [isLoadingAi, setIsLoadingAi] = useState(false);
   const [competenceMonth, setCompetenceMonth] = useState<string>(data.competence_month);
   const [isSwitchingMonth, setIsSwitchingMonth] = useState(false);
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
+  const [search, setSearch] = useState("");
 
   const handleMonthChange = async (nextMonth: string) => {
     setCompetenceMonth(nextMonth);
@@ -132,6 +134,7 @@ function RevenueGoalsPage() {
     try {
       const res = await generateGoalsAiInsightsFn({ data: { year, month } });
       setAiInsights(res);
+      setActiveView("dashboard");
       toast.success("Análise estatística e projeção por IA atualizada.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar análise de IA.");
@@ -335,7 +338,7 @@ function RevenueGoalsPage() {
     switch (data.status) {
       case "achieved":
         return (
-          <Badge className="bg-emerald-600 text-foreground font-bold text-xs gap-2 px-3 py-1">
+          <Badge className="bg-primary text-primary-foreground font-bold text-xs gap-2 px-3 py-1">
             <CheckCircle2 className="size-3.5" />
             Meta Mensal Atingida!
           </Badge>
@@ -365,60 +368,63 @@ function RevenueGoalsPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow={data.is_personal_scope ? "Minha Meta Individual (Somente Leitura)" : "Planejamento Estatístico & IA"}
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
         title={data.is_tourism ? "Metas & Projeção Estatística" : "Metas de Faturamento"}
-        description="Projeção preditiva real (EWMA, sazonalidade, pipeline ponderado P10/P50/P90) e diagnóstico por IA."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+        tabs={[
+          { id: "operacao", label: "Canais & Equipe", count: data.channels.length },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeView}
+        onTabChange={(tabId) => setActiveView(tabId as "operacao" | "dashboard")}
+        searchPlaceholder="Buscar canal ou consultor..."
+        searchValue={activeView === "operacao" ? search : undefined}
+        onSearchChange={activeView === "operacao" ? setSearch : undefined}
+        filterSlot={
+          <div className="flex items-center gap-2">
             <Input
               type="month"
               aria-label="Competência mensal"
               value={competenceMonth}
               disabled={isSwitchingMonth}
               onChange={(e) => void handleMonthChange(e.target.value)}
-              className="h-11 min-h-11 w-40 rounded-lg font-mono text-xs"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg font-mono text-xs"
             />
             {data.is_personal_scope && (
-              <Badge variant="outline" className="h-11 px-3 gap-2 text-xs">
+              <Badge variant="outline" className="h-11 sm:h-9 px-3 gap-2 text-xs">
                 <ShieldCheck className="size-3.5 text-primary" />
                 Somente Leitura
               </Badge>
             )}
-            <Button
-              onClick={handleAnalyzeWithAi}
-              disabled={isLoadingAi}
-              variant="outline"
-              size="sm"
-              className="rounded-lg text-xs font-bold h-11 min-h-11 gap-2 cursor-pointer focus-visible:ring-2"
-            >
-              {isLoadingAi ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <SlidersHorizontal className="size-3.5 text-primary" />}
-              <span>{isLoadingAi ? "Calculando IA..." : "Analisar com IA"}</span>
-            </Button>
-            <Button
-              onClick={handleExportCsv}
-              variant="outline"
-              size="sm"
-              className="rounded-lg text-xs font-bold h-11 min-h-11 gap-2 cursor-pointer focus-visible:ring-2"
-            >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
-              <span>Exportar CSV</span>
-            </Button>
-            {data.can_edit_goals && (
-              <Button
-                onClick={handleOpenSettings}
-                variant="default"
-                size="sm"
-                className="rounded-lg text-xs font-bold h-11 min-h-11 gap-2 cursor-pointer focus-visible:ring-2"
-              >
-                <Settings2 className="size-3.5" />
-                <span>Configurar Metas</span>
-              </Button>
-            )}
           </div>
         }
+        secondaryActions={[
+          {
+            label: isLoadingAi ? "Calculando IA..." : "Analisar com IA",
+            icon: SlidersHorizontal,
+            onClick: handleAnalyzeWithAi,
+            disabled: isLoadingAi,
+            loading: isLoadingAi,
+          },
+          {
+            label: "Exportar CSV",
+            icon: FileSpreadsheet,
+            onClick: handleExportCsv,
+          },
+        ]}
+        primaryAction={
+          data.can_edit_goals
+            ? {
+                label: "Configurar Metas",
+                icon: Settings2,
+                onClick: handleOpenSettings,
+              }
+            : undefined
+        }
       />
+
+      {activeView === "dashboard" ? (
+        <div className="space-y-6">
 
       {/* ── CARD HERO: PROGRESSO GLOBAL & FORECAST ── */}
       <div className="p-6 rounded-lg bg-card border border-border/70 space-y-6">
@@ -619,7 +625,7 @@ function RevenueGoalsPage() {
       </div>
 
       {/* ── PROJEÇÃO ESTATÍSTICA REAL (P10 / P50 / P90 + IA) ── */}
-      <div className="p-6 rounded-lg bg-card border border-border/70 space-y-4">
+      <div className="pt-4 border-t border-border/70 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
           <div>
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
@@ -721,25 +727,30 @@ function RevenueGoalsPage() {
         )}
       </div>
 
-      {!data.is_personal_scope && data.agents_breakdown.length > 0 && (
-        <div className="rounded-lg border border-border/70 bg-card overflow-hidden space-y-3 p-5">
-          <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-            <Users className="size-4 text-primary" />
-            Metas & Realizado por Consultor
-          </h3>
-          <Table>
-            <TableHeader>
-              <TableRow className="border-border/60 bg-muted/20">
-                <TableHead className="text-xs font-bold">Consultor</TableHead>
-                <TableHead className="text-xs font-bold font-mono">Vendas</TableHead>
-                <TableHead className="text-xs font-bold font-mono">Faturamento Bruto</TableHead>
-                <TableHead className="text-xs font-bold font-mono">Receita Agência</TableHead>
-                <TableHead className="text-xs font-bold font-mono">Meta Individual</TableHead>
-                <TableHead className="text-xs font-bold text-right">% Meta</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.agents_breakdown.map((ag) => (
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {!data.is_personal_scope && data.agents_breakdown.length > 0 && (
+            <div className="rounded-lg border border-border/70 bg-card overflow-hidden space-y-3 p-5">
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Users className="size-4 text-primary" />
+                Metas & Realizado por Consultor
+              </h3>
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-border/60 bg-muted/20">
+                    <TableHead className="text-xs font-bold">Consultor</TableHead>
+                    <TableHead className="text-xs font-bold font-mono">Vendas</TableHead>
+                    <TableHead className="text-xs font-bold font-mono">Faturamento Bruto</TableHead>
+                    <TableHead className="text-xs font-bold font-mono">Receita Agência</TableHead>
+                    <TableHead className="text-xs font-bold font-mono">Meta Individual</TableHead>
+                    <TableHead className="text-xs font-bold text-right">% Meta</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.agents_breakdown
+                    .filter((ag) => !search.trim() || ag.agent_name.toLowerCase().includes(search.toLowerCase()))
+                    .map((ag) => (
                 <TableRow key={ag.profile_id || ag.agent_name}>
                   <TableCell className="text-xs font-semibold">{ag.agent_name}</TableCell>
                   <TableCell className="text-xs font-mono">{ag.sales_count}</TableCell>
@@ -777,13 +788,21 @@ function RevenueGoalsPage() {
               <TableHead className="text-xs font-bold">Canal / Origem</TableHead>
               <TableHead className="text-xs font-bold font-mono">{data.is_tourism ? "Vendas" : "Pedidos"}</TableHead>
               {data.is_tourism && <TableHead className="text-xs font-bold font-mono">Leads / Conv.</TableHead>}
+              {data.is_tourism && <TableHead className="text-xs font-bold font-mono">Mídia / CPL</TableHead>}
               <TableHead className="text-xs font-bold font-mono">Faturamento Realizado</TableHead>
               <TableHead className="text-xs font-bold font-mono">Meta do Canal</TableHead>
               <TableHead className="text-xs font-bold text-right">% Atingido</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.channels.map((ch) => (
+            {data.channels
+              .filter(
+                (ch) =>
+                  !search.trim() ||
+                  ch.channel_label.toLowerCase().includes(search.toLowerCase()) ||
+                  ch.channel.toLowerCase().includes(search.toLowerCase()),
+              )
+              .map((ch) => (
               <TableRow key={ch.channel} className="border-border/40 hover:bg-muted/30 transition-colors">
                 <TableCell className="text-xs font-bold text-foreground">
                   {ch.channel_label}
@@ -797,6 +816,14 @@ function RevenueGoalsPage() {
                     {ch.leads_goal ? ` / ${ch.leads_goal}` : ""} ·{" "}
                     {ch.conversion_rate_pct ?? 0}%
                     {ch.benchmark_conversion_pct ? ` (alvo ${ch.benchmark_conversion_pct}%)` : ""}
+                  </TableCell>
+                )}
+                {data.is_tourism && (
+                  <TableCell className="text-xs font-mono text-muted-foreground">
+                    {ch.ad_spend_cents || ch.ad_spend_budget_cents
+                      ? `${formatMoney(ch.ad_spend_cents || 0)} / ${formatMoney(ch.ad_spend_budget_cents || 0)}`
+                      : "—"}
+                    {ch.cpl_cents ? ` · CPL ${formatMoney(ch.cpl_cents)}` : ""}
                   </TableCell>
                 )}
                 <TableCell className="text-xs font-mono font-bold text-foreground">
@@ -836,6 +863,8 @@ function RevenueGoalsPage() {
           </TableBody>
         </Table>
       </div>
+        </div>
+      )}
 
       {/* ── SHEET LATERAL DE CONFIGURAÇÃO DE METAS (EXCLUSIVO GESTÃO) ── */}
       {data.can_edit_goals && (
@@ -965,7 +994,7 @@ function RevenueGoalsPage() {
                           />
                         </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/40">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/40">
                         <div>
                           <span className="text-xs text-muted-foreground block mb-1">Meta Leads</span>
                           <Input
@@ -1021,27 +1050,43 @@ function RevenueGoalsPage() {
             {data.agents_breakdown.length > 0 && (
               <div className="space-y-3 pt-4 border-t border-border/60">
                 <Label className="text-xs font-bold text-foreground uppercase tracking-wider block">
-                  Metas Individuais por Consultor (Bruto)
+                  Metas Individuais por Consultor (Bruto e Receita Agência)
                 </Label>
                 <div className="space-y-2">
                   {data.agents_breakdown
                     .filter((ag) => Boolean(ag.profile_id))
                     .map((ag) => (
-                      <div key={ag.profile_id!} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-muted/20 border border-border/60">
-                        <span className="text-xs font-semibold text-foreground">
+                      <div key={ag.profile_id!} className="space-y-2 p-3 rounded-lg bg-muted/20 border border-border/60">
+                        <span className="text-xs font-semibold text-foreground block">
                           {ag.agent_name}
                         </span>
-                        <div className="w-40">
-                          <CurrencyField
-                            value={editAgentGoals[ag.profile_id!] || 0}
-                            onChange={(val) =>
-                              setEditAgentGoals((prev) => ({
-                                ...prev,
-                                [ag.profile_id!]: val ?? 0,
-                              }))
-                            }
-                            className="font-mono text-xs h-11 bg-background border-border/80 rounded-lg text-right"
-                          />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-xs text-muted-foreground block mb-1">Meta Bruta</span>
+                            <CurrencyField
+                              value={editAgentGoals[ag.profile_id!] || 0}
+                              onChange={(val) =>
+                                setEditAgentGoals((prev) => ({
+                                  ...prev,
+                                  [ag.profile_id!]: val ?? 0,
+                                }))
+                              }
+                              className="font-mono text-xs h-11 bg-background border-border/80 rounded-lg text-right"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground block mb-1">Meta Receita Agência</span>
+                            <CurrencyField
+                              value={editAgentRevenueGoals[ag.profile_id!] || 0}
+                              onChange={(val) =>
+                                setEditAgentRevenueGoals((prev) => ({
+                                  ...prev,
+                                  [ag.profile_id!]: val ?? 0,
+                                }))
+                              }
+                              className="font-mono text-xs h-11 bg-background border-border/80 rounded-lg text-right"
+                            />
+                          </div>
                         </div>
                       </div>
                     ))}

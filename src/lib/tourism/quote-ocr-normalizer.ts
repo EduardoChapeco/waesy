@@ -2168,7 +2168,12 @@ export function deriveCanonicalInclusionsAndExclusions(input: {
       if (/all\s*inclusive|tudo\s+incluso|pens[ãa]o\s+completa/i.test(`${name} ${meal}`)) {
         hasAllInclusiveOrFullBoard = true;
       }
-      if (name && !/hotel\s+a\s+definir/i.test(name) && !hasIncMatching(new RegExp(normalizeTagKey(name).slice(0, 18)))) {
+      const normalizedHotelKey = normalizeTagKey(name).slice(0, 18);
+      if (
+        name &&
+        !/hotel\s+a\s+definir/i.test(name) &&
+        (!normalizedHotelKey || !hasIncMatching(new RegExp(normalizedHotelKey)))
+      ) {
         const nights = Number(h.nights_count || 0);
         const nightsPrefix = nights > 0 ? `${nights} noites em ` : "Hospedagem em ";
         const mealSuffix = meal ? ` (${meal})` : "";

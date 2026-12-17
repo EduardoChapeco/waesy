@@ -22,8 +22,7 @@ export const getSellerShowcase = createServerFn({ method: "GET" })
  slug,
  title,
  description,
- banner_url,
- profiles!inner(full_name)
+ banner_url
  `,
  )
  .eq("slug", slug)
@@ -47,6 +46,12 @@ export const getSellerShowcase = createServerFn({ method: "GET" })
  return { status: "not_found" as const };
  }
 
+ const { data: sellerProfile } = await adminClient
+ .from("profiles")
+ .select("full_name")
+ .eq("id", showcase.seller_id)
+ .maybeSingle();
+
  // Track the seller in a cookie so addToCart attributes them automatically
  await setSellerRefCookie(showcase.seller_id);
 
@@ -58,7 +63,7 @@ export const getSellerShowcase = createServerFn({ method: "GET" })
  title: showcase.title,
  description: showcase.description,
  bannerUrl: showcase.banner_url,
- fullName: (showcase as any).profiles?.full_name || showcase.title,
+ fullName: sellerProfile?.full_name || showcase.title,
  },
  };
  } catch (e: unknown) {

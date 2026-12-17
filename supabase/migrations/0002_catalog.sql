@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   store_id         UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
   type_id          UUID REFERENCES public.product_types(id) ON DELETE SET NULL,
+  product_type_id  UUID REFERENCES public.product_types(id) ON DELETE SET NULL,
   title            TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 300),
   slug             TEXT NOT NULL CHECK (slug ~ '^[a-z0-9-]+$'),
   description      TEXT,
@@ -104,6 +105,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   -- Price in integer cents (BRL). Never float.
   price_cents      INTEGER NOT NULL CHECK (price_cents >= 0),
   compare_at_cents INTEGER CHECK (compare_at_cents >= 0),
+  compare_at_price_cents INTEGER CHECK (compare_at_price_cents >= 0),
   -- Product cost (for margin reports) — never exposed to the storefront.
   cost_cents       INTEGER CHECK (cost_cents >= 0),
   -- Dynamic attributes matching the product_type field_schema.

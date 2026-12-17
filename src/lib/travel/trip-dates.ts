@@ -12,6 +12,23 @@ export function isIsoDate(v: unknown): v is string {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
+/**
+ * Formata datas ISO (YYYY-MM-DD ou ISO timestamp) para DD/MM/YYYY sem deslocamento de timezone UTC->local.
+ */
+export function formatIsoDatePtBr(raw?: string | null, fallback = "—"): string {
+  if (!raw || typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const isoPrefix = trimmed.slice(0, 10);
+  if (isIsoDate(isoPrefix)) {
+    const [y, m, d] = isoPrefix.split("-");
+    return `${d}/${m}/${y}`;
+  }
+  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (brMatch) return `${brMatch[1]}/${brMatch[2]}/${brMatch[3]}`;
+  return trimmed;
+}
+
 function withYear(iso: string, year: number): string | null {
   const [, m, d] = iso.split("-");
   const candidate = `${year}-${m}-${d}`;
@@ -305,9 +322,13 @@ export function deriveTripDatesAndCities(input: {
   const explicitDestination = !isPlaceholderTripText(input.destination)
     ? String(input.destination).trim()
     : null;
+  const hotelCity =
+    hotels
+      .map((h) => resolveCityFromCodeOrText(h?.city, undefined))
+      .find((c): c is string => Boolean(c)) || null;
   const derivedDestination =
     explicitDestination ||
-    resolveCityFromCodeOrText(hotels[0]?.city, undefined) ||
+    hotelCity ||
     resolveCityFromCodeOrText(outboundFlight?.destination_city, outboundFlight?.destination_iata) ||
     resolveCityFromCodeOrText(
       outboundLegs[outboundLegs.length - 1]?.to_city,
@@ -394,7 +415,9 @@ export function buildDoorToDoorTimelineEvents(input: {
     const depIso =
       normalizeFlexibleDateToIso(fl.departure_date || fl.date) ||
       (isReturn ? tripEndIso : tripStartIso);
-    const route = `${fl.origin_iata || fl.origin || ""} → ${fl.destination_iata || fl.destination || ""}`.trim();
+    const fromLabel = fl.origin_iata || fl.origin || fl.origin_city || "";
+    const toLabel = fl.destination_iata || fl.destination || fl.destination_city || "";
+    const route = fromLabel && toLabel ? `${fromLabel} → ${toLabel}` : fromLabel || toLabel;
     const conns =
       Array.isArray(fl.connection_airports) && fl.connection_airports.length > 0
         ? ` (via ${fl.connection_airports.join(", ")})`
@@ -410,7 +433,7 @@ export function buildDoorToDoorTimelineEvents(input: {
       kind: isReturn ? "flight_return" : "flight_out",
       dateIso: depIso,
       dateLabel: `${formatIsoToBrShort(depIso)}${timeSuffix}`.trim() || (isReturn ? "Retorno" : "Embarque"),
-      title: `${isReturn ? "Voo de Volta" : "Voo de Ida"}: ${route}${conns}`,
+      title: `${isReturn ? "Voo de Volta" : "Voo de Ida"}${route ? `: ${route}` : ""}${conns}`,
       detail,
       sortDate: depIso || (isReturn ? "9999-12-31" : "0000-01-01"),
       phaseOrder: isReturn ? 70 : 10,
@@ -467,10 +490,12 @@ export function buildDoorToDoorTimelineEvents(input: {
       .join(" · ");
 
     const kindStr = String(tr.kind || tr.type || "").toLowerCase();
+    const isPointToPointNonAirport = /intercity|service|bus|rodovi[aá]rio/.test(kindStr);
     const explicitDateIso = normalizeFlexibleDateToIso(tr.date);
     const isDepartureOnly = /departure|out\b|saida|sa[íi]da|retorno|volta/.test(kindStr) && !/round|in.*out|ida.*volta/.test(kindStr);
     const isArrivalOnly = /arrival|in\b|chegada|ida/.test(kindStr) && !/round|in.*out|ida.*volta/.test(kindStr);
     const isRoundTrip =
+      !isPointToPointNonAirport &&
       !isDepartureOnly &&
       !isArrivalOnly &&
       (kindStr === "round_trip" ||

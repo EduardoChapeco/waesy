@@ -44,6 +44,18 @@ CREATE POLICY "showcase_clicks_insert_controlled"
   );
 
 -- 5. TRAVEL_QUOTE_REQUESTS: Restringe inserção direta anônima no banco
+CREATE TABLE IF NOT EXISTS public.travel_quote_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  store_id UUID REFERENCES public.stores(id) ON DELETE CASCADE,
+  client_name TEXT,
+  client_phone TEXT,
+  client_email TEXT,
+  status TEXT NOT NULL DEFAULT 'new',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE IF EXISTS public.travel_quote_requests ENABLE ROW LEVEL SECURITY;
+
 DROP POLICY IF EXISTS "Qualquer visitante pode enviar cotação em travel_quote_requests" ON public.travel_quote_requests;
 CREATE POLICY "travel_quote_requests_insert_secure"
   ON public.travel_quote_requests FOR INSERT

@@ -6211,15 +6211,15 @@ const VersionHistorySheet: React.FC<VersionHistorySheetProps> = ({
     try {
       const res: any = await (restoreOmniDocumentVersion as any)({
         data: {
-          document_id: documentId,
-          version_id: versionId,
+          documentId,
+          versionId,
         },
       });
 
-      if (res.success && res.document) {
+      if ((res?.status === "ok" || res?.success) && res?.document) {
         onRestoreVersion(res.document);
       } else {
-        toast.error(res.error || "Falha ao restaurar versão selecionada.");
+        toast.error(res?.error || "Falha ao restaurar versão selecionada.");
       }
     } catch (err) {
       console.error("Erro ao restaurar versão:", err);
@@ -6267,11 +6267,11 @@ const VersionHistorySheet: React.FC<VersionHistorySheetProps> = ({
                         v{ver.version_number}
                       </span>
                       <span className="text-2xs font-mono px-2 py-1 rounded-md bg-muted text-muted-foreground">
-                        {ver.blocks_count} blocos
+                        {typeof ver.blocks_count === "number" ? `${ver.blocks_count} blocos` : (ver as any).status || "snapshot"}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {ver.title || "Publicação / Marco automático"}
+                      {(ver as any).commit_message || ver.title || "Publicação / Marco automático"}
                     </p>
                   </div>
                   <span className="text-2xs text-muted-foreground shrink-0 font-mono">

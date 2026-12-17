@@ -1,4 +1,5 @@
 import { TokenEconomyBanner, DataJudMiningPanel, PlacesMiningPanel, SpecializedUrlMiningPanel } from "./advanced-mining-tabs";
+import { parseReaisToCents } from "@/lib/money";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Scale, MapPin, Utensils, Zap } from "lucide-react";
 import React, { useState, useEffect } from "react";
@@ -256,7 +257,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
     if (!editingProduct) return;
     setIsSavingProductEdit(true);
     try {
-      const priceCents = Math.round(parseFloat(editProductPrice.replace(",", ".")) * 100) || 0;
+      const priceCents = parseReaisToCents(editProductPrice, true) ?? 0;
       await updateMinedProductFn({
         data: {
           id: editingProduct.id,

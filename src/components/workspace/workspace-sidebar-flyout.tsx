@@ -82,7 +82,7 @@ export function WorkspaceSidebarFlyout({
  />
  <span className="truncate">{group.label}</span>
  </div>
- <ExternalLink className="size-3.5 text-muted-foreground shrink-0" />
+ <ExternalLink className="size-4 text-muted-foreground shrink-0" />
  </a>
  );
  }
@@ -143,9 +143,9 @@ export function WorkspaceSidebarFlyout({
  <span>{group.label}</span>
  </div>
  {isExpanded ? (
- <ChevronDown className="size-3.5 text-muted-foreground" />
+ <ChevronDown className="size-4 text-muted-foreground" />
  ) : (
- <ChevronRight className="size-3.5 text-muted-foreground" />
+ <ChevronRight className="size-4 text-muted-foreground" />
  )}
  </button>
 
@@ -203,11 +203,15 @@ export function WorkspaceSidebarFlyout({
  className="relative space-y-1"
  onMouseEnter={handleMouseEnter}
  onMouseLeave={handleMouseLeave}
+ onKeyDown={(e) => {
+   if (e.key === "Escape") setIsFlyoutOpen(false);
+ }}
  ref={flyoutRef}
  >
  <button
  type="button"
  onClick={onToggleExpand}
+ aria-expanded={isExpanded}
  title={group.label}
  className={cn(
  "group flex min-h-11 w-full items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",

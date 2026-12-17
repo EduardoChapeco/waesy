@@ -84,9 +84,9 @@ function ReclamarNovoPage() {
  </p>
  <Button 
  className="w-full mt-6 h-12 rounded-lg font-bold text-sm"
- onClick={() => navigate({ to: '/workspace/advocacia' as any })}
+ onClick={() => navigate({ to: '/conta/suporte' as any })}
  >
- Acessar Painel Jurídico / Notificações
+ Acompanhar na Central de Suporte
  </Button>
  </div>
  </div>

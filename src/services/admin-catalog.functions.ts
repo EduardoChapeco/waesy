@@ -1996,7 +1996,7 @@ export const listProductOptionGroups = createServerFn({ method: "GET" })
  `
  product_id, option_group_id, sort_order,
  option_groups (
- id, tenant_id, internal_name, display_name, selection_type,
+ id, tenant_id:store_id, internal_name, display_name, selection_type,
  min_selections, max_selections, is_required, created_at,
  option_values(
  id, group_id, label, price_modifier_cents, is_default, is_active, sort_order
@@ -2709,7 +2709,9 @@ export async function resolveStoreIdWithFallback(
         .limit(1)
         .maybeSingle();
       if (latestStore?.id) return latestStore.id;
-    } catch {}
+    } catch (err) {
+      console.warn("[admin-catalog.functions] non-blocking operation failed:", err);
+    }
   }
   const resolved = identity?.store_id || "";
   if (!resolved) {

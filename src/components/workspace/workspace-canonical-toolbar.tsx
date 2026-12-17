@@ -98,12 +98,12 @@ function getSemanticIconColor(id: string, customColor?: string): string {
   if (customColor) return customColor;
   const key = id.toLowerCase();
   if (key.includes("my-day") || key.includes("dia") || key.includes("foco")) return "text-warning-strong";
-  if (key.includes("list") || key.includes("lista")) return "text-blue-500";
-  if (key.includes("kanban") || key.includes("board") || key.includes("quadro")) return "text-emerald-500";
-  if (key.includes("cal") || key.includes("agenda")) return "text-purple-500";
-  if (key.includes("urg") || key.includes("crit") || key.includes("atras")) return "text-rose-500";
-  if (key.includes("pend") || key.includes("abert")) return "text-sky-500";
-  if (key.includes("concl") || key.includes("final") || key.includes("won")) return "text-emerald-500";
+  if (key.includes("list") || key.includes("lista")) return "text-primary";
+  if (key.includes("kanban") || key.includes("board") || key.includes("quadro")) return "text-success-strong";
+  if (key.includes("cal") || key.includes("agenda")) return "text-primary";
+  if (key.includes("urg") || key.includes("crit") || key.includes("atras")) return "text-destructive";
+  if (key.includes("pend") || key.includes("abert")) return "text-warning-strong";
+  if (key.includes("concl") || key.includes("final") || key.includes("won")) return "text-success-strong";
   return "text-muted-foreground";
 }
 
@@ -169,7 +169,7 @@ export function WorkspaceCanonicalToolbar({
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
                   )}
                 >
-                  {VmIcon && <VmIcon className="size-3.5 shrink-0" />}
+                  {VmIcon && <VmIcon className="size-4 shrink-0" />}
                   <span>{vm.label}</span>
                 </button>
               );
@@ -223,7 +223,26 @@ export function WorkspaceCanonicalToolbar({
               role="tablist"
               className="waesy-tab-strip items-center flex-1 min-w-0 snap-x snap-mandatory"
             >
-              <div className="inline-flex items-center h-11 min-h-11 sm:h-9 sm:min-h-9 p-1 rounded-lg bg-muted/50 border border-border/70 gap-1 shrink-0">
+              <div
+                className="inline-flex items-center h-11 min-h-11 sm:h-9 sm:min-h-9 p-1 rounded-xl bg-muted/50 border border-border/70 gap-1 shrink-0"
+                onKeyDown={(e) => {
+                  if (!handleTabSelect || effectiveTabs.length <= 1) return;
+                  const idx = effectiveTabs.findIndex((t) => t.id === currentActive);
+                  if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    handleTabSelect(effectiveTabs[(idx + 1) % effectiveTabs.length].id);
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    handleTabSelect(effectiveTabs[(idx - 1 + effectiveTabs.length) % effectiveTabs.length].id);
+                  } else if (e.key === "Home") {
+                    e.preventDefault();
+                    handleTabSelect(effectiveTabs[0].id);
+                  } else if (e.key === "End") {
+                    e.preventDefault();
+                    handleTabSelect(effectiveTabs[effectiveTabs.length - 1].id);
+                  }
+                }}
+              >
                 {effectiveTabs.map((item) => {
                   const Icon = item.icon;
                   const isActive = currentActive === item.id;
@@ -246,7 +265,7 @@ export function WorkspaceCanonicalToolbar({
                       {Icon && (
                         <Icon
                           className={cn(
-                            "size-3.5 shrink-0 transition-colors",
+                            "size-4 shrink-0 transition-colors",
                             isActive ? iconColor : "text-muted-foreground"
                           )}
                         />

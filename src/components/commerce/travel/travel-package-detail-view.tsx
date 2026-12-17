@@ -60,9 +60,8 @@ export function TravelPackageDetailView({
       (Array.isArray((packageData as any)?.car_rentals) && (packageData as any).car_rentals.length > 0) ||
       (Array.isArray((packageData as any)?.bus_segments) && (packageData as any).bus_segments.length > 0),
   );
-  const [layoutMode, setLayoutMode] = useState<"editorial" | "classic">(
-    hasRichBlueprintData ? "editorial" : "classic",
-  );
+  // Padronização editorial canônica: todo pacote utiliza ProposalWebShowcase + ExcursionAndPackageBlocks
+  const [layoutMode, setLayoutMode] = useState<"editorial" | "classic">("editorial");
   React.useEffect(() => {
     if (hasRichBlueprintData) {
       setLayoutMode("editorial");
@@ -463,6 +462,14 @@ export function TravelPackageDetailView({
        }
        supplementarySlot={
          <ExcursionAndPackageBlocks
+           seats={packageBlueprint.publicSeats}
+           layoutSnapshot={(packageData as any)?.vehicle_layout_snapshot || null}
+           pricingPolicy={{
+             seat_selection_mode: (packageData as any)?.seat_selection_mode || "free",
+             default_seat_fee_cents: Number((packageData as any)?.default_seat_fee_cents || 0),
+             require_payment_to_select_seat: (packageData as any)?.require_payment_to_select_seat !== false,
+             seat_hold_minutes: Number((packageData as any)?.seat_hold_minutes || 15),
+           }}
            departureOptions={departureOptions}
            boardingPoints={packageBlueprint.boardingPoints}
            selectedDepartureId={selectedDeparture?.id || null}
@@ -559,7 +566,7 @@ export function TravelPackageDetailView({
        {inclusions.map((item, idx) => (
          <div
            key={idx}
-           className="p-3 rounded-lg bg-card border border-border/70 flex items-center gap-2 shadow-2xs"
+           className="p-3 rounded-lg bg-card border border-border/70 flex items-center gap-2"
          >
            <div className="size-6 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
              <Check className="size-3.5 stroke-2" />
@@ -570,7 +577,7 @@ export function TravelPackageDetailView({
      </div>
    </>
  ) : (
-   <div className="p-4 rounded-lg bg-card border border-border/60 flex items-center gap-3 text-xs text-muted-foreground shadow-2xs">
+   <div className="p-4 rounded-lg bg-card border border-border/60 flex items-center gap-3 text-xs text-muted-foreground">
      <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
        <ShieldCheck className="size-4 text-primary" />
      </div>
@@ -634,7 +641,7 @@ export function TravelPackageDetailView({
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedDepartureId(selectedDepartureId === optId ? null : optId); } }}
                   className={cn(
-                    "p-4 rounded-lg bg-card border transition-colors flex flex-col justify-between gap-2 shadow-2xs cursor-pointer text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "p-4 rounded-lg bg-card border transition-colors flex flex-col justify-between gap-2 cursor-pointer text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                     isSelected
                       ? "border-primary ring-2 ring-primary/25 bg-primary/5"
                       : "border-border/70 hover:border-primary/40 hover:bg-muted/20"
@@ -686,7 +693,7 @@ export function TravelPackageDetailView({
  {/* Informações de Como Chegar & Clima */}
  <section className="px-4 sm:px-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
  {/* Card de Como Chegar */}
- <div className="bg-card rounded-lg p-4 sm:p-5 border border-border/70 space-y-2 shadow-2xs">
+ <div className="bg-card rounded-lg p-4 sm:p-5 border border-border/70 space-y-2">
  <div className="flex items-center gap-2 text-foreground">
  <Plane className="size-4 text-primary" />
  <h4 className="text-xs font-bold uppercase tracking-wider">Como Chegar</h4>
@@ -703,7 +710,7 @@ export function TravelPackageDetailView({
 
  {/* Card de Clima Real via wttr.in (Regra 21) */}
  {(destination.name || destination.city) && (
- <div className="bg-card rounded-lg p-4 sm:p-5 border border-border/70 space-y-2 shadow-2xs">
+ <div className="bg-card rounded-lg p-4 sm:p-5 border border-border/70 space-y-2">
  <div className="flex items-center gap-2 text-foreground">
  <Sun className="size-4 text-warning-strong" />
  <h4 className="text-xs font-bold uppercase tracking-wider">Clima no Destino</h4>
@@ -742,7 +749,7 @@ export function TravelPackageDetailView({
  {currentTab === "resort" && (
  <div className="px-4 sm:px-6 py-4 space-y-6 animate-in fade-in duration-200">
  {/* Header Perfil Visual do Resort */}
- <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/70 space-y-4 shadow-2xs">
+ <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/70 space-y-4">
  <div className="flex items-center justify-between gap-4">
  {/* Foto com anel gradiente de viagem */}
  <div className="relative shrink-0">
@@ -890,7 +897,7 @@ export function TravelPackageDetailView({
            </div>
 
            {/* Conteúdo do Card do Dia */}
-           <div className="p-4 sm:p-4 rounded-lg bg-card border border-border/70 hover:border-primary/40 transition-colors space-y-2 shadow-2xs">
+           <div className="p-4 sm:p-4 rounded-lg bg-card border border-border/70 hover:border-primary/40 transition-colors space-y-2">
              <div className="flex items-baseline justify-between gap-2">
                <div className="flex items-center gap-2">
                  <h4 className="text-xs sm:text-sm font-bold text-foreground">{day.title}</h4>
@@ -929,7 +936,7 @@ export function TravelPackageDetailView({
      })}
    </div>
  ) : (
-   <div className="p-6 rounded-lg bg-card border border-border/60 text-center space-y-3 shadow-2xs">
+   <div className="p-6 rounded-lg bg-card border border-border/60 text-center space-y-3">
      <div className="size-10 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
        <Calendar className="size-5 text-primary" />
      </div>
@@ -1004,7 +1011,7 @@ export function TravelPackageDetailView({
  </div>
 
  {/* Card de Logística Multimodal & Cronograma Detalhado */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-4 shadow-2xs">
+ <div className="p-4 rounded-lg bg-card border border-border/70 space-y-4">
  <div className="flex items-center justify-between">
  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
  {isBus
@@ -1338,7 +1345,7 @@ export function TravelPackageDetailView({
 
  {/* Datas & Saídas Confirmadas (Opções Disponíveis de Reserva) */}
  {departureOptions.length > 0 && (
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-3 shadow-2xs">
+ <div className="p-4 rounded-lg bg-card border border-border/70 space-y-3">
  <div className="flex items-center justify-between">
  <div className="flex items-center gap-2">
  <Calendar className="size-4 text-primary" />
@@ -1536,7 +1543,7 @@ export function TravelPackageDetailView({
  )}
 
  {/* Ações de Logística e Exportação iCalendar (RFC 5545) */}
- <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/70 shadow-2xs">
+ <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/70">
  <div className="space-y-1">
  <h4 className="text-xs font-bold text-foreground">Sincronização de Viagem</h4>
  <p className="text-xs text-muted-foreground">Exporte os horários de voos, hotéis e saídas para sua agenda digital.</p>

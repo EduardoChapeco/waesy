@@ -186,49 +186,7 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     sellerEmployeeRow?.id ||
     null;
 
-  // 2. Somar volume acumulado mensal real do consultor no banco
-  let monthlyQuery = supabase
-    .from("travel_sale_financial_sheets")
-    .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
-    .eq("store_id", storeId)
-    .eq("competence_month", competenceMonth)
-    .neq("booking_status", "cancelada");
-
-  if (params.sellerProfileId) {
-    monthlyQuery = monthlyQuery.eq("seller_profile_id", params.sellerProfileId);
-  }
-  const { data: existingMonthRows } = await monthlyQuery;
-  const existingGrossSum = (existingMonthRows || []).reduce(
-    (sum: number, r: any) => sum + Number(r.gross_sale_cents || 0),
-    0,
-  );
-  const cumulativeVolume = existingGrossSum + Math.max(0, Math.round(params.grossSaleCents || 0));
-
-  const calc = calculateTravelSaleCommissionBreakdown({
-    grossSaleCents: params.grossSaleCents,
-    operatorTablePriceCents: params.operatorTablePriceCents,
-    taxesAndFeesCents: params.taxesAndFeesCents || 0,
-    baseCommissionPct: baseAgencyPct,
-    overPaymentMethod: params.overPaymentMethod || "operadora_financiado",
-    settlementMethod: params.settlementMethod || supRule?.default_settlement_method || "fatura_abatida",
-    overRetentionFeePct: overRetentionPct,
-    bookingStatus: params.bookingStatus || "confirmada",
-    supplierFundedDiscountCents: params.supplierFundedDiscountCents,
-    agencyFundedDiscountCents: params.agencyFundedDiscountCents,
-    agentFundedDiscountCents: params.agentFundedDiscountCents,
-    farePricingMode:
-      params.farePricingMode === "net" ||
-      params.farePricingMode === "gross" ||
-      params.farePricingMode === "gross_plus_over"
-        ? params.farePricingMode
-        : null,
-    supplierNetCents: params.supplierNetCents ?? null,
-    agencyServiceFeeCents: params.agencyServiceFeeCents ?? null,
-    cumulativeMonthlyGoalVolumeCents: cumulativeVolume,
-    agentProfile: resolvedProfile,
-  });
-
-  // Verificar se já existe ficha vinculada a esta trip/proposal/contract para upsert idempotente
+  // 1b. Resolver existingSheetId ANTES da soma mensal para impedir contagem dupla da própria venda (M2-10)
   let existingSheetId: string | null = null;
   if (params.tripId) {
     const { data: byTrip } = await supabase
@@ -257,6 +215,47 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
       .maybeSingle();
     if (byContract?.id) existingSheetId = byContract.id;
   }
+
+  // 2. Somar volume acumulado mensal real do consultor no banco (excluindo a própria ficha em updates)
+  let monthlyQuery = supabase
+    .from("travel_sale_financial_sheets")
+    .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
+    .eq("store_id", storeId)
+    .eq("competence_month", competenceMonth)
+    .neq("booking_status", "cancelada");
+
+  if (params.sellerProfileId) {
+    monthlyQuery = monthlyQuery.eq("seller_profile_id", params.sellerProfileId);
+  }
+  const { data: existingMonthRows } = await monthlyQuery;
+  const existingGrossSum = (existingMonthRows || [])
+    .filter((r: any) => !existingSheetId || r.id !== existingSheetId)
+    .reduce((sum: number, r: any) => sum + Number(r.gross_sale_cents || 0), 0);
+  const cumulativeVolume = existingGrossSum + Math.max(0, Math.round(params.grossSaleCents || 0));
+
+  const calc = calculateTravelSaleCommissionBreakdown({
+    grossSaleCents: params.grossSaleCents,
+    operatorTablePriceCents: params.operatorTablePriceCents,
+    taxesAndFeesCents: params.taxesAndFeesCents || 0,
+    baseCommissionPct: baseAgencyPct,
+    overPaymentMethod: params.overPaymentMethod || "operadora_financiado",
+    settlementMethod: params.settlementMethod || supRule?.default_settlement_method || "fatura_abatida",
+    overRetentionFeePct: overRetentionPct,
+    bookingStatus: params.bookingStatus || "confirmada",
+    supplierFundedDiscountCents: params.supplierFundedDiscountCents,
+    agencyFundedDiscountCents: params.agencyFundedDiscountCents,
+    agentFundedDiscountCents: params.agentFundedDiscountCents,
+    farePricingMode:
+      params.farePricingMode === "net" ||
+      params.farePricingMode === "gross" ||
+      params.farePricingMode === "gross_plus_over"
+        ? params.farePricingMode
+        : null,
+    supplierNetCents: params.supplierNetCents ?? null,
+    agencyServiceFeeCents: params.agencyServiceFeeCents ?? null,
+    cumulativeMonthlyGoalVolumeCents: cumulativeVolume,
+    agentProfile: resolvedProfile,
+  });
 
   const releaseStatus = resolveCommissionReleaseEligibility({
     releaseTrigger: resolvedProfile?.releaseTrigger || "no_recebimento_operadora",
@@ -574,7 +573,7 @@ export const getAgencySalesAnalyticsDashboardFn = createServerFn({ method: "GET"
         loadAgentRuleProfileMap(supabase, storeId),
         supabase
           .from("workspace_members")
-          .select("profile_id, role, profiles(id, full_name, avatar_url, email)")
+          .select("profile_id, role, profiles(id, full_name, avatar_url)")
           .eq("store_id", storeId)
           .eq("is_active", true),
         supabase
@@ -988,6 +987,7 @@ export const recalculateMonthCommissionsFn = createServerFn({ method: "POST" })
           agent_base_commission_cents: calc.agentBaseCommissionCents,
           agent_over_commission_cents: calc.agentOverCommissionCents,
           agent_commission_total_cents: calc.agentCommissionTotalCents,
+          net_result_cents: calc.agencyNetProfitCents,
           agent_commission_status: releaseStatus,
           updated_at: new Date().toISOString(),
         })
@@ -1018,7 +1018,7 @@ export const listStoreSalesAgentsFn = createServerFn({ method: "GET" })
       loadAgentRuleProfileMap(supabase, storeId),
       supabase
         .from("workspace_members")
-        .select("profile_id, role, profiles(id, full_name, avatar_url, email)")
+        .select("profile_id, role, profiles(id, full_name, avatar_url)")
         .eq("store_id", storeId)
         .eq("is_active", true),
       supabase
@@ -1221,6 +1221,7 @@ export const reassignTravelSaleSellerFn = createServerFn({ method: "POST" })
         agent_base_commission_cents: calc.agentBaseCommissionCents,
         agent_over_commission_cents: calc.agentOverCommissionCents,
         agent_commission_total_cents: calc.agentCommissionTotalCents,
+        net_result_cents: calc.agencyNetProfitCents,
         updated_by: identity.id,
         updated_at: new Date().toISOString(),
       })

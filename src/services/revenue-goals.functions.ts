@@ -91,6 +91,24 @@ const GASTRONOMY_CHANNEL_LABELS: Record<string, string> = {
   outros: "Outros Canais",
 };
 
+const SERVICES_CHANNEL_LABELS: Record<string, string> = {
+  meta_ads: "Meta Ads (Instagram / Facebook)",
+  google_ads: "Google Ads / Pesquisa",
+  whatsapp: "WhatsApp / Agendamento Direto",
+  balcao_presencial: "Atendimento Presencial",
+  indicacao: "Indicação / Recorrência",
+  vitrine_online: "Agendamento Online / Site",
+};
+
+const HIGH_VALUE_CHANNEL_LABELS: Record<string, string> = {
+  meta_ads: "Meta Ads (Instagram / Facebook)",
+  google_ads: "Google Ads / Portais",
+  whatsapp: "WhatsApp / Atendimento",
+  balcao_presencial: "Plantão / Escritório",
+  indicacao: "Indicação / Parceiros",
+  vitrine_online: "Vitrine Online / Site",
+};
+
 const RETAIL_CHANNEL_LABELS: Record<string, string> = {
   balcao_pos: "Balcão / PDV",
   vitrine_online: "Loja Virtual / Link",
@@ -103,6 +121,14 @@ const RETAIL_CHANNEL_LABELS: Record<string, string> = {
 function getNicheChannelLabels(nicheId: string): Record<string, string> {
   if (nicheId === "tourism") return TOURISM_CHANNEL_LABELS;
   if (nicheId === "gastronomy") return GASTRONOMY_CHANNEL_LABELS;
+  if (
+    ["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "fitness", "education", "maintenance"].includes(nicheId)
+  ) {
+    return SERVICES_CHANNEL_LABELS;
+  }
+  if (["real_estate", "vehicles", "law_firm", "accounting", "events"].includes(nicheId)) {
+    return HIGH_VALUE_CHANNEL_LABELS;
+  }
   return RETAIL_CHANNEL_LABELS;
 }
 
@@ -213,7 +239,7 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
     if (isTourism) {
       let sheetsQuery = supabase
         .from("travel_sale_financial_sheets")
-        .select("id, trip_id, sale_date, competence_month, gross_sale_cents, agency_revenue_cents, net_result_cents, primary_operator, seller_profile_id, seller_name, booking_status")
+        .select("id, trip_id, sale_date, competence_month, gross_sale_cents, agency_revenue_cents, net_result_cents, primary_operator, seller_profile_id, seller_name, lead_origin_channel, booking_status")
         .eq("store_id", targetStoreId)
         .neq("booking_status", "cancelada")
         .gte("sale_date", histStartDate);
@@ -226,7 +252,7 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
         .from("leads_crm")
         .select("id, full_name, destination, status, pipeline_stage, estimated_value_cents, assigned_to, source, lead_source_detail, custom_fields, created_at")
         .eq("store_id", targetStoreId)
-        .gte("created_at", `${competenceMonth}-01T00:00:00Z`)
+        .gte("created_at", `${competenceMonth}-01T00:00:00-03:00`)
         .lte("created_at", monthEndStr);
 
       if (scopedAgentId) {
@@ -245,12 +271,12 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
 
       let propsQuery = supabase
         .from("travel_proposals")
-        .select("id, title, customer_name, status, pricing, seller_profile_id, created_at")
+        .select("id, title, client_name, status, pricing, seller_profile_id:created_by_profile_id, created_at")
         .eq("store_id", targetStoreId)
         .in("status", ["sent", "viewed", "negotiation"]);
 
       if (scopedAgentId) {
-        propsQuery = propsQuery.eq("seller_profile_id", scopedAgentId);
+        propsQuery = propsQuery.eq("created_by_profile_id", scopedAgentId);
       }
 
       const [
@@ -269,7 +295,7 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
         propsQuery,
         supabase
           .from("workspace_members")
-          .select("profile_id, role, profiles(id, full_name, email)")
+          .select("profile_id, role, profiles(id, full_name)")
           .eq("store_id", targetStoreId)
           .eq("is_active", true),
         supabase
@@ -280,7 +306,7 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
           .from("tourism_trips")
           .select("id, financial_details")
           .eq("store_id", targetStoreId)
-          .gte("created_at", `${histStartDate}T00:00:00Z`),
+          .gte("created_at", `${histStartDate}T00:00:00-03:00`),
         supabase
           .from("store_ad_daily_metrics")
           .select("platform, spend_cents, leads_count, date")
@@ -480,12 +506,12 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
         if (val > 0) {
           openPipelineDeals.push({
             id: p.id,
-            title: p.title || p.customer_name || "Proposta",
+            title: p.title || p.client_name || "Proposta",
             stage: p.status || "proposal",
             valueCents: val,
             sellerProfileId: p.seller_profile_id || null,
           });
-          if (p.customer_name) seenLeadTitles.add(String(p.customer_name).toLowerCase());
+          if (p.client_name) seenLeadTitles.add(String(p.client_name).toLowerCase());
         }
       }
       for (const l of leads || []) {
@@ -507,7 +533,7 @@ export const getRevenueGoalsAndForecast = createServerFn({ method: "GET" })
         .select("id, total_cents, channel_origin, origin_channel, status, created_at")
         .eq("store_id", targetStoreId)
         .neq("status", "cancelled")
-        .gte("created_at", `${histStartDate}T00:00:00Z`)
+        .gte("created_at", `${histStartDate}T00:00:00-03:00`)
         .lte("created_at", monthEndStr);
 
       if (ordersError) {
@@ -764,6 +790,7 @@ export const saveRevenueGoals = createServerFn({ method: "POST" })
       .maybeSingle();
 
     const currentSettings = (store?.settings as Record<string, any>) || {};
+    const currentByMonth = (currentSettings.revenue_goals_by_month as Record<string, any>) || {};
     await supabase
       .from("stores")
       .update({
@@ -776,6 +803,17 @@ export const saveRevenueGoals = createServerFn({ method: "POST" })
             average_ticket_goal_cents: data.averageTicketGoalCents,
             channel_goals: data.channelGoals || {},
             updated_at: now.toISOString(),
+          },
+          revenue_goals_by_month: {
+            ...currentByMonth,
+            [competenceMonth]: {
+              monthly_goal_cents: data.monthlyGoalCents,
+              agency_revenue_goal_cents: data.agencyRevenueGoalCents ?? Math.round(data.monthlyGoalCents * 0.1),
+              orders_goal: data.ordersGoal,
+              average_ticket_goal_cents: data.averageTicketGoalCents,
+              channel_goals: data.channelGoals || {},
+              updated_at: now.toISOString(),
+            },
           },
         },
       })

@@ -86,9 +86,8 @@ export const getChannelDRE = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<ChannelDRESummaryDTO[]> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "gerente", "financeiro"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "gerente", "financeiro"], targetStoreId);
     if (!targetStoreId) throw new Error("Loja não identificada.");
 
     const { data: storeRow } = await supabase
@@ -123,7 +122,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
         externalQuery = externalQuery.gte("imported_at", data.startDate);
       }
       if (data?.endDate) {
-        externalQuery = externalQuery.lte("imported_at", data.endDate + "T23:59:59Z");
+        externalQuery = externalQuery.lte("imported_at", data.endDate + "T23:59:59-03:00");
       }
 
       const { data: extRows } = await externalQuery;
@@ -141,7 +140,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
       ownQuery = ownQuery.gte("created_at", data.startDate);
     }
     if (data?.endDate) {
-      ownQuery = ownQuery.lte("created_at", data.endDate + "T23:59:59Z");
+      ownQuery = ownQuery.lte("created_at", data.endDate + "T23:59:59-03:00");
     }
 
     const { data: ownOrders } = await ownQuery;
@@ -284,7 +283,7 @@ export const getChannelFeeReport = createServerFn({ method: "GET" })
       query = query.gte("imported_at", data.startDate);
     }
     if (data?.endDate) {
-      query = query.lte("imported_at", data.endDate + "T23:59:59Z");
+      query = query.lte("imported_at", data.endDate + "T23:59:59-03:00");
     }
 
     const { data: rows, error } = await query;

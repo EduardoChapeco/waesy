@@ -21,7 +21,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import {
   createOperatorBillingBatchFn,
   getMonthlyOperatorNettingSummaryFn,
@@ -119,7 +119,7 @@ export function OperatorBillingPanel({
     setSaving(true);
     try {
       const normalizedCents = Math.round(
-        Number(receivedInput.replace(",", ".")) * 100 || 0,
+        parseReaisToCents(receivedInput, true) ?? 0,
       );
       await reconcileOperatorReceivableFn({
         data: {

@@ -58,7 +58,7 @@ export const listStoreCondicionais = createServerFn({ method: "GET" })
 
     let query = supabase
       .from("store_condicionais")
-      .select("*, items:condicional_items(*)")
+      .select("*")
       .eq("store_id", targetStoreId)
       .order("created_at", { ascending: false });
 
@@ -66,6 +66,20 @@ export const listStoreCondicionais = createServerFn({ method: "GET" })
     if (error) {
       console.error("[listStoreCondicionais] Error fetching condicionais:", error);
       return [];
+    }
+
+    const condIds = (rows || []).map((r: any) => r.id).filter(Boolean);
+    const itemsByCondId = new Map<string, any[]>();
+    if (condIds.length > 0) {
+      const { data: condItems } = await supabase
+        .from("condicional_items")
+        .select("*")
+        .in("condicional_id", condIds);
+      for (const it of condItems || []) {
+        const list = itemsByCondId.get(it.condicional_id) || [];
+        list.push(it);
+        itemsByCondId.set(it.condicional_id, list);
+      }
     }
 
     const now = new Date();
@@ -86,6 +100,7 @@ export const listStoreCondicionais = createServerFn({ method: "GET" })
         }
       }
 
+      const rawItems = itemsByCondId.get(row.id) || row.items || [];
       return {
         ...row,
         customerName: row.customer_name,
@@ -93,7 +108,7 @@ export const listStoreCondicionais = createServerFn({ method: "GET" })
         dispatchDate: row.dispatch_date,
         returnDueDate: row.return_due_date,
         status: calculatedStatus,
-        items: (row.items || []).map((it: any) => ({
+        items: rawItems.map((it: any) => ({
           ...it,
           priceCents: it.price_cents,
         })) as CondicionalItemDTO[],
@@ -271,14 +286,19 @@ export const convertCondicionalToCarne = createServerFn({ method: "POST" })
 
     const { data: cond, error: condErr } = await supabase
       .from("store_condicionais")
-      .select("*, items:condicional_items(*)")
+      .select("*")
       .eq("id", data.condicionalId)
       .single();
 
     if (condErr || !cond) throw new Error("Condicional não encontrado.");
     assertStoreAccess(identity, undefined, cond.store_id);
 
-    const purchasedItems = (cond.items || []).filter((it: any) => it.status === "purchased");
+    const { data: condItems } = await supabase
+      .from("condicional_items")
+      .select("*")
+      .eq("condicional_id", data.condicionalId);
+
+    const purchasedItems = (condItems || []).filter((it: any) => it.status === "purchased");
     const totalCents = purchasedItems.reduce((acc: number, it: any) => acc + (it.price_cents || 0), 0);
 
     if (totalCents <= 0) {

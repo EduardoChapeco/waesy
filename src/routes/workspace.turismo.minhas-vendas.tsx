@@ -6,9 +6,12 @@ import {
   Receipt,
   RefreshCw,
   SlidersHorizontal,
+  BarChart3,
 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +30,7 @@ import {
   getAgencySalesAnalyticsDashboardFn,
   getMySalesAndCommissionsSummaryFn,
   listStoreSalesAgentsFn,
+  reassignTravelSaleSellerFn,
   recalculateMonthCommissionsFn,
   upsertAgentCommissionRuleProfileFn,
 } from "@/services/travel-commissions-unified.functions";
@@ -106,6 +110,9 @@ function MySalesAndAgencyDashboardPage() {
   const [isRuleDialogOpen, setIsRuleDialogOpen] = useState(false);
   const [isSavingRule, setIsSavingRule] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
+  const [salesAgentsList, setSalesAgentsList] = useState<Array<{ profileId: string; name: string }>>([]);
+  const [reassignTarget, setReassignTarget] = useState<{ sheetId: string; clientName: string; sellerProfileId: string } | null>(null);
+  const [isReassigning, setIsReassigning] = useState(false);
   const [ruleForm, setRuleForm] = useState({
     profileId: "",
     employeeId: "" as string | null,
@@ -200,6 +207,42 @@ function MySalesAndAgencyDashboardPage() {
     }
   };
 
+  const openReassignDialog = async (sale: any) => {
+    try {
+      if (salesAgentsList.length === 0) {
+        const res = await listStoreSalesAgentsFn();
+        setSalesAgentsList(res?.agents || []);
+      }
+      setReassignTarget({
+        sheetId: sale.id,
+        clientName: sale.clientName || "Venda",
+        sellerProfileId: selectedAgentId || personal?.agent?.profileId || "",
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar equipe.");
+    }
+  };
+
+  const handleConfirmReassign = async () => {
+    if (!reassignTarget?.sheetId || !reassignTarget?.sellerProfileId) return;
+    setIsReassigning(true);
+    try {
+      await reassignTravelSaleSellerFn({
+        data: {
+          sheetId: reassignTarget.sheetId,
+          sellerProfileId: reassignTarget.sellerProfileId,
+        },
+      });
+      toast.success("Vendedor reatribuído e comissão recalculada.");
+      setReassignTarget(null);
+      await reloadData(competenceMonth, selectedAgentId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao reatribuir vendedor.");
+    } finally {
+      setIsReassigning(false);
+    }
+  };
+
   const reloadData = useCallback(
     async (month = competenceMonth, agentId = selectedAgentId) => {
       setLoading(true);
@@ -286,16 +329,28 @@ function MySalesAndAgencyDashboardPage() {
 
   return (
     <div className="px-0 sm:px-6 py-4 sm:py-6 space-y-6 w-full motion-reduce:transition-none">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-          {personal?.canInspectAnyAgent ? "Vendas" : "Minhas Vendas"}
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <WorkspaceCanonicalToolbar
+        title={personal?.canInspectAnyAgent ? "Vendas" : "Minhas Vendas"}
+        tabs={[
+          ...(personal?.canInspectAnyAgent ? [{ id: "agencia", label: "Equipe" }] : []),
+          {
+            id: "consultor",
+            label: selectedAgentId ? personal?.agent?.name || "Consultor" : "Minhas Vendas",
+          },
+          {
+            id: "recibos",
+            label: "Recibos",
+            count: receipts.length > 0 ? receipts.length : undefined,
+          },
+          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        filterSlot={
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg tabular-nums text-xs"
             value={competenceMonth}
             onChange={(e) => {
               const nextMonth = e.target.value;
@@ -303,142 +358,191 @@ function MySalesAndAgencyDashboardPage() {
               void reloadData(nextMonth, selectedAgentId);
             }}
           />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={loading}
-            className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => reloadData(competenceMonth, selectedAgentId)}
-          >
-            {loading ? (
-              <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
-            ) : (
-              <RefreshCw className="size-4 mr-2" />
-            )}
-            Atualizar
-          </Button>
-          {selectedAgentId && (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => {
-                setSelectedAgentId("");
-                void reloadData(competenceMonth, "");
-              }}
-            >
-              Minhas Vendas
-            </Button>
-          )}
-          {personal?.canEditRules && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isRecalculating}
-              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={handleRecalculateMonth}
-            >
-              {isRecalculating ? (
-                <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <SlidersHorizontal className="size-4 mr-2" />
-              )}
-              Recalcular Mês
-            </Button>
-          )}
-        </div>
-      </header>
+        }
+        secondaryActions={[
+          {
+            label: "Atualizar",
+            icon: RefreshCw,
+            onClick: () => void reloadData(competenceMonth, selectedAgentId),
+            disabled: loading,
+            loading,
+          },
+          ...(selectedAgentId
+            ? [
+                {
+                  label: "Minhas Vendas",
+                  onClick: () => {
+                    setSelectedAgentId("");
+                    void reloadData(competenceMonth, "");
+                  },
+                },
+              ]
+            : []),
+        ]}
+        primaryAction={
+          personal?.canEditRules
+            ? {
+                label: isRecalculating ? "Recalculando..." : "Recalcular Mês",
+                icon: SlidersHorizontal,
+                onClick: handleRecalculateMonth,
+                disabled: isRecalculating,
+                loading: isRecalculating,
+              }
+            : undefined
+        }
+      />
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="h-auto p-1 gap-1 justify-start overflow-x-auto carousel w-full sm:w-auto">
-          {personal?.canInspectAnyAgent && (
-            <TabsTrigger value="agencia" className="h-11 min-h-11 px-4 text-xs font-semibold">
-              Equipe
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="consultor" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            {selectedAgentId ? personal?.agent?.name || "Consultor" : "Minhas Vendas"}
-          </TabsTrigger>
-          <TabsTrigger value="recibos" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            <span>Recibos</span>
-            {receipts.length > 0 && (
-              <span className="ml-2 text-2xs tabular-nums text-muted-foreground">
-                {receipts.length}
-              </span>
-            )}
-          </TabsTrigger>
-        </TabsList>
+        <TabsContent value="dashboard" className="space-y-6">
+          {personal?.canInspectAnyAgent && agency && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-foreground">Resumo da Agência</h2>
+              <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">Vendas brutas</p>
+                  <p className="text-xl font-semibold tabular-nums text-foreground">
+                    {formatMoney(agency.totals.grossSalesCents)}
+                  </p>
+                  <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
+                    <span className="tabular-nums">{agency.totals.salesCount} reserva(s)</span>
+                    {hasAgencyComparative && agencyGrowth && (
+                      <span
+                        className={
+                          agencyGrowth.growthPct > 0
+                            ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
+                            : agencyGrowth.growthPct < 0
+                              ? "text-destructive font-medium tabular-nums"
+                              : "text-muted-foreground tabular-nums"
+                        }
+                      >
+                        {agencyGrowth.growthPct > 0 ? "+" : ""}
+                        {agencyGrowth.growthPct.toFixed(1)}%
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-        {personal?.canInspectAnyAgent && agency && (
-          <TabsContent value="agencia" className="space-y-6">
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">Receita agência</p>
+                  <p className="text-xl font-semibold tabular-nums text-foreground">
+                    {formatMoney(agency.totals.agencyRevenueCents)}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    Líquido: {formatMoney(agency.totals.agencyProfitCents)}
+                  </p>
+                </div>
+
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">A pagar</p>
+                  <p
+                    className={
+                      (agency.totals.awardsEligibleCents || 0) > 0
+                        ? "text-xl font-semibold tabular-nums text-primary"
+                        : "text-xl font-semibold tabular-nums text-foreground"
+                    }
+                  >
+                    {formatMoney(agency.totals.awardsEligibleCents)}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    Pendente: {formatMoney(agency.totals.awardsPendingCents)}
+                  </p>
+                </div>
+
+                <div className="py-4 px-3 sm:px-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">Pago no mês</p>
+                  <p
+                    className={
+                      (agency.totals.awardsPaidCents || 0) > 0
+                        ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                        : "text-xl font-semibold tabular-nums text-foreground"
+                    }
+                  >
+                    {formatMoney(agency.totals.awardsPaidCents)}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {agency.receipts.length} recibo(s)
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">
+              {selectedAgentId ? personal?.agent?.name || "Consultor" : "Meu Desempenho"}
+            </h2>
             <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
               <div className="py-4 px-3 sm:px-4 space-y-1">
                 <p className="text-xs text-muted-foreground">Vendas brutas</p>
                 <p className="text-xl font-semibold tabular-nums text-foreground">
-                  {formatMoney(agency.totals.grossSalesCents)}
+                  {formatMoney(summary?.totalGrossCents)}
                 </p>
                 <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
-                  <span className="tabular-nums">{agency.totals.salesCount} reserva(s)</span>
-                  {hasAgencyComparative && agencyGrowth && (
+                  <span className="tabular-nums">{summary?.salesCount || 0} reserva(s)</span>
+                  {hasPersonalComparative && grossGrowth && (
                     <span
                       className={
-                        agencyGrowth.growthPct > 0
+                        grossGrowth.growthPct > 0
                           ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
-                          : agencyGrowth.growthPct < 0
+                          : grossGrowth.growthPct < 0
                             ? "text-destructive font-medium tabular-nums"
                             : "text-muted-foreground tabular-nums"
                       }
                     >
-                      {agencyGrowth.growthPct > 0 ? "+" : ""}
-                      {agencyGrowth.growthPct.toFixed(1)}%
+                      {grossGrowth.growthPct > 0 ? "+" : ""}
+                      {grossGrowth.growthPct.toFixed(1)}%
                     </span>
                   )}
                 </div>
               </div>
 
               <div className="py-4 px-3 sm:px-4 space-y-1">
-                <p className="text-xs text-muted-foreground">Receita agência</p>
+                <p className="text-xs text-muted-foreground">Premiação</p>
                 <p className="text-xl font-semibold tabular-nums text-foreground">
-                  {formatMoney(agency.totals.agencyRevenueCents)}
+                  {formatMoney(summary?.totalAwardCents)}
                 </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  Líquido: {formatMoney(agency.totals.agencyProfitCents)}
+                <p className="text-xs text-muted-foreground">
+                  Faixa {tier?.tierName || "Base"}
                 </p>
               </div>
 
               <div className="py-4 px-3 sm:px-4 space-y-1">
-                <p className="text-xs text-muted-foreground">A pagar</p>
+                <p className="text-xs text-muted-foreground">A receber</p>
                 <p
                   className={
-                    (agency.totals.awardsEligibleCents || 0) > 0
+                    personalEligibleCents > 0
                       ? "text-xl font-semibold tabular-nums text-primary"
                       : "text-xl font-semibold tabular-nums text-foreground"
                   }
                 >
-                  {formatMoney(agency.totals.awardsEligibleCents)}
+                  {formatMoney(personalEligibleCents)}
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  Pendente: {formatMoney(agency.totals.awardsPendingCents)}
+                  Pendente: {formatMoney(summary?.pendingAwardCents)}
                 </p>
               </div>
 
               <div className="py-4 px-3 sm:px-4 space-y-1">
-                <p className="text-xs text-muted-foreground">Pago no mês</p>
+                <p className="text-xs text-muted-foreground">Recebido</p>
                 <p
                   className={
-                    (agency.totals.awardsPaidCents || 0) > 0
+                    (summary?.paidAwardCents || 0) > 0
                       ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
                       : "text-xl font-semibold tabular-nums text-foreground"
                   }
                 >
-                  {formatMoney(agency.totals.awardsPaidCents)}
+                  {formatMoney(summary?.paidAwardCents)}
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  {agency.receipts.length} recibo(s)
+                  {tier ? `${tier.basePct}% Base · ${tier.overPct}% Over` : "Regra da agência"}
                 </p>
               </div>
             </div>
+          </div>
+        </TabsContent>
 
+        {personal?.canInspectAnyAgent && agency && (
+          <TabsContent value="agencia" className="space-y-6">
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-foreground px-2 sm:px-0">Equipe</h2>
               <div className="overflow-x-auto table-container">
@@ -573,74 +677,6 @@ function MySalesAndAgencyDashboardPage() {
         )}
 
         <TabsContent value="consultor" className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">Vendas brutas</p>
-              <p className="text-xl font-semibold tabular-nums text-foreground">
-                {formatMoney(summary?.totalGrossCents)}
-              </p>
-              <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
-                <span className="tabular-nums">{summary?.salesCount || 0} reserva(s)</span>
-                {hasPersonalComparative && grossGrowth && (
-                  <span
-                    className={
-                      grossGrowth.growthPct > 0
-                        ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
-                        : grossGrowth.growthPct < 0
-                          ? "text-destructive font-medium tabular-nums"
-                          : "text-muted-foreground tabular-nums"
-                    }
-                  >
-                    {grossGrowth.growthPct > 0 ? "+" : ""}
-                    {grossGrowth.growthPct.toFixed(1)}%
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">Premiação</p>
-              <p className="text-xl font-semibold tabular-nums text-foreground">
-                {formatMoney(summary?.totalAwardCents)}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Faixa {tier?.tierName || "Base"}
-              </p>
-            </div>
-
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">A receber</p>
-              <p
-                className={
-                  personalEligibleCents > 0
-                    ? "text-xl font-semibold tabular-nums text-primary"
-                    : "text-xl font-semibold tabular-nums text-foreground"
-                }
-              >
-                {formatMoney(personalEligibleCents)}
-              </p>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                Pendente: {formatMoney(summary?.pendingAwardCents)}
-              </p>
-            </div>
-
-            <div className="py-4 px-3 sm:px-4 space-y-1">
-              <p className="text-xs text-muted-foreground">Recebido</p>
-              <p
-                className={
-                  (summary?.paidAwardCents || 0) > 0
-                    ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
-                    : "text-xl font-semibold tabular-nums text-foreground"
-                }
-              >
-                {formatMoney(summary?.paidAwardCents)}
-              </p>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {tier ? `${tier.basePct}% Base · ${tier.overPct}% Over` : "Regra da agência"}
-              </p>
-            </div>
-          </div>
-
           {tier?.nextTier && (
             <div className="flex flex-wrap items-center justify-between gap-3 py-3 px-4 rounded-lg bg-muted/40 border border-border/50 text-xs">
               <span className="text-muted-foreground">
@@ -668,12 +704,15 @@ function MySalesAndAgencyDashboardPage() {
                     <th className="text-right px-3 py-3 font-medium">Base</th>
                     <th className="text-right px-3 py-3 font-medium">Premiação</th>
                     <th className="text-left px-3 py-3 font-medium">Status</th>
+                    {personal?.canEditRules && (
+                      <th className="text-right px-3 py-3 font-medium">Ação</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
                   {(personal?.sales || []).length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-10 text-center text-xs text-muted-foreground">
+                      <td colSpan={personal?.canEditRules ? 8 : 7} className="px-3 py-10 text-center text-xs text-muted-foreground">
                         Nenhuma venda nesta competência.
                       </td>
                     </tr>
@@ -681,7 +720,7 @@ function MySalesAndAgencyDashboardPage() {
                     personal.sales.map((sale: any) => (
                       <tr key={sale.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-3 py-3 text-xs tabular-nums">
-                          <div>{sale.saleDate ? new Date(sale.saleDate).toLocaleDateString("pt-BR") : "—"}</div>
+                          <div>{sale.saleDate ? formatIsoDatePtBr(sale.saleDate) : "—"}</div>
                           <div className="font-mono text-muted-foreground">{sale.internalCode}</div>
                         </td>
                         <td className="px-3 py-3">
@@ -717,6 +756,18 @@ function MySalesAndAgencyDashboardPage() {
                                 : "Aguardando"}
                           </Badge>
                         </td>
+                        {personal?.canEditRules && (
+                          <td className="px-3 py-3 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-11 min-h-11 text-xs rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => void openReassignDialog(sale)}
+                            >
+                              Reatribuir
+                            </Button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -779,6 +830,47 @@ function MySalesAndAgencyDashboardPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      <Dialog open={Boolean(reassignTarget)} onOpenChange={(open) => !open && setReassignTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reatribuir Vendedor</DialogTitle>
+            <DialogDescription>
+              Selecione o consultor responsável por {reassignTarget?.clientName}. A comissão será recalculada para a faixa do consultor.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label className="text-xs font-semibold">Novo Vendedor / Consultor</Label>
+            <select
+              value={reassignTarget?.sellerProfileId || ""}
+              onChange={(e) =>
+                setReassignTarget((prev) => (prev ? { ...prev, sellerProfileId: e.target.value } : null))
+              }
+              className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Selecionar consultor...</option>
+              {salesAgentsList.map((ag) => (
+                <option key={ag.profileId} value={ag.profileId}>
+                  {ag.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => setReassignTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={isReassigning || !reassignTarget?.sellerProfileId}
+              className="h-11 min-h-11"
+              onClick={handleConfirmReassign}
+            >
+              {isReassigning ? "Reatribuindo..." : "Confirmar Reatribuição"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <CommissionAwardReceiptModal
         receipt={activeReceipt}
@@ -957,7 +1049,7 @@ function MySalesAndAgencyDashboardPage() {
               ) : (
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                   {ruleForm.tiers.map((tier, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-2 items-center p-2 rounded-md border border-border bg-muted/20">
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-md border border-border bg-muted/20">
                       <Input
                         value={tier.tierName}
                         onChange={(e) => {
@@ -966,7 +1058,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Nome"
-                        className="col-span-4 h-11 text-xs"
+                        className="sm:col-span-4 h-11 text-xs"
                       />
                       <Input
                         type="number"
@@ -980,7 +1072,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Mín R$"
-                        className="col-span-3 h-11 text-xs font-mono"
+                        className="sm:col-span-3 h-11 text-xs font-mono"
                       />
                       <Input
                         type="number"
@@ -992,7 +1084,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Base %"
-                        className="col-span-2 h-11 text-xs font-mono"
+                        className="sm:col-span-2 h-11 text-xs font-mono"
                       />
                       <Input
                         type="number"
@@ -1004,12 +1096,12 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Over %"
-                        className="col-span-2 h-11 text-xs font-mono"
+                        className="sm:col-span-2 h-11 text-xs font-mono"
                       />
                       <Button
                         type="button"
                         variant="ghost"
-                        className="col-span-1 h-11 min-h-11 px-2 text-destructive"
+                        className="sm:col-span-1 h-11 min-h-11 px-2 text-destructive"
                         onClick={() =>
                           setRuleForm((prev) => ({
                             ...prev,

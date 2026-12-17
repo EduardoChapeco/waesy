@@ -1,6 +1,20 @@
 -- 20261018000000_mining_advanced_engines.sql
 -- Expansão de tipos de mineração, índices de performance e registro de pools para DataJud e Places
 
+DO $$
+BEGIN
+  CREATE TYPE public.mining_content_type AS ENUM (
+    'noticia',
+    'artigo',
+    'blog_post',
+    'educacao',
+    'eventos',
+    'portal_municipal',
+    'portais_publicos'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 -- 1. Expansão do enum mining_content_type
 DO $$
 BEGIN
@@ -22,6 +36,11 @@ CREATE INDEX IF NOT EXISTS idx_mined_lawsuits_status ON mined_lawsuits(status);
 CREATE INDEX IF NOT EXISTS idx_mined_lawsuits_origin_state ON mined_lawsuits(origin_state);
 
 -- 3. Índices para diretório de empresas mineradas
+ALTER TABLE IF EXISTS public.directory_listings
+  ADD COLUMN IF NOT EXISTS city TEXT,
+  ADD COLUMN IF NOT EXISTS is_crawled BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS contact_phone TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_directory_listings_city_category ON directory_listings(city, category);
 CREATE INDEX IF NOT EXISTS idx_directory_listings_crawled ON directory_listings(is_crawled);
 CREATE INDEX IF NOT EXISTS idx_directory_listings_phone ON directory_listings(contact_phone);

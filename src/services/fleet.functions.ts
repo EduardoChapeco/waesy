@@ -42,6 +42,7 @@ export interface CourierSummaryDTO {
  vehicle_plate: string | null;
  status: string;
  default_fee_cents: number;
+ notes?: string | null;
  created_at: string;
 }
 
@@ -72,9 +73,13 @@ export const listCouriers = createServerFn({ method: "GET" })
 
  if (data.status) query = query.eq("status", data.status);
  if (data.search) {
- query = query.or(
- `name.ilike.%${data.search}%,cpf.ilike.%${data.search}%,phone.ilike.%${data.search}%`,
- );
+ const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+ const safeSearch = sanitizePostgrestFilterValue(data.search.trim(), 80);
+ if (safeSearch) {
+   query = query.or(
+     `name.ilike.%${safeSearch}%,cpf.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%`,
+   );
+ }
  }
 
  const { data: rows, error } = await query;
@@ -159,4 +164,55 @@ export const generateMagicLink = createServerFn({ method: "POST" })
  // Constrói URL pública (ex: /entregas/tk123456)
  // O domínio atual será resolvido no client
  return { token: token as string, path: `/entregas/${token}` };
+ });
+
+/**
+ * Registra ou atualiza o vale/adiantamento financeiro do entregador diretamente no PostgreSQL (sem localStorage).
+ */
+export const recordCourierValeFn = createServerFn({ method: "POST" })
+ .validator(
+   z.object({
+     courierId: z.string().uuid(),
+     amountCents: z.number().int().min(0),
+     description: z.string().max(240).optional(),
+   }),
+ )
+ .handler(async ({ data }) => {
+   const identity = await getServerIdentity();
+   assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
+   const db = getServerClient();
+   const { data: courier, error: fetchErr } = await db
+     .from("couriers")
+     .select("id, notes")
+     .eq("id", data.courierId)
+     .eq("store_id", identity.store_id)
+     .maybeSingle();
+
+   if (fetchErr || !courier) {
+     throw new Error("Entregador não encontrado nesta loja.");
+   }
+
+   const cleanNotes = String(courier.notes || "")
+     .replace(/\[WAESY_VALE_JSON:[^\]]*\]/g, "")
+     .trim();
+   const valePayload = JSON.stringify({
+     amountCents: data.amountCents,
+     description: (data.description || "").trim() || "Vale / Adiantamento de combustível",
+     updatedAt: new Date().toISOString(),
+     updatedBy: identity.id,
+   });
+   const nextNotes = [cleanNotes, `[WAESY_VALE_JSON:${valePayload}]`].filter(Boolean).join("\n");
+
+   const { error: updateErr } = await db
+     .from("couriers")
+     .update({ notes: nextNotes })
+     .eq("id", data.courierId)
+     .eq("store_id", identity.store_id);
+
+   if (updateErr) {
+     throw new Error(`Erro ao registrar vale no banco: ${updateErr.message}`);
+   }
+
+   return { ok: true, amountCents: data.amountCents };
  });

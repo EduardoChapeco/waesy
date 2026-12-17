@@ -10,7 +10,11 @@ export const Route = createFileRoute("/_store/motorista/$slug")({
     const courier = loaderData?.courier;
     const name = courier?.full_name || "Condutor Parceiro";
     const title = `${name} — Motorista & Entregador Waesy Go`;
-    const description = `Perfil verificado de ${name} no Waesy Go. Carro/Moto ${courier?.vehicle_model || ""} com avaliação ${courier?.rating?.toFixed?.(1) || "5.0"}. Solicite viagens diretas e entregas expressas.`;
+    const ratingText =
+      typeof courier?.rating === "number" && courier.rating > 0
+        ? ` com avaliação ${courier.rating.toFixed(1)}`
+        : "";
+    const description = `Perfil verificado de ${name} no Waesy Go. Carro/Moto ${courier?.vehicle_model || ""}${ratingText}. Solicite viagens diretas e entregas expressas.`;
     const canonical = `https://waesy.com.br/motorista/${loaderData?.slug || ""}`;
     const avatar = courier?.avatar_url || "https://waesy.com.br/pwa-512x512.png";
 

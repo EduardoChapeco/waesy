@@ -25,6 +25,7 @@ import {
   type ProposalWebPageFaqItem,
   type ProposalWebPageHeroLayout,
   type ProposalWebPaymentDisplayConfig,
+  type ProposalWebPolicyConfig,
   type ProposalWebTrustBadgesConfig,
 } from "@/lib/tourism/proposal-normalization";
 import { buildDeterministicProposalItinerary } from "@/lib/tourism/quote-ocr-normalizer";
@@ -501,6 +502,27 @@ export interface TravelProposalOptionDTO {
 /**
  * Converte uma linha de travel_proposals ou quotes para TravelProposalDTO unificado.
  */
+function mapStorePoliciesToProposalPolicyConfig(rawPolicies: unknown): ProposalWebPolicyConfig | null {
+  if (!rawPolicies || typeof rawPolicies !== "object") return null;
+  const p = rawPolicies as Record<string, any>;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const mapped: ProposalWebPolicyConfig = {
+    agency_policies: str(p.agency_policies) || str(p.terms),
+    general_policies: str(p.general_policies),
+    cancellation_rules: str(p.cancellation_policy) || str(p.return_policy),
+    baggage_rules: str(p.baggage_rules),
+    documentation_rules: str(p.boarding_rules),
+    payment_rules: str(p.quotation_policy),
+    hotel_policies: str(p.hotel_policies),
+    air_policies: str(p.air_policies),
+    transfer_tour_policies: str(p.transfer_tour_policies),
+    agency_penalty_pct:
+      typeof p.agency_penalty_pct === "number" ? p.agency_penalty_pct : null,
+  };
+  const hasAny = Object.values(mapped).some((v) => v !== null && v !== undefined);
+  return hasAny ? mapped : null;
+}
+
 function rowToProposalDTO(
   row: any,
   storeRow?: any,
@@ -521,7 +543,9 @@ function rowToProposalDTO(
   if (row.conditions) {
     try {
       meta = typeof row.conditions === "string" ? JSON.parse(row.conditions) : row.conditions;
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[travel-proposal.functions] non-blocking operation failed:", err);
+    }
   }
 
   const effectiveStore = storeRow || row.stores || {};
@@ -697,26 +721,7 @@ function rowToProposalDTO(
   const normalizedTransfers = normalizeTransfersList(rawTransfers);
   const normalizedTours = normalizeToursList(rawTours);
 
-  const rawStorePolicies =
-    storeSettings.policies && typeof storeSettings.policies === "object"
-      ? (storeSettings.policies as Record<string, any>)
-      : null;
-  const agencyDefaultPolicies: ProposalWebPolicyConfig | null = rawStorePolicies
-    ? {
-        agency_policies: rawStorePolicies.agency_policies || null,
-        general_policies: rawStorePolicies.general_policies || null,
-        cancellation_rules: rawStorePolicies.cancellation_policy || rawStorePolicies.return_policy || null,
-        baggage_rules: rawStorePolicies.baggage_rules || null,
-        documentation_rules: rawStorePolicies.boarding_rules || null,
-        hotel_policies: rawStorePolicies.hotel_policies || null,
-        air_policies: rawStorePolicies.air_policies || null,
-        transfer_tour_policies: rawStorePolicies.transfer_tour_policies || null,
-        agency_penalty_pct:
-          typeof rawStorePolicies.agency_penalty_pct === "number"
-            ? rawStorePolicies.agency_penalty_pct
-            : null,
-      }
-    : null;
+  const agencyDefaultPolicies = mapStorePoliciesToProposalPolicyConfig(storeSettings.policies);
 
   return {
     id: row.id,
@@ -1748,12 +1753,19 @@ function publicWebPage(value: unknown): ProposalWebPageDTO | null {
   ]);
   const rawHeroLayout = publicText(raw.hero_layout, 32) as ProposalWebPageHeroLayout | undefined;
 
+  const rawCardSurface = publicText(raw.card_surface_style, 32);
+  const cardSurfaceStyle: ProposalWebPageDTO["card_surface_style"] =
+    rawCardSurface === "tinted_border" || rawCardSurface === "hairline"
+      ? rawCardSurface
+      : "borderless";
+
   return {
     slug: publicText(raw.slug, 240) || null,
     headline: publicText(raw.headline, 500) || null,
     subheadline: publicText(raw.subheadline, 2000) || null,
     theme_preset:
       (publicText(raw.theme_preset, 32) as ProposalWebPageDTO["theme_preset"]) || "editorial",
+    card_surface_style: cardSurfaceStyle,
     accent_color: publicText(raw.accent_color, 24) || null,
     hero_layout: rawHeroLayout && allowedLayouts.has(rawHeroLayout) ? rawHeroLayout : "split",
     hero_media: publicMediaItems(raw.hero_media) || [],
@@ -1834,6 +1846,14 @@ function toPublicTravelProposalDTO(dto: TravelProposalDTO): TravelProposalDTO {
     ...publicCustomFields(dto.custom_fields),
   };
   const safeHotels = publicHotels(dto.hotels);
+  const rawPublicWebPage = publicWebPage(dto.web_page);
+  const safePublicWebPage = rawPublicWebPage
+    ? {
+        ...rawPublicWebPage,
+        ai_advisor_prompt: null,
+        advisor_knowledge_docs: undefined,
+      }
+    : null;
   const normalizedPublicOpt = normalizeProposalOptionsAndHotels(
     safeHotels,
     publicOptions(dto.options),
@@ -1874,7 +1894,7 @@ function toPublicTravelProposalDTO(dto: TravelProposalDTO): TravelProposalDTO {
     pricing: publicPricing(dto.pricing),
     custom_fields: safeCustomFields,
     options: normalizedPublicOpt.options as TravelProposalOptionDTO[],
-    web_page: publicWebPage(dto.web_page),
+    web_page: safePublicWebPage,
     map_image_url: dto.map_image_url || null,
     captured_map_url: dto.captured_map_url || null,
     ai_sales_advisor_enabled: false,
@@ -2625,35 +2645,31 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             typeof (persistedCustomFields as any).policies_config === "object"
               ? ((persistedCustomFields as any).policies_config as Record<string, any>)
               : null;
-          let storePoliciesFallback: Record<string, any> | null = null;
+          let storeDefaultStyle: Record<string, any> | null = null;
+          let storePoliciesAsDefault: ProposalWebPolicyConfig | null = null;
+          let storeDefaultWhatsapp: string | null = null;
           if (effectiveStoreId) {
             try {
-              const { data: storePolRow } = await supabase
+              const { data: storeStyleRow } = await supabase
                 .from("stores")
                 .select("settings")
                 .eq("id", effectiveStoreId)
                 .maybeSingle();
-              const sp = ((storePolRow?.settings as Record<string, any>)?.policies || {}) as Record<string, any>;
-              const agencyPolicies = String(sp.terms || "").trim() || null;
-              const cancellationRules = String(sp.cancellation_policy || sp.return_policy || "").trim() || null;
-              const documentationRules = String(sp.boarding_rules || "").trim() || null;
-              const paymentRules = String(sp.quotation_policy || "").trim() || null;
-              if (agencyPolicies || cancellationRules || documentationRules || paymentRules) {
-                storePoliciesFallback = {
-                  ...(agencyPolicies ? { agency_policies: agencyPolicies } : {}),
-                  ...(cancellationRules ? { cancellation_rules: cancellationRules } : {}),
-                  ...(documentationRules ? { documentation_rules: documentationRules } : {}),
-                  ...(paymentRules ? { payment_rules: paymentRules } : {}),
-                };
+              const sObj = storeStyleRow?.settings as Record<string, any> | null | undefined;
+              if (sObj?.proposal_web_default_style && typeof sObj.proposal_web_default_style === "object") {
+                storeDefaultStyle = sObj.proposal_web_default_style as Record<string, any>;
               }
+              storePoliciesAsDefault = mapStorePoliciesToProposalPolicyConfig(sObj?.policies);
+              storeDefaultWhatsapp =
+                sObj?.whatsapp_phone || sObj?.whatsapp || sObj?.contactWhatsapp || sObj?.contact_whatsapp || sObj?.phone || null;
             } catch {
               // fallback silencioso se store não retornar políticas
             }
           }
           const cfPolicies =
-            rawCfPolicies || storePoliciesFallback
+            rawCfPolicies || storePoliciesAsDefault
               ? {
-                  ...(storePoliciesFallback || {}),
+                  ...(storePoliciesAsDefault || {}),
                   ...(rawCfPolicies || {}),
                 }
               : null;
@@ -2685,40 +2701,13 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             custom_fields: persistedCustomFields,
             options: input.options || [],
           });
-          let storeDefaultStyle: Record<string, any> | null = null;
-          let storePoliciesAsDefault: ProposalWebPolicyConfig | null = null;
-          let storeDefaultWhatsapp: string | null = null;
-          if (effectiveStoreId) {
-            const { data: storeStyleRow } = await supabase
-              .from("stores")
-              .select("settings")
-              .eq("id", effectiveStoreId)
-              .maybeSingle();
-            const sObj = storeStyleRow?.settings as Record<string, any> | null | undefined;
-            if (sObj?.proposal_web_default_style && typeof sObj.proposal_web_default_style === "object") {
-              storeDefaultStyle = sObj.proposal_web_default_style as Record<string, any>;
-            }
-            if (sObj?.policies && typeof sObj.policies === "object") {
-              const p = sObj.policies as Record<string, any>;
-              storePoliciesAsDefault = {
-                agency_policies: p.agency_policies || null,
-                general_policies: p.general_policies || null,
-                cancellation_rules: p.cancellation_policy || p.return_policy || null,
-                baggage_rules: p.baggage_rules || null,
-                documentation_rules: p.boarding_rules || null,
-                hotel_policies: p.hotel_policies || null,
-                air_policies: p.air_policies || null,
-                transfer_tour_policies: p.transfer_tour_policies || null,
-                agency_penalty_pct:
-                  typeof p.agency_penalty_pct === "number" ? p.agency_penalty_pct : null,
-              };
-            }
-            storeDefaultWhatsapp =
-              sObj?.whatsapp_phone || sObj?.whatsapp || sObj?.contactWhatsapp || sObj?.contact_whatsapp || sObj?.phone || null;
-          }
           const importedCfg = input.webPageConfig && typeof input.webPageConfig === "object"
             ? (input.webPageConfig as Record<string, any>)
             : null;
+          const stripNullEntries = (obj?: Record<string, any> | null) =>
+            Object.fromEntries(
+              Object.entries(obj || {}).filter(([, v]) => v !== null && v !== undefined && v !== ""),
+            );
           const mergedStyleBase = {
             ...baseWebPage,
             ...(storeDefaultStyle || {}),
@@ -2728,9 +2717,9 @@ export const createTravelProposal = createServerFn({ method: "POST" })
               storeDefaultWhatsapp ||
               null,
             policies_config: {
-              ...(storePoliciesAsDefault || {}),
-              ...(baseWebPage.policies_config || {}),
-              ...(storeDefaultStyle?.policies_config || {}),
+              ...stripNullEntries(storePoliciesAsDefault as any),
+              ...stripNullEntries(baseWebPage.policies_config as any),
+              ...stripNullEntries(storeDefaultStyle?.policies_config as any),
             },
           };
           const initialWebPage = importedCfg
@@ -2751,9 +2740,11 @@ export const createTravelProposal = createServerFn({ method: "POST" })
           const webPageUpsertPayload: Record<string, any> = {
             proposal_id: insertedId,
             store_id: effectiveStoreId,
+            slug: initialWebPage.slug || null,
             headline: initialWebPage.headline,
             subheadline: initialWebPage.subheadline,
             theme_preset: initialWebPage.theme_preset || "editorial",
+            card_surface_style: initialWebPage.card_surface_style || "borderless",
             accent_color: initialWebPage.accent_color || null,
             hero_layout: initialWebPage.hero_layout || "split",
             hero_media: initialWebPage.hero_media || [],
@@ -2774,8 +2765,25 @@ export const createTravelProposal = createServerFn({ method: "POST" })
             },
             trust_badges_config: initialWebPage.trust_badges_config || { agency_verified: true },
             show_flight_route_map: initialWebPage.show_flight_route_map !== false,
+            sticky_card_enabled: initialWebPage.sticky_card_enabled !== false,
+            ai_advisor_enabled: initialWebPage.ai_advisor_enabled !== false,
+            ai_advisor_prompt: initialWebPage.ai_advisor_prompt || null,
             whatsapp_button_enabled: initialWebPage.whatsapp_button_enabled !== false,
             whatsapp_phone: initialWebPage.whatsapp_phone || null,
+            allow_online_gateway_payment: Boolean(initialWebPage.allow_online_gateway_payment),
+            payment_gateway_url: initialWebPage.payment_gateway_url || null,
+            show_simulation_disclaimer: initialWebPage.show_simulation_disclaimer !== false,
+            simulation_disclaimer_text: initialWebPage.simulation_disclaimer_text || null,
+            show_related_packages: initialWebPage.show_related_packages !== false,
+            related_packages_title: initialWebPage.related_packages_title || null,
+            promo_banner_url: initialWebPage.promo_banner_url || null,
+            promo_banner_link: initialWebPage.promo_banner_link || null,
+            promo_banner_layout: initialWebPage.promo_banner_layout || "card_split",
+            promo_banner_title: initialWebPage.promo_banner_title || null,
+            promo_banner_subtitle: initialWebPage.promo_banner_subtitle || null,
+            promo_banner_cta_label: initialWebPage.promo_banner_cta_label || null,
+            promo_banner_badge: initialWebPage.promo_banner_badge || null,
+            show_agency_promo_banners: initialWebPage.show_agency_promo_banners !== false,
             ...(initialWebPage.policies_config ? { policies_config: initialWebPage.policies_config } : {}),
             updated_by: identity?.id || null,
           };
@@ -2933,7 +2941,9 @@ export const getTravelProposalById = createServerFn({ method: "GET" })
       let meta: Record<string, any> = {};
       try {
         if (row.conditions) meta = typeof row.conditions === "string" ? JSON.parse(row.conditions) : row.conditions;
-      } catch {}
+      } catch (err) {
+      console.warn("[travel-proposal.functions] non-blocking operation failed:", err);
+    }
       const enrichment = await resolveProposalParticipantsEnrichment({
         supabase,
         storeId: identity.store_id,
@@ -3747,7 +3757,7 @@ export const approveTravelProposal = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const { data: proposal, error: lookupError } = await supabase
       .from("travel_proposals")
-      .select("id, store_id, created_by, public_token, snapshot_hash, options, visibility_mode, is_hidden, access_pin_hash, special_notes, lead_id, customer_id, title, client_name, pricing, destination_city")
+      .select("id, store_id, created_by_profile_id, public_token, snapshot_hash, options, visibility_mode, is_hidden, access_pin_hash, special_notes, lead_id, customer_id, title, client_name, pricing, destination_city")
       .eq("public_token", data.token)
       .maybeSingle();
 
@@ -4411,7 +4421,9 @@ export const listAgencyTravelProposals = createServerFn({ method: "GET" })
             seenIds.add(row.id);
             if (token) seenIds.add(token);
           }
-        } catch (_) {}
+        } catch (err) {
+      console.warn("[travel-proposal.functions] non-blocking operation failed:", err);
+    }
       }
     }
 
@@ -4551,12 +4563,12 @@ export const generateProposalCoverAI = createServerFn({ method: "POST" })
     if (proposalId) {
       const { data: proposal } = await supabase
         .from("travel_proposals")
-        .select("cover_image_url, destination_city")
+        .select("hero_image_url, destination_city")
         .eq("id", proposalId)
         .eq("store_id", identity.store_id)
         .maybeSingle();
-      if (proposal?.cover_image_url) {
-        return { url: proposal.cover_image_url };
+      if (proposal?.hero_image_url) {
+        return { url: proposal.hero_image_url };
       }
     }
 
@@ -5099,6 +5111,7 @@ export const UpsertProposalWebPageSchema = z.object({
   headline: z.string().trim().max(500).optional().nullable(),
   subheadline: z.string().trim().max(2000).optional().nullable(),
   theme_preset: z.enum(["editorial", "modern", "dark", "boutique"]).optional(),
+  card_surface_style: z.enum(["borderless", "tinted_border", "hairline"]).optional(),
   accent_color: z.string().trim().max(24).optional().nullable(),
   hero_layout: z
     .enum(["split", "immersive", "minimal", "gallery", "gallery_mosaic_3", "gallery_bento_4"])
@@ -5283,6 +5296,7 @@ export const upsertProposalWebPage = createServerFn({ method: "POST" })
       headline,
       subheadline,
       theme_preset,
+      card_surface_style,
       accent_color,
       hero_layout,
       hero_media,
@@ -5335,6 +5349,13 @@ export const upsertProposalWebPage = createServerFn({ method: "POST" })
       subtitle: propRow.subtitle,
       destination_city: propRow.destination_city,
       cover_image_url: propRow.hero_image_url,
+      flights: Array.isArray(propRow.flights) ? propRow.flights : [],
+      hotels: Array.isArray(propRow.hotels) ? propRow.hotels : [],
+      itinerary: Array.isArray(propRow.itinerary) ? propRow.itinerary : [],
+      transfers: Array.isArray(propRow.transfers) ? propRow.transfers : [],
+      tours: Array.isArray(propRow.tours) ? propRow.tours : [],
+      pricing: propRow.pricing || undefined,
+      custom_fields: propRow.custom_fields || undefined,
       options: Array.isArray(propRow.options) ? propRow.options : [],
     });
 
@@ -5350,7 +5371,8 @@ export const upsertProposalWebPage = createServerFn({ method: "POST" })
       headline: headline !== undefined ? headline : fallback.headline || propRow.title,
       subheadline: subheadline !== undefined ? subheadline : fallback.subheadline || null,
       theme_preset: theme_preset ?? fallback.theme_preset ?? "editorial",
-      accent_color: accent_color !== undefined ? sanitizedAccent : null,
+      card_surface_style: card_surface_style ?? fallback.card_surface_style ?? "borderless",
+      accent_color: accent_color !== undefined ? sanitizedAccent : fallback.accent_color ?? null,
       hero_layout: hero_layout ?? fallback.hero_layout ?? "split",
       hero_media: Array.isArray(hero_media) ? hero_media : fallback.hero_media,
       blocks: Array.isArray(blocks) ? blocks : fallback.blocks,

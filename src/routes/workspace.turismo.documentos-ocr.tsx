@@ -422,7 +422,7 @@ export default function TravelDocumentReviewPage() {
                 <Input
                   value={uploadStableExternalId}
                   onChange={(e) => setUploadStableExternalId(e.target.value)}
-                  placeholder="Ex.: OR-98412 ou ABC123"
+                  placeholder="Ex.: OR-98412"
                   className="mt-1 h-11 min-h-11 text-xs"
                 />
               </div>

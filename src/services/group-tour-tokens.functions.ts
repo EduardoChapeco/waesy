@@ -233,6 +233,25 @@ export const submitPassengerForm = createServerFn({ method: "POST" })
         .update(patch)
         .eq("id", record.tour_id);
     }
+
+    // 4. Propagar dados do Link Mágico para a fonte canônica `group_tour_seat_reservations`
+    await serverDb
+      .from("group_tour_seat_reservations")
+      .update({
+        passenger_name: data.passenger_name.trim(),
+        passenger_document: data.passenger_document.trim(),
+        passenger_phone: data.passenger_phone.trim(),
+        passenger_birth_date: data.passenger_birth_date?.trim() || null,
+        emergency_contact_name: data.emergency_contact_name?.trim() || null,
+        emergency_contact_phone: data.emergency_contact_phone?.trim() || null,
+        dietary_restrictions: data.dietary_restrictions?.trim() || null,
+        boarding_point: data.boarding_point?.trim() || null,
+        document_status: data.passenger_document.trim() ? "valid" : "missing",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("tour_id", record.tour_id)
+      .eq("seat_number", record.passenger_seat_number)
+      .in("status", ["held", "confirmed", "boarded"]);
   }
 
   return { success: true };

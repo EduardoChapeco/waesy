@@ -975,7 +975,7 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
           if (resolvedLeadId) {
             const { data: byLead } = await (db as any)
               .from("travel_proposals")
-              .select("id, lead_id, title, destination, destination_city, total_price_cents, pricing, public_token, visual_card_url, customer_name, client_name, client_whatsapp, client_phone")
+              .select("id, lead_id, title, destination_city, pricing, public_token, client_name, client_whatsapp")
               .eq("store_id", input.storeId)
               .eq("lead_id", resolvedLeadId)
               .order("updated_at", { ascending: false })
@@ -987,7 +987,7 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
           if (!proposal && canonicalDigits.length >= 10 && phoneVariants.length > 0) {
             const { data: candidates } = await (db as any)
               .from("travel_proposals")
-              .select("id, lead_id, title, destination, destination_city, total_price_cents, pricing, public_token, visual_card_url, customer_name, client_name, client_whatsapp, client_phone")
+              .select("id, lead_id, title, destination_city, pricing, public_token, client_name, client_whatsapp")
               .eq("store_id", input.storeId)
               .order("updated_at", { ascending: false })
               .limit(25);

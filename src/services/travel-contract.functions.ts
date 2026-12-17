@@ -128,7 +128,9 @@ function rowToContractDTO(contract: any, version: any, storeRow?: any): TravelCo
  let meta: Record<string, any> = {};
  try {
  if (contract.metadata) meta = contract.metadata;
- } catch (_) {}
+ } catch (err) {
+   console.warn("[travel-contract.functions] non-blocking operation failed:", err);
+ }
 
  const storeSettings = storeRow?.settings || {};
  const rawClauses = Array.isArray(version?.clauses) && version.clauses.length > 0 ? version.clauses : CANONICAL_TOURISM_CLAUSES;

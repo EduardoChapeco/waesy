@@ -707,9 +707,10 @@ export const createTravelQuoteBundle = createServerFn({ method: "POST" })
       items,
     } = data;
 
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    const resolvedStoreId = storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support", "finance"], resolvedStoreId);
     const supabase = getServerClient();
-    const resolvedStoreId = storeId || identity?.storeId || null;
 
     const randomSuffix = Math.random().toString(36).slice(2, 8);
     const cleanSlugBase = title
@@ -724,8 +725,8 @@ export const createTravelQuoteBundle = createServerFn({ method: "POST" })
     const { data: bundle, error: bundleErr } = await supabase
       .from("travel_quote_bundles")
       .insert({
-        store_id: resolvedStoreId,
-        creator_profile_id: identity?.userId || null,
+        store_id: identity.store_id,
+        creator_profile_id: identity.id,
         slug,
         title: title.trim(),
         client_name: clientName?.trim() || null,
@@ -778,13 +779,13 @@ export const getTravelQuoteBundleBySlug = createServerFn({ method: "GET" })
       .select(
         `
         *,
-        store:stores(id, name, slug, logo_url, whatsapp, phone, city, state),
+        store:stores(id, name, slug, logo_url, phone, city, state, settings),
         items:travel_quote_bundle_items(
           *,
           listing:classified_listings(
             *,
-            author:profiles(id, name, avatar_url, phone, city, state, is_verified),
-            store:stores(id, name, slug, logo_url, whatsapp, phone)
+            author:profiles(id, name:full_name, avatar_url, phone, city, state, is_verified),
+            store:stores(id, name, slug, logo_url, phone)
           )
         )
       `
@@ -817,7 +818,7 @@ export const searchGlobalHotelsForPackage = createServerFn({ method: "GET" })
     let dbQuery = supabase
       .from("global_hotels")
       .select(
-        "id, name, canonical_slug, city, state, country, address, stars, amenities, hotel_score, reviews_count, hotel_media(url, is_featured, display_order)"
+        "id, name, canonical_slug, city, state, country, address, stars, amenities, hotel_score, reviews_count"
       )
       .order("hotel_score", { ascending: false })
       .limit(limit);
@@ -834,10 +835,22 @@ export const searchGlobalHotelsForPackage = createServerFn({ method: "GET" })
     if (error) {
       return [];
     }
+    const hotelIds = (hotels || []).map((h: any) => h.id).filter(Boolean);
+    const mediaByHotel = new Map<string, any[]>();
+    if (hotelIds.length > 0) {
+      const { data: mediaRows } = await supabase
+        .from("hotel_media")
+        .select("hotel_id, url, is_featured, display_order")
+        .in("hotel_id", hotelIds);
+      for (const m of mediaRows || []) {
+        const arr = mediaByHotel.get(m.hotel_id) || [];
+        arr.push(m);
+        mediaByHotel.set(m.hotel_id, arr);
+      }
+    }
     return (hotels || []).map((h: any) => {
-      const media = Array.isArray(h.hotel_media)
-        ? [...h.hotel_media].sort((a: any, b: any) => Number(a.display_order || 0) - Number(b.display_order || 0))
-        : [];
+      const rawMedia = mediaByHotel.get(h.id) || [];
+      const media = [...rawMedia].sort((a: any, b: any) => Number(a.display_order || 0) - Number(b.display_order || 0));
       const cover = media.find((m: any) => m.is_featured)?.url || media[0]?.url || null;
       return {
         id: h.id,

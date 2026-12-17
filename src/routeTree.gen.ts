@@ -29,6 +29,7 @@ import { Route as StoreAcougueRouteImport } from './routes/_store.acougue'
 import { Route as StoreAfiliadosRouteImport } from './routes/_store.afiliados'
 import { Route as StoreAgendaRouteImport } from './routes/_store.agenda'
 import { Route as StoreAgendarRouteImport } from './routes/_store.agendar'
+import { Route as StoreAjudaRouteImport } from './routes/_store.ajuda'
 import { Route as StoreBebidasRouteImport } from './routes/_store.bebidas'
 import { Route as StoreBelezaRouteImport } from './routes/_store.beleza'
 import { Route as StoreBuscaRouteImport } from './routes/_store.busca'
@@ -233,6 +234,7 @@ import { Route as StoreMotoristaSlugRouteImport } from './routes/_store.motorist
 import { Route as StoreNoticiasIndexRouteImport } from './routes/_store.noticias.index'
 import { Route as StoreNoticiasSlugRouteImport } from './routes/_store.noticias.$slug'
 import { Route as StoreOrcamentosBundleSlugRouteImport } from './routes/_store.orcamentos.$bundleSlug'
+import { Route as StorePacotesSlugRouteImport } from './routes/_store.pacotes.$slug'
 import { Route as StorePaginasSlugRouteImport } from './routes/_store.paginas.$slug'
 import { Route as StorePatrocinadorTokenRouteImport } from './routes/_store.patrocinador.$token'
 import { Route as StorePlacesIndexRouteImport } from './routes/_store.places.index'
@@ -273,6 +275,7 @@ import { Route as ApiPwaManifestDotjsonRouteImport } from './routes/api.pwa.mani
 import { Route as ApiWebhooksEmailInboundRouteImport } from './routes/api.webhooks.email-inbound'
 import { Route as ApiWebhooksInstagramRouteImport } from './routes/api.webhooks.instagram'
 import { Route as ApiWebhooksMarketplacesRouteImport } from './routes/api.webhooks.marketplaces'
+import { Route as ApiWebhooksMessengerRouteImport } from './routes/api.webhooks.messenger'
 import { Route as ApiWebhooksMetaAdsRouteImport } from './routes/api.webhooks.meta-ads'
 import { Route as ApiWebhooksPaymentsRouteImport } from './routes/api.webhooks.payments'
 import { Route as ApiWebhooksPixRouteImport } from './routes/api.webhooks.pix'
@@ -604,6 +607,11 @@ const StoreAgendaRoute = StoreAgendaRouteImport.update({
 const StoreAgendarRoute = StoreAgendarRouteImport.update({
   id: '/agendar',
   path: '/agendar',
+  getParentRoute: () => StoreRoute,
+} as any)
+const StoreAjudaRoute = StoreAjudaRouteImport.update({
+  id: '/ajuda',
+  path: '/ajuda',
   getParentRoute: () => StoreRoute,
 } as any)
 const StoreBebidasRoute = StoreBebidasRouteImport.update({
@@ -1633,6 +1641,11 @@ const StoreOrcamentosBundleSlugRoute =
     path: '/orcamentos/$bundleSlug',
     getParentRoute: () => StoreRoute,
   } as any)
+const StorePacotesSlugRoute = StorePacotesSlugRouteImport.update({
+  id: '/pacotes/$slug',
+  path: '/pacotes/$slug',
+  getParentRoute: () => StoreRoute,
+} as any)
 const StorePaginasSlugRoute = StorePaginasSlugRouteImport.update({
   id: '/paginas/$slug',
   path: '/paginas/$slug',
@@ -1836,6 +1849,11 @@ const ApiWebhooksInstagramRoute = ApiWebhooksInstagramRouteImport.update({
 const ApiWebhooksMarketplacesRoute = ApiWebhooksMarketplacesRouteImport.update({
   id: '/api/webhooks/marketplaces',
   path: '/api/webhooks/marketplaces',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksMessengerRoute = ApiWebhooksMessengerRouteImport.update({
+  id: '/api/webhooks/messenger',
+  path: '/api/webhooks/messenger',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiWebhooksMetaAdsRoute = ApiWebhooksMetaAdsRouteImport.update({
@@ -3162,6 +3180,7 @@ export interface FileRoutesByFullPath {
   '/afiliados': typeof StoreAfiliadosRoute
   '/agenda': typeof StoreAgendaRoute
   '/agendar': typeof StoreAgendarRouteWithChildren
+  '/ajuda': typeof StoreAjudaRoute
   '/bebidas': typeof StoreBebidasRoute
   '/beleza': typeof StoreBelezaRoute
   '/busca': typeof StoreBuscaRoute
@@ -3357,6 +3376,7 @@ export interface FileRoutesByFullPath {
   '/motorista/$slug': typeof StoreMotoristaSlugRoute
   '/noticias/$slug': typeof StoreNoticiasSlugRoute
   '/orcamentos/$bundleSlug': typeof StoreOrcamentosBundleSlugRoute
+  '/pacotes/$slug': typeof StorePacotesSlugRoute
   '/paginas/$slug': typeof StorePaginasSlugRoute
   '/patrocinador/$token': typeof StorePatrocinadorTokenRoute
   '/places/$placeSlug': typeof StorePlacesPlaceSlugRoute
@@ -3392,6 +3412,7 @@ export interface FileRoutesByFullPath {
   '/api/webhooks/email-inbound': typeof ApiWebhooksEmailInboundRoute
   '/api/webhooks/instagram': typeof ApiWebhooksInstagramRoute
   '/api/webhooks/marketplaces': typeof ApiWebhooksMarketplacesRoute
+  '/api/webhooks/messenger': typeof ApiWebhooksMessengerRoute
   '/api/webhooks/meta-ads': typeof ApiWebhooksMetaAdsRoute
   '/api/webhooks/payments': typeof ApiWebhooksPaymentsRoute
   '/api/webhooks/pix': typeof ApiWebhooksPixRoute
@@ -3655,6 +3676,7 @@ export interface FileRoutesByTo {
   '/acougue': typeof StoreAcougueRoute
   '/afiliados': typeof StoreAfiliadosRoute
   '/agenda': typeof StoreAgendaRoute
+  '/ajuda': typeof StoreAjudaRoute
   '/bebidas': typeof StoreBebidasRoute
   '/beleza': typeof StoreBelezaRoute
   '/busca': typeof StoreBuscaRoute
@@ -3846,6 +3868,7 @@ export interface FileRoutesByTo {
   '/motorista/$slug': typeof StoreMotoristaSlugRoute
   '/noticias/$slug': typeof StoreNoticiasSlugRoute
   '/orcamentos/$bundleSlug': typeof StoreOrcamentosBundleSlugRoute
+  '/pacotes/$slug': typeof StorePacotesSlugRoute
   '/paginas/$slug': typeof StorePaginasSlugRoute
   '/patrocinador/$token': typeof StorePatrocinadorTokenRoute
   '/places/$placeSlug': typeof StorePlacesPlaceSlugRoute
@@ -3881,6 +3904,7 @@ export interface FileRoutesByTo {
   '/api/webhooks/email-inbound': typeof ApiWebhooksEmailInboundRoute
   '/api/webhooks/instagram': typeof ApiWebhooksInstagramRoute
   '/api/webhooks/marketplaces': typeof ApiWebhooksMarketplacesRoute
+  '/api/webhooks/messenger': typeof ApiWebhooksMessengerRoute
   '/api/webhooks/meta-ads': typeof ApiWebhooksMetaAdsRoute
   '/api/webhooks/payments': typeof ApiWebhooksPaymentsRoute
   '/api/webhooks/pix': typeof ApiWebhooksPixRoute
@@ -4148,6 +4172,7 @@ export interface FileRoutesById {
   '/_store/afiliados': typeof StoreAfiliadosRoute
   '/_store/agenda': typeof StoreAgendaRoute
   '/_store/agendar': typeof StoreAgendarRouteWithChildren
+  '/_store/ajuda': typeof StoreAjudaRoute
   '/_store/bebidas': typeof StoreBebidasRoute
   '/_store/beleza': typeof StoreBelezaRoute
   '/_store/busca': typeof StoreBuscaRoute
@@ -4344,6 +4369,7 @@ export interface FileRoutesById {
   '/_store/motorista/$slug': typeof StoreMotoristaSlugRoute
   '/_store/noticias/$slug': typeof StoreNoticiasSlugRoute
   '/_store/orcamentos/$bundleSlug': typeof StoreOrcamentosBundleSlugRoute
+  '/_store/pacotes/$slug': typeof StorePacotesSlugRoute
   '/_store/paginas/$slug': typeof StorePaginasSlugRoute
   '/_store/patrocinador/$token': typeof StorePatrocinadorTokenRoute
   '/_store/places/$placeSlug': typeof StorePlacesPlaceSlugRoute
@@ -4379,6 +4405,7 @@ export interface FileRoutesById {
   '/api/webhooks/email-inbound': typeof ApiWebhooksEmailInboundRoute
   '/api/webhooks/instagram': typeof ApiWebhooksInstagramRoute
   '/api/webhooks/marketplaces': typeof ApiWebhooksMarketplacesRoute
+  '/api/webhooks/messenger': typeof ApiWebhooksMessengerRoute
   '/api/webhooks/meta-ads': typeof ApiWebhooksMetaAdsRoute
   '/api/webhooks/payments': typeof ApiWebhooksPaymentsRoute
   '/api/webhooks/pix': typeof ApiWebhooksPixRoute
@@ -4648,6 +4675,7 @@ export interface FileRouteTypes {
     | '/afiliados'
     | '/agenda'
     | '/agendar'
+    | '/ajuda'
     | '/bebidas'
     | '/beleza'
     | '/busca'
@@ -4843,6 +4871,7 @@ export interface FileRouteTypes {
     | '/motorista/$slug'
     | '/noticias/$slug'
     | '/orcamentos/$bundleSlug'
+    | '/pacotes/$slug'
     | '/paginas/$slug'
     | '/patrocinador/$token'
     | '/places/$placeSlug'
@@ -4878,6 +4907,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/email-inbound'
     | '/api/webhooks/instagram'
     | '/api/webhooks/marketplaces'
+    | '/api/webhooks/messenger'
     | '/api/webhooks/meta-ads'
     | '/api/webhooks/payments'
     | '/api/webhooks/pix'
@@ -5141,6 +5171,7 @@ export interface FileRouteTypes {
     | '/acougue'
     | '/afiliados'
     | '/agenda'
+    | '/ajuda'
     | '/bebidas'
     | '/beleza'
     | '/busca'
@@ -5332,6 +5363,7 @@ export interface FileRouteTypes {
     | '/motorista/$slug'
     | '/noticias/$slug'
     | '/orcamentos/$bundleSlug'
+    | '/pacotes/$slug'
     | '/paginas/$slug'
     | '/patrocinador/$token'
     | '/places/$placeSlug'
@@ -5367,6 +5399,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/email-inbound'
     | '/api/webhooks/instagram'
     | '/api/webhooks/marketplaces'
+    | '/api/webhooks/messenger'
     | '/api/webhooks/meta-ads'
     | '/api/webhooks/payments'
     | '/api/webhooks/pix'
@@ -5633,6 +5666,7 @@ export interface FileRouteTypes {
     | '/_store/afiliados'
     | '/_store/agenda'
     | '/_store/agendar'
+    | '/_store/ajuda'
     | '/_store/bebidas'
     | '/_store/beleza'
     | '/_store/busca'
@@ -5829,6 +5863,7 @@ export interface FileRouteTypes {
     | '/_store/motorista/$slug'
     | '/_store/noticias/$slug'
     | '/_store/orcamentos/$bundleSlug'
+    | '/_store/pacotes/$slug'
     | '/_store/paginas/$slug'
     | '/_store/patrocinador/$token'
     | '/_store/places/$placeSlug'
@@ -5864,6 +5899,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/email-inbound'
     | '/api/webhooks/instagram'
     | '/api/webhooks/marketplaces'
+    | '/api/webhooks/messenger'
     | '/api/webhooks/meta-ads'
     | '/api/webhooks/payments'
     | '/api/webhooks/pix'
@@ -6160,6 +6196,7 @@ export interface RootRouteChildren {
   ApiWebhooksEmailInboundRoute: typeof ApiWebhooksEmailInboundRoute
   ApiWebhooksInstagramRoute: typeof ApiWebhooksInstagramRoute
   ApiWebhooksMarketplacesRoute: typeof ApiWebhooksMarketplacesRoute
+  ApiWebhooksMessengerRoute: typeof ApiWebhooksMessengerRoute
   ApiWebhooksMetaAdsRoute: typeof ApiWebhooksMetaAdsRoute
   ApiWebhooksPaymentsRoute: typeof ApiWebhooksPaymentsRoute
   ApiWebhooksPixRoute: typeof ApiWebhooksPixRoute
@@ -6330,6 +6367,13 @@ declare module '@tanstack/react-router' {
       path: '/agendar'
       fullPath: '/agendar'
       preLoaderRoute: typeof StoreAgendarRouteImport
+      parentRoute: typeof StoreRoute
+    }
+    '/_store/ajuda': {
+      id: '/_store/ajuda'
+      path: '/ajuda'
+      fullPath: '/ajuda'
+      preLoaderRoute: typeof StoreAjudaRouteImport
       parentRoute: typeof StoreRoute
     }
     '/_store/bebidas': {
@@ -7760,6 +7804,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreOrcamentosBundleSlugRouteImport
       parentRoute: typeof StoreRoute
     }
+    '/_store/pacotes/$slug': {
+      id: '/_store/pacotes/$slug'
+      path: '/pacotes/$slug'
+      fullPath: '/pacotes/$slug'
+      preLoaderRoute: typeof StorePacotesSlugRouteImport
+      parentRoute: typeof StoreRoute
+    }
     '/_store/paginas/$slug': {
       id: '/_store/paginas/$slug'
       path: '/paginas/$slug'
@@ -8038,6 +8089,13 @@ declare module '@tanstack/react-router' {
       path: '/api/webhooks/marketplaces'
       fullPath: '/api/webhooks/marketplaces'
       preLoaderRoute: typeof ApiWebhooksMarketplacesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/messenger': {
+      id: '/api/webhooks/messenger'
+      path: '/api/webhooks/messenger'
+      fullPath: '/api/webhooks/messenger'
+      preLoaderRoute: typeof ApiWebhooksMessengerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/webhooks/meta-ads': {
@@ -9878,6 +9936,7 @@ interface StoreRouteChildren {
   StoreAfiliadosRoute: typeof StoreAfiliadosRoute
   StoreAgendaRoute: typeof StoreAgendaRoute
   StoreAgendarRoute: typeof StoreAgendarRouteWithChildren
+  StoreAjudaRoute: typeof StoreAjudaRoute
   StoreBebidasRoute: typeof StoreBebidasRoute
   StoreBelezaRoute: typeof StoreBelezaRoute
   StoreBuscaRoute: typeof StoreBuscaRoute
@@ -9963,6 +10022,7 @@ interface StoreRouteChildren {
   StoreMotoristaSlugRoute: typeof StoreMotoristaSlugRoute
   StoreNoticiasSlugRoute: typeof StoreNoticiasSlugRoute
   StoreOrcamentosBundleSlugRoute: typeof StoreOrcamentosBundleSlugRoute
+  StorePacotesSlugRoute: typeof StorePacotesSlugRoute
   StorePaginasSlugRoute: typeof StorePaginasSlugRoute
   StorePatrocinadorTokenRoute: typeof StorePatrocinadorTokenRoute
   StorePlacesPlaceSlugRoute: typeof StorePlacesPlaceSlugRoute
@@ -9992,6 +10052,7 @@ const StoreRouteChildren: StoreRouteChildren = {
   StoreAfiliadosRoute: StoreAfiliadosRoute,
   StoreAgendaRoute: StoreAgendaRoute,
   StoreAgendarRoute: StoreAgendarRouteWithChildren,
+  StoreAjudaRoute: StoreAjudaRoute,
   StoreBebidasRoute: StoreBebidasRoute,
   StoreBelezaRoute: StoreBelezaRoute,
   StoreBuscaRoute: StoreBuscaRoute,
@@ -10077,6 +10138,7 @@ const StoreRouteChildren: StoreRouteChildren = {
   StoreMotoristaSlugRoute: StoreMotoristaSlugRoute,
   StoreNoticiasSlugRoute: StoreNoticiasSlugRoute,
   StoreOrcamentosBundleSlugRoute: StoreOrcamentosBundleSlugRoute,
+  StorePacotesSlugRoute: StorePacotesSlugRoute,
   StorePaginasSlugRoute: StorePaginasSlugRoute,
   StorePatrocinadorTokenRoute: StorePatrocinadorTokenRoute,
   StorePlacesPlaceSlugRoute: StorePlacesPlaceSlugRoute,
@@ -10799,6 +10861,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiWebhooksEmailInboundRoute: ApiWebhooksEmailInboundRoute,
   ApiWebhooksInstagramRoute: ApiWebhooksInstagramRoute,
   ApiWebhooksMarketplacesRoute: ApiWebhooksMarketplacesRoute,
+  ApiWebhooksMessengerRoute: ApiWebhooksMessengerRoute,
   ApiWebhooksMetaAdsRoute: ApiWebhooksMetaAdsRoute,
   ApiWebhooksPaymentsRoute: ApiWebhooksPaymentsRoute,
   ApiWebhooksPixRoute: ApiWebhooksPixRoute,

@@ -1310,7 +1310,7 @@ export const listCompanyApprovalRequests = createServerFn({ method: "GET" })
 
     let q = supabase
       .from("travel_approval_requests")
-      .select("*, profiles!travel_approval_requests_requester_id_fkey(full_name, email), travel_projects(title)")
+      .select("*, profiles!travel_approval_requests_requester_id_fkey(full_name), travel_projects(title:name)")
       .eq("company_id", data.companyId)
       .order("created_at", { ascending: false });
 
@@ -1339,7 +1339,7 @@ export const listCompanyCorporateTrips = createServerFn({ method: "GET" })
 
     const { data: rows, error } = await supabase
       .from("tourism_trips")
-      .select("*, travel_projects(title), trip_passengers(count)")
+      .select("*, travel_projects(title:name), trip_passengers(count)")
       .eq("company_id", data.companyId)
       .eq("is_corporate", true)
       .order("start_date", { ascending: false });

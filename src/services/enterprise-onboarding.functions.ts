@@ -516,7 +516,9 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
         clientIpAddress: req?.headers.get("cf-connecting-ip") || req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
         clientUserAgent: req?.headers.get("user-agent") || null,
       });
-    } catch {}
+    } catch (err) {
+      console.warn("[enterprise-onboarding.functions] non-blocking operation failed:", err);
+    }
 
     return {
       success: true,
@@ -698,7 +700,9 @@ export const ensureEnterpriseTitularSessionFn = createServerFn({ method: "POST" 
 
     try {
       await clearIdentityCache();
-    } catch {}
+    } catch (err) {
+      console.warn("[enterprise-onboarding.functions] non-blocking operation failed:", err);
+    }
 
     return {
       success: true,

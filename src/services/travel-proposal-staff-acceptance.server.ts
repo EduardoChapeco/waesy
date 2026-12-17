@@ -14,6 +14,13 @@ export interface StaffProposalAcceptanceParams {
     phone?: string | null;
     email?: string | null;
   } | null;
+  additionalPassengers?: Array<{
+    name: string;
+    document?: string;
+    birthDate?: string;
+    email?: string;
+    phone?: string;
+  }>;
   reason?: string;
 }
 
@@ -84,12 +91,19 @@ async function loadLeadPassengersForManifest(
 
 function buildCanonicalPassengerManifest(params: {
   leadPassenger?: StaffProposalAcceptanceParams["leadPassenger"];
+  additionalPassengers?: Array<{
+    name: string;
+    document?: string;
+    birthDate?: string;
+    email?: string;
+    phone?: string;
+  }>;
   explicitDocument: string | null;
   fallbackDocument: string | null;
   proposalRow: Record<string, any>;
   leadPaxList: Array<Record<string, any>>;
 }): Array<Record<string, any>> {
-  const { leadPassenger, explicitDocument, fallbackDocument, proposalRow, leadPaxList } = params;
+  const { leadPassenger, additionalPassengers = [], explicitDocument, fallbackDocument, proposalRow, leadPaxList } = params;
 
   const passengerName =
     leadPassenger?.name?.trim() ||
@@ -112,7 +126,8 @@ function buildCanonicalPassengerManifest(params: {
   ];
 
   const seenNames = new Set<string>([passengerName.toLowerCase()]);
-  for (const rawPax of leadPaxList) {
+  const mergedExtraPax: Array<Record<string, any>> = [...additionalPassengers, ...leadPaxList];
+  for (const rawPax of mergedExtraPax) {
     if (manifest.length >= 40) break;
     const rawName = String(rawPax?.name || rawPax?.full_name || "").trim();
     if (rawName.length < 2) continue;
@@ -279,6 +294,7 @@ export async function ensureStaffProposalAcceptanceForAction(
   );
   const passengerManifest = buildCanonicalPassengerManifest({
     leadPassenger,
+    additionalPassengers: (params as any).additionalPassengers || [],
     explicitDocument: validatedExplicitDoc,
     fallbackDocument: fallbackStoredDoc,
     proposalRow: { ...proposalRow, ...updatedProposal },

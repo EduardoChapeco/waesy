@@ -45,7 +45,7 @@ export const listTravelVisas = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     let q = db
@@ -79,7 +79,7 @@ export const createTravelVisa = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = data.store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const defaultDocs = [
       { id: 'd-1', title: 'Passaporte Original (Validade mínima 6 meses)', status: 'pendente' },
@@ -116,7 +116,7 @@ export const updateTravelVisaStatus = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const patch: any = {
@@ -134,6 +134,48 @@ export const updateTravelVisaStatus = createServerFn({ method: 'POST' })
       .single();
 
     if (error) throw new Error('Erro ao atualizar status: ' + error.message);
+
+    // Sincronização bidirecional com tourism_trips.portal_content.required_procedures
+    try {
+      const { data: trips } = await db
+        .from('tourism_trips')
+        .select('id, portal_content')
+        .eq('store_id', storeId)
+        .limit(100);
+
+      const mappedProcStatus =
+        data.status === 'aprovado' || data.status === 'entregue'
+          ? 'visto_emitido'
+          : data.status === 'analise_consular' || data.status === 'em_analise_consular' || data.status === 'entrevista_agendada' || data.status === 'agendamento_consular'
+            ? 'em_analise'
+            : 'pendente';
+
+      for (const tr of trips || []) {
+        const pc = (tr as any).portal_content;
+        if (!pc || typeof pc !== 'object' || !Array.isArray(pc.required_procedures)) continue;
+        let changed = false;
+        const nextProcs = pc.required_procedures.map((p: any) => {
+          if (p.source_visa_id === row.id) {
+            changed = true;
+            return { ...p, status: mappedProcStatus };
+          }
+          return p;
+        });
+        if (changed) {
+          await db
+            .from('tourism_trips')
+            .update({
+              portal_content: { ...pc, required_procedures: nextProcs, updated_at: new Date().toISOString() },
+              updated_at: new Date().toISOString(),
+            } as any)
+            .eq('id', tr.id)
+            .eq('store_id', storeId);
+        }
+      }
+    } catch (syncErr) {
+      console.warn('[updateTravelVisaStatus] Falha não-bloqueante ao sincronizar visto com viagem:', syncErr);
+    }
+
     return row as TravelVisaDTO;
   });
 
@@ -143,7 +185,7 @@ export const deleteTravelVisa = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { error } = await db

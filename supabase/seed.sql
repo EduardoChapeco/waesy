@@ -8,6 +8,7 @@
 DO $$
 DECLARE
   v_store_id UUID;
+  v_org_id UUID;
   v_type_shoes UUID;
   v_cat_masculino UUID;
   v_cat_feminino UUID;
@@ -21,12 +22,18 @@ BEGIN
     RAISE EXCEPTION 'Store waesy não encontrada. Execute as migrations primeiro.';
   END IF;
 
+  SELECT organization_id INTO v_org_id FROM public.stores WHERE id = v_store_id;
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'Organizacao da store waesy nao encontrada.';
+  END IF;
+
   -- ==========================================
   -- 1. TIPOS DE PRODUTO
   -- ==========================================
-  INSERT INTO public.product_types (store_id, name, slug, field_schema)
+  INSERT INTO public.product_types (organization_id, store_id, name, slug, field_schema)
   VALUES (
-    v_store_id, 
+    v_org_id,
+    v_store_id,
     'Calçado Tênis', 
     'calcado-tenis',
     '{"fields": [{"name": "Material", "type": "string"}, {"name": "Tipo de Pisada", "type": "string"}]}'::jsonb
@@ -51,12 +58,12 @@ BEGIN
   -- ==========================================
   
   -- Produto 1: Tênis Runner Masculino
-  INSERT INTO public.products (store_id, product_type_id, title, slug, description, price_cents, compare_at_price_cents, status)
+  INSERT INTO public.products (store_id, type_id, product_type_id, title, slug, description, price_cents, compare_at_cents, compare_at_price_cents, status)
   VALUES (
-    v_store_id, v_type_shoes, 'Tênis Runner Pro Masculino', 'tenis-runner-pro-masculino',
-    'Tênis ideal para corrida e alta performance, com absorção de impacto.', 29990, 39990, 'published'
+    v_store_id, v_type_shoes, v_type_shoes, 'Tênis Runner Pro Masculino', 'tenis-runner-pro-masculino',
+    'Tênis ideal para corrida e alta performance, com absorção de impacto.', 29990, 39990, 39990, 'published'
   )
-  ON CONFLICT (slug) DO NOTHING
+  ON CONFLICT (store_id, slug) DO NOTHING
   RETURNING id INTO v_prod_1;
 
   IF v_prod_1 IS NOT NULL THEN
@@ -64,7 +71,7 @@ BEGIN
     INSERT INTO public.product_categories (product_id, category_id) VALUES (v_prod_1, v_cat_masculino) ON CONFLICT DO NOTHING;
     
     -- Grade de Variantes do Prod 1
-    INSERT INTO public.product_variants (product_id, sku, attributes, stock_on_hand, price_cents, status)
+    INSERT INTO public.product_variants (product_id, sku, attributes, stock_on_hand, price_override_cents, status)
     VALUES 
       (v_prod_1, 'RUN-PRO-M-PT-40', '{"Cor": "Preto", "Tamanho": "40"}', 10, 29990, 'active'),
       (v_prod_1, 'RUN-PRO-M-PT-41', '{"Cor": "Preto", "Tamanho": "41"}', 15, 29990, 'active'),
@@ -72,19 +79,19 @@ BEGIN
   END IF;
 
   -- Produto 2: Sapatilha Feminina Conforto
-  INSERT INTO public.products (store_id, product_type_id, title, slug, description, price_cents, compare_at_price_cents, status)
+  INSERT INTO public.products (store_id, type_id, product_type_id, title, slug, description, price_cents, compare_at_cents, compare_at_price_cents, status)
   VALUES (
-    v_store_id, v_type_shoes, 'Sapatilha Casual Conforto Feminina', 'sapatilha-casual-conforto-feminina',
-    'Sapatilha super leve, ideal para o dia a dia e trabalho.', 15990, 19990, 'published'
+    v_store_id, v_type_shoes, v_type_shoes, 'Sapatilha Casual Conforto Feminina', 'sapatilha-casual-conforto-feminina',
+    'Sapatilha super leve, ideal para o dia a dia e trabalho.', 15990, 19990, 19990, 'published'
   )
-  ON CONFLICT (slug) DO NOTHING
+  ON CONFLICT (store_id, slug) DO NOTHING
   RETURNING id INTO v_prod_2;
 
   IF v_prod_2 IS NOT NULL THEN
     INSERT INTO public.product_categories (product_id, category_id) VALUES (v_prod_2, v_cat_feminino) ON CONFLICT DO NOTHING;
 
     -- Grade de Variantes do Prod 2
-    INSERT INTO public.product_variants (product_id, sku, attributes, stock_on_hand, price_cents, status)
+    INSERT INTO public.product_variants (product_id, sku, attributes, stock_on_hand, price_override_cents, status)
     VALUES 
       (v_prod_2, 'SAP-CONF-F-ND-36', '{"Cor": "Nude", "Tamanho": "36"}', 20, 15990, 'active'),
       (v_prod_2, 'SAP-CONF-F-ND-37', '{"Cor": "Nude", "Tamanho": "37"}', 8, 15990, 'active');

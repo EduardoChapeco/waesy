@@ -131,7 +131,7 @@ export async function _getAuditLog() {
 
  const { data: logs, error } = await supabase
  .from("audit_logs")
- .select("*, profiles!audit_logs_user_id_fkey(full_name)")
+ .select("*")
  .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false })
  .limit(100);
@@ -140,7 +140,23 @@ export async function _getAuditLog() {
   throw new Error(`Falha ao carregar registro de auditoria: ${error.message}`);
  }
 
- return logs || [];
+ const rows = logs || [];
+ const userIds = Array.from(new Set(rows.map((l: any) => l.user_id).filter(Boolean)));
+ const profileMap = new Map<string, string | null>();
+ if (userIds.length > 0) {
+  const { data: profiles } = await supabase
+   .from("profiles")
+   .select("id, full_name")
+   .in("id", userIds);
+  for (const p of profiles || []) {
+   profileMap.set(p.id, p.full_name ?? null);
+  }
+ }
+
+ return rows.map((l: any) => ({
+  ...l,
+  profiles: l.user_id && profileMap.has(l.user_id) ? { full_name: profileMap.get(l.user_id) } : null,
+ }));
 }
 
 /**

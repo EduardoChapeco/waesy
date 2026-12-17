@@ -161,10 +161,8 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
         entries.push(src.slice(entryStart, i));
       }
       if (src.slice(i, i + 2) === "])") {
-        const kept = entries.filter(
-          (e) => e.startsWith('["bold",') || e.startsWith('["fill",') || e.startsWith('["regular",')
-        );
-        if (kept.length === 3 && entries.length === 6) {
+        const kept = entries.filter((e) => e.startsWith('["regular",'));
+        if (kept.length === 1 && entries.length >= 2) {
           out += `new Map([${kept.join(",")}])`;
           pos = i + 2;
           continue;
@@ -176,7 +174,15 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
     return out;
   }
 
-  const bundledCode = stripUnusedPhosphorWeights(rawBundledCode);
+  const { transformSync } = await import("esbuild");
+  const strippedCode = stripUnusedPhosphorWeights(rawBundledCode);
+  const bundledCode = transformSync(strippedCode, {
+    minify: true,
+    charset: "utf8",
+    legalComments: "none",
+    target: "es2022",
+    format: "esm",
+  }).code;
   fs.writeFileSync(bundledFile, envHeader + bundledCode);
 
   const workerDir = path.join(process.cwd(), "dist/_worker.js");

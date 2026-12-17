@@ -148,7 +148,11 @@ function PublicTravelVoucherPage() {
                 variant="outline"
                 className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9 bg-primary/10 text-primary border-primary/25 hover:bg-primary/20"
               >
-                <Link to="/viajante/viagem/$id" params={{ id: String(voucher?.trip_id || trip?.id) }}>
+                <Link
+                  to="/viajante/viagem/$id"
+                  params={{ id: String(voucher?.trip_id || trip?.id) }}
+                  search={{ token: (trip as any)?.portal_token || undefined }}
+                >
                   <Smartphone className="size-3.5" />
                   <span>Minha Viagem</span>
                 </Link>

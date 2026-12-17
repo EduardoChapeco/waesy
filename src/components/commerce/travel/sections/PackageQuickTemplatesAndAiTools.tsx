@@ -91,17 +91,14 @@ export function PackageQuickTemplatesAndAiTools({
       destination: {
         ...value.destination,
         name: dest.city,
-        region: dest.stateOrRegion,
+        region: dest.state,
         country: dest.country,
-        iata_gateway: dest.iataGateway || value.destination?.iata_gateway,
-        description: dest.summary || value.destination?.description,
-        map_coordinates:
-          dest.latitude && dest.longitude
-            ? { latitude: dest.latitude, longitude: dest.longitude }
-            : value.destination?.map_coordinates,
+        iata_gateway: dest.iata || value.destination?.iata_gateway,
+        description: dest.description || value.destination?.description,
+        map_coordinates: value.destination?.map_coordinates,
       },
     });
-    toast.success(`Destino "${dest.label}" vinculado com coordenadas e aeroporto IATA!`);
+    toast.success(`Destino "${dest.name}" vinculado com aeroporto IATA!`);
   };
 
   const handleGenerateAiItinerary = async () => {
@@ -188,7 +185,7 @@ export function PackageQuickTemplatesAndAiTools({
             <SelectContent>
               {CANONICAL_DESTINATIONS.map((dest) => (
                 <SelectItem key={dest.id} value={dest.id}>
-                  {dest.label} {dest.iataGateway ? `(${dest.iataGateway})` : ""}
+                  {dest.name} {dest.iata ? `(${dest.iata})` : ""}
                 </SelectItem>
               ))}
             </SelectContent>

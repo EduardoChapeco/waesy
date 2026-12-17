@@ -680,7 +680,7 @@ Seja preciso e não invente dados que não estejam claramente visíveis no compr
             expectJson: true,
             responseFormat: "json_object",
             preferredProvider: "groq",
-            ownerId: identity.id,
+            ownerId: identity.id || undefined,
             storeId: identity.store_id || undefined,
           });
           const rawText =
@@ -706,7 +706,7 @@ Seja preciso e não invente dados que não estejam claramente visíveis no compr
             expectJson: true,
             responseFormat: "json_object",
             preferredProvider: "gemini",
-            ownerId: identity.id,
+            ownerId: identity.id || undefined,
             storeId: identity.store_id || undefined,
           });
 
@@ -841,13 +841,10 @@ export const listMySignedContracts = createServerFn({ method: "GET" }).handler(
 
     const supabase = getServerClient();
 
-    const { data, error } = await supabase
-      .from("contract_envelopes")
-      .select(
-        `id, envelope_code, status, sealed_at, crypto_hash, created_at,
-        contracts!inner(title, customer_id, stores(name, slug))`
-      )
-      .eq("contracts.customer_id", identity.id)
+    const { data: userContracts, error } = await supabase
+      .from("contracts")
+      .select("id, title, status, verification_code, metadata, created_at, stores(name, slug)")
+      .eq("customer_id", identity.id)
       .order("created_at", { ascending: false })
       .limit(50);
 
@@ -856,16 +853,31 @@ export const listMySignedContracts = createServerFn({ method: "GET" }).handler(
       return [];
     }
 
-    return (data || []).map((env: any) => ({
-      id: env.id,
-      title: env.contracts?.title || "Contrato",
-      status: env.status,
-      signedAt: env.sealed_at || null,
-      certificateHash: env.crypto_hash || env.envelope_code || null,
-      storeName: env.contracts?.stores?.name || null,
-      storeSlug: env.contracts?.stores?.slug || null,
-      createdAt: env.created_at,
-    }));
+    const contractList = userContracts || [];
+    const contractIds = contractList.map((c: any) => c.id).filter(Boolean);
+    const { data: envelopes } = contractIds.length > 0
+      ? await supabase
+          .from("contract_envelopes")
+          .select("id, contract_id, envelope_code, status, sealed_at, crypto_hash, created_at")
+          .in("contract_id", contractIds)
+      : { data: [] as any[] };
+    const envByContract = new Map<string, any>((envelopes || []).map((e: any) => [String(e.contract_id), e]));
+
+    return contractList.map((c: any) => {
+      const env = envByContract.get(String(c.id));
+      const meta = (c.metadata && typeof c.metadata === "object" ? c.metadata : {}) as Record<string, any>;
+      const storeObj = Array.isArray(c.stores) ? c.stores[0] : c.stores;
+      return {
+        id: env?.id || c.id,
+        title: c.title || "Contrato",
+        status: env?.status || c.status,
+        signedAt: env?.sealed_at || meta.signed_at || null,
+        certificateHash: env?.crypto_hash || env?.envelope_code || c.verification_code || null,
+        storeName: storeObj?.name || null,
+        storeSlug: storeObj?.slug || null,
+        createdAt: env?.created_at || c.created_at,
+      };
+    });
   }
 );
 

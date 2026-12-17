@@ -1202,7 +1202,7 @@ export const listUnifiedRadarOpportunitiesFn = createServerFn({ method: "POST" }
         .from("travel_opportunities")
         .select(`
           *,
-          leads_crm:target_lead_id(id, full_name, phone, whatsapp, destination, destination_tags, interest_period, target_months, travel_start, travel_end, room_occupancies, pax_adults, pax_children, children_ages),
+          leads_crm:target_lead_id(id, full_name, phone, destination, destination_tags, interest_period, target_months, travel_start, travel_end, room_occupancies, pax_adults, pax_children, children_ages),
           travel_client_demands:demand_id(id, contact_name, contact_phone, destination_city, earliest_departure, latest_departure, adults_count, children_count),
           travel_quote_captures:capture_id(id, operator_slug, destination_city, start_date, total_cents),
           travel_proposals:source_proposal_id(id, title, destination_city, travel_start_date, pricing)
@@ -1217,7 +1217,7 @@ export const listUnifiedRadarOpportunitiesFn = createServerFn({ method: "POST" }
           *,
           travel_interests:interest_id(id, title, destinations, destination_tags, dates, party, budget, room_occupancies),
           travel_commercial_contacts:contact_id(id, name, phone, linked_crm_lead_id),
-          classifieds:offer_id(id, title, metadata)
+          classifieds:offer_id(id, title, metadata:attributes)
         `)
         .eq("store_id", staff.store_id)
         .order("match_score", { ascending: false })

@@ -102,7 +102,7 @@ export function StudioMapWidget({
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [mounted]);
+  }, [mounted, mapConfig?.provider]);
 
   const renderWaypoints = (map: any, maplibregl: any, wps: Waypoint[]) => {
     markersRef.current.forEach((m) => m.remove());

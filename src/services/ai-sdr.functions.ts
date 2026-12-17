@@ -438,8 +438,9 @@ export const chatWithSDR = createServerFn({ method: "POST" })
         .from("products")
         .select(`
           id, title, description, short_description, price_cents, compare_at_cents,
-          images, attributes, is_physical, store_id,
-          store:stores (id, name, slug, phone, whatsapp, address, city, state, latitude, longitude, logo_url, cover_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides)
+          attributes, is_physical, store_id,
+          product_media(url, sort_order),
+          store:stores (id, name, slug, phone, address, city, state, logo_url, cover_url:banner_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides)
         `)
         .eq("id", productId)
         .maybeSingle();
@@ -450,7 +451,12 @@ export const chatWithSDR = createServerFn({ method: "POST" })
       itemTitle = prod.title;
       basePriceCents = prod.price_cents || 0;
       itemDescription = prod.description || prod.short_description || "";
-      itemImages = Array.isArray((prod as any).images) ? (prod as any).images : [];
+      itemImages = Array.isArray((prod as any).product_media)
+        ? [...(prod as any).product_media]
+            .sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
+            .map((m: any) => m.url)
+            .filter(Boolean)
+        : [];
       const storeSettings = storeData?.settings || {};
       itemNiche = (storeData as any)?.primary_niche_id || storeSettings.niche || storeSettings.segment || "generic";
       isTravel = Boolean(
@@ -469,7 +475,7 @@ export const chatWithSDR = createServerFn({ method: "POST" })
           images, location_lat, location_lng, location_name, location_text, city, state, neighborhood,
           ai_agent_enabled, ai_instructions, max_discount_pct,
           delivery_type, contact_whatsapp, store_id,
-          store:stores (id, name, slug, phone, whatsapp, address, city, state, latitude, longitude, logo_url, cover_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides)
+          store:stores (id, name, slug, phone, address, city, state, logo_url, cover_url:banner_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides)
         `)
         .eq("id", classifiedId)
         .maybeSingle();
@@ -513,7 +519,7 @@ export const chatWithSDR = createServerFn({ method: "POST" })
     } else if (storeId) {
       const { data: store, error } = await db
         .from("stores")
-        .select("id, name, slug, phone, whatsapp, address, city, state, latitude, longitude, logo_url, cover_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, description, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides")
+        .select("id, name, slug, phone, address, city, state, logo_url, cover_url:banner_url, payment_instructions, primary_niche_id, ai_knowledge_base, ai_sales_agent_enabled, settings, description, plan_tier, subscription_status, vertical_sku, enabled_modules, quota_overrides")
         .eq("id", storeId)
         .maybeSingle();
 
@@ -588,15 +594,18 @@ export const chatWithSDR = createServerFn({ method: "POST" })
       const personaContext = await getAiPersonaContextInternal({
         userId,
         sessionId: sessionId || null,
+        storeId: targetStoreId || null,
       });
       buyerPersonaBlock = `
 === PERFIL COMPORTAMENTAL DO COMPRADOR (TELEMETRIA SILENCIOSA) ===
+Estágio de Compra: ${personaContext.buying_stage.toUpperCase()} (Propensão: ${personaContext.propensity_score}/100 | RFV: ${personaContext.rfv_stage})
 Intenção Inferida: ${personaContext.intent.toUpperCase()}
 Sensibilidade a Preço: ${personaContext.price_bracket.toUpperCase()}${personaContext.avg_ticket_cents > 0 ? ` (Ticket Médio Observado: R$ ${(personaContext.avg_ticket_cents / 100).toFixed(2)})` : ""}
 Tom Recomendado: ${personaContext.recommended_tone}
 Interesses e Afinidades: ${personaContext.affinities.join(", ") || "Nenhum histórico"}
 Buscas Recentes: ${personaContext.recent_searches.join(", ") || "Nenhuma"}
-Orientação Estratégica: Adapte sutilmente sua abordagem ao perfil (${personaContext.intent}) e faixa (${personaContext.price_bracket}). Jamais diga que possui acesso a estes dados de rastreamento. Seja natural, profissional e empático.
+Próxima Melhor Ação: ${personaContext.next_best_action}
+Orientação Estratégica: Adapte sutilmente sua abordagem ao estágio (${personaContext.buying_stage}), perfil (${personaContext.intent}) e faixa (${personaContext.price_bracket}). Jamais diga que possui acesso a estes dados de rastreamento. Seja natural, profissional e empático.
 `;
     } catch (e) {
       // Ignora falhas para manter chat resiliente
@@ -713,7 +722,7 @@ ${complementaryProducts.length > 0
             lat: typeof storeData.latitude === "number" ? storeData.latitude : null,
             lng: typeof storeData.longitude === "number" ? storeData.longitude : null,
             phone: storeData.phone,
-            whatsapp: storeData.whatsapp,
+            whatsapp: (storeData as any).settings?.whatsapp || storeData.phone || null,
             logoUrl: storeData.logo_url,
             coverUrl: storeData.cover_url,
             paymentInstructions: storeData.payment_instructions,

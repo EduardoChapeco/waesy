@@ -106,6 +106,7 @@ export function C360LeadAndCommerceView({
   const opportunities: any[] = Array.isArray(data?.opportunities) ? data.opportunities : [];
   const quotes: any[] = Array.isArray(data?.quotes) ? data.quotes : [];
   const trips: any[] = Array.isArray(data?.trips) ? data.trips : [];
+  const groupReservations: any[] = Array.isArray(data?.groupReservations) ? data.groupReservations : [];
   const orders: any[] = Array.isArray(data?.orders) ? data.orders : [];
   const appointments: any[] = Array.isArray(data?.appointments) ? data.appointments : [];
   const travelDossiers: any[] = Array.isArray(data?.travelDossiers) ? data.travelDossiers : [];
@@ -464,8 +465,74 @@ export function C360LeadAndCommerceView({
                     </div>
                     <div>Valor Total: {formatCents(selectedTrip.total_cents || 0)}</div>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button asChild size="sm" variant="outline" className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs">
+                      <a href={`/workspace/turismo/viagens/${selectedTrip.id}`} target="_blank" rel="noreferrer">
+                        <ExternalLink className="size-3.5 mr-1" />
+                        Abrir Viagem
+                      </a>
+                    </Button>
+                    {onQuickSendMessage && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const origin = typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br";
+                          onQuickSendMessage(`Olá! Acesse o seu Portal Minha Viagem (${selectedTrip.destination_city || selectedTrip.title}):\n${origin}/viajante/viagem/${selectedTrip.id}`);
+                          toast.success("Link Minha Viagem enviado!");
+                        }}
+                        className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
+                      >
+                        <Send className="size-3.5 mr-1" />
+                        Minha Viagem
+                      </Button>
+                    )}
+                    {Array.isArray(selectedTrip.tourism_vouchers) && selectedTrip.tourism_vouchers[0]?.public_token && onQuickSendMessage && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          const v = selectedTrip.tourism_vouchers[0];
+                          const origin = typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br";
+                          onQuickSendMessage(`Segue o seu Voucher de Embarque (${v.voucher_code || "Oficial"}):\n${origin}/voucher/${v.public_token}`);
+                          toast.success("Link do Voucher enviado!");
+                        }}
+                        className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
+                      >
+                        <Send className="size-3.5 mr-1" />
+                        Enviar Voucher
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {groupReservations.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-border/60">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                <Plane className="size-3.5 text-primary" />
+                Viagens em Grupo & Excursões ({groupReservations.length})
+              </span>
+              <div className="space-y-2">
+                {groupReservations.map((gr: any) => {
+                  const exp = Array.isArray(gr.tourism_experiences) ? gr.tourism_experiences[0] : gr.tourism_experiences;
+                  return (
+                    <div key={gr.id} className="rounded-xl border border-border bg-card p-3 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground truncate">{exp?.title || "Excursão / Grupo"}</span>
+                        <Badge variant="outline" className="text-xs font-mono shrink-0">{gr.seat_label || `Poltrona ${gr.seat_number}`}</Badge>
+                      </div>
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span>{exp?.destination || "Destino"} {exp?.departure_date ? `· ${formatDate(exp.departure_date)}` : ""}</span>
+                        <span className="font-mono font-semibold text-foreground">{formatCents(gr.amount_paid_cents || gr.total_amount_cents || 0)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

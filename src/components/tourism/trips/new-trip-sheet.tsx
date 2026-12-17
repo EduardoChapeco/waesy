@@ -275,7 +275,28 @@ export function NewTripSheet({
           flights: Array.isArray(ocr?.flights) ? ocr.flights : null,
           hotels: Array.isArray(ocr?.hotels) ? ocr.hotels : null,
           transfers: Array.isArray(ocr?.transfers) ? ocr.transfers : null,
-          tours: Array.isArray(ocr?.tours) ? ocr.tours : null,
+          tours: (() => {
+            const rawTours = Array.isArray(ocr?.tours) ? ocr.tours : [];
+            const rawTickets = Array.isArray(ocr?.tickets)
+              ? ocr.tickets.map((tk: any) => ({
+                  title: tk.attraction_name || tk.title || "Ingresso",
+                  date: tk.date || null,
+                  location: tk.location || null,
+                  included: tk.included ?? true,
+                  notes: tk.notes || tk.ticket_type || null,
+                }))
+              : [];
+            const combined = [...rawTours, ...rawTickets];
+            return combined.length > 0 ? combined : null;
+          })(),
+          insurance:
+            Array.isArray(ocr?.insurances) && ocr.insurances.length > 0
+              ? {
+                  provider: ocr.insurances[0].provider || ocr.insurances[0].plan_name || null,
+                  policy_number: ocr.insurances[0].policy_number || null,
+                  coverage_details: ocr.insurances[0].coverage_medical || ocr.insurances[0].notes || null,
+                }
+              : null,
           itinerary: Array.isArray(ocr?.itinerary_days) ? ocr.itinerary_days : null,
           inclusions: Array.isArray(ocr?.inclusions) ? ocr.inclusions : null,
           exclusions: Array.isArray(ocr?.exclusions) ? ocr.exclusions : null,

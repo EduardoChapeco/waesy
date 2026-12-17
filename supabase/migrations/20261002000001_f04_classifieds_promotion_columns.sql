@@ -8,7 +8,8 @@
 -- 1. Adicionar colunas de rastreabilidade bidirecional na tabela classifieds
 ALTER TABLE public.classifieds
   ADD COLUMN IF NOT EXISTS promoted_to_product_id UUID REFERENCES public.products(id) ON DELETE SET NULL,
-  ADD COLUMN IF NOT EXISTS promoted_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS promoted_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS workspace_entity_id UUID;
 
 -- Comentários de coluna para documentação do esquema
 COMMENT ON COLUMN public.classifieds.promoted_to_product_id IS

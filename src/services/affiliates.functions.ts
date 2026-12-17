@@ -507,6 +507,15 @@ export const recordReferralConversion = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data: input }) => {
+    const { getSSRClient } = await import("@/lib/server-access");
+    const ssrClient = await getSSRClient();
+    const {
+      data: { user },
+    } = await ssrClient.auth.getUser();
+    if (!user?.id) {
+      return { success: false, reason: "Autenticação obrigatória para registrar conversão de indicação." };
+    }
+
     const supabase = getServerClient();
 
     // 1. Localiza parceiro dono do código
@@ -519,11 +528,14 @@ export const recordReferralConversion = createServerFn({ method: "POST" })
     if (!partner?.user_id) {
       return { success: false, reason: "Código de indicação não encontrado" };
     }
+    if (partner.user_id === user.id) {
+      return { success: false, reason: "Autoindicação não é permitida." };
+    }
 
-    // 2. Invoca procedure ACID de concessão com vesting
+    // 2. Invoca procedure ACID de concessão com vesting usando exclusivamente a identidade autenticada
     const { data: result, error } = await supabase.rpc("award_referral_tokens_with_vesting", {
       p_referrer_id: partner.user_id,
-      p_referred_user_id: input.referredUserId || null,
+      p_referred_user_id: user.id,
       p_referred_store_id: input.referredStoreId || null,
       p_referral_code: input.referralCode,
       p_referral_type: input.referralType,
@@ -1410,12 +1422,15 @@ export const getCreatorShowcaseProducts = createServerFn({ method: "GET" })
         store_id,
         product:products (
           id,
-          name,
+          name:title,
           description,
-          price,
-          sale_price,
-          images,
+          price_cents,
+          compare_at_cents,
           status,
+          product_media (
+            url,
+            sort_order
+          ),
           store:stores (
             id,
             name,
@@ -1432,7 +1447,22 @@ export const getCreatorShowcaseProducts = createServerFn({ method: "GET" })
       console.warn("[affiliates] getCreatorShowcaseProducts error:", error);
       return [];
     }
-    return data || [];
+    return (data || []).map((item: any) => {
+      const p = item.product;
+      if (!p) return item;
+      const sortedMedia = Array.isArray(p.product_media)
+        ? [...p.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        : [];
+      return {
+        ...item,
+        product: {
+          ...p,
+          price: p.compare_at_cents ? p.compare_at_cents / 100 : p.price_cents ? p.price_cents / 100 : 0,
+          sale_price: p.compare_at_cents && p.price_cents ? p.price_cents / 100 : null,
+          images: sortedMedia.map((m: any) => m.url).filter(Boolean),
+        },
+      };
+    });
   });
 
 /**

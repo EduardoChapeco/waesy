@@ -438,6 +438,28 @@ export interface TravelPackageData {
  pets?: TravelPetDTO[];
  pet_friendly?: boolean;
  options?: TravelPackageOption[];
+ booking_mode?: "whatsapp" | "direct" | "hybrid";
+ allow_shared_rooms?: boolean;
+ single_supplement_cents?: number;
+ policies_config?: {
+   hotel_policies?: string;
+   air_policies?: string;
+   transfer_tour_policies?: string;
+   car_rental_policies?: string;
+   local_hotel_fees?: string;
+   minor_travel_policy?: string;
+   booking_emission_deadline?: string;
+   penalty_tiers?: Array<{
+     days_before_min?: number;
+     days_before_max?: number;
+     penalty_percent?: number;
+     description?: string;
+   }>;
+ } | null;
+ portal_content?: {
+   welcome_note?: string;
+   portal_tips?: string[];
+ } | null;
  operator_campaign?: string;
  disclaimer_type?: string;
  ai_sales_advisor_enabled?: boolean;

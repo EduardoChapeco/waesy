@@ -84,7 +84,9 @@ export const getSystemLogs = createServerFn({ method: "GET" })
           tableName: "system_error_logs",
           error,
         });
-      } catch {}
+      } catch (err) {
+      console.warn("[admin-logs.functions] non-blocking operation failed:", err);
+    }
       throw new Error(`Falha ao consultar tabela system_error_logs: ${error.message}`);
     }
 

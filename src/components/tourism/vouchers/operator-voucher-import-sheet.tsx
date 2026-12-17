@@ -14,6 +14,7 @@ import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.fu
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
 import { formatMoney } from "@/lib/money";
 import { extractMediaFromClipboard } from "@/lib/clipboard-media";
+import { uploadStoreMedia } from "@/services/storage.functions";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
 import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
 import {
@@ -268,6 +269,33 @@ export function OperatorVoucherImportSheet({
 
     setIsApplying(true);
     try {
+      const uploadedDocs = await Promise.all(
+        documents.map(async (d) => {
+          let fileUrl: string | null = null;
+          if (d.base64) {
+            try {
+              const up = await uploadStoreMedia({
+                data: {
+                  fileName: d.name,
+                  fileType: d.type || "application/pdf",
+                  base64Data: d.base64,
+                  bucket: "legal-documents",
+                },
+              });
+              fileUrl = up.url || null;
+            } catch {
+              // fallback preservado no servidor se upload falhar
+            }
+          }
+          return {
+            title: d.name,
+            category: d.category,
+            fileUrl,
+            isVisibleToClient: d.isVisibleToClient,
+          };
+        }),
+      );
+
       const res = await applyParsedVoucherToTrip({
         data: {
           tripId: tripId || undefined,
@@ -275,11 +303,7 @@ export function OperatorVoucherImportSheet({
           sellerProfileId: selectedSellerProfileId || undefined,
           leadOriginChannel: selectedLeadOrigin || undefined,
           parsedData,
-          attachedDocuments: documents.map((d) => ({
-            title: d.name,
-            category: d.category,
-            isVisibleToClient: d.isVisibleToClient,
-          })),
+          attachedDocuments: uploadedDocs,
         },
       });
 
@@ -2015,6 +2039,45 @@ export function OperatorVoucherImportSheet({
                         />
                       </div>
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          Desconto Agência (R$)
+                        </label>
+                        <CurrencyField
+                          value={Number((parsedData.financial_details as any)?.agency_funded_discount_cents || 0)}
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                agency_funded_discount_cents: cents ?? 0,
+                              } as any,
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                          Desconto Consultor (R$)
+                        </label>
+                        <CurrencyField
+                          value={Number((parsedData.financial_details as any)?.agent_funded_discount_cents || 0)}
+                          onChange={(cents) =>
+                            setParsedData({
+                              ...parsedData,
+                              financial_details: {
+                                ...parsedData.financial_details,
+                                agent_funded_discount_cents: cents ?? 0,
+                              } as any,
+                            })
+                          }
+                          className="h-11 text-xs"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   {/* Rateio por Pagador / Casal / Pax & Conta Pré-Configurada */}
@@ -2135,6 +2198,63 @@ export function OperatorVoucherImportSheet({
                                     ))}
                                   </SelectContent>
                                 </Select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">CPF / CNPJ Pagador:</label>
+                                <Input
+                                  value={split.payer_document || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], payer_document: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="000.000.000-00"
+                                  className="text-xs h-11 font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Vencimento / Data:</label>
+                                <Input
+                                  type="date"
+                                  value={split.due_date || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], due_date: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="text-xs h-11"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Passageiros do Rateio:</label>
+                                <Input
+                                  value={Array.isArray(split.passenger_names) ? split.passenger_names.join(", ") : ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = {
+                                      ...next[sIdx],
+                                      passenger_names: e.target.value
+                                        .split(",")
+                                        .map((n) => n.trim())
+                                        .filter(Boolean),
+                                    };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Ex: João Silva, Maria Silva"
+                                  className="text-xs h-11"
+                                />
                               </div>
                             </div>
 

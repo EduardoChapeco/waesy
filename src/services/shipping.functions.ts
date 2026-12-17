@@ -827,7 +827,7 @@ export const getOrderShippingLabelData = createServerFn({ method: "GET" })
     // 1. Busca os dados do pedido com itens (suporta orders.id ou marketplace_external_orders.id)
     const initialRes = await supabase
       .from("orders")
-      .select("*, order_items(*, products(*), product_variants(*))")
+      .select("*, order_items(*, product_variants(*, products(*)))")
       .eq("id", orderId)
       .eq("store_id", identity.store_id)
       .single();
@@ -846,7 +846,7 @@ export const getOrderShippingLabelData = createServerFn({ method: "GET" })
       if (extOrder?.order_id) {
         const retryRes = await supabase
           .from("orders")
-          .select("*, order_items(*, products(*), product_variants(*))")
+          .select("*, order_items(*, product_variants(*, products(*)))")
           .eq("id", extOrder.order_id)
           .eq("store_id", identity.store_id)
           .single();
@@ -953,8 +953,8 @@ export const getOrderShippingLabelData = createServerFn({ method: "GET" })
     };
 
     const items = (order.order_items || []).map((item: any) => {
-      const prod = item.products || {};
       const vari = item.product_variants || {};
+      const prod = item.products || vari.products || {};
       const logistics = (prod.attributes as any)?.logistics || {};
       const wKg = vari.weight_kg ?? prod.weight_kg ?? 0.3;
       const wCm = Number(vari.width_cm ?? prod.width_cm ?? 0);

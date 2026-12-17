@@ -32,6 +32,8 @@ const InitiatePaymentSchema = z.object({
  publicToken: z.string().optional(),
  idempotencyKey: z.string().optional(),
  channel: z.enum(["store", "branded_app"]).optional(),
+ cardToken: z.string().min(4).max(512).optional(),
+ installments: z.number().int().min(1).max(36).optional(),
 });
 
 /**
@@ -40,7 +42,7 @@ const InitiatePaymentSchema = z.object({
  */
 export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  .validator(withDataPayload(InitiatePaymentSchema))
- .handler(async ({ data: { orderId, method, amountCents, publicToken, idempotencyKey, channel } }) => {
+ .handler(async ({ data: { orderId, method, amountCents, publicToken, idempotencyKey, channel, cardToken, installments } }) => {
   // Rate limiting anti-flood de transações financeiras
   const callerId = publicToken || orderId;
   enforceRateLimit(callerId, method === "pix" ? "pix_generation" : "payment_mutation");
@@ -87,6 +89,13 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  const { data: order, error: orderError } = await query.single();
 
  if (orderError || !order) throw new Error("Pedido não encontrado ou acesso negado.");
+ if (order.status === "confirmed" || order.status === "paid" || order.status === "processing") {
+  return {
+   status: "success" as const,
+   paymentId: null,
+   message: "Pedido já quitado integralmente.",
+  };
+ }
  if (order.status !== "awaiting_payment")
  throw new Error("Pedido não está aguardando pagamento.");
  if (order.total_cents !== amountCents) throw new Error("Divergência de valores no pagamento.");
@@ -98,7 +107,7 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  .from("payments")
  .select("id, provider_ref, status, gateway_payload")
  .eq("order_id", order.id)
- .eq("status", "pending")
+ .in("status", ["pending", "failed"])
  .order("created_at", { ascending: false })
  .limit(1)
  .maybeSingle();
@@ -107,13 +116,33 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  throw new Error("Não foi encontrada intenção de pagamento válida para este pedido.");
  }
 
- if (method !== "manual" && existingPayment.provider_ref) {
+ if (method !== "manual" && existingPayment.status === "pending" && existingPayment.provider_ref) {
   return {
-   status: existingPayment.status === "paid" ? "success" : "pending",
+   status: "pending",
    paymentId: existingPayment.id,
    message: "Cobrança já gerada para este pedido (idempotência preservada).",
    pix: (existingPayment.gateway_payload as any)?.pix,
+   invoiceUrl:
+    typeof (existingPayment.gateway_payload as any)?.invoiceUrl === "string"
+     ? (existingPayment.gateway_payload as any).invoiceUrl
+     : undefined,
   };
+ }
+
+ const wasFailedRetry = existingPayment.status === "failed";
+ if (wasFailedRetry) {
+  const { error: resetError } = await supabase
+   .from("payments")
+   .update({
+    status: "pending",
+    provider_ref: null,
+    gateway_payload: null,
+    ...(method === "pix" || method === "credit_card" || method === "manual" ? { method } : {}),
+   })
+   .eq("id", existingPayment.id);
+  if (resetError) {
+   throw new Error("Não foi possível reiniciar a tentativa de pagamento deste pedido.");
+  }
  }
 
  // --- REAL GATEWAY INTEGRATION ---
@@ -142,22 +171,44 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
    throw new Error("Nome e e-mail do pagador são obrigatórios para gerar a cobrança.");
   }
 
+  const effectiveIdempotencyKey =
+   idempotencyKey || (wasFailedRetry ? `payment_${existingPayment.id}_retry_${Date.now()}` : `payment_${existingPayment.id}`);
+
   const gateway = await createGatewayPayment({
    orderId: order.id,
    storeId: order.store_id,
    context: "marketplace",
    amountCents: order.total_cents,
    method: method === "pix" ? "pix" : method === "boleto" ? "boleto" : "credit_card",
-   idempotencyKey: idempotencyKey || `payment_${existingPayment.id}`,
-   payer: { name: payerName, email: payerEmail },
+   idempotencyKey: effectiveIdempotencyKey,
+   payer: {
+    name: payerName,
+    email: payerEmail,
+    cpf: typeof snapshot.document === "string" ? snapshot.document : typeof snapshot.cpf === "string" ? snapshot.cpf : null,
+   },
+   cardToken: cardToken || null,
+   installments: installments || 1,
   });
+
+  if (gateway.status === "failed") {
+   await supabase
+    .from("payments")
+    .update({
+     provider_name: gateway.provider,
+     provider_ref: gateway.providerRef,
+     gateway_payload: gateway.payload,
+     status: "failed",
+    })
+    .eq("id", existingPayment.id);
+   throw new Error("Pagamento recusado pela operadora do cartão. Verifique os dados ou escolha outra forma de pagamento.");
+  }
 
   const { error: gatewayUpdateError } = await supabase
    .from("payments")
    .update({
     provider_name: gateway.provider,
     provider_ref: gateway.providerRef,
-    idempotency_key: idempotencyKey || `payment_${existingPayment.id}`,
+    idempotency_key: effectiveIdempotencyKey,
     gateway_payload: gateway.payload,
     status: gateway.status === "paid" ? "paid" : gateway.status,
     metadata: { internal_order_id: order.id },
@@ -180,6 +231,7 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
     ? "Pagamento aprovado pelo gateway."
     : "Cobrança criada; aguarde a confirmação do gateway.",
    pix: gateway.pix,
+   invoiceUrl: typeof gateway.payload?.invoiceUrl === "string" ? gateway.payload.invoiceUrl : undefined,
   };
  }
 
@@ -730,6 +782,59 @@ export const getPublicPaymentMethods = createServerFn({ method: "GET" })
  const message = e instanceof Error ? e.message : String(e);
  console.error("[payment] getPublicPaymentMethods error:", message);
  throw new Error(message || "Erro ao carregar métodos de pagamento.");
+ }
+ });
+
+export const getGatewayPaymentConfig = createServerFn({ method: "GET" })
+ .validator(withDataPayload(z.object({ storeId: z.string().optional() })).optional())
+ .handler(async ({ data: inputData }) => {
+ try {
+ const db = getServerClient();
+ const { resolveTenantStoreId } = await import("@/lib/tenant.server");
+ const storeId = inputData?.storeId || (await resolveTenantStoreId());
+
+ const envMpPublicKey =
+  process.env.VITE_MERCADO_PAGO_PUBLIC_KEY?.trim() ||
+  process.env.MERCADO_PAGO_PUBLIC_KEY?.trim() ||
+  null;
+ const hasPlatformAsaas = Boolean(process.env.ASAAS_API_KEY?.trim());
+ const hasPlatformMp = Boolean(process.env.MERCADO_PAGO_ACCESS_TOKEN?.trim());
+
+ let storePublicKey: string | null = null;
+ let storeProvider: string | null = null;
+
+ if (storeId) {
+  const { data: cred } = await db
+   .from("integration_credentials")
+   .select("provider, public_config")
+   .eq("store_id", storeId)
+   .eq("is_active", true)
+   .in("provider", ["mercado_pago", "mercadopago", "asaas", "stripe", "pagar_me", "pagarme"])
+   .limit(1)
+   .maybeSingle();
+
+  if (cred) {
+   storeProvider = String(cred.provider || "");
+   const pubCfg = (cred.public_config as Record<string, unknown> | null) || {};
+   if (typeof pubCfg.public_key === "string" && pubCfg.public_key.trim()) {
+    storePublicKey = pubCfg.public_key.trim();
+   }
+  }
+ }
+
+ const activeProvider = hasPlatformMp
+  ? "mercado_pago"
+  : hasPlatformAsaas
+  ? "asaas"
+  : storeProvider || null;
+
+ return {
+  configured: Boolean(activeProvider),
+  provider: activeProvider,
+  mercadoPagoPublicKey: envMpPublicKey || storePublicKey || null,
+ };
+ } catch {
+ return { configured: false, provider: null, mercadoPagoPublicKey: null };
  }
  });
 

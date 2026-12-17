@@ -9,6 +9,7 @@ export const ORDER_STATUS_VALUES = [
   "awaiting_shipping_quote",
   "awaiting_payment",
   "payment_processing",
+  "confirmed",
   "paid",
   "processing",
   "ready_for_pickup",

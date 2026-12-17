@@ -863,7 +863,7 @@ function PainelEmpresaPage() {
         {activeTab === "reviews" && (
           <div className="space-y-6">
             <CompanyReputationCard
-              stats={reviewsData?.stats || { average_rating: 5.0, total_reviews: 0 }}
+              stats={reviewsData?.stats || { average_rating: 0, total_reviews: 0 }}
               reviews={reviewsData?.reviews || []}
               canRespond={true}
               onReviewUpdated={() => refetchReviews()}

@@ -62,7 +62,30 @@ export const ConsumeReservationSchema = z.object({
 export const consumeReservationAtomic = createServerFn({ method: "POST" })
   .validator(ConsumeReservationSchema)
   .handler(async ({ data: { reservationId, orderId } }) => {
+    const { getSSRClient, getGuestSession, getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const ssrClient = await getSSRClient();
+    const { data: { user } } = await ssrClient.auth.getUser();
+    const guestSession = await getGuestSession();
+
     const supabase = getServerClient();
+    const { data: resRow } = await supabase
+      .from("universal_reservations")
+      .select("id, user_id, session_id, metadata")
+      .eq("id", reservationId)
+      .maybeSingle();
+
+    if (!resRow) throw new Error("Reserva não encontrada.");
+    const isOwner =
+      (user?.id && resRow.user_id === user.id) ||
+      (guestSession && resRow.session_id === guestSession);
+    if (!isOwner) {
+      const identity = await getServerIdentity();
+      const targetStoreId =
+        resRow.metadata && typeof resRow.metadata === "object"
+          ? ((resRow.metadata as Record<string, any>).store_id ?? undefined)
+          : undefined;
+      assertStoreAccess(identity, undefined, targetStoreId);
+    }
 
     const { data, error } = await supabase.rpc("consume_reservation_atomic", {
       p_reservation_id: reservationId,
@@ -94,7 +117,30 @@ export const ReleaseReservationSchema = z.object({
 export const releaseReservationAtomic = createServerFn({ method: "POST" })
   .validator(ReleaseReservationSchema)
   .handler(async ({ data: { reservationId } }) => {
+    const { getSSRClient, getGuestSession, getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const ssrClient = await getSSRClient();
+    const { data: { user } } = await ssrClient.auth.getUser();
+    const guestSession = await getGuestSession();
+
     const supabase = getServerClient();
+    const { data: resRow } = await supabase
+      .from("universal_reservations")
+      .select("id, user_id, session_id, metadata")
+      .eq("id", reservationId)
+      .maybeSingle();
+
+    if (!resRow) throw new Error("Reserva não encontrada.");
+    const isOwner =
+      (user?.id && resRow.user_id === user.id) ||
+      (guestSession && resRow.session_id === guestSession);
+    if (!isOwner) {
+      const identity = await getServerIdentity();
+      const targetStoreId =
+        resRow.metadata && typeof resRow.metadata === "object"
+          ? ((resRow.metadata as Record<string, any>).store_id ?? undefined)
+          : undefined;
+      assertStoreAccess(identity, undefined, targetStoreId);
+    }
 
     const { data, error } = await supabase.rpc("release_reservation_atomic", {
       p_reservation_id: reservationId,

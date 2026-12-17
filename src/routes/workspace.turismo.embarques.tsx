@@ -26,6 +26,7 @@ import { listDepartureCards, getDepartureWithChecklist, createDepartureCard, upd
 import { listUpcomingRegulatoryDeadlines } from '@/services/travel-lifecycle.functions';
 import { DEPARTURE_STAGES, type DepartureStage } from '@/types/travel-departures';
 import { useWorkspaceStore } from '@/lib/store-context';
+import { formatIsoDatePtBr } from '@/lib/travel/trip-dates';
 import { CustomerSearchCombobox } from '@/components/crm/CustomerSearchCombobox';
 
 export const Route = createFileRoute('/workspace/turismo/embarques')({
@@ -317,7 +318,7 @@ function WorkspaceBoardingPage() {
 
   const handleOpenCompanionForDeparture = (dep: any) => {
     if (!dep) return;
-    const depDate = dep.departure_date ? new Date(dep.departure_date).toLocaleDateString('pt-BR') : 'A confirmar';
+    const depDate = dep.departure_date ? formatIsoDatePtBr(dep.departure_date, 'A confirmar') : 'A confirmar';
     const sections: any[] = [];
 
     if (dep.airline_code || dep.flight_number || dep.airline_locator) {
@@ -338,8 +339,8 @@ function WorkspaceBoardingPage() {
         type: 'hotel' as const,
         title: dep.hotel_name,
         details: [
-          { label: 'Check-in', value: dep.hotel_checkin_at ? new Date(dep.hotel_checkin_at).toLocaleDateString('pt-BR') : 'A consultar' },
-          { label: 'Check-out', value: dep.hotel_checkout_at ? new Date(dep.hotel_checkout_at).toLocaleDateString('pt-BR') : 'A consultar' },
+          { label: 'Check-in', value: dep.hotel_checkin_at ? formatIsoDatePtBr(dep.hotel_checkin_at, 'A consultar') : 'A consultar' },
+          { label: 'Check-out', value: dep.hotel_checkout_at ? formatIsoDatePtBr(dep.hotel_checkout_at, 'A consultar') : 'A consultar' },
         ],
       });
     }
@@ -1164,7 +1165,7 @@ function DepartureCard({
       {!compact && (
         <>
           <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono mb-2 flex-wrap">
-            <span>{new Date(card.departure_date).toLocaleDateString('pt-BR')}</span>
+            <span>{formatIsoDatePtBr(card.departure_date)}</span>
             <span>·</span>
             <span>{card.passengers_count}pax</span>
             {card.airline_code && (

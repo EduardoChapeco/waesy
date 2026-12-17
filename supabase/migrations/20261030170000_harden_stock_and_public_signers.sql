@@ -101,6 +101,20 @@ REVOKE ALL ON FUNCTION public.record_stock_movement_atomic(UUID, UUID, TEXT, INT
 GRANT EXECUTE ON FUNCTION public.record_stock_movement_atomic(UUID, UUID, TEXT, INTEGER, TEXT, UUID, TEXT, UUID) TO service_role;
 
 -- A store member may edit catalog metadata, but never the physical balance.
+ALTER TABLE IF EXISTS public.product_variants
+  ADD COLUMN IF NOT EXISTS price_override_cents INTEGER,
+  ADD COLUMN IF NOT EXISTS cost_cents INTEGER DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS stock_alert_qty INTEGER,
+  ADD COLUMN IF NOT EXISTS ean TEXT,
+  ADD COLUMN IF NOT EXISTS height_cm NUMERIC,
+  ADD COLUMN IF NOT EXISTS length_cm NUMERIC,
+  ADD COLUMN IF NOT EXISTS requires_payment_for_backorder BOOLEAN DEFAULT false,
+  ADD COLUMN IF NOT EXISTS backorder_lead_time_days INTEGER,
+  ADD COLUMN IF NOT EXISTS weight_kg NUMERIC,
+  ADD COLUMN IF NOT EXISTS wholesale_price_cents INTEGER,
+  ADD COLUMN IF NOT EXISTS width_cm NUMERIC,
+  ADD COLUMN IF NOT EXISTS allow_backorder BOOLEAN DEFAULT false;
+
 REVOKE UPDATE ON public.product_variants FROM PUBLIC;
 REVOKE UPDATE ON public.product_variants FROM anon;
 REVOKE UPDATE ON public.product_variants FROM authenticated;
@@ -113,6 +127,19 @@ GRANT UPDATE (
 
 -- Public tokens are consumed by Server Functions. Anonymous clients must not
 -- be able to enumerate signer PII or write a signature directly.
+CREATE TABLE IF NOT EXISTS public.travel_contract_signers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  contract_id UUID,
+  public_sign_token TEXT,
+  signer_name TEXT,
+  signer_document TEXT,
+  signer_email TEXT,
+  signature_status TEXT NOT NULL DEFAULT 'pending',
+  signed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 DROP POLICY IF EXISTS "travel_contract_signers_public_token" ON public.travel_contract_signers;
 DROP POLICY IF EXISTS "travel_contract_signers_public_update" ON public.travel_contract_signers;
 ALTER TABLE public.travel_contract_signers FORCE ROW LEVEL SECURITY;

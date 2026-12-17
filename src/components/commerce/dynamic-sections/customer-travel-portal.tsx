@@ -39,6 +39,11 @@ export interface TravelVoucherItem {
   insurancesSummary?: string;
   carRentalsSummary?: string;
   busSummary?: string;
+  tripId?: string;
+  portalUrl?: string;
+  portalToken?: string;
+  boardingStage?: string;
+  visaStatusLabel?: string;
 }
 
 export interface CustomerTravelPortalProps {
@@ -179,6 +184,16 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
                         <span className="text-xs font-mono font-bold text-muted-foreground">
                           Localizador: <strong className="text-foreground">{voucher.locatorCode}</strong>
                         </span>
+                        {voucher.boardingStage && (
+                          <Badge variant="secondary" className="text-2xs">
+                            Embarque: {voucher.boardingStage}
+                          </Badge>
+                        )}
+                        {voucher.visaStatusLabel && (
+                          <Badge variant="outline" className="text-2xs">
+                            Visto: {voucher.visaStatusLabel}
+                          </Badge>
+                        )}
                       </div>
                     </div>
 
@@ -253,6 +268,25 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
                     </div>
 
                     <div className="space-y-2">
+                      {(voucher.portalUrl || voucher.tripId) && !brandScope.isBrandedApp && (
+                        <Button
+                          asChild
+                          variant="secondary"
+                          className="w-full h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2"
+                        >
+                          <a
+                            href={
+                              voucher.portalUrl ||
+                              `/viajante/viagem/${voucher.tripId}${voucher.portalToken ? `?token=${encodeURIComponent(voucher.portalToken)}` : ""}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <ArrowRight className="size-4" />
+                            <span>Minha Viagem</span>
+                          </a>
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         onClick={() => handleDownload(voucher)}

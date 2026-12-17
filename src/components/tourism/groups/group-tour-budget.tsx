@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { listGroupTourCosts, createGroupTourCost, deleteGroupTourCost, getGroupTourBudgetSummary, type GroupTourCostItem } from "@/services/group-tours.functions";
 
 interface GroupTourBudgetProps {
@@ -72,13 +72,11 @@ export function GroupTourBudgetManager({
  return;
  }
 
- const valFloat = parseFloat(amountStr.replace(",", "."));
- if (isNaN(valFloat) || valFloat <= 0) {
- toast.error("Informe um valor válido maior que zero");
- return;
- }
-
- const costCents = Math.round(valFloat * 100);
+  const costCents = parseReaisToCents(amountStr, false);
+  if (!costCents || costCents <= 0) {
+    toast.error("Informe um valor válido maior que zero");
+    return;
+  }
 
  try {
  setSubmitting(true);

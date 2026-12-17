@@ -8,6 +8,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { evaluateCustomerRfvLifecycle, type RfvEvaluationResult } from "@/lib/crm/rfv-lifecycle-engine";
+import { computeDeterministicPersona } from "@/lib/crm/persona-intelligence-engine";
 
 export const recalculateCustomerRfvLifecycleFn = createServerFn({ method: "POST" })
   .validator(z.object({ customerId: z.string().uuid() }))
@@ -82,6 +83,29 @@ export const recalculateCustomerRfvLifecycleFn = createServerFn({ method: "POST"
       referralsConvertedCount: Number((custRes.data as any).referrals_converted_count || 0),
     });
 
+    const personaComputed = computeDeterministicPersona({
+      nicheId: (storeRes.data as any)?.primary_niche_id || "general",
+      orders: (ordersRes.data || []).map((o: any) => ({
+        status: String(o.status || "pending"),
+        totalCents: Number(o.total_cents || 0),
+        createdAt: o.created_at,
+      })),
+      leads: leads.map((l: any) => ({
+        status: String(l.status || "new"),
+        createdAt: null,
+      })),
+      customer: {
+        totalOrders: purchasesCount,
+        totalSpentCents,
+        lastOrderAt: latestPurchaseMs > 0 ? new Date(latestPurchaseMs).toISOString() : null,
+        lastNpsScore: (custRes.data as any).last_nps_score ?? null,
+        referralsConvertedCount: Number((custRes.data as any).referrals_converted_count || 0),
+        channel: (custRes.data as any).channel || null,
+      },
+    });
+
+    const prevBehavioral = ((custRes.data as any).behavioral_profile || {}) as Record<string, any>;
+
     await db
       .from("customers_crm")
       .update({
@@ -89,6 +113,15 @@ export const recalculateCustomerRfvLifecycleFn = createServerFn({ method: "POST"
         rfv_score: evaluated.score,
         total_orders: purchasesCount,
         total_spent_cents: totalSpentCents,
+        behavioral_profile: {
+          ...prevBehavioral,
+          buying_stage: personaComputed.buyingStage,
+          intent: personaComputed.intent,
+          propensity_score: personaComputed.propensityScore,
+          signals_used: personaComputed.signalsUsed,
+          next_best_action: personaComputed.nextBestAction,
+          synced_at: new Date().toISOString(),
+        },
         ...(latestPurchaseMs > 0 ? { last_order_at: new Date(latestPurchaseMs).toISOString() } : {}),
         updated_at: new Date().toISOString(),
       })

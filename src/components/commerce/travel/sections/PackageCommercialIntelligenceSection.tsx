@@ -129,11 +129,11 @@ export function PackageCommercialIntelligenceSection({
           <div className="text-xs font-bold uppercase tracking-wider text-foreground">
             Precificação Interna, Custo Net/Gross, Markup & Margem
           </div>
-          {onPriceChange && internalPricing.final_client_total_cents > 0 && (
+          {onPriceChange && internalPricing.final_selling_price_cents > 0 && (
             <Button
               type="button"
               variant="outline"
-              onClick={() => onPriceChange(internalPricing.final_client_total_cents)}
+              onClick={() => onPriceChange(internalPricing.final_selling_price_cents)}
               className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               Aplicar Total Calculado ao Preço do Pacote

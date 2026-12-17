@@ -115,7 +115,7 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
       const variantIds = Array.from(new Set(group.items.map((it) => it.variantId).filter(Boolean)));
       const { data: dbVariants } = await supabase
         .from("product_variants")
-        .select("id, price_cents, stock_qty, products(id, store_id, title)")
+        .select("id, price_override_cents, stock_qty:stock_on_hand, products(id, store_id, title, price_cents)")
         .in("id", variantIds);
 
       const variantMap = new Map<string, any>();
@@ -128,7 +128,7 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
         if (!dbVar || (dbVar.products && dbVar.products.store_id !== group.storeId)) {
           throw new Error(`Item "${it.productTitle}" não pertence ao catálogo da loja ${storeName}.`);
         }
-        const verifiedPriceCents = Math.max(0, Number(dbVar.price_cents || 0));
+        const verifiedPriceCents = Math.max(0, Number(dbVar.price_override_cents ?? dbVar.products?.price_cents ?? 0));
         if (verifiedPriceCents <= 0) {
           throw new Error(`Preço indisponível no catálogo para "${it.productTitle}".`);
         }

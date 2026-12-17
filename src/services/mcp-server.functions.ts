@@ -76,7 +76,7 @@ export interface McpToolCallResult {
 
 /**
  * Derived Tools Manifest (Single Source of Truth from MCP_TOOL_REGISTRY)
- * 26 domain tools covering catalog, orders, logistics, scheduling, tourism,
+ * 94+ domain tools covering catalog, orders, logistics, scheduling, tourism,
  * proposals, contracts, financial, HR, marketing, fiscal, integrations, and support.
  */
 export const MCP_TOOLS_MANIFEST: McpToolDefinition[] = getAllMcpTools().map((t) => ({
