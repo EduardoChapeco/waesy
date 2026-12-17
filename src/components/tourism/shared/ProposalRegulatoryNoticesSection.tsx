@@ -8,6 +8,7 @@ import {
   type DestinationRegulatoryRequirement,
   type PaymentTiming,
   type RegulatoryOverrideMap,
+  type UnifiedTripRequirement,
 } from "@/lib/travel/destination-regulatory-intelligence";
 import { buildUnifiedDomainIntelligence } from "@/lib/compliance/domain-intelligence-engine";
 import { Button } from "@/components/ui/button";
@@ -159,7 +160,7 @@ export function ProposalRegulatoryNoticesSection({
   const localFeeRequirements = unified.requirements.filter((req) => isLocalFeeCategory(req.category));
 
   const renderRequirementCard = (
-    req: DestinationRegulatoryRequirement,
+    req: UnifiedTripRequirement,
     spanFullOnOdd: boolean,
   ) => (
     <div

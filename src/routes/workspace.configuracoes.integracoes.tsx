@@ -1464,8 +1464,8 @@ function UnifiedIntegrationsHubPage() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4 rounded-lg border-border bg-card space-y-1">
               <span className="text-xs font-semibold text-muted-foreground">Integrações Ativas</span>
-              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                {integrations.filter((i: any) => i.is_active).length}
+              <p className="text-2xl font-bold text-success-strong tabular-nums">
+                {settings.filter((i: any) => i.is_active).length}
               </p>
               <p className="text-xs text-muted-foreground">Provedores conectados</p>
             </Card>

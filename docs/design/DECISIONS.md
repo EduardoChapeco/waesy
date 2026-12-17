@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-666: Consolidação Integral do Repositório Local (`DEC-646..DEC-665`), Restauração de Typecheck/Build Zero-Error, Blindagem `identity-vault` & Auditoria Sistêmica
+- **Data (ISO):** 2026-12-16
+- **ID da Decisão:** DEC-666
+- **Contexto:** A branch `main` local (`9fead182`) encontrava-se defasada em 9 commits remotos de `origin/feat/tourism-copilot-e2e-waves-1-5` (`2cd63441`, que engloba `origin/fix/security-and-migration-replay-integral` e `origin/fix/build-pipeline-ssr-index-20261214`) com 20 arquivos modificados no worktree local. Após o merge (`f4cf633d`), `tsc --noEmit` acusou 16 erros em 9 arquivos e `audit:dependencies` falhou na CVE crítica `GHSA-p4f5-76q4-ffq7` (`vite@8.3.5`).
+- **Decisão Adotada:**
+  1. **Segurança & Supply Chain (`storage.functions.ts`, `package-lock.json`):** `uploadTravelerTripAttachment` passou a isolar `kind === "document"` no bucket privado `identity-vault` (`PRIVATE_SIGNED_BUCKETS`) em vez de `post-media`; atualizado `vite` para `8.4.4` e `semver`, zerando `audit:dependencies`.
+  2. **Fechamento Integral de Typecheck & Runtime (9 módulos):** Corrigidos `ReferenceError` `integrations` -> `settings` + token `text-success-strong` em `workspace.configuracoes.integracoes.tsx`; retorno `ConsentRecordItem` com `proof: null` em `getLeadConsentBundle` (`legal-telemetry.functions.ts`); `TenderPaymentMethod` em `group-tour-passenger-360-dialog.tsx`; `route.operations` e `totalApiRoutesCount` em `_store.developers.tsx` e `_store.docs.tsx`; `driverRating: number | null` com omissão honesta quando `null` em `carona-graph-engine.ts`, `carona-book-modal.tsx` e `_store.mobilidade.tsx`; import estático de `assertStoreAccess` em `atomic-reservations.functions.ts`; `assignedTo` em `omnichannel-lead-ingestion.ts`; e reconciliados os hunks locais inéditos (`branded-app.ts`, `app-client-portal-tab.tsx`, `hr.functions.ts`, `contract-workspace-studio.tsx`, `destinations-catalog.ts`, `PackageQuickTemplatesAndAiTools.tsx`, `destination-regulatory-intelligence.ts`, `ProposalRegulatoryNoticesSection.tsx` e `viajante.viagem.$id.tsx`).
+  3. **Auditoria Sistêmica Pós-Consolidação (`docs/audits/AUDITORIA_SISTEMICA_POS_CONSOLIDACAO_2026-12-16.md`):** Mapeado backlog priorizado (`IMP-P1-01..05` e `IMP-P2-01..05`) com métricas AST e plano atômico.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261216-LOCAL-SYNC-AND-SYSTEMIC-AUDIT.md`, `AGENTS.md` (B.4–B.11, B.25, B.31, B.33).
+- **Consequências:** `tsc --noEmit` (`0` erros em `3.420` arquivos), `design-lint --ratchet` (`0/2.677` violações), `check:bff` (`0` órfãs), `check-zero-trust-invariants` (`0` violações), `audit:dependencies` (`PASS`), `vitest` (`82/82` testes nas suítes verificadas) e `vite build` + `route-budget` aprovados (`_worker.js` em `24.57 MB / 25.00 MB`).
+
 ## DEC-665: Excursões — Ondas 2, 3, 6 e 7 (Multi-Tenders SQL, Cancelamento/Estorno DRE, Custos→Contas a Pagar, Fechamento Auditado, Pacotes & Recebíveis)
 - **Data (ISO):** 2026-12-16
 - **ID da Decisão:** DEC-665

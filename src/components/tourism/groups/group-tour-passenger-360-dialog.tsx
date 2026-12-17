@@ -29,7 +29,7 @@ import {
   PAYMENT_METHOD_LABELS,
   summarizeTenders,
   validateTenders,
-  type PaymentMethod,
+  type TenderPaymentMethod,
   type PaymentTender,
 } from "@/lib/payments/tender";
 import {
@@ -43,7 +43,7 @@ import type { SeatCell } from "@/services/vehicle-layouts.functions";
 
 export interface Passenger360TenderDraft {
   id: string;
-  method: PaymentMethod;
+  method: TenderPaymentMethod;
   amountReais: string;
   status: "paid" | "pending" | "billed";
   installments: number;
@@ -456,7 +456,7 @@ export function GroupTourPassenger360Dialog({
                             <Label className="text-2xs font-bold">Forma</Label>
                             <select
                               value={tender.method}
-                              onChange={(e) => updateTender(idx, { method: e.target.value as PaymentMethod })}
+                              onChange={(e) => updateTender(idx, { method: e.target.value as TenderPaymentMethod })}
                               className="w-full h-11 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               {PAYMENT_METHODS.map((m) => (

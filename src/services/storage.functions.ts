@@ -527,15 +527,23 @@ export const uploadTravelerTripAttachment = createServerFn({ method: "POST" })
     }
 
     const actorSegment = identity?.id || "portal-token";
-    const bucket = kind === "receipt" ? "payment-proofs" : "post-media";
+    const bucket =
+      kind === "receipt" ? "payment-proofs" : kind === "document" ? "identity-vault" : "post-media";
     const ext = (fileName.split(".").pop() || "bin").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) || "bin";
     const objectPath = `${trip.store_id}/${tripId}/${actorSegment}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
     const buffer = decodeInlineUpload(base64Data);
 
-    const { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
+    let { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
       contentType: fileType,
       upsert: true,
     });
+    if (uploadError && bucket === "identity-vault" && /bucket not found/i.test(uploadError.message || "")) {
+      await supabase.storage.createBucket(bucket, { public: false }).catch(() => null);
+      ({ error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
+        contentType: fileType,
+        upsert: true,
+      }));
+    }
     if (uploadError) {
       throw new Error(`Falha ao gravar arquivo no Storage: ${uploadError.message}`);
     }

@@ -41,14 +41,17 @@ function DevelopersPortalPage() {
 
   const openapiStats = useMemo(() => computeOpenApiCoverageStats(), [])
   const functionCallingCompatibilityPct = useMemo(() => {
-    if (WAESY_REST_ROUTE_CATALOG.length === 0) return 0
-    const compatible = WAESY_REST_ROUTE_CATALOG.filter(
-      (route) =>
-        Boolean(route.operationId) &&
-        Boolean(route.summary) &&
-        Boolean(route.responseSchema),
+    const allOps = WAESY_REST_ROUTE_CATALOG.flatMap((route) =>
+      Object.values(route.operations).filter((op): op is NonNullable<typeof op> => Boolean(op)),
+    )
+    if (allOps.length === 0) return 0
+    const compatible = allOps.filter(
+      (op) =>
+        Boolean(op.operationId) &&
+        Boolean(op.summary) &&
+        Object.keys(op.responses || {}).length > 0,
     ).length
-    return Math.round((compatible / WAESY_REST_ROUTE_CATALOG.length) * 100)
+    return Math.round((compatible / allOps.length) * 100)
   }, [])
 
   const readinessReport = useMemo(() => {

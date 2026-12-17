@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { z } from "zod";
 
 export const ReserveResourceSchema = z.object({
@@ -62,7 +62,7 @@ export const ConsumeReservationSchema = z.object({
 export const consumeReservationAtomic = createServerFn({ method: "POST" })
   .validator(ConsumeReservationSchema)
   .handler(async ({ data: { reservationId, orderId } }) => {
-    const { getSSRClient, getGuestSession, getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const { getSSRClient, getGuestSession } = await import("@/lib/server-access");
     const ssrClient = await getSSRClient();
     const { data: { user } } = await ssrClient.auth.getUser();
     const guestSession = await getGuestSession();
@@ -117,7 +117,7 @@ export const ReleaseReservationSchema = z.object({
 export const releaseReservationAtomic = createServerFn({ method: "POST" })
   .validator(ReleaseReservationSchema)
   .handler(async ({ data: { reservationId } }) => {
-    const { getSSRClient, getGuestSession, getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const { getSSRClient, getGuestSession } = await import("@/lib/server-access");
     const ssrClient = await getSSRClient();
     const { data: { user } } = await ssrClient.auth.getUser();
     const guestSession = await getGuestSession();

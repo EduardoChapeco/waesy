@@ -710,6 +710,7 @@ export const getMyEmployeeRecord = createServerFn({ method: "GET" }).handler(asy
   if (member) {
     return {
       id: member.profile_id,
+      profile_id: member.profile_id,
       store_id: member.store_id,
       full_name: identity.name || identity.fullName || "Colaborador",
       job_title: member.role || "Membro de Equipe",

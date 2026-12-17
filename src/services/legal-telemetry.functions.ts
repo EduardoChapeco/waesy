@@ -489,12 +489,17 @@ export const getLeadConsentBundle = createServerFn({ method: "GET" })
       storePolicies,
       existingConsents: isAuthorizedStaff
         ? existingConsents
-        : existingConsents.map((c: any) => ({
-            policyType: c.policyType,
-            policyTitle: c.policyTitle,
-            acceptedAt: c.acceptedAt,
-            version: c.version,
-          })),
+        : existingConsents.map(
+            (c): ConsentRecordItem => ({
+              id: c.id,
+              policy_type: c.policy_type,
+              policy_title: c.policy_title,
+              policy_version: c.policy_version,
+              status: c.status,
+              proof: null,
+              revoked_at: c.revoked_at ?? null,
+            }),
+          ),
       boundPolicyKeys,
     };
   });

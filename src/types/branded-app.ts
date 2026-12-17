@@ -486,6 +486,7 @@ export interface ClientStorePortalSummaryDTO {
     status: string;
     voucher_url?: string | null;
     total_cents?: number | null;
+    cover_image_url?: string | null;
   }>;
   proposals?: Array<{
     id: string;

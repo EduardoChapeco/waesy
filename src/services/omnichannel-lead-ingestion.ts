@@ -40,6 +40,7 @@ export interface OmnichannelLeadInput {
   message?: string | null;
   notes?: string | null;
   status?: string;
+  assignedTo?: string | null;
   sourceListingId?: string | null;
   sourceListingOrigin?: "product" | "classified" | "experience" | "builder" | "form" | null;
   sourceListingTitle?: string | null;
@@ -738,6 +739,7 @@ export async function ingestOmnichannelLead(
       lead_source_detail: input.sourceDetail || input.sourceListingTitle || null,
       status: resolvedStage.matchedStageKey,
       pipeline_stage: resolvedStage.matchedStageKey,
+      ...(input.assignedTo ? { assigned_to: input.assignedTo } : {}),
       ...(normalizedPrimaryDigits ? { canonical_phone_key: canonicalizeWhatsAppPhoneDigits(normalizedPrimaryDigits) || normalizedPrimaryDigits } : {}),
       custom_fields: enrichedInitialCustomFields,
       last_contacted_at: now,

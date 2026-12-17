@@ -101,8 +101,8 @@ import {
 import { buildUnifiedEmergencyGroups } from "@/lib/tourism/voucher-emergency-defaults";
 
 export const Route = createFileRoute("/viajante/viagem/$id")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    token: typeof search.token === "string" ? search.token : undefined,
+  validateSearch: (search: Record<string, unknown>): { token?: string } => ({
+    ...(typeof search.token === "string" ? { token: search.token } : {}),
   }),
   head: () => ({
     meta: [{ title: "Minha Viagem · Portal do Passageiro | Waesy" }],

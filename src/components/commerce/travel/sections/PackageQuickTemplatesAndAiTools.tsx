@@ -95,10 +95,13 @@ export function PackageQuickTemplatesAndAiTools({
         country: dest.country,
         iata_gateway: dest.iata || value.destination?.iata_gateway,
         description: dest.description || value.destination?.description,
-        map_coordinates: value.destination?.map_coordinates,
+        map_coordinates:
+          dest.latitude && dest.longitude
+            ? { latitude: dest.latitude, longitude: dest.longitude }
+            : value.destination?.map_coordinates,
       },
     });
-    toast.success(`Destino "${dest.name}" vinculado com aeroporto IATA!`);
+    toast.success(`Destino "${dest.name}" vinculado com coordenadas e aeroporto IATA!`);
   };
 
   const handleGenerateAiItinerary = async () => {
