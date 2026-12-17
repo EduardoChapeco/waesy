@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type {
@@ -77,18 +78,18 @@ export function AdminLandingPlansFaqEditor({ draft, onChange }: AdminLandingPlan
                   onChange={(e) => updatePlan(idx, { name: e.target.value })}
                   className="h-11"
                 />
-                <Input
+                <CurrencyField
+                  entryMode="free"
                   placeholder="Mensal (R$)"
-                  type="number"
-                  value={Math.round(plan.monthlyPriceCents / 100)}
-                  onChange={(e) => updatePlan(idx, { monthlyPriceCents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)) })}
+                  value={plan.monthlyPriceCents}
+                  onChange={(val) => updatePlan(idx, { monthlyPriceCents: Math.max(0, val ?? 0) })}
                   className="h-11"
                 />
-                <Input
+                <CurrencyField
+                  entryMode="free"
                   placeholder="Anual (R$)"
-                  type="number"
-                  value={Math.round(plan.annualPriceCents / 100)}
-                  onChange={(e) => updatePlan(idx, { annualPriceCents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)) })}
+                  value={plan.annualPriceCents}
+                  onChange={(val) => updatePlan(idx, { annualPriceCents: Math.max(0, val ?? 0) })}
                   className="h-11"
                 />
                 <div className="flex items-center justify-between gap-2">

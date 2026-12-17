@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { toast } from "sonner";
 import { updatePassword, getUserSession } from "@/services/auth.functions";
 import { getPublicBrandSettings } from "@/services/master.functions";
@@ -133,8 +133,8 @@ function ResetPasswordPage() {
  <div className="space-y-3">
  <div className="space-y-1">
  <label className="text-xs font-semibold text-foreground">Nova Senha</label>
- <Input
- type="password"
+ <PasswordField
+ autoComplete="new-password"
  placeholder="Mínimo 6 caracteres"
  value={password}
  onChange={(e) => setPassword(e.target.value)}
@@ -145,8 +145,8 @@ function ResetPasswordPage() {
 
  <div className="space-y-1">
  <label className="text-xs font-semibold text-foreground">Confirmar Senha</label>
- <Input
- type="password"
+ <PasswordField
+ autoComplete="new-password"
  placeholder="Repita a nova senha"
  value={confirmPassword}
  onChange={(e) => setConfirmPassword(e.target.value)}

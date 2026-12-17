@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { listStorePromotions, createPromotion, togglePromotionStatus, type PromotionDTO } from "@/services/promotions.functions";
 import { listCoupons, upsertCoupon, deleteCoupon } from "@/services/growth.functions";
+import { parseReaisToCents } from "@/lib/money";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/marketing/promocoes")({
@@ -125,7 +126,7 @@ function WorkspacePromotionsPage() {
 
     setIsCouponSubmitting(true);
     try {
-      const minCents = minOrderReais ? Math.round(parseFloat(minOrderReais) * 100) : null;
+      const minCents = minOrderReais ? parseReaisToCents(minOrderReais) : null;
       const usesLimit = maxUses ? parseInt(maxUses, 10) : null;
 
       await upsertCoupon({

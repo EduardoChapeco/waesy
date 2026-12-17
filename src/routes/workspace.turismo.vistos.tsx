@@ -3,7 +3,9 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Globe, Plus, CheckCircle2, Clock, Calendar, ShieldCheck, FileSpreadsheet, Percent, Compass, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Badge } from "@/components/ui/badge";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { toast } from "sonner";
@@ -401,37 +403,39 @@ function WorkspaceVisasPage() {
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-muted-foreground">Tempo na Ocupação (meses)</label>
-                        <Input
-                          type="number"
+                        <NumericField
+                          min={0}
+                          fallbackValue={0}
                           value={dsMonthsInJob}
-                          onChange={(e) => setDsMonthsInJob(Number(e.target.value) || 0)}
+                          onChange={setDsMonthsInJob}
                           className="h-11 min-h-11 rounded-lg text-xs"
                         />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-muted-foreground">Renda Mensal (R$)</label>
-                        <Input
-                          type="number"
-                          value={Math.round(dsMonthlyIncomeCents / 100)}
-                          onChange={(e) => setDsMonthlyIncomeCents((Number(e.target.value) || 0) * 100)}
+                        <CurrencyField
+                          entryMode="free"
+                          value={dsMonthlyIncomeCents}
+                          onChange={(val) => setDsMonthlyIncomeCents(val ?? 0)}
                           className="h-11 min-h-11 rounded-lg text-xs"
                         />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-muted-foreground">Custo Estimado da Viagem (R$)</label>
-                        <Input
-                          type="number"
-                          value={Math.round(dsEstimatedCostCents / 100)}
-                          onChange={(e) => setDsEstimatedCostCents((Number(e.target.value) || 0) * 100)}
+                        <CurrencyField
+                          entryMode="free"
+                          value={dsEstimatedCostCents}
+                          onChange={(val) => setDsEstimatedCostCents(val ?? 0)}
                           className="h-11 min-h-11 rounded-lg text-xs"
                         />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-muted-foreground">Dias Planejados</label>
-                        <Input
-                          type="number"
+                        <NumericField
+                          min={0}
+                          fallbackValue={0}
                           value={dsPlannedStayDays}
-                          onChange={(e) => setDsPlannedStayDays(Number(e.target.value) || 0)}
+                          onChange={setDsPlannedStayDays}
                           className="h-11 min-h-11 rounded-lg text-xs"
                         />
                       </div>

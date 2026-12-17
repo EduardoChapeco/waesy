@@ -13,11 +13,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { useWorkspaceStore } from "@/lib/store-context";
 import {
   calculateInlineSaleSpreadsheetRow,
@@ -267,9 +268,9 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
       operatorName: activeCancelRow.operatorName,
       locatorCode: activeCancelRow.operatorPackageCode,
       grossSaleCents: activeCancelRow.grossSaleCents,
-      alreadyPaidByClientCents: Math.round((parseFloat(alreadyPaidReais) || 0) * 100),
-      remainingFinancedBalanceCents: Math.round((parseFloat(remainingFinancedReais) || 0) * 100),
-      supplierNonRefundableCents: Math.round((parseFloat(supplierNonRefundableReais) || 0) * 100),
+      alreadyPaidByClientCents: parseReaisToCents(alreadyPaidReais, true) ?? 0,
+      remainingFinancedBalanceCents: parseReaisToCents(remainingFinancedReais, true) ?? 0,
+      supplierNonRefundableCents: parseReaisToCents(supplierNonRefundableReais, true) ?? 0,
       agencyContractFinePct: parseFloat(agencyContractFinePct) || 0,
       convertBalanceToOperatorCredit: convertBalanceToCredit,
       daysBeforeDeparture: parseInt(daysBeforeDeparture, 10) || 0,
@@ -726,18 +727,13 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
 
                     {/* Venda Bruta Total (Base para Meta Bruta) */}
                     <td className="py-3 px-3 text-right">
-                      <Input
-                        type="number"
-                        step="100"
-                        value={(row.grossSaleCents / 100).toFixed(0)}
-                        onChange={(e) =>
-                          updateRowField(
-                            row.id,
-                            "grossSaleCents",
-                            Math.round((parseFloat(e.target.value) || 0) * 100),
-                          )
+                      <CurrencyField
+                        entryMode="free"
+                        value={row.grossSaleCents}
+                        onChange={(val) =>
+                          updateRowField(row.id, "grossSaleCents", val ?? 0)
                         }
-                        className="h-11 w-28 text-xs font-mono font-bold text-right rounded-md px-2 ml-auto"
+                        className="h-11 w-32 text-xs font-mono font-bold text-right rounded-md ml-auto"
                       />
                       <span className="block text-muted-foreground text-xs mt-1">
                         Soma p/ Meta Bruta
@@ -746,35 +742,25 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
 
                     {/* Valor Tabela Operadora */}
                     <td className="py-3 px-3 text-right">
-                      <Input
-                        type="number"
-                        step="100"
-                        value={(row.operatorTablePriceCents / 100).toFixed(0)}
-                        onChange={(e) =>
-                          updateRowField(
-                            row.id,
-                            "operatorTablePriceCents",
-                            Math.round((parseFloat(e.target.value) || 0) * 100),
-                          )
+                      <CurrencyField
+                        entryMode="free"
+                        value={row.operatorTablePriceCents}
+                        onChange={(val) =>
+                          updateRowField(row.id, "operatorTablePriceCents", val ?? 0)
                         }
-                        className="h-11 w-28 text-xs font-mono text-right rounded-md px-2 ml-auto"
+                        className="h-11 w-32 text-xs font-mono text-right rounded-md ml-auto"
                       />
                     </td>
 
                     {/* Taxas Não Comissionáveis & Valor Líquido (Base de Pagamento da Comissão) */}
                     <td className="py-3 px-3 text-right">
-                      <Input
-                        type="number"
-                        step="50"
-                        value={(row.taxesAndFeesCents / 100).toFixed(0)}
-                        onChange={(e) =>
-                          updateRowField(
-                            row.id,
-                            "taxesAndFeesCents",
-                            Math.round((parseFloat(e.target.value) || 0) * 100),
-                          )
+                      <CurrencyField
+                        entryMode="free"
+                        value={row.taxesAndFeesCents}
+                        onChange={(val) =>
+                          updateRowField(row.id, "taxesAndFeesCents", val ?? 0)
                         }
-                        className="h-11 w-24 text-xs font-mono text-right rounded-md px-2 ml-auto"
+                        className="h-11 w-28 text-xs font-mono text-right rounded-md ml-auto"
                       />
                       <strong className="block text-primary font-mono mt-1">
                         Valor Líq: {formatMoney(row.netCommissionableBaseCents)}
@@ -1094,24 +1080,19 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
             {activeCancelRow.deductCommissionOnCancel ? (
               <div className="flex items-center gap-2 text-xs">
                 <span>Valor a descontar da comissão (R$):</span>
-                <Input
-                  type="number"
-                  step="10"
+                <CurrencyField
+                  entryMode="free"
+                  allowZero={false}
                   placeholder="Total ou parcial"
-                  value={
-                    activeCancelRow.managerCommissionClawbackCents != null
-                      ? (activeCancelRow.managerCommissionClawbackCents / 100).toFixed(2)
-                      : ""
-                  }
-                  onChange={(e) => {
-                    const raw = e.target.value;
+                  value={activeCancelRow.managerCommissionClawbackCents ?? undefined}
+                  onChange={(val) => {
                     updateRowField(
                       activeCancelRow.id,
                       "managerCommissionClawbackCents",
-                      raw === "" ? null : Math.round((parseFloat(raw) || 0) * 100),
+                      val ?? null,
                     );
                   }}
-                  className="h-11 w-32 text-xs font-mono rounded-md px-2"
+                  className="h-11 w-36 text-xs font-mono rounded-md"
                 />
               </div>
             ) : (
@@ -1293,14 +1274,13 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div className="space-y-1">
                           <Label className="text-xs text-muted-foreground">De Bruto (R$)</Label>
-                          <Input
-                            type="number"
-                            step="1000"
+                          <CurrencyField
+                            entryMode="free"
                             disabled={!isManagerOrOwner}
-                            value={(tier.minMonthlyRevenueCents / 100).toFixed(0)}
-                            onChange={(e) => {
+                            value={tier.minMonthlyRevenueCents}
+                            onChange={(val) => {
                               if (!isManagerOrOwner) return;
-                              const cents = Math.round((parseFloat(e.target.value) || 0) * 100);
+                              const cents = val ?? 0;
                               setAgents((prev) =>
                                 prev.map((item, idx) =>
                                   idx === agIdx
@@ -1314,27 +1294,21 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                                 ),
                               );
                             }}
-                            className="h-11 text-xs font-mono rounded-md px-2 bg-background disabled:opacity-75"
+                            className="h-11 text-xs font-mono rounded-md bg-background disabled:opacity-75"
                           />
                         </div>
 
                         <div className="space-y-1">
                           <Label className="text-xs text-muted-foreground">Até Bruto (R$)</Label>
-                          <Input
-                            type="number"
-                            step="1000"
+                          <CurrencyField
+                            entryMode="free"
+                            allowZero={false}
                             disabled={!isManagerOrOwner}
                             placeholder="Sem teto"
-                            value={
-                              tier.maxMonthlyRevenueCents != null
-                                ? (tier.maxMonthlyRevenueCents / 100).toFixed(2)
-                                : ""
-                            }
-                            onChange={(e) => {
+                            value={tier.maxMonthlyRevenueCents ?? undefined}
+                            onChange={(val) => {
                               if (!isManagerOrOwner) return;
-                              const raw = e.target.value;
-                              const cents =
-                                raw === "" ? null : Math.round((parseFloat(raw) || 0) * 100);
+                              const cents = val ?? null;
                               setAgents((prev) =>
                                 prev.map((item, idx) =>
                                   idx === agIdx
@@ -1348,7 +1322,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                                 ),
                               );
                             }}
-                            className="h-11 text-xs font-mono rounded-md px-2 bg-background disabled:opacity-75"
+                            className="h-11 text-xs font-mono rounded-md bg-background disabled:opacity-75"
                           />
                         </div>
 

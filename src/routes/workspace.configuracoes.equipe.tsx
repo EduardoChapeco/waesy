@@ -16,10 +16,12 @@ import {
   listWorkspaceWhatsAppInstances,
 } from "@/services/whatsapp-channel-instances.functions";
 import { listMyStoreJobs, createStoreJob } from "@/services/jobs.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/commerce/page-header";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -1728,24 +1730,22 @@ export default function WorkspaceTeamPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label className="text-xs font-bold">Valor Hora (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={contractorForm.hourlyRateCents ? contractorForm.hourlyRateCents / 100 : ""}
-                  onChange={(e) => setContractorForm({ ...contractorForm, hourlyRateCents: Math.round(parseFloat(e.target.value || "0") * 100) })}
-                  placeholder="Ex: 50.00"
+                <CurrencyField
+                  entryMode="free"
+                  value={contractorForm.hourlyRateCents || undefined}
+                  onChange={(val) => setContractorForm({ ...contractorForm, hourlyRateCents: val ?? 0 })}
+                  placeholder="50,00"
                   className="h-11 min-h-11 sm:h-9 rounded-lg text-xs"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label className="text-xs font-bold">Valor Diária / Fixo (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={contractorForm.fixedFeeCents ? contractorForm.fixedFeeCents / 100 : ""}
-                  onChange={(e) => setContractorForm({ ...contractorForm, fixedFeeCents: Math.round(parseFloat(e.target.value || "0") * 100) })}
-                  placeholder="Ex: 350.00"
+                <CurrencyField
+                  entryMode="free"
+                  value={contractorForm.fixedFeeCents || undefined}
+                  onChange={(val) => setContractorForm({ ...contractorForm, fixedFeeCents: val ?? 0 })}
+                  placeholder="350,00"
                   className="h-11 min-h-11 sm:h-9 rounded-lg text-xs"
                 />
               </div>
@@ -2046,15 +2046,19 @@ export default function WorkspaceTeamPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Comissão (%)</Label>
-                  <Input
-                    type="number"
+                  <NumericField
                     min={0}
                     max={100}
+                    step={0.5}
+                    allowDecimal
+                    precision={2}
+                    fallbackValue={0}
+                    suffix="%"
                     value={editMemberForm.commissionPercent}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditMemberForm({
                         ...editMemberForm,
-                        commissionPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                        commissionPercent: val,
                       })
                     }
                     className="h-11 min-h-11 rounded-lg text-xs font-mono font-bold"

@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -780,13 +781,11 @@ function WorkspacePackagesPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div className="space-y-2">
                         <Label className="text-xs font-semibold">Créditos / Sessões *</Label>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={1}
-                          value={editingPkg.total_credits || 1}
-                          onChange={(e) =>
-                            setEditingPkg({ ...editingPkg, total_credits: parseInt(e.target.value) || 1 })
-                          }
+                          fallbackValue={1}
+                          value={editingPkg.total_credits ?? 1}
+                          onChange={(val) => setEditingPkg({ ...editingPkg, total_credits: val })}
                           className="rounded-lg h-11 min-h-11 text-xs font-mono"
                         />
                       </div>
@@ -813,27 +812,25 @@ function WorkspacePackagesPage() {
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <Label className="text-xs font-semibold">Validade (dias corridos) *</Label>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={1}
-                          value={editingPkg.validity_days || 30}
-                          onChange={(e) =>
-                            setEditingPkg({ ...editingPkg, validity_days: parseInt(e.target.value) || 30 })
-                          }
+                          fallbackValue={30}
+                          value={editingPkg.validity_days ?? 30}
+                          onChange={(val) => setEditingPkg({ ...editingPkg, validity_days: val })}
                           className="rounded-lg h-11 min-h-11 text-xs font-mono"
                         />
                       </div>
 
                       <div className="space-y-2">
                         <Label className="text-xs font-semibold">Remarcações por Aula</Label>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={0}
-                          value={editingPkg.max_reschedules_per_credit || 2}
-                          onChange={(e) =>
+                          fallbackValue={0}
+                          value={editingPkg.max_reschedules_per_credit ?? 2}
+                          onChange={(val) =>
                             setEditingPkg({
                               ...editingPkg,
-                              max_reschedules_per_credit: parseInt(e.target.value) || 0,
+                              max_reschedules_per_credit: val,
                             })
                           }
                           className="rounded-lg h-11 min-h-11 text-xs font-mono"
@@ -1051,13 +1048,13 @@ function WorkspacePackagesPage() {
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                               <div className="space-y-1">
                                 <Label className="text-2xs text-muted-foreground">Qtd</Label>
-                                <Input
-                                  type="number"
+                                <NumericField
                                   min={1}
-                                  value={item.quantity || 1}
-                                  onChange={(e) => {
+                                  fallbackValue={1}
+                                  value={item.quantity ?? 1}
+                                  onChange={(val) => {
                                     const next = [...editingPkg.items];
-                                    next[idx] = { ...next[idx], quantity: Math.max(1, parseInt(e.target.value) || 1) };
+                                    next[idx] = { ...next[idx], quantity: val };
                                     setEditingPkg({ ...editingPkg, items: next });
                                   }}
                                   className="h-11 min-h-11 text-xs font-mono"

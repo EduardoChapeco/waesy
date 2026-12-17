@@ -1764,25 +1764,20 @@ export function OperatorVoucherImportSheet({
                         <label className="text-xs font-bold text-muted-foreground block mb-1">
                           Valor Total (R$):
                         </label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          value={
-                            parsedData.financial_details?.total_amount_cents
-                              ? (parsedData.financial_details.total_amount_cents / 100).toFixed(2)
-                              : ""
-                          }
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
+                        <CurrencyField
+                          entryMode="free"
+                          allowZero={false}
+                          value={parsedData.financial_details?.total_amount_cents ?? undefined}
+                          onChange={(val) => {
                             setParsedData({
                               ...parsedData,
                               financial_details: {
                                 ...parsedData.financial_details,
-                                total_amount_cents: Math.round(val * 100),
+                                total_amount_cents: val ?? 0,
                               },
                             });
                           }}
-                          className="text-xs h-8 font-mono"
+                          className="text-xs h-11 min-h-11 sm:h-9 sm:min-h-9 font-mono"
                         />
                       </div>
                       <div>

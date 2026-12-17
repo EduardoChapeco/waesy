@@ -13,6 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Textarea } from "@/components/ui/textarea";
 import { BidirectionalMediaUploader } from "@/components/ui/bidirectional-media-uploader";
 import { MediaUploader } from "@/components/ui/media-uploader";
@@ -364,14 +366,12 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Intervalo (s)
               </label>
-              <Input
-                type="number"
+              <NumericField
                 min={3}
                 max={20}
+                fallbackValue={5}
                 value={config.intervalSeconds ?? 5}
-                onChange={(e) =>
-                  onUpdateConfig("intervalSeconds", Math.max(3, Math.min(20, Number(e.target.value) || 5)))
-                }
+                onChange={(val) => onUpdateConfig("intervalSeconds", val)}
                 className={INPUT_CLASS}
               />
             </div>
@@ -1015,14 +1015,12 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
             <label className="block text-xs font-semibold text-foreground mb-1">
               Limite de Itens
             </label>
-            <Input
-              type="number"
+            <NumericField
               min={1}
               max={40}
+              fallbackValue={8}
               value={config.maxItems ?? 8}
-              onChange={(e) =>
-                onUpdateConfig("maxItems", Math.max(1, Math.min(40, Number(e.target.value) || 8)))
-              }
+              onChange={(val) => onUpdateConfig("maxItems", val)}
               className={INPUT_CLASS}
             />
           </div>
@@ -1032,10 +1030,9 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
               <label className="block text-2xs font-semibold text-muted-foreground mb-1">
                 Agendar Início
               </label>
-              <Input
-                type="datetime-local"
+              <DateTimeField
                 value={config.startsAt ? String(config.startsAt).slice(0, 16) : ""}
-                onChange={(e) => onUpdateConfig("startsAt", e.target.value)}
+                onChange={(val) => onUpdateConfig("startsAt", val)}
                 className={INPUT_CLASS}
               />
             </div>
@@ -1043,16 +1040,15 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
               <label className="block text-2xs font-semibold text-muted-foreground mb-1">
                 Auto-Arquivar Em
               </label>
-              <Input
-                type="datetime-local"
+              <DateTimeField
                 value={
                   (config.autoArchiveAt || config.endsAt)
                     ? String(config.autoArchiveAt || config.endsAt).slice(0, 16)
                     : ""
                 }
-                onChange={(e) => {
-                  onUpdateConfig("autoArchiveAt", e.target.value);
-                  onUpdateConfig("endsAt", e.target.value);
+                onChange={(val) => {
+                  onUpdateConfig("autoArchiveAt", val);
+                  onUpdateConfig("endsAt", val);
                 }}
                 className={INPUT_CLASS}
               />
@@ -1121,14 +1117,12 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
             <label className="block text-xs font-semibold text-foreground mb-1">
               Limite de Anúncios
             </label>
-            <Input
-              type="number"
+            <NumericField
               min={1}
               max={24}
+              fallbackValue={8}
               value={config.maxItems ?? 8}
-              onChange={(e) =>
-                onUpdateConfig("maxItems", Math.max(1, Math.min(24, Number(e.target.value) || 8)))
-              }
+              onChange={(val) => onUpdateConfig("maxItems", val)}
               className={INPUT_CLASS}
             />
           </div>
@@ -1160,14 +1154,12 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
             <label className="block text-xs font-semibold text-foreground mb-1">
               Limite de Publicações
             </label>
-            <Input
-              type="number"
+            <NumericField
               min={1}
               max={24}
+              fallbackValue={6}
               value={config.maxItems ?? 6}
-              onChange={(e) =>
-                onUpdateConfig("maxItems", Math.max(1, Math.min(24, Number(e.target.value) || 6)))
-              }
+              onChange={(val) => onUpdateConfig("maxItems", val)}
               className={INPUT_CLASS}
             />
           </div>
@@ -1194,14 +1186,12 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
             <label className="block text-xs font-semibold text-foreground mb-1">
               Limite de Cards
             </label>
-            <Input
-              type="number"
+            <NumericField
               min={1}
               max={24}
+              fallbackValue={6}
               value={config.maxItems ?? 6}
-              onChange={(e) =>
-                onUpdateConfig("maxItems", Math.max(1, Math.min(24, Number(e.target.value) || 6)))
-              }
+              onChange={(val) => onUpdateConfig("maxItems", val)}
               className={INPUT_CLASS}
             />
           </div>

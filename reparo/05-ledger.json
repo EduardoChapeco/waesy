@@ -90,7 +90,7 @@
       "confidence": 5,
       "effort": 2,
       "score": 14.5,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-02",
@@ -103,7 +103,7 @@
       "confidence": 5,
       "effort": 2,
       "score": 15.0,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-03",
@@ -116,7 +116,7 @@
       "confidence": 5,
       "effort": 2,
       "score": 14.5,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-04",
@@ -129,7 +129,7 @@
       "confidence": 5,
       "effort": 1,
       "score": 28.0,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-05",
@@ -142,7 +142,7 @@
       "confidence": 4,
       "effort": 1,
       "score": 25.0,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261214-01",

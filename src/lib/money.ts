@@ -85,6 +85,7 @@ export function maskCurrencyBRL(val: string | number | null | undefined): string
 
 export function parseReaisToCents(raw: string, emptyAsZero = false): number | null {
  const trimmed = (raw || "").trim();
+ if (/^-/.test(trimmed.replace(/^[R$\s]+/i, ""))) return null;
  const cleaned = trimmed.replace(/[^\d.,]/g, "");
  if (!cleaned) return emptyAsZero ? 0 : null;
  let normalized = cleaned;

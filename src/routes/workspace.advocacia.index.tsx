@@ -19,7 +19,7 @@ import { HistoricalMonitorSheet } from "@/components/jus/historical-monitor-shee
 import { LawsuitDetailsSheet } from "@/components/jus/lawsuit-details-sheet";
 import { DeadlineFormSheet } from "@/components/jus/deadline-form-sheet";
 import { CompleteDeadlineDialog } from "@/components/jus/complete-deadline-dialog";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
@@ -257,7 +257,7 @@ function WorkspaceAdvocaciaPage() {
  data: {
  demand_id: selectedDemand.id,
  fee_type: feeType,
- fixed_value_cents: fixedValue ? Math.round(parseFloat(fixedValue) * 100) : 0,
+ fixed_value_cents: fixedValue ? (parseReaisToCents(fixedValue, true) ?? 0) : 0,
  success_percentage: successPercent ? parseFloat(successPercent) : 0,
  proposal_details: details,
  estimated_deadline_days: parseInt(deadlineDays, 10) || 30,

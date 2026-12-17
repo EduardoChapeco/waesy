@@ -37,6 +37,7 @@ import {
 import { ImageUpload } from "@/components/ui/image-upload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1082,40 +1083,34 @@ export function TravelPackageForm({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/40">
               <div className="space-y-1">
                 <Label className="text-xs text-foreground font-medium">Qtd. Adultos Base</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={1}
                   max={20}
+                  fallbackValue={2}
                   value={value.adults_count ?? 2}
-                  onChange={(e) =>
-                    onChange({ ...value, adults_count: Math.max(1, Number(e.target.value) || 1) })
-                  }
+                  onChange={(val) => onChange({ ...value, adults_count: val })}
                   className="h-11 rounded-lg text-xs bg-background font-mono"
                 />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-foreground font-medium">Qtd. Crianças Base</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={10}
+                  fallbackValue={0}
                   value={value.children_count ?? 0}
-                  onChange={(e) =>
-                    onChange({ ...value, children_count: Math.max(0, Number(e.target.value) || 0) })
-                  }
+                  onChange={(val) => onChange({ ...value, children_count: val })}
                   className="h-11 rounded-lg text-xs bg-background font-mono"
                 />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-foreground font-medium">Idade Máx. Criança (Anos)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={1}
                   max={17}
+                  fallbackValue={11}
                   value={value.children_max_age ?? 11}
-                  onChange={(e) =>
-                    onChange({ ...value, children_max_age: Math.max(1, Number(e.target.value) || 11) })
-                  }
+                  onChange={(val) => onChange({ ...value, children_max_age: val })}
                   className="h-11 rounded-lg text-xs bg-background font-mono"
                 />
               </div>

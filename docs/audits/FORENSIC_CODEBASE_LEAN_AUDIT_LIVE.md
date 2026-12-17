@@ -1,12 +1,12 @@
 # Auditoria Forense AST — Inventário Real de Duplicação, Monólitos, Legado & Stack
 
-- Gerado em: `2026-12-10T16:41:36.023Z`
-- Total arquivos `src/` (não-teste): `2614` (`1,277,171` linhas; top 20 monólitos = `8.5%` do código)
-- Reachable em runtime a partir de rotas/worker/app: `2380` | Inalcançáveis do runtime: `236`
-- Classificação anti-perda de inalcançáveis: `188` dormentes úteis (**MANTER/CONECTAR**), `37` `@deprecated`/shims, `11` duplicados/substituídos candidatos a purga
-- Quebras de import/re-export: `0` | Violações de camada: `37` | Armadilhas de redirect em rotas: `0`
-- Clusters de funções clone AST: `30` | Helpers watchlisted repetidos: `1`
-- Quarentena (`legacy_quarantine/`): `0` arquivos | Migrations: `720` (+ `271` referências em `supabase/reference-migrations/`)
+- Gerado em: `2026-12-17T11:02:09.804Z`
+- Total arquivos `src/` (não-teste): `2680` (`1,335,763` linhas; top 20 monólitos = `8.4%` do código)
+- Reachable em runtime a partir de rotas/worker/app: `2447` | Inalcançáveis do runtime: `235`
+- Classificação anti-perda de inalcançáveis: `187` dormentes úteis (**MANTER/CONECTAR**), `37` `@deprecated`/shims, `11` duplicados/substituídos candidatos a purga
+- Quebras de import/re-export: `0` | Violações de camada: `32` | Armadilhas de redirect em rotas: `1`
+- Clusters de funções clone AST: `32` | Helpers watchlisted repetidos: `0`
+- Quarentena (`legacy_quarantine/`): `0` arquivos | Migrations: `741` (+ `271` referências em `supabase/reference-migrations/`)
 
 ## 1. Imports / Re-exports Quebrados
 
@@ -14,38 +14,39 @@ _Nenhum import/re-export quebrado detectado._
 
 ## 2. Rotas Pesadas com Redirect Incondicional e Acoplamento Invertido
 
-_Nenhuma rota pesada com redirect incondicional._
+| Rota | LOC | Importada por |
+|---|---:|---|
+| `src/routes/_store.entrar.tsx` | 143 | `src/routes/__tests__/m3-auth-contract.test.tsx`, `src/routeTree.gen.ts` |
 
 ## 3. Helpers Duplicados Confirmados (AST & Watchlist)
 
 | Helper | Ocorrências | Arquivos |
 |---|---:|---|
-| `parseReaisToCents` | 2 | `src/components/tourism/studio/ProposalInternalPricingPanel.tsx`, `src/lib/money.ts` |
 
 ## 4. Top 20 Monólitos >= 800 LOC
 
 | # | Arquivo | LOC | Funções | Maior Função | Branches | Hooks | `any` |
 |---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | `src/components/tourism/crm/TourismPipeCardDossier.tsx` | 8139 | 2 | 7905 | 518 | 87 | 112 |
-| 2 | `src/services/chat.functions.ts` | 8117 | 5 | 262 | 1006 | 0 | 395 |
+| 1 | `src/components/tourism/crm/TourismPipeCardDossier.tsx` | 8312 | 2 | 8074 | 541 | 89 | 132 |
+| 2 | `src/services/chat.functions.ts` | 8132 | 5 | 262 | 1006 | 0 | 395 |
 | 3 | `src/components/atendimento/AtendimentoChatWorkspace.tsx` | 7915 | 2 | 7565 | 721 | 147 | 138 |
-| 4 | `src/components/classifieds/creator/SpecializedClassifiedEditor.tsx` | 7707 | 1 | 7604 | 850 | 354 | 51 |
-| 5 | `src/components/tourism/unified-proposal-workspace.tsx` | 7162 | 2 | 6919 | 642 | 91 | 134 |
-| 6 | `src/services/crm.functions.ts` | 6857 | 9 | 203 | 685 | 0 | 246 |
-| 7 | `src/components/builder/OmniEditor.tsx` | 6331 | 3 | 2955 | 262 | 55 | 122 |
-| 8 | `src/services/travel-proposal.functions.ts` | 5546 | 37 | 364 | 685 | 0 | 120 |
-| 9 | `src/lib/builder/omni-templates.ts` | 5024 | 4 | 198 | 6 | 0 | 0 |
-| 10 | `src/components/tourism/studio/studio-sidebar-editor.tsx` | 5004 | 3 | 4625 | 312 | 16 | 60 |
-| 11 | `src/services/travel-lifecycle.functions.ts` | 4577 | 5 | 54 | 396 | 0 | 159 |
-| 12 | `src/services/builder.functions.ts` | 4487 | 4 | 407 | 305 | 0 | 99 |
+| 4 | `src/components/classifieds/creator/SpecializedClassifiedEditor.tsx` | 7708 | 1 | 7605 | 851 | 354 | 53 |
+| 5 | `src/components/tourism/unified-proposal-workspace.tsx` | 7526 | 2 | 7274 | 678 | 92 | 211 |
+| 6 | `src/services/crm.functions.ts` | 7064 | 9 | 203 | 709 | 0 | 252 |
+| 7 | `src/services/travel-lifecycle.functions.ts` | 6839 | 8 | 88 | 692 | 0 | 290 |
+| 8 | `src/components/builder/OmniEditor.tsx` | 6308 | 3 | 2930 | 263 | 55 | 124 |
+| 9 | `src/services/travel-proposal.functions.ts` | 6040 | 39 | 370 | 749 | 0 | 147 |
+| 10 | `src/components/tourism/studio/studio-sidebar-editor.tsx` | 5184 | 3 | 4799 | 310 | 16 | 70 |
+| 11 | `src/lib/builder/omni-templates.ts` | 5024 | 4 | 198 | 6 | 0 | 0 |
+| 12 | `src/services/builder.functions.ts` | 4521 | 4 | 418 | 311 | 0 | 101 |
 | 13 | `src/services/mining.functions.ts` | 4287 | 2 | 113 | 262 | 0 | 33 |
-| 14 | `src/services/classifieds.functions.ts` | 4187 | 3 | 436 | 314 | 0 | 59 |
+| 14 | `src/services/classifieds.functions.ts` | 4221 | 3 | 459 | 320 | 0 | 59 |
 | 15 | `src/services/marketplace-hub.functions.ts` | 4059 | 11 | 777 | 344 | 0 | 55 |
-| 16 | `src/lib/niches/niche-ssot.ts` | 3850 | 15 | 930 | 61 | 0 | 6 |
-| 17 | `src/services/events.functions.ts` | 3844 | 24 | 202 | 272 | 0 | 55 |
+| 16 | `src/lib/niches/niche-ssot.ts` | 3879 | 16 | 930 | 61 | 0 | 6 |
+| 17 | `src/services/events.functions.ts` | 3854 | 24 | 202 | 273 | 0 | 55 |
 | 18 | `src/lib/routes.ts` | 3817 | 3 | 11 | 3 | 0 | 0 |
 | 19 | `src/routes/_store.membro.$id.tsx` | 3706 | 12 | 2265 | 168 | 72 | 71 |
-| 20 | `src/components/builder/vitrine-block-inspector.tsx` | 3620 | 7 | 3272 | 119 | 1 | 51 |
+| 20 | `src/routes/workspace.configuracoes.index.tsx` | 3601 | 4 | 3284 | 167 | 108 | 42 |
 
 ## 5. Arquivos `@deprecated` & Callers Reais
 
@@ -53,8 +54,8 @@ _Nenhuma rota pesada com redirect incondicional._
 |---|---|---:|---|
 | `src/lib/ai/legacy-pipeline.ts` | `resolveAiPipelineSteps` | 0 | Candidato imediato à purga após cross-check |
 | `src/lib/ai/openrouter.ts` | `callOpenRouter` | 0 | Candidato imediato à purga após cross-check |
-| `src/lib/identity-core.ts` | `PLATFORM_ADMIN_ROLES` | 38 | Migrar callers p/ canônico e remover |
 | `src/types/omni-builder.ts` | arquivo inteiro | 40 | Migrar callers p/ canônico e remover |
+| `src/lib/identity-core.ts` | `PLATFORM_ADMIN_ROLES` | 43 | Migrar callers p/ canônico e remover |
 
 ## 6. Inalcançáveis: Candidatos à Purga vs Dormentes Protegidos
 
@@ -81,7 +82,7 @@ _Nenhuma rota pesada com redirect incondicional._
 | `src/components/documents/index.ts` | 7 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/eventos/index.ts` | 15 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/forms/index.ts` | 6 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
-| `src/components/landing/index.ts` | 6 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
+| `src/components/landing/index.ts` | 3 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/layout/index.ts` | 8 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/profile/index.ts` | 9 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/shell/index.ts` | 12 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
@@ -114,7 +115,6 @@ _Nenhuma rota pesada com redirect incondicional._
 | `src/components/admin/tenant-switcher.tsx` | 142 | 0 | lógica isolada |
 | `src/components/admin/working-hours-editor.tsx` | 37 | 0 | lógica isolada |
 | `src/components/builder/GiftCardCommerceBlocks.tsx` | 228 | 0 | lógica isolada |
-| `src/components/classifieds/ad-details.tsx` | 19 | 0 | lógica isolada |
 | `src/components/classifieds/classified-basic-info-section.tsx` | 131 | 0 | lógica isolada |
 | `src/components/classifieds/classified-editor-navigation.tsx` | 216 | 0 | lógica isolada |
 | `src/components/classifieds/classified-pricing-lifecycle-section.tsx` | 291 | 0 | lógica isolada |
@@ -137,6 +137,7 @@ _Nenhuma rota pesada com redirect incondicional._
 | `src/components/forms/form-error.tsx` | 38 | 0 | lógica isolada |
 | `src/components/forms/form-row.tsx` | 42 | 0 | lógica isolada |
 | `src/components/forms/schema-form-renderer.tsx` | 255 | 0 | lógica isolada |
+| `src/components/home/CuratedVerticalRails.tsx` | 77 | 0 | lógica isolada |
 
 ## 7. `legacy_quarantine/` — Itens que Exigem Extração/Verificação Antes da Purga
 
@@ -151,7 +152,7 @@ _Nenhuma rota pesada com redirect incondicional._
 
 | Grupo de Stack | Pacotes & Imports em `src/` |
 |---|---|
-| Postgres Drivers | `pg` (4 arq src / 35 scripts) vs `postgres` (0 arq src / 100 scripts) |
-| Icon Libraries | `lucide-react` (1229 arq src / 9 scripts) vs `@phosphor-icons/react` (176 arq src / 2 scripts) |
+| Postgres Drivers | `pg` (4 arq src / 35 scripts) vs `postgres` (0 arq src / 101 scripts) |
+| Icon Libraries | `lucide-react` (1264 arq src / 9 scripts) vs `@phosphor-icons/react` (176 arq src / 2 scripts) |
 | Client PDF/Rasterizers | `jspdf` (5 arq src / 2 scripts) vs `html2canvas` (1 arq src / 2 scripts) |
 | Client Carousels/Sliders | `embla-carousel-react` (3 arq src / 1 scripts) vs `vaul` (4 arq src / 1 scripts) |

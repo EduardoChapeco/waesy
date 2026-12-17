@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { Lock, AlertCircle } from "lucide-react";
 import { validateManagerOverride } from "@/services/cash.functions";
@@ -74,9 +74,8 @@ export function ManagerOverrideDialog({
             <Label htmlFor="override-pin" className="sr-only">
               PIN
             </Label>
-            <Input
+            <PasswordField
               id="override-pin"
-              type="password"
               inputMode="numeric"
               pattern="[0-9]*"
               autoFocus

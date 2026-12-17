@@ -34,7 +34,9 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { Label } from "@/components/ui/label";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
@@ -2225,31 +2227,44 @@ export function ProposalWebPageBuilder({
                     <option value="percent">Percentual (%)</option>
                     <option value="full">Integral (100%)</option>
                   </select>
-                  <Input
-                    type="number"
-                    value={
-                      tier.penalty_type === "fixed"
-                        ? (tier.penalty_cents || 0) / 100
-                        : tier.penalty_type === "percent"
-                          ? tier.penalty_pct || 0
-                          : 0
-                    }
-                    disabled={tier.penalty_type === "free" || tier.penalty_type === "full"}
-                    onChange={(e) => {
-                      const val = Number(e.target.value || 0);
-                      const next = [...(config.policies_config?.penalty_tiers || [])];
-                      next[tIdx] =
-                        tier.penalty_type === "fixed"
-                          ? { ...tier, penalty_cents: Math.round(val * 100) }
-                          : { ...tier, penalty_pct: val };
-                      commitConfig({
-                        ...config,
-                        policies_config: { ...(config.policies_config || {}), penalty_tiers: next },
-                      });
-                    }}
-                    placeholder="Valor"
-                    className="h-11 text-xs font-mono"
-                  />
+                  {tier.penalty_type === "fixed" ? (
+                    <CurrencyField
+                      entryMode="free"
+                      value={tier.penalty_cents || 0}
+                      onChange={(val) => {
+                        const next = [...(config.policies_config?.penalty_tiers || [])];
+                        next[tIdx] = { ...tier, penalty_cents: Math.max(0, val ?? 0) };
+                        commitConfig({
+                          ...config,
+                          policies_config: { ...(config.policies_config || {}), penalty_tiers: next },
+                        });
+                      }}
+                      placeholder="0,00"
+                      className="h-11 text-xs font-mono"
+                    />
+                  ) : (
+                    <NumericField
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      allowDecimal
+                      precision={2}
+                      fallbackValue={0}
+                      suffix="%"
+                      value={tier.penalty_type === "percent" ? (tier.penalty_pct || 0) : 0}
+                      disabled={tier.penalty_type === "free" || tier.penalty_type === "full"}
+                      onChange={(val) => {
+                        const next = [...(config.policies_config?.penalty_tiers || [])];
+                        next[tIdx] = { ...tier, penalty_pct: val };
+                        commitConfig({
+                          ...config,
+                          policies_config: { ...(config.policies_config || {}), penalty_tiers: next },
+                        });
+                      }}
+                      placeholder="Valor"
+                      className="h-11 text-xs font-mono"
+                    />
+                  )}
                 </div>
               ))}
             </div>

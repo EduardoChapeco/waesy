@@ -77,7 +77,7 @@ import type {
   StructuredPeriodSpec,
   StructuredRoomOccupancy,
 } from "@/lib/travel/opportunity-matching-engine";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 function mapUnifiedItemToUiMatch(item: UnifiedRadarOpportunityItem) {
@@ -1192,8 +1192,8 @@ function NewInterestSheet({ open, onOpenChange, onSuccess }: NewInterestSheetPro
       });
 
       const destList = destinationTags.map((d) => d.label);
-      const installmentCents = maxInstallment ? Math.round(parseFloat(maxInstallment) * 100) : null;
-      const totalCents = maxTotalBudget ? Math.round(parseFloat(maxTotalBudget) * 100) : null;
+      const installmentCents = maxInstallment ? parseReaisToCents(maxInstallment) : null;
+      const totalCents = maxTotalBudget ? parseReaisToCents(maxTotalBudget) : null;
       const totalAdults = roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0);
       const allChildrenAges = roomOccupancies.flatMap((r) => r.childrenAges || []);
 
@@ -1637,9 +1637,9 @@ function BulkImportSheet({ open, onOpenChange, onSuccess }: BulkImportSheetProps
         .filter(Boolean);
 
       const targetMonth = parts[3]?.trim() || undefined;
-      const installmentRaw = parts[4]?.replace(/[^\d.]/g, "") || "";
+      const installmentRaw = parts[4]?.trim() || "";
       const maxInstallmentCents = installmentRaw
-        ? Math.round(parseFloat(installmentRaw) * 100)
+        ? (parseReaisToCents(installmentRaw) ?? undefined)
         : undefined;
 
       const adults = parseInt(parts[5]?.trim() || "2", 10) || 2;

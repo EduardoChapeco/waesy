@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { getStoreNFeConfig, saveStoreNFeConfig, emitNFeInvoice, listStoreNFeInvoices, type StoreNFeConfigDTO, type StoreNFeInvoiceDTO, type NFeProvider, type TaxRegime } from "@/services/fiscal-nfe.functions";
+import { parseReaisToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/fiscal/nfe")({
@@ -115,7 +116,7 @@ function FiscalNFePage() {
   };
 
   const handleEmit = () => {
-    const cents = Math.round(parseFloat(valorTotalReais || "0") * 100);
+    const cents = parseReaisToCents(valorTotalReais, true) ?? 0;
     if (cents <= 0) {
       toast.error("Informe um valor válido.");
       return;

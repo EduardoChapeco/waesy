@@ -4755,13 +4755,13 @@ export function UnifiedProposalWorkspace({
 
                       <div>
                         <Label htmlFor={`${workspaceFieldId}-room-adult-rate-${room.roomNumber}`} className="text-xs text-muted-foreground">Tarifa Adulto (R$)</Label>
-                        <Input
+                        <CurrencyField
                           id={`${workspaceFieldId}-room-adult-rate-${room.roomNumber}`}
-                          type="number"
-                          value={Math.round(room.baseAdultPriceCents / 100)}
-                          onChange={(e) =>
+                          entryMode="free"
+                          value={room.baseAdultPriceCents}
+                          onChange={(val) =>
                             handleUpdateRoom(room.roomNumber, {
-                              baseAdultPriceCents: Math.round(Number(e.target.value) * 100),
+                              baseAdultPriceCents: val ?? 0,
                             })
                           }
                           className="h-11 min-h-11 lg:h-9 lg:min-h-9 mt-1 text-base lg:text-xs font-mono"
@@ -4770,13 +4770,13 @@ export function UnifiedProposalWorkspace({
 
                       <div>
                         <Label htmlFor={`${workspaceFieldId}-room-child-rate-${room.roomNumber}`} className="text-xs text-muted-foreground">Tarifa Criança (R$)</Label>
-                        <Input
+                        <CurrencyField
                           id={`${workspaceFieldId}-room-child-rate-${room.roomNumber}`}
-                          type="number"
-                          value={Math.round(room.baseChildPriceCents / 100)}
-                          onChange={(e) =>
+                          entryMode="free"
+                          value={room.baseChildPriceCents}
+                          onChange={(val) =>
                             handleUpdateRoom(room.roomNumber, {
-                              baseChildPriceCents: Math.round(Number(e.target.value) * 100),
+                              baseChildPriceCents: val ?? 0,
                             })
                           }
                           className="h-11 min-h-11 lg:h-9 lg:min-h-9 mt-1 text-base lg:text-xs font-mono"

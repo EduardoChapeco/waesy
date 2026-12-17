@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { encryptSecret, decryptSecret } from "@/lib/crypto-vault.server";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { parseReaisToCents } from "@/lib/money";
 
 export type AdCampaign = {
   id: string;
@@ -2710,12 +2711,11 @@ export async function executeSyncExternalAdCampaignMetrics(
 
         const rows = Array.isArray(json?.data) ? json.data : [];
         for (const row of rows) {
-          const spendBrl = parseFloat(row.spend || "0") || 0;
-          const spendCents = Math.round(spendBrl * 100);
+          const spendCents = parseReaisToCents(String(row.spend || "0"), true) ?? 0;
           const impressions = parseInt(row.impressions || "0", 10) || 0;
           const clicks = parseInt(row.clicks || "0", 10) || 0;
           const ctrPercent = parseFloat(row.ctr || "0") || 0;
-          const cpcCents = Math.round((parseFloat(row.cpc || "0") || 0) * 100);
+          const cpcCents = parseReaisToCents(String(row.cpc || "0"), true) ?? 0;
           const frequency = parseFloat(row.frequency || "0") || 0;
           const actionsArr = Array.isArray(row.actions) ? row.actions : [];
           const conversions = actionsArr

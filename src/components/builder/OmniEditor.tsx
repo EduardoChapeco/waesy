@@ -5,6 +5,7 @@
 
 import React, { useEffect, useState } from "react";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import {
   OmniPageDocument,
   OmniBlockInstance,
@@ -1184,10 +1185,10 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Preço por Pessoa (R$)
               </label>
-              <Input
-                type="number"
-                value={config.priceCents ? Number(config.priceCents) / 100 : ""}
-                onChange={(e) => onUpdateConfig("priceCents", Math.round(Number(e.target.value || 0) * 100))}
+              <CurrencyField
+                entryMode="free"
+                value={config.priceCents ? Number(config.priceCents) : undefined}
+                onChange={(val) => onUpdateConfig("priceCents", val ?? 0)}
                 placeholder="3490"
                 className="h-11 min-h-11 rounded-lg text-xs"
               />
@@ -1196,10 +1197,12 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Parcelas Sem Juros
               </label>
-              <Input
-                type="number"
-                value={config.installmentsCount || 10}
-                onChange={(e) => onUpdateConfig("installmentsCount", Number(e.target.value || 1))}
+              <NumericField
+                min={1}
+                max={36}
+                fallbackValue={10}
+                value={config.installmentsCount ?? 10}
+                onChange={(val) => onUpdateConfig("installmentsCount", val)}
                 placeholder="10"
                 className="h-11 min-h-11 rounded-lg text-xs"
               />
@@ -1439,13 +1442,11 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Mínimo
               </label>
-              <Input
-                type="number"
-                min="1"
+              <NumericField
+                min={1}
+                fallbackValue={1}
                 value={Number(config.minUnits ?? 1)}
-                onChange={(e) =>
-                  onUpdateConfig("minUnits", Math.max(1, parseInt(e.target.value) || 1))
-                }
+                onChange={(val) => onUpdateConfig("minUnits", val)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1453,13 +1454,11 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Máximo
               </label>
-              <Input
-                type="number"
-                min="1"
+              <NumericField
+                min={1}
+                fallbackValue={50}
                 value={Number(config.maxUnits ?? 50)}
-                onChange={(e) =>
-                  onUpdateConfig("maxUnits", Math.max(1, parseInt(e.target.value) || 50))
-                }
+                onChange={(val) => onUpdateConfig("maxUnits", val)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1467,13 +1466,11 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Padrão
               </label>
-              <Input
-                type="number"
-                min="1"
+              <NumericField
+                min={1}
+                fallbackValue={5}
                 value={Number(config.defaultUnits ?? 5)}
-                onChange={(e) =>
-                  onUpdateConfig("defaultUnits", Math.max(1, parseInt(e.target.value) || 5))
-                }
+                onChange={(val) => onUpdateConfig("defaultUnits", val)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>

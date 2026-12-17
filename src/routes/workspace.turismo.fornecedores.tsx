@@ -3,7 +3,9 @@ import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Phone, Mail, Percent, MapPin, Layers, Globe, SlidersHorizontal, Loader2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CurrencyField } from '@/components/ui/currency-field';
 import { Input } from '@/components/ui/input';
+import { NumericField } from '@/components/ui/numeric-field';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -503,16 +505,19 @@ function WorkspaceSuppliersPage() {
             {policyForm.fare_pricing_mode === 'gross_plus_over' && (
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Over Padrão sobre Gross (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.over_markup_percent ?? 0}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      over_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      over_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -523,16 +528,19 @@ function WorkspaceSuppliersPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">App Oficial (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.app_markup_percent}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      app_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      app_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -540,16 +548,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Agência (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.agency_markup_percent}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      agency_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      agency_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -557,16 +568,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Corporativo (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.corporate_markup_percent}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      corporate_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      corporate_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -612,16 +626,19 @@ function WorkspaceSuppliersPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Teto Desconto Consultor (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={commercialPolicyForm.consultant_max_discount_pct}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      consultant_max_discount_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      consultant_max_discount_pct: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -629,16 +646,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Teto Desconto Gerente (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={commercialPolicyForm.manager_max_discount_pct}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      manager_max_discount_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      manager_max_discount_pct: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -646,16 +666,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Piso Margem Líquida (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={commercialPolicyForm.min_agency_margin_pct}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      min_agency_margin_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      min_agency_margin_pct: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -663,15 +686,13 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Piso Margem Mínima (R$)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="1"
-                  value={Math.round((commercialPolicyForm.min_agency_margin_cents || 0) / 100)}
-                  onChange={(e) =>
+                <CurrencyField
+                  entryMode="free"
+                  value={commercialPolicyForm.min_agency_margin_cents || 0}
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      min_agency_margin_cents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)),
+                      min_agency_margin_cents: Math.max(0, val ?? 0),
                     }))
                   }
                   className="h-11 tabular-nums"

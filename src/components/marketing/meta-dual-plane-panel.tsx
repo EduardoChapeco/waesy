@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatMoney } from "@/lib/money";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
   getMetaDualPlaneDashboardFn,
@@ -112,6 +113,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
   const [syncingAudience, setSyncingAudience] = useState<RetentionAudienceType | null>(null);
   const [remoteActionsOpen, setRemoteActionsOpen] = useState(false);
   const [runningToolName, setRunningToolName] = useState<string | null>(null);
+  const { isCompact } = useWindowSizeClass();
   const [lastRemoteOutput, setLastRemoteOutput] = useState<{ toolName: string; summary: string } | null>(null);
 
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
@@ -749,61 +751,59 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
           <p className="text-sm text-muted-foreground py-6 text-center">
             Nenhuma campanha sincronizada nesta janela.
           </p>
-        ) : (
-          <>
-            <div className="hidden md:block overflow-x-auto scroll-area-table">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border/60 text-muted-foreground">
-                    <th className="py-3 pr-3 font-medium">Campanha</th>
-                    <th className="py-3 px-3 font-medium text-right">Investido</th>
-                    <th className="py-3 px-3 font-medium text-right">Entradas</th>
-                    <th className="py-3 px-3 font-medium text-right">CPG</th>
-                    <th className="py-3 px-3 font-medium text-right">Churn D1</th>
-                    <th className="py-3 px-3 font-medium text-right">Receita</th>
-                    <th className="py-3 pl-3 font-medium text-right">ROAS</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/50">
-                  {ue.breakdownByCampaign.slice(0, 12).map((row) => (
-                    <tr key={row.campaignId} className="hover:bg-muted/30 transition-colors duration-150 motion-reduce:transition-none">
-                      <td className="py-3 pr-3 font-medium text-foreground">{row.campaignName}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">{formatMoney(row.spendCents)}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">{row.groupJoinsCount}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {row.cpgCents !== null ? formatMoney(row.cpgCents) : "—"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">{row.churnRateD1}%</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium">
-                        {formatMoney(row.revenueCents)}
-                      </td>
-                      <td className="py-3 pl-3 text-right font-mono tabular-nums font-semibold text-foreground">
-                        {row.roas !== null ? `${row.roas}x` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="md:hidden divide-y divide-border/50">
-              {ue.breakdownByCampaign.slice(0, 12).map((row) => (
-                <div key={row.campaignId} className="py-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-foreground">{row.campaignName}</span>
-                    <span className="text-xs font-mono tabular-nums font-semibold">
+        ) : !isCompact ? (
+          <div className="overflow-x-auto scroll-area-table">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border/60 text-muted-foreground">
+                  <th className="py-3 pr-3 font-medium">Campanha</th>
+                  <th className="py-3 px-3 font-medium text-right">Investido</th>
+                  <th className="py-3 px-3 font-medium text-right">Entradas</th>
+                  <th className="py-3 px-3 font-medium text-right">CPG</th>
+                  <th className="py-3 px-3 font-medium text-right">Churn D1</th>
+                  <th className="py-3 px-3 font-medium text-right">Receita</th>
+                  <th className="py-3 pl-3 font-medium text-right">ROAS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {ue.breakdownByCampaign.slice(0, 12).map((row) => (
+                  <tr key={row.campaignId} className="hover:bg-muted/30 transition-colors duration-150 motion-reduce:transition-none">
+                    <td className="py-3 pr-3 font-medium text-foreground">{row.campaignName}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">{formatMoney(row.spendCents)}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">{row.groupJoinsCount}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      {row.cpgCents !== null ? formatMoney(row.cpgCents) : "—"}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">{row.churnRateD1}%</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums font-medium">
+                      {formatMoney(row.revenueCents)}
+                    </td>
+                    <td className="py-3 pl-3 text-right font-mono tabular-nums font-semibold text-foreground">
                       {row.roas !== null ? `${row.roas}x` : "—"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-muted-foreground font-mono tabular-nums">
-                    <span>Inv: {formatMoney(row.spendCents)}</span>
-                    <span>Entr: {row.groupJoinsCount}</span>
-                    <span>Rec: {formatMoney(row.revenueCents)}</span>
-                  </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/50">
+            {ue.breakdownByCampaign.slice(0, 12).map((row) => (
+              <div key={row.campaignId} className="py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-foreground">{row.campaignName}</span>
+                  <span className="text-xs font-mono tabular-nums font-semibold">
+                    {row.roas !== null ? `${row.roas}x` : "—"}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-muted-foreground font-mono tabular-nums">
+                  <span>Inv: {formatMoney(row.spendCents)}</span>
+                  <span>Entr: {row.groupJoinsCount}</span>
+                  <span>Rec: {formatMoney(row.revenueCents)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 

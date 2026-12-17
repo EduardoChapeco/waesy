@@ -136,7 +136,9 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -3686,17 +3688,17 @@ export function TourismPipeCardDossier({
                         </div>
                         <div className="space-y-1 min-w-0">
                           <Label htmlFor={`${dossierFieldId}-budget`} className="text-xs text-muted-foreground font-semibold">Orçamento Estimado (R$)</Label>
-                          <Input
+                          <CurrencyField
                             id={`${dossierFieldId}-budget`}
-                            type="number"
-                            value={formData.estimated_value_cents ? formData.estimated_value_cents / 100 : ""}
-                            onChange={(e) =>
+                            entryMode="free"
+                            value={formData.estimated_value_cents || undefined}
+                            onChange={(val) =>
                               setFormData((prev) => ({
                                 ...prev,
-                                estimated_value_cents: Math.round(Number(e.target.value || 0) * 100),
+                                estimated_value_cents: val ?? 0,
                               }))
                             }
-                            placeholder="R$ 0,00"
+                            placeholder="0,00"
                             className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg font-mono"
                           />
                         </div>
@@ -5267,11 +5269,11 @@ export function TourismPipeCardDossier({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Valor Total Contratado (R$)</Label>
-                        <Input
-                          type="number"
-                          value={contractFormTotalCents ? contractFormTotalCents / 100 : ""}
-                          onChange={(e) => setContractFormTotalCents(Math.round(Number(e.target.value || 0) * 100))}
-                          placeholder="R$ 0,00"
+                        <CurrencyField
+                          entryMode="free"
+                          value={contractFormTotalCents || undefined}
+                          onChange={(val) => setContractFormTotalCents(val ?? 0)}
+                          placeholder="0,00"
                           className="h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
@@ -5870,76 +5872,76 @@ export function TourismPipeCardDossier({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Aéreo / Passagens (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.flight_cents ? paymentPlan.flight_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.flight_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              flight_cents: Math.round(Number(e.target.value || 0) * 100),
+                              flight_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Hotelaria / Resort (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.hotel_cents ? paymentPlan.hotel_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.hotel_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              hotel_cents: Math.round(Number(e.target.value || 0) * 100),
+                              hotel_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Seguro Viagem & Assistência (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.insurance_cents ? paymentPlan.insurance_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.insurance_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              insurance_cents: Math.round(Number(e.target.value || 0) * 100),
+                              insurance_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Taxas de Embarque & Portuárias (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.boarding_tax_cents ? paymentPlan.boarding_tax_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.boarding_tax_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              boarding_tax_cents: Math.round(Number(e.target.value || 0) * 100),
+                              boarding_tax_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-2xs text-muted-foreground font-semibold">Comissão / Markup da Agência (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.commission_cents ? paymentPlan.commission_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.commission_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              commission_cents: Math.round(Number(e.target.value || 0) * 100),
+                              commission_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
@@ -5948,76 +5950,76 @@ export function TourismPipeCardDossier({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Serviços / Mão de Obra / Honorários (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.services_cents ? paymentPlan.services_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.services_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              services_cents: Math.round(Number(e.target.value || 0) * 100),
+                              services_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Produtos / Peças / Materiais (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.products_cents ? paymentPlan.products_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.products_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              products_cents: Math.round(Number(e.target.value || 0) * 100),
+                              products_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Taxas / Impostos / Despesas (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.taxes_cents ? paymentPlan.taxes_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.taxes_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              taxes_cents: Math.round(Number(e.target.value || 0) * 100),
+                              taxes_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Desconto Comercial (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.discount_cents ? paymentPlan.discount_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.discount_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              discount_cents: Math.round(Number(e.target.value || 0) * 100),
+                              discount_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-2xs text-muted-foreground font-semibold">Margem / Markup Comercial (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.margin_cents ? paymentPlan.margin_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.margin_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              margin_cents: Math.round(Number(e.target.value || 0) * 100),
+                              margin_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
@@ -6160,15 +6162,15 @@ export function TourismPipeCardDossier({
                             <Label className="text-2xs text-muted-foreground font-semibold">
                               Editar Qtd. Livremente
                             </Label>
-                            <Input
-                              type="number"
+                            <NumericField
                               min={1}
                               max={MAX_SUPPORTED_INSTALLMENTS}
-                              value={paymentPlan.installments_count || ""}
-                              onChange={(e) =>
+                              fallbackValue={1}
+                              value={paymentPlan.installments_count || 1}
+                              onChange={(val) =>
                                 setPaymentPlan((prev) => ({
                                   ...prev,
-                                  installments_count: clampInstallments(e.target.value, 1),
+                                  installments_count: clampInstallments(val, 1),
                                 }))
                               }
                               placeholder="1 a 36"
@@ -6181,16 +6183,16 @@ export function TourismPipeCardDossier({
                               <Label className="text-2xs text-muted-foreground font-semibold">
                                 Entrada / Sinal (R$)
                               </Label>
-                              <Input
-                                type="number"
-                                value={paymentPlan.down_payment_cents ? paymentPlan.down_payment_cents / 100 : ""}
-                                onChange={(e) =>
+                              <CurrencyField
+                                entryMode="free"
+                                value={paymentPlan.down_payment_cents || undefined}
+                                onChange={(val) =>
                                   setPaymentPlan((prev) => ({
                                     ...prev,
-                                    down_payment_cents: Math.round(Number(e.target.value || 0) * 100),
+                                    down_payment_cents: val ?? 0,
                                   }))
                                 }
-                                placeholder="R$ 0,00"
+                                placeholder="0,00"
                                 className="h-11 min-h-11 text-xs rounded-lg font-mono"
                               />
                             </div>

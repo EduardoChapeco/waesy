@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { recordTimeClock, listEmployeeTimeEntries, listEmployeePayslips, acknowledgePayslip, createEmployeeRequest, getMyEmployeeRecord } from "@/services/hr.functions";
 import { getRevenueGoalsAndForecast } from "@/services/revenue-goals.functions";
 import { EmployeeCommercialProfilePanel } from "@/components/tourism/EmployeeCommercialProfilePanel";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDateTime, formatTimeOnly } from "@/lib/datetime";
 import { EmployeeDocumentsPanel } from "@/components/employee/employee-documents-panel";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
@@ -105,7 +105,7 @@ function ColaboradorPortalPage() {
           requestType: requestType as any,
           title: requestTitle,
           description: requestDesc,
-          amountCents: requestAmount ? Math.round(parseFloat(requestAmount) * 100) : undefined,
+          amountCents: requestAmount ? (parseReaisToCents(requestAmount) ?? undefined) : undefined,
         },
       }),
     onSuccess: () => {

@@ -10,7 +10,9 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { DateField, TimeField } from "@/components/ui/date-time-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { publishCaronaRide } from "@/services/carona.functions";
@@ -165,21 +167,19 @@ export function CaronaPublishModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-foreground">Data da Viagem</Label>
-              <Input
-                type="date"
+              <DateField
                 min={new Date().toISOString().split("T")[0]}
                 value={departureDate}
-                onChange={(e) => setDepartureDate(e.target.value)}
+                onChange={setDepartureDate}
                 required
                 className="h-11 min-h-11 rounded-lg text-xs bg-muted/20 border-border/70 font-mono focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
               />
             </div>
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-foreground">Horário de Saída</Label>
-              <Input
-                type="time"
+              <TimeField
                 value={departureTime}
-                onChange={(e) => setDepartureTime(e.target.value)}
+                onChange={setDepartureTime}
                 required
                 className="h-11 min-h-11 rounded-lg text-xs bg-muted/20 border-border/70 font-mono focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
               />
@@ -190,12 +190,12 @@ export function CaronaPublishModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-foreground">Assentos Disponíveis</Label>
-              <Input
-                type="number"
+              <NumericField
                 min={1}
                 max={6}
+                fallbackValue={1}
                 value={totalSeats}
-                onChange={(e) => setTotalSeats(parseInt(e.target.value, 10) || 1)}
+                onChange={setTotalSeats}
                 required
                 className="h-11 min-h-11 rounded-lg text-xs bg-muted/20 border-border/70 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
               />

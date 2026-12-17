@@ -14,7 +14,9 @@ import { formatMoney } from "@/lib/money";
 import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -1060,14 +1062,14 @@ function MySalesAndAgencyDashboardPage() {
                         placeholder="Nome"
                         className="sm:col-span-4 h-11 text-xs"
                       />
-                      <Input
-                        type="number"
-                        value={Math.round((tier.minMonthlyRevenueCents || 0) / 100)}
-                        onChange={(e) => {
+                      <CurrencyField
+                        entryMode="free"
+                        value={tier.minMonthlyRevenueCents || 0}
+                        onChange={(val) => {
                           const next = [...ruleForm.tiers];
                           next[idx] = {
                             ...tier,
-                            minMonthlyRevenueCents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)),
+                            minMonthlyRevenueCents: Math.max(0, val ?? 0),
                           };
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}

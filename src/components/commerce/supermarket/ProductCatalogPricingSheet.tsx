@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { parseReaisToCents } from "@/lib/money";
 import { toast } from "sonner";
 import type {
   SupermarketPricingTiers,
@@ -116,9 +117,9 @@ export function ProductCatalogPricingSheet({
     setIsSaving(true);
     try {
       const tiers: SupermarketPricingTiers = {
-        online_cents: isOnlineActive && onlinePrice ? Math.round(parseFloat(onlinePrice) * 100) : undefined,
-        club_cents: isClubActive && clubPrice ? Math.round(parseFloat(clubPrice) * 100) : undefined,
-        counter_cents: isCounterActive && counterPrice ? Math.round(parseFloat(counterPrice) * 100) : undefined,
+        online_cents: isOnlineActive && onlinePrice ? (parseReaisToCents(onlinePrice) ?? undefined) : undefined,
+        club_cents: isClubActive && clubPrice ? (parseReaisToCents(clubPrice) ?? undefined) : undefined,
+        counter_cents: isCounterActive && counterPrice ? (parseReaisToCents(counterPrice) ?? undefined) : undefined,
       };
 
       const promo: SupermarketPromotionalRule = {
@@ -126,7 +127,7 @@ export function ProductCatalogPricingSheet({
         buy_qty: ruleType === "buy_x_pay_y" ? parseInt(buyQty, 10) : undefined,
         pay_qty: ruleType === "buy_x_pay_y" ? parseInt(payQty, 10) : undefined,
         max_per_cpf: maxPerCpf ? parseInt(maxPerCpf, 10) : undefined,
-        cashback_cents: cashbackCents ? Math.round(parseFloat(cashbackCents) * 100) : undefined,
+        cashback_cents: cashbackCents ? (parseReaisToCents(cashbackCents) ?? undefined) : undefined,
         badge_ribbon: badgeRibbon as any,
         is_active: ruleType !== "none" || Boolean(cashbackCents),
       };

@@ -42,8 +42,10 @@ import {
   Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -1427,8 +1429,8 @@ export function FastCompanyOnboarding({
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-foreground">Senha de Acesso (mín. 8 caracteres) *</label>
-                  <Input
-                    type="password"
+                  <PasswordField
+                    autoComplete="new-password"
                     value={titularPassword}
                     onChange={(e) => setTitularPassword(e.target.value)}
                     placeholder="••••••••"
@@ -2693,46 +2695,20 @@ export function FastCompanyOnboarding({
                         />
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <Input
-                          type="text"
-                          inputMode="decimal"
-                          value={
-                            prod.price_cents > 0
-                              ? (prod.price_cents / 100).toLocaleString("pt-BR", {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })
-                              : ""
-                          }
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            if (!raw) {
-                              setExtractedProducts((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, price_cents: 0 } : item))
-                              );
-                              return;
-                            }
-                            const cleaned = raw.replace(/[^\d.,]/g, "");
-                            let cents = 0;
-                            if (cleaned.includes(",")) {
-                              const [intPart, decPart = ""] = cleaned.split(",");
-                              const normalized = `${intPart.replace(/\./g, "") || "0"}.${decPart.slice(0, 2).padEnd(2, "0")}`;
-                              const parsed = Number(normalized);
-                              if (Number.isFinite(parsed) && parsed >= 0) cents = Math.round(parsed * 100);
-                            } else {
-                              const digitsOnly = cleaned.replace(/\./g, "");
-                              const parsed = Number(digitsOnly);
-                              if (Number.isFinite(parsed) && parsed >= 0) cents = Math.round(parsed * 100);
-                            }
+                        <CurrencyField
+                          entryMode="free"
+                          allowZero={false}
+                          value={prod.price_cents > 0 ? prod.price_cents : undefined}
+                          onChange={(val) => {
                             setExtractedProducts((prev) =>
                               prev.map((item, i) =>
-                                i === idx ? { ...item, price_cents: Math.max(0, cents) } : item
+                                i === idx ? { ...item, price_cents: Math.max(0, val ?? 0) } : item
                               )
                             );
                           }}
                           placeholder="1.290,00 (0 = consulta)"
                           aria-label={`Preço da oferta ${prod.name || idx + 1}`}
-                          className="h-11 min-h-11 w-40 rounded-lg text-xs font-mono tabular-nums"
+                          className="h-11 min-h-11 w-44 rounded-lg text-xs font-mono tabular-nums"
                         />
                         <Button
                           type="button"

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { formatMoney } from "@/lib/money";
 import {
   calculateInternalProposalPricing,
@@ -313,16 +314,19 @@ export function ProposalInternalPricingPanel({
 
         <div className="space-y-1">
           <Label className="text-2xs text-muted-foreground">Comissão Inclusa (%)</Label>
-          <Input
-            type="number"
+          <NumericField
             min={0}
             max={100}
-            step="0.5"
+            step={0.5}
+            allowDecimal
+            precision={2}
+            fallbackValue={0}
+            suffix="%"
             disabled={value.fare_pricing_mode === "net"}
             value={value.embedded_commission_pct}
-            onChange={(e) =>
+            onChange={(val) =>
               recompute({
-                embeddedCommissionPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                embeddedCommissionPct: val,
               })
             }
             className="h-11 text-xs font-mono tabular-nums"
@@ -331,16 +335,19 @@ export function ProposalInternalPricingPanel({
 
         <div className="space-y-1">
           <Label className="text-2xs text-muted-foreground">Over / Markup (%)</Label>
-          <Input
-            type="number"
+          <NumericField
             min={0}
             max={100}
-            step="0.5"
+            step={0.5}
+            allowDecimal
+            precision={2}
+            fallbackValue={0}
+            suffix="%"
             disabled={value.fare_pricing_mode === "gross"}
             value={value.agency_markup_over_pct}
-            onChange={(e) =>
+            onChange={(val) =>
               recompute({
-                agencyMarkupOverPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                agencyMarkupOverPct: val,
               })
             }
             className="h-11 text-xs font-mono tabular-nums"

@@ -17,6 +17,7 @@ import {
 } from "@/components/studio/WaesyDocumentEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { CurrencyField } from "@/components/ui/currency-field";
 import {
@@ -505,15 +506,11 @@ function QuoteFullPageStudioEditor() {
                         />
                       </td>
                       <td className="py-2 px-2">
-                        <Input
-                          type="number"
+                        <NumericField
                           min={1}
+                          fallbackValue={1}
                           value={row.quantity}
-                          onChange={(e) =>
-                            updateRow(row.localId, {
-                              quantity: Math.max(1, Number.parseInt(e.target.value || "1", 10)),
-                            })
-                          }
+                          onChange={(val) => updateRow(row.localId, { quantity: val })}
                           aria-label="Quantidade"
                           className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs text-right tabular-nums"
                         />

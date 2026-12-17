@@ -4597,18 +4597,14 @@ export function StudioSidebarEditor({
  <Label className="text-2xs text-muted-foreground">
  Valor por {nicheCopy.perPersonLabel} (opcional, R$)
  </Label>
- <Input
- type="text"
- value={
- activeCanvasTheme.pricingDisplay.customPerPersonCents
- ? (activeCanvasTheme.pricingDisplay.customPerPersonCents / 100).toFixed(2).replace(".", ",")
- : ""
- }
- onChange={(e) => {
- const parsed = parseReaisToCents(e.target.value, true);
+ <CurrencyField
+ entryMode="free"
+ allowZero={false}
+ value={activeCanvasTheme.pricingDisplay.customPerPersonCents ?? undefined}
+ onChange={(val) => {
  updateStudioCustomField(
  "custom_price_per_person_cents",
- parsed && parsed > 0 ? String(parsed) : null,
+ val && val > 0 ? String(val) : null,
  );
  }}
  placeholder="Automático (Total / Viajantes)"

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { sendMobilityTip } from "@/services/mobility.functions";
 import { toast } from "sonner";
 
@@ -66,8 +66,8 @@ export function MobilityTipModal({
     if (!requestId) return;
     let finalCents = selectedTipCents;
     if (isCustom) {
-      const parsed = parseFloat(customValue.replace(/\D/g, "")) * 1; // cents
-      if (!parsed || parsed < 100) {
+      const parsed = parseReaisToCents(customValue, true) ?? 0;
+      if (parsed < 100) {
         toast.error("O valor mínimo para gorjeta é R$ 1,00.");
         return;
       }
@@ -209,7 +209,7 @@ export function MobilityTipModal({
                 </div>
               ) : (
                 <span>
-                  Confirmar • {formatMoney(isCustom ? (parseFloat(customValue) || 0) * 100 : selectedTipCents)}
+                  Confirmar • {formatMoney(isCustom ? (parseReaisToCents(customValue, true) ?? 0) : selectedTipCents)}
                 </span>
               )}
             </Button>

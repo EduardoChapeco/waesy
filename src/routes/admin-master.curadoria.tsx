@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Search, Plus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +23,7 @@ import {
 } from "@/services/curadoria.functions";
 import { listCreatorProfiles, type CreatorProfileDTO } from "@/services/creators.functions";
 import { toggleAmbassadorStatus } from "@/services/stories.functions";
+import { parseReaisToCents } from "@/lib/money";
 import { Plane, ExternalLink, Globe, Phone, Clock } from "lucide-react";
 
 export const Route = createFileRoute("/admin-master/curadoria")({
@@ -661,13 +663,11 @@ function CuradoriaAdminPage() {
 
  <div className="space-y-1">
  <Label className="text-xs">Valor (R$)</Label>
- <Input
- type="number"
- step="0.01"
- value={costCents / 100}
- onChange={(e) => setCostCents(Math.round(parseFloat(e.target.value || "0") * 100))}
- className="h-9"
- required
+ <CurrencyField
+ entryMode="free"
+ value={costCents}
+ onChange={(val) => setCostCents(val ?? 0)}
+ className="h-11"
  />
  </div>
 
