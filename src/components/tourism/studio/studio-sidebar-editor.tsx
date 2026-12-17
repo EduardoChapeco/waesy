@@ -504,8 +504,7 @@ export function StudioSidebarEditor({
  onChange({ rooms: newRooms });
  };
 
- const handleUpdateRoomPriceReais = (roomId: string, rawReais: string) => {
-   const cents = parseReaisToCents(rawReais, true);
+ const handleUpdateRoomPriceCents = (roomId: string, cents: number | undefined) => {
    const newRooms = currentRooms.map((r) => {
      if (r.id !== roomId) return r;
      const pax = Math.max(1, (r.adults || 1) + (r.children || 0));
@@ -2131,15 +2130,12 @@ export function StudioSidebarEditor({
  <Label className="text-3xs font-mono uppercase text-muted-foreground">
  {nicheCopy.showAviationAndHotelTerms ? "Valor deste Quarto (R$)" : "Valor deste Bloco (R$)"}
  </Label>
- <Input
- type="text"
+ <CurrencyField
+ entryMode="free"
+ allowZero={false}
  placeholder="Automático ou valor em R$"
- value={
- typeof room.price_cents === "number" && room.price_cents > 0
- ? (room.price_cents / 100).toFixed(2).replace(".", ",")
- : ""
- }
- onChange={(e) => handleUpdateRoomPriceReais(room.id, e.target.value)}
+ value={typeof room.price_cents === "number" && room.price_cents > 0 ? room.price_cents : undefined}
+ onChange={(val) => handleUpdateRoomPriceCents(room.id, val)}
  className="min-h-11 sm:min-h-0 h-11 sm:h-8 text-xs font-mono rounded-lg bg-background"
  />
  </div>

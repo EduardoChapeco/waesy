@@ -224,15 +224,7 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
       const folder = isStaffUser && store_id ? store_id : userId;
       const uniqueName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 15)}.${ext}`;
 
-      // Tenta criar a URL assinada; se o bucket ainda não existir no Storage, provisiona e tenta novamente
-      let result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
-
-      if (result.error && /not found|bucket/i.test(result.error.message || "")) {
-        await supabase.storage
-          .createBucket(bucket, { public: !PRIVATE_SIGNED_BUCKETS.has(bucket) })
-          .catch(() => null);
-        result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
-      }
+      const result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
 
       if (result.error || !result.data) {
         throw new Error(`Erro ao gerar URL de upload: ${result.error?.message}`);
@@ -343,21 +335,10 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       // Extrai os bytes a partir da string base64
       const buffer = decodeInlineUpload(base64Data);
 
-      let { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
+      const { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
         contentType: fileType,
         upsert: true,
       });
-
-      if (uploadError && /not found|bucket/i.test(uploadError.message || "")) {
-        await supabase.storage
-          .createBucket(bucket, { public: !PRIVATE_SIGNED_BUCKETS.has(bucket) })
-          .catch(() => null);
-        const retry = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
-          contentType: fileType,
-          upsert: true,
-        });
-        uploadError = retry.error;
-      }
 
       if (uploadError) {
         throw new Error(`Erro ao fazer upload da mídia: ${uploadError.message}`);
@@ -533,17 +514,10 @@ export const uploadTravelerTripAttachment = createServerFn({ method: "POST" })
     const objectPath = `${trip.store_id}/${tripId}/${actorSegment}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
     const buffer = decodeInlineUpload(base64Data);
 
-    let { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
+    const { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
       contentType: fileType,
       upsert: true,
     });
-    if (uploadError && bucket === "identity-vault" && /bucket not found/i.test(uploadError.message || "")) {
-      await supabase.storage.createBucket(bucket, { public: false }).catch(() => null);
-      ({ error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
-        contentType: fileType,
-        upsert: true,
-      }));
-    }
     if (uploadError) {
       throw new Error(`Falha ao gravar arquivo no Storage: ${uploadError.message}`);
     }

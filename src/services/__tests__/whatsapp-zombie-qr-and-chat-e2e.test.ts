@@ -417,7 +417,7 @@ describe("WhatsApp Zombie Socket, QR Generation, Outbox Attempts & Chat Retry E2
     expect(syncSrc).toContain("last_synced_at: nowIso");
     expect(syncSrc).not.toContain('onConflict: "instance_id,group_jid"');
 
-    const cronSrc = fs.readFileSync(path.resolve("src/routes/api.cron.whatsapp-sync.ts"), "utf8");
+    const cronSrc = fs.readFileSync(path.resolve("src/services/cron-workers.server.ts"), "utf8");
     expect(cronSrc).toContain('getEnvVar("ENABLE_AUTONOMOUS_WHATSAPP_CRON")');
   });
 });

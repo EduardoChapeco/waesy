@@ -62,12 +62,16 @@ describe("Cross-Module CRM, Contracts & Silent Design Integrations (Big Tech Cou
   it("5. Deve auditar e impor títulos atômicos silenciosos e purga de botões âmbar", () => {
     const telemetriaPath = path.resolve(__dirname, "../routes/workspace.marketing.telemetria.tsx");
     const telemetriaContent = fs.readFileSync(telemetriaPath, "utf8");
-    expect(telemetriaContent).toContain(">Telemetria</h1>");
+    expect(
+      telemetriaContent.includes(">Telemetria</h1>") || telemetriaContent.includes('title="Telemetria"'),
+    ).toBe(true);
     expect(telemetriaContent).not.toContain("Central de Conversões");
 
     const tokensPath = path.resolve(__dirname, "../routes/workspace.tokens.tsx");
     const tokensContent = fs.readFileSync(tokensPath, "utf8");
-    expect(tokensContent).toContain(">Tokens</h1>");
+    expect(
+      tokensContent.includes(">Tokens</h1>") || tokensContent.includes('title="Tokens"'),
+    ).toBe(true);
     expect(tokensContent).not.toContain("Tokens de Aceleração");
 
     const candidaturasPath = path.resolve(__dirname, "../routes/_store.conta.candidaturas.tsx");

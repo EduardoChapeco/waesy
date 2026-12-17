@@ -37,6 +37,7 @@ const createQueryBuilder = () => {
     insert: vi.fn(() => builder),
     delete: vi.fn(() => builder),
     eq: vi.fn(() => builder),
+    is: vi.fn(() => builder),
     order: vi.fn(() => builder),
     limit: vi.fn(() => builder),
     single: mockSingle,
@@ -182,14 +183,16 @@ describe("Gestão Financeira & Conciliação do Caixa da Excursão (Waesy)", () 
   it("deve calcular o resumo financeiro e DRE de lucratividade da excursão", async () => {
     // 1. Mock das entradas e saídas
     mockDb.eq.mockReturnValueOnce({
-      eq: vi.fn().mockResolvedValueOnce({
-        data: [
-          { entry_type: "inflow", category: "advance", amount_cents: 100000 },
-          { entry_type: "outflow", category: "fuel", amount_cents: 35000 },
-          { entry_type: "outflow", category: "toll", amount_cents: 12000 },
-        ],
-        error: null,
-      }),
+      eq: vi.fn(() => ({
+        is: vi.fn().mockResolvedValueOnce({
+          data: [
+            { entry_type: "inflow", category: "advance", amount_cents: 100000 },
+            { entry_type: "outflow", category: "fuel", amount_cents: 35000 },
+            { entry_type: "outflow", category: "toll", amount_cents: 12000 },
+          ],
+          error: null,
+        }),
+      })),
     });
 
     // 2. Mock dos dados da excursão para DRE
