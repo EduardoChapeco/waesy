@@ -228,7 +228,7 @@ export const auditCnpjWithSimLabs = createServerFn({ method: 'POST' })
     const riskClass: 'Baixo' | 'Moderado' | 'Elevado' =
       computedRisk < 30 ? 'Baixo' : computedRisk < 65 ? 'Moderado' : 'Elevado';
 
-    let successionNotes = `Auditoria automatizada SimLabs: Verificado enquadramento em ${data.taxRegime.toUpperCase()}. ` +
+    let successionNotes = `Análise automatizada: Verificado enquadramento em ${data.taxRegime.toUpperCase()}. ` +
       `CNAE Principal: ${cnaePrincipal} - ${cnaeDescription}. ` +
       `Contratos de cessão societária devem prever cláusula expressa de não sucessão de passivos anteriores à data de fechamento.`;
 

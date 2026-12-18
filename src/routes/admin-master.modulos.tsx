@@ -1342,7 +1342,7 @@ function AdminMasterModulosPage() {
 
             <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <Badge variant="outline" className="text-2xs font-bold">Atendimento Omnichannel</Badge>
+                <Badge variant="outline" className="text-2xs font-bold">Atendimento Multicanal</Badge>
                 <span className="text-xs font-mono font-bold text-primary">R$ 99 a R$ 199/mês</span>
               </div>
               <p className="text-xs text-muted-foreground">

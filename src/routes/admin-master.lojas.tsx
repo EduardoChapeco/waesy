@@ -41,6 +41,7 @@ import { adminSetCompanyApprovalFn } from "@/services/vertical-subsystems.functi
 import { ErrorState } from "@/components/state/states";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { useState } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale/pt-BR";
@@ -204,14 +205,10 @@ function MasterLojasPage() {
     }
   };
 
- const handleToggleStore = async (storeId: string, currentStatus: boolean) => {
- if (
- !confirm(
+ const handleToggleStore = (storeId: string, currentStatus: boolean) => {
+ confirmActionToast(
  `Deseja realmente ${currentStatus ? "bloquear" : "desbloquear"} esta loja?`,
- )
- )
- return;
-
+ async () => {
  setLoadingId(storeId);
  try {
  await toggleStoreStatus({ data: { storeId, isActive: !currentStatus } });
@@ -222,6 +219,8 @@ function MasterLojasPage() {
  } finally {
  setLoadingId(null);
  }
+ },
+ );
  };
 
  const handleImpersonateStore = async (storeId: string, storeName: string) => {

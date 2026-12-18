@@ -8,7 +8,7 @@ export const Route = createFileRoute("/_store/privacy")({
   head: () => {
     const title = "Política de Privacidade e Proteção de Dados (Privacy Policy / LGPD) | Waesy";
     const description =
-      "Política oficial de privacidade, governança Zero-Trust, isolamento multi-tenant e conformidade com a Lei Geral de Proteção de Dados (LGPD — Lei nº 13.709/2018) na plataforma Waesy.";
+      "Política oficial de privacidade, segurança de dados, isolamento entre empresas e conformidade com a Lei Geral de Proteção de Dados (LGPD — Lei nº 13.709/2018) na plataforma Waesy.";
     const canonicalUrl = `${WAESY_CANONICAL_ORIGIN}/privacy`;
     const ogImage = `${WAESY_CANONICAL_ORIGIN}/icons/icon-512x512.png`;
 
@@ -50,7 +50,7 @@ function PrivacyTrustAnchorPage() {
         <div className="p-5 rounded-lg border border-border bg-card space-y-2">
           <div className="flex items-center gap-2 text-primary">
             <Lock className="size-4" />
-            <h2 className="text-sm font-bold text-foreground">1. Minimização e Zero-Trust</h2>
+            <h2 className="text-sm font-bold text-foreground">1. Coleta Mínima e Segurança</h2>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Coletamos estritamente os dados necessários para prestação de serviços de comércio local, entrega,
@@ -61,7 +61,7 @@ function PrivacyTrustAnchorPage() {
         <div className="p-5 rounded-lg border border-border bg-card space-y-2">
           <div className="flex items-center gap-2 text-primary">
             <Database className="size-4" />
-            <h2 className="text-sm font-bold text-foreground">2. Isolamento Multi-Tenant</h2>
+            <h2 className="text-sm font-bold text-foreground">2. Isolamento de Dados por Empresa</h2>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Dados operacionais de lojas, margens financeiras, clientes e contratos são isolados por políticas

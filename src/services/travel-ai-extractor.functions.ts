@@ -783,9 +783,9 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
     const effectiveListingTitle = title || `Pacote ${destination_city}`;
     const { data: existingOffer } = await supabase
       .from("classifieds")
-      .select("id, title, slug, city_name, price_cents")
+      .select("id, title, city, price_cents")
       .eq("store_id", identity.store_id)
-      .eq("category_slug", "turismo")
+      .eq("category", "turismo")
       .eq("status", "active")
       .eq("title", effectiveListingTitle)
       .limit(1)
@@ -816,7 +816,14 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
       if (insertError || !insertedOffer) {
         throw new Error(`Falha ao autopublicar pacote no catálogo: ${insertError?.message}`);
       }
-      createdOffer = insertedOffer;
+      createdOffer = {
+        ...insertedOffer,
+        city: insertedOffer.city_name,
+      };
+    }
+
+    if (!createdOffer) {
+      throw new Error("Falha ao resolver oferta publicada no catálogo.");
     }
 
     // 2. Dispara o motor de cruzamento de oportunidades (Travel Interests Radar)

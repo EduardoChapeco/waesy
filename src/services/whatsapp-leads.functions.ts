@@ -101,7 +101,7 @@ export const recordWhatsAppLead = createServerFn({ method: "POST" })
     try {
       const { getRequest } = await import("@tanstack/start-server-core");
       req = getRequest();
-    } catch {}
+    } catch (err) { console.warn("[whatsapp-leads.functions] non-blocking operation failed:", err); }
     const { captureRequestTelemetry } = await import("@/lib/network-telemetry.server");
     const tele = req ? captureRequestTelemetry(req) : null;
     const enrichedMetadata = {

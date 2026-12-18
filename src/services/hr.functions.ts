@@ -21,21 +21,33 @@ export const listEmployeesBalance = createServerFn({ method: "GET" }).handler(as
 
  if (staffErr || !storeStaff) return [];
 
- // 2. Fetch all financial records for the store
- const { data: records, error: recordsErr } = await supabase
- .from("employee_financial_records")
- .select("*")
- .eq("store_id", identity.store_id)
- .order("created_at", { ascending: false });
+ // 2. Fetch all financial records and unpaid commercial commissions for the store in parallel
+ const [recordsRes, commissionsRes] = await Promise.all([
+   supabase
+     .from("employee_financial_records")
+     .select("*")
+     .eq("store_id", identity.store_id)
+     .order("created_at", { ascending: false }),
+   supabase
+     .from("commissions")
+     .select("id, employee_id, commission_amount_cents, status, source_type, created_at")
+     .eq("store_id", identity.store_id)
+     .in("status", ["pending", "available"])
+     .order("created_at", { ascending: false }),
+ ]);
 
- if (recordsErr) return [];
+ if (recordsRes.error) return [];
+ const records = recordsRes.data || [];
+ const pendingCommissions = commissionsRes.data || [];
 
- // 3. Calculate dynamic balance per employee
+ // 3. Calculate dynamic balance per employee (Total Unpaid Commissions + Adhoc Credits - Advances/Debits)
  return storeStaff.map((staff) => {
  const employeeRecords = records.filter((r) => r.employee_id === staff.profile_id);
+ const employeePendingComms = pendingCommissions.filter((c: any) => c.employee_id === staff.profile_id);
 
  let totalCredits = 0;
  let totalDebits = 0;
+ let pendingCommissionsCents = 0;
 
  employeeRecords.forEach((record) => {
  if (record.amount_cents > 0) {
@@ -45,12 +57,37 @@ export const listEmployeesBalance = createServerFn({ method: "GET" }).handler(as
  }
  });
 
+ employeePendingComms.forEach((comm: any) => {
+ const val = Number(comm.commission_amount_cents || 0);
+ pendingCommissionsCents += val;
+ if (val >= 0) {
+   totalCredits += val;
+ } else {
+   totalDebits += Math.abs(val);
+ }
+ });
+
+ const mergedRecentRecords = [
+   ...employeeRecords,
+   ...employeePendingComms.map((c: any) => ({
+     id: c.id,
+     store_id: identity.store_id,
+     employee_id: c.employee_id,
+     amount_cents: Number(c.commission_amount_cents || 0),
+     type: "commission",
+     source: "commissions",
+     description: `Comissão pendente (${c.source_type || "order"})`,
+     created_at: c.created_at,
+   })),
+ ].sort((a: any, b: any) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+
  return {
  id: staff.profile_id,
  name: (staff.profiles as any)?.full_name || "Colaborador",
  role: staff.role,
+ pendingCommissionsCents,
  balanceCents: totalCredits - totalDebits,
- recentRecords: employeeRecords.slice(0, 5),
+ recentRecords: mergedRecentRecords.slice(0, 5),
  };
  });
 });
@@ -106,7 +143,7 @@ export const registerFinancialEvent = createServerFn({ method: "POST" })
          .maybeSingle();
 
        if (openRegister) {
-         await supabase.from("cash_register_entries").insert({
+         const { error: cashEntryErr } = await supabase.from("cash_register_entries").insert({
            cash_register_id: openRegister.id,
            order_id: null,
            amount_cents: finalAmount,
@@ -119,10 +156,13 @@ export const registerFinancialEvent = createServerFn({ method: "POST" })
            net_payout_cents: finalAmount,
            external_reference_id: record.id,
          });
+         if (cashEntryErr) {
+           console.warn("[hr.functions] Falha ao lançar vale no cash_register_entries:", cashEntryErr.message);
+         }
        }
 
        // 2. Lançamento no DRE / Transações Financeiras da Loja
-       await supabase.from("financial_transactions").insert({
+       const { error: finTxErr } = await supabase.from("financial_transactions").insert({
          store_id: identity.store_id,
          type: "expense_other",
          amount_cents: finalAmount,
@@ -131,6 +171,9 @@ export const registerFinancialEvent = createServerFn({ method: "POST" })
          reference_date: new Date().toISOString().slice(0, 10),
          created_by: identity.id,
        });
+       if (finTxErr) {
+         console.warn("[hr.functions] Falha ao lançar vale em financial_transactions:", finTxErr.message);
+       }
      } catch (syncErr) {
        console.warn("[hr.functions] Aviso na sincronização de vale com caixa/DRE:", syncErr);
      }
@@ -1221,13 +1264,15 @@ export const upsertStoreEmployee = createServerFn({ method: "POST" })
     if (data.profileId) {
       payload.profile_id = data.profileId;
     } else if (data.email && data.email.trim()) {
-      const { data: matchedProfile } = await supabase
-        .from("profiles")
-        .select("id")
+      const { data: matchedCustomer } = await supabase
+        .from("customers_crm")
+        .select("profile_id")
+        .eq("store_id", identity.store_id)
         .ilike("email", data.email.trim())
+        .not("profile_id", "is", null)
         .maybeSingle();
-      if (matchedProfile?.id) {
-        payload.profile_id = matchedProfile.id;
+      if (matchedCustomer?.profile_id) {
+        payload.profile_id = matchedCustomer.profile_id;
       }
     } else if (data.email && data.email.trim().includes("@") && ["owner", "admin", "manager"].includes(String(identity.role))) {
       try {
@@ -1329,7 +1374,7 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
       totalINSSCents += item.inssDiscountCents;
       totalFGTSCents += item.fgtsProvisionCents;
 
-      await supabase.from("employee_payslips").upsert(
+      const { error: payslipErr } = await supabase.from("employee_payslips").upsert(
         {
           store_id: identity.store_id,
           employee_id: item.employeeId,
@@ -1350,6 +1395,9 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
         },
         { onConflict: "employee_id, reference_period" },
       );
+      if (payslipErr) {
+        throw new Error(`Falha ao persistir holerite do colaborador ${item.employeeId}: ${payslipErr.message}`);
+      }
     }
 
     // 2. Bilateralidade com Financeiro CLT: Cria despesa e título exclusivamente da Folha Oficial
@@ -1359,7 +1407,7 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
       const refDate = data.paymentDate || today;
       const desc = `Folha Oficial CLT - Competência ${data.referencePeriod} (${data.payslips.length} colaboradores)`;
 
-      await supabase.from("financial_transactions").insert({
+      const { error: payrollTxErr } = await supabase.from("financial_transactions").insert({
         store_id: identity.store_id,
         type: "expense_other",
         amount_cents: -totalNetCents,
@@ -1368,8 +1416,11 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
         reference_date: refDate,
         created_by: identity.id,
       });
+      if (payrollTxErr) {
+        throw new Error(`Folha gravada, mas falhou ao lançar despesa no DRE: ${payrollTxErr.message}`);
+      }
 
-      await supabase.from("financial_obligations").insert({
+      const { error: payrollOblErr } = await supabase.from("financial_obligations").insert({
         store_id: identity.store_id,
         title: desc,
         category: "payroll",
@@ -1382,6 +1433,9 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
         off_payroll: false,
         created_by: identity.id,
       });
+      if (payrollOblErr) {
+        throw new Error(`Folha gravada, mas falhou ao gerar conta a pagar da folha: ${payrollOblErr.message}`);
+      }
     }
 
     return {
@@ -1883,13 +1937,15 @@ export const saveEmployeeFullProfile = createServerFn({ method: "POST" })
     if (data.profileId) {
       payload.profile_id = data.profileId;
     } else if (data.email && data.email.trim()) {
-      const { data: matchedProfile } = await supabase
-        .from("profiles")
-        .select("id")
+      const { data: matchedCustomer } = await supabase
+        .from("customers_crm")
+        .select("profile_id")
+        .eq("store_id", identity.store_id)
         .ilike("email", data.email.trim())
+        .not("profile_id", "is", null)
         .maybeSingle();
-      if (matchedProfile?.id) {
-        payload.profile_id = matchedProfile.id;
+      if (matchedCustomer?.profile_id) {
+        payload.profile_id = matchedCustomer.profile_id;
       }
     }
 

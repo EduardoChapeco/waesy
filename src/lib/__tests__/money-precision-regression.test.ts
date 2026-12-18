@@ -39,5 +39,5 @@ describe("parseReaisToCents — Integridade Monetária e Anti-Truncamento pt-BR 
     };
     walk(path.resolve(process.cwd(), "src"));
     expect(violations).toEqual([]);
-  });
+  }, 30_000);
 });

@@ -71,7 +71,7 @@ export function LawsuitDetailsSheet({
  className="w-full max-w-full sm:max-w-3xl lg:max-w-4xl p-0 flex flex-col h-dvh bg-background border-l border-border"
  >
  {/* ── 1. CABEÇALHO DA FICHA (PADRÃO JUDIT LAPTOP VIEW) ── */}
- <div className="p-6 border-b border-border bg-card/40 space-y-4">
+ <div className="p-6 pr-20 border-b border-border bg-card/40 space-y-4">
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
  {/* CNPJ + Grau + Tags */}
  <div className="flex flex-wrap items-center gap-2">

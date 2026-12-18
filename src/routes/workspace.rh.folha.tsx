@@ -707,7 +707,7 @@ function HrPayrollPage() {
           { id: "folha", label: "Folha Mensal", count: storeEmployees.length },
           { id: "colaboradores", label: "Dossiês & Benefícios", count: storeEmployees.length },
           { id: "simulador", label: "Rescisão & Férias" },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as typeof activeTab)}

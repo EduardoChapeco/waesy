@@ -105,7 +105,7 @@ export function extractEventLinksFromListing(html: string, baseUrl: string): str
         if (!/busca|search|\?p=|\/eventos\/?$/i.test(resolved)) {
           links.add(resolved);
         }
-      } catch {}
+      } catch (err) { console.warn("[event-harvester] non-blocking operation failed:", err); }
     }
   }
 

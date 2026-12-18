@@ -401,7 +401,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
 
   const handleConfirmImport = async () => {
     if (!importingProduct || !importTargetStoreId.trim()) {
-      toast.error("Informe o UUID da loja de destino.");
+      toast.error("Informe o código da loja de destino.");
       return;
     }
     setIsImportingProduct(true);
@@ -803,7 +803,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
               >
                 <Globe className="w-4 h-4 mr-3 text-muted-foreground shrink-0" />
                 <div className="text-left truncate">
-                  <div className="font-medium text-xs text-foreground truncate">Continuous Crawler</div>
+                  <div className="font-medium text-xs text-foreground truncate">Busca Contínua</div>
                   <div className="text-xs text-muted-foreground truncate">Processar próxima URL</div>
                 </div>
               </Button>
@@ -1170,7 +1170,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
                 </div>
               ) : minedProducts.length === 0 ? (
                 <div className="py-8 text-center text-xs text-muted-foreground">
-                  Nenhum produto minerado no momento. Execute o Continuous Crawler em lojas virtuais.
+                  Nenhum produto encontrado no momento. Execute a busca contínua em lojas virtuais.
                 </div>
               ) : (
                 minedProducts.map((p) => {
@@ -1691,7 +1691,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
                   <div className="text-right shrink-0 flex flex-col items-end">
                     <span className="text-xs font-mono font-medium text-foreground">{biz.data_quality_score}%</span>
                     {biz.data_quality_score >= 80 ? (
-                      <span className="text-3xs text-emerald-600 dark:text-emerald-400 font-medium">Ghost Tenant</span>
+                      <span className="text-3xs text-emerald-600 dark:text-emerald-400 font-medium">Vitrine Pré-Cadastrada</span>
                     ) : (
                       <span className="text-3xs text-muted-foreground">{biz.city || "—"}</span>
                     )}
@@ -1710,7 +1710,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
                   <TableHead className="w-35 text-xs font-normal text-muted-foreground">CNPJ</TableHead>
                   <TableHead className="w-40 text-xs font-normal text-muted-foreground">Localização</TableHead>
                   <TableHead className="w-25 text-xs font-normal text-muted-foreground">Qualidade</TableHead>
-                  <TableHead className="w-30 text-xs font-normal text-muted-foreground">Ghost Tenant</TableHead>
+                  <TableHead className="w-30 text-xs font-normal text-muted-foreground">Vitrine Pré-Cadastrada</TableHead>
                   <TableHead className="w-24 text-right text-xs font-normal text-muted-foreground">Fonte</TableHead>
                 </TableRow>
               </TableHeader>
@@ -2213,7 +2213,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">Importar para Loja Oficial</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Insira o item no catálogo canônico da loja oficial.
+              Insira o item no catálogo da loja oficial.
             </DialogDescription>
           </DialogHeader>
 
@@ -2232,7 +2232,7 @@ export function MiningDashboard({ initialStats }: { initialStats?: MiningStats }
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-foreground">UUID da Loja de Destino (store_id)</label>
+              <label className="text-xs font-medium text-foreground">Código da Loja de Destino</label>
               <Input
                 value={importTargetStoreId}
                 onChange={(e) => setImportTargetStoreId(e.target.value)}

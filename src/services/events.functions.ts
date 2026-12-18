@@ -3663,7 +3663,19 @@ export const saveEventTicketBatch = createServerFn({ method: "POST" })
 export const listEventTicketAffiliates = createServerFn({ method: "GET" })
   .validator(z.object({ eventId: z.string().uuid() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: evt, error: evtErr } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evtErr || !evt?.store_id) {
+      throw new Error("Evento não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"], evt.store_id);
+
     const { data: rows, error } = await supabase
       .from("event_ticket_affiliates")
       .select("*")
@@ -3671,8 +3683,7 @@ export const listEventTicketAffiliates = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.warn("[listEventTicketAffiliates] Erro:", error.message);
-      return [];
+      throw new Error("Erro ao listar afiliados do evento: " + error.message);
     }
     return rows || [];
   });
@@ -3684,7 +3695,7 @@ export const saveEventTicketAffiliate = createServerFn({ method: "POST" })
       eventId: z.string().uuid(),
       promoterProfileId: z.string().uuid(),
       code: z.string().min(2).max(50),
-      commissionPercent: z.number().min(0).max(100).default(5.0),
+      commissionPercent: z.number().min(0).max(100).default(0),
       commissionFixedCents: z.number().int().min(0).default(0),
       isActive: z.boolean().default(true),
     })

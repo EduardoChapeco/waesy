@@ -1805,7 +1805,7 @@ function SimlabVerdictBlock({
         <div className="flex items-center gap-2">
           <Zap className="size-4 text-primary shrink-0" />
           <span className="text-xs font-bold text-foreground">
-            {data.title || "Veredito do SimLabs"}
+            {data.title || "Veredito da Simulação"}
           </span>
         </div>
         {score !== null && (

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { listStoreDealReviews, respondToDealReview } from "@/services/deal-reviews.functions";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/avaliacoes")({
@@ -39,7 +40,7 @@ export default function WorkspaceReviewsPage() {
   const [replyText, setReplyText] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const { data = initialData, refetch } = useQuery({
+  const { data = initialData, isError: isReviewsError, error: reviewsError, refetch } = useQuery({
     queryKey: ["store-reviews-list"],
     queryFn: () => listStoreDealReviews({ data: { limit: 50 } }),
     initialData,
@@ -123,7 +124,7 @@ export default function WorkspaceReviewsPage() {
           { id: "pending", label: "Sem Resposta", count: reviews.filter((r: any) => !r.response_comment).length },
           { id: "5", label: "5 Estrelas", count: stats.count_5_stars },
           { id: "critical", label: "Críticas", count: stats.count_3_stars + stats.count_low_stars },
-          { id: "dashboard", label: "Dashboard" },
+          { id: "dashboard", label: "Visão Geral" },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : filterRating}
         onTabChange={(tabId) => {
@@ -144,6 +145,14 @@ export default function WorkspaceReviewsPage() {
           variant: "outline",
         }}
       />
+
+      {isReviewsError && (
+        <ErrorState
+          title="Falha ao carregar avaliações"
+          description={reviewsError instanceof Error ? reviewsError.message : "Não foi possível consultar as avaliações da loja."}
+          onRetry={() => void refetch()}
+        />
+      )}
 
       {activeView === "dashboard" ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

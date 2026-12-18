@@ -12,12 +12,21 @@ import { formatDate } from "@/lib/datetime";
 import { toast } from "sonner";
 import { listLogisticsInvoices, settleLogisticsInvoice, type LogisticsInvoiceDTO } from "@/services/mobility.functions";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/logistica/faturas")({
   head: () => ({
     meta: [{ title: "Faturas de Frota | Workspace Waesy" }],
   }),
-  component: WorkspaceLogisticsInvoicesPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["gastronomy", "retail", "supermarket", "market_perishables", "pharmacy", "wholesale"]}
+      toolTitle="Faturas de Frota & Logística"
+      toolDescription="O faturamento de corridas e entregas é destinado a operações de comércio, mercados, farmácias e delivery."
+    >
+      <WorkspaceLogisticsInvoicesPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceLogisticsInvoicesPage() {
@@ -154,7 +163,7 @@ function WorkspaceLogisticsInvoicesPage() {
           { id: "all", label: "Todos", count: invoices.length },
           { id: "pending", label: "Pendentes", count: kpis.pendingCount },
           { id: "paid", label: "Liquidados", count: kpis.paidCount },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
         onTabChange={(tabId) => {

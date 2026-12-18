@@ -181,7 +181,7 @@ function KitchenPrepTimePage() {
           title="Tempo de Preparo"
           tabs={[
             { id: "spreadsheet", label: "Planilha de Tempos", icon: SlidersHorizontal, count: items.length },
-            { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+            { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           ]}
           activeTab={activeTab}
           onTabChange={(val) => setActiveTab(val as "spreadsheet" | "dashboard")}
@@ -247,7 +247,7 @@ function KitchenPrepTimePage() {
                         <th className="p-3 font-bold">Prato / Item do Cardápio</th>
                         <th className="p-3 font-bold">Praça da Cozinha</th>
                         <th className="p-3 font-bold text-center">Tempo de Cozinha (Min)</th>
-                        <th className="p-3 font-bold text-center">Margem SLA (Min)</th>
+                        <th className="p-3 font-bold text-center">Margem de Prazo (Min)</th>
                         <th className="p-3 font-bold text-center">Ações</th>
                       </tr>
                     </thead>
@@ -405,7 +405,7 @@ function KitchenPrepTimePage() {
 
                 <div className="p-5 rounded-lg border border-border/80 bg-card space-y-2 shadow-2xs">
                   <div className="flex items-center justify-between text-muted-foreground">
-                    <span className="text-xs font-bold uppercase tracking-wider">Cumprimento de SLA</span>
+                    <span className="text-xs font-bold uppercase tracking-wider">Cumprimento no Prazo</span>
                     <TrendingUp className="size-4 text-primary" />
                   </div>
                   <p className="text-3xl font-black font-mono text-foreground">

@@ -162,22 +162,13 @@ export function ProductCatalogPricingSheet({
         side="right"
         className="w-full sm:max-w-xl p-0 flex flex-col bg-background gap-0 max-h-dvh"
       >
-        <SheetHeader className="p-4 border-b border-border/40 flex flex-row items-center justify-between gap-3 shrink-0">
-          <div>
-            <SheetTitle className="text-base font-bold text-foreground">
-              Múltiplos Preços & Regras de Supermercado
-            </SheetTitle>
-            <p className="text-xs text-muted-foreground truncate max-w-sm">
-              {productTitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="size-11 min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-muted text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <X size={20} weight="bold" />
-          </button>
+        <SheetHeader className="p-4 border-b border-border/40 shrink-0 space-y-1">
+          <SheetTitle className="text-base font-bold text-foreground">
+            Múltiplos Preços & Regras de Supermercado
+          </SheetTitle>
+          <p className="text-xs text-muted-foreground truncate max-w-sm">
+            {productTitle}
+          </p>
         </SheetHeader>
 
         {/* ── Formulário Roolável em Seções ── */}

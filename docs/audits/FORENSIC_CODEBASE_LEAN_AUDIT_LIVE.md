@@ -1,12 +1,12 @@
 # Auditoria Forense AST — Inventário Real de Duplicação, Monólitos, Legado & Stack
 
-- Gerado em: `2026-12-17T11:02:09.804Z`
-- Total arquivos `src/` (não-teste): `2680` (`1,335,763` linhas; top 20 monólitos = `8.4%` do código)
-- Reachable em runtime a partir de rotas/worker/app: `2447` | Inalcançáveis do runtime: `235`
+- Gerado em: `2026-12-18T14:31:00.270Z`
+- Total arquivos `src/` (não-teste): `2731` (`1,363,446` linhas; top 20 monólitos = `8.2%` do código)
+- Reachable em runtime a partir de rotas/worker/app: `2498` | Inalcançáveis do runtime: `235`
 - Classificação anti-perda de inalcançáveis: `187` dormentes úteis (**MANTER/CONECTAR**), `37` `@deprecated`/shims, `11` duplicados/substituídos candidatos a purga
-- Quebras de import/re-export: `0` | Violações de camada: `32` | Armadilhas de redirect em rotas: `1`
-- Clusters de funções clone AST: `32` | Helpers watchlisted repetidos: `0`
-- Quarentena (`legacy_quarantine/`): `0` arquivos | Migrations: `741` (+ `271` referências em `supabase/reference-migrations/`)
+- Quebras de import/re-export: `0` | Violações de camada: `21` | Armadilhas de redirect em rotas: `1`
+- Clusters de funções clone AST: `35` | Helpers watchlisted repetidos: `0`
+- Quarentena (`legacy_quarantine/`): `0` arquivos | Migrations: `743` (+ `271` referências em `supabase/reference-migrations/`)
 
 ## 1. Imports / Re-exports Quebrados
 
@@ -27,23 +27,23 @@ _Nenhum import/re-export quebrado detectado._
 
 | # | Arquivo | LOC | Funções | Maior Função | Branches | Hooks | `any` |
 |---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | `src/components/tourism/crm/TourismPipeCardDossier.tsx` | 8312 | 2 | 8074 | 541 | 89 | 132 |
+| 1 | `src/components/tourism/crm/TourismPipeCardDossier.tsx` | 8331 | 2 | 8087 | 528 | 89 | 132 |
 | 2 | `src/services/chat.functions.ts` | 8132 | 5 | 262 | 1006 | 0 | 395 |
 | 3 | `src/components/atendimento/AtendimentoChatWorkspace.tsx` | 7915 | 2 | 7565 | 721 | 147 | 138 |
 | 4 | `src/components/classifieds/creator/SpecializedClassifiedEditor.tsx` | 7708 | 1 | 7605 | 851 | 354 | 53 |
 | 5 | `src/components/tourism/unified-proposal-workspace.tsx` | 7526 | 2 | 7274 | 678 | 92 | 211 |
-| 6 | `src/services/crm.functions.ts` | 7064 | 9 | 203 | 709 | 0 | 252 |
-| 7 | `src/services/travel-lifecycle.functions.ts` | 6839 | 8 | 88 | 692 | 0 | 290 |
-| 8 | `src/components/builder/OmniEditor.tsx` | 6308 | 3 | 2930 | 263 | 55 | 124 |
-| 9 | `src/services/travel-proposal.functions.ts` | 6040 | 39 | 370 | 749 | 0 | 147 |
-| 10 | `src/components/tourism/studio/studio-sidebar-editor.tsx` | 5184 | 3 | 4799 | 310 | 16 | 70 |
+| 6 | `src/services/crm.functions.ts` | 7073 | 9 | 203 | 712 | 0 | 252 |
+| 7 | `src/services/travel-lifecycle.functions.ts` | 6947 | 8 | 88 | 714 | 0 | 307 |
+| 8 | `src/services/travel-proposal.functions.ts` | 6370 | 40 | 373 | 795 | 0 | 149 |
+| 9 | `src/components/builder/OmniEditor.tsx` | 6308 | 3 | 2930 | 263 | 55 | 124 |
+| 10 | `src/components/tourism/studio/studio-sidebar-editor.tsx` | 5176 | 3 | 4791 | 309 | 16 | 70 |
 | 11 | `src/lib/builder/omni-templates.ts` | 5024 | 4 | 198 | 6 | 0 | 0 |
 | 12 | `src/services/builder.functions.ts` | 4521 | 4 | 418 | 311 | 0 | 101 |
-| 13 | `src/services/mining.functions.ts` | 4287 | 2 | 113 | 262 | 0 | 33 |
+| 13 | `src/services/mining.functions.ts` | 4291 | 2 | 113 | 263 | 0 | 33 |
 | 14 | `src/services/classifieds.functions.ts` | 4221 | 3 | 459 | 320 | 0 | 59 |
 | 15 | `src/services/marketplace-hub.functions.ts` | 4059 | 11 | 777 | 344 | 0 | 55 |
 | 16 | `src/lib/niches/niche-ssot.ts` | 3879 | 16 | 930 | 61 | 0 | 6 |
-| 17 | `src/services/events.functions.ts` | 3854 | 24 | 202 | 273 | 0 | 55 |
+| 17 | `src/services/events.functions.ts` | 3865 | 24 | 202 | 274 | 0 | 55 |
 | 18 | `src/lib/routes.ts` | 3817 | 3 | 11 | 3 | 0 | 0 |
 | 19 | `src/routes/_store.membro.$id.tsx` | 3706 | 12 | 2265 | 168 | 72 | 71 |
 | 20 | `src/routes/workspace.configuracoes.index.tsx` | 3601 | 4 | 3284 | 167 | 108 | 42 |
@@ -55,7 +55,7 @@ _Nenhum import/re-export quebrado detectado._
 | `src/lib/ai/legacy-pipeline.ts` | `resolveAiPipelineSteps` | 0 | Candidato imediato à purga após cross-check |
 | `src/lib/ai/openrouter.ts` | `callOpenRouter` | 0 | Candidato imediato à purga após cross-check |
 | `src/types/omni-builder.ts` | arquivo inteiro | 40 | Migrar callers p/ canônico e remover |
-| `src/lib/identity-core.ts` | `PLATFORM_ADMIN_ROLES` | 43 | Migrar callers p/ canônico e remover |
+| `src/lib/identity-core.ts` | `PLATFORM_ADMIN_ROLES` | 44 | Migrar callers p/ canônico e remover |
 
 ## 6. Inalcançáveis: Candidatos à Purga vs Dormentes Protegidos
 
@@ -93,7 +93,7 @@ _Nenhum import/re-export quebrado detectado._
 | `src/components/tourism/index.ts` | 10 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/ui/canonical/index.ts` | 15 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/ui/chart.tsx` | 332 | `CANDIDATE_DUPLICATE_OR_SUPERSEDED` | Símbolos/tabelas já cobertos por módulos canônicos ativos no runtime |
-| `src/components/ui/sidebar.tsx` | 739 | `CANDIDATE_DUPLICATE_OR_SUPERSEDED` | Símbolos/tabelas já cobertos por módulos canônicos ativos no runtime |
+| `src/components/ui/sidebar.tsx` | 740 | `CANDIDATE_DUPLICATE_OR_SUPERSEDED` | Símbolos/tabelas já cobertos por módulos canônicos ativos no runtime |
 | `src/components/widgets/index.ts` | 27 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/components/workspace/index.ts` | 19 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
 | `src/config/route-registry.ts` | 25 | `DEPRECATED_OR_SHIM` | Arquivo apenas reexporta outro módulo (shim) |
@@ -124,7 +124,7 @@ _Nenhum import/re-export quebrado detectado._
 | `src/components/commerce/post-theme-selector.tsx` | 75 | 0 | lógica isolada |
 | `src/components/commerce/presentation-renderer.tsx` | 158 | 0 | lógica isolada |
 | `src/components/commerce/public-header.tsx` | 197 | 0 | lógica isolada |
-| `src/components/commerce/quick-create-modal.tsx` | 267 | 0 | lógica isolada |
+| `src/components/commerce/quick-create-modal.tsx` | 258 | 0 | lógica isolada |
 | `src/components/commerce/return-modal.tsx` | 27 | 0 | lógica isolada |
 | `src/components/commerce/slim-action-banner.tsx` | 181 | 0 | lógica isolada |
 | `src/components/commerce/SupermarketCatalogGrid.tsx` | 271 | 0 | lógica isolada |
@@ -153,6 +153,6 @@ _Nenhum import/re-export quebrado detectado._
 | Grupo de Stack | Pacotes & Imports em `src/` |
 |---|---|
 | Postgres Drivers | `pg` (4 arq src / 35 scripts) vs `postgres` (0 arq src / 101 scripts) |
-| Icon Libraries | `lucide-react` (1264 arq src / 9 scripts) vs `@phosphor-icons/react` (176 arq src / 2 scripts) |
+| Icon Libraries | `lucide-react` (1282 arq src / 9 scripts) vs `@phosphor-icons/react` (184 arq src / 2 scripts) |
 | Client PDF/Rasterizers | `jspdf` (5 arq src / 2 scripts) vs `html2canvas` (1 arq src / 2 scripts) |
 | Client Carousels/Sliders | `embla-carousel-react` (3 arq src / 1 scripts) vs `vaul` (4 arq src / 1 scripts) |

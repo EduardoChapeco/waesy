@@ -1167,7 +1167,7 @@ export async function sweepIdleAttendanceOverflow(params: {
           message: overflow.reason,
           link_url: `/workspace/atendimento/chat?threadId=${thread.id}`,
         });
-      } catch {}
+      } catch (err) { console.warn("[attendance-routing-engine.server] non-blocking operation failed:", err); }
     } else if (overflow.escalateToAiOrManager) {
       escalatedThreads++;
       await ensureOffHoursNextShiftTask({
@@ -1194,7 +1194,7 @@ export async function sweepIdleAttendanceOverflow(params: {
             message: overflow.reason,
             link_url: `/workspace/atendimento/chat?threadId=${thread.id}`,
           });
-        } catch {}
+        } catch (err) { console.warn("[attendance-routing-engine.server] non-blocking operation failed:", err); }
       }
     }
   }
@@ -1288,7 +1288,7 @@ export async function sweepIdleAttendanceOverflow(params: {
           message: `${ticket.subject}: ${overflow.reason}`,
           link_url: `/workspace/suporte?ticketId=${ticket.id}`,
         });
-      } catch {}
+      } catch (err) { console.warn("[attendance-routing-engine.server] non-blocking operation failed:", err); }
     } else if (overflow.escalateToAiOrManager) {
       escalatedTickets++;
       for (const managerId of snapshot.managerIds.slice(0, 3)) {
@@ -1300,7 +1300,7 @@ export async function sweepIdleAttendanceOverflow(params: {
             message: `${ticket.subject}: ${overflow.reason}`,
             link_url: `/workspace/suporte?ticketId=${ticket.id}`,
           });
-        } catch {}
+        } catch (err) { console.warn("[attendance-routing-engine.server] non-blocking operation failed:", err); }
       }
     }
   }

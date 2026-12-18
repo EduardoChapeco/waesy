@@ -45,6 +45,7 @@ import {
   FileSpreadsheet,
   PanelLeftClose,
   PanelLeftOpen,
+  Loader2,
 } from "lucide-react";
 import {
   CANVA_TEMPLATE_CATEGORIES,
@@ -87,6 +88,7 @@ import type {
   ChatSourceItem,
   CopilotQuickToolMode,
   ExecutionPlanStep,
+  WorkspaceVfsFileEntry,
 } from "@/types/chat";
 import { ManusExecutionPlanBar } from "./manus-execution-plan-bar";
 import { CopilotSkillsCenter } from "./copilot-skills-center";
@@ -153,6 +155,12 @@ export interface ChatMessageItem {
   sources?: ChatSourceItem[];
   reactions?: Record<string, number>;
   toolCalls?: any[];
+  executionMetadata?: {
+    provider?: string;
+    model?: string;
+    totalTokens?: number;
+    durationMs?: number;
+  };
 }
 
 export interface AIChatShellProps {
@@ -219,6 +227,7 @@ export interface AIChatShellProps {
   onQuickToolModeChange?: (mode: CopilotQuickToolMode) => void;
   onOpenComputer?: () => void;
   computerStepsCount?: number;
+  vfsFiles?: WorkspaceVfsFileEntry[];
   executionPlan?: ExecutionPlanStep[];
   isExecutionPaused?: boolean;
   onPauseExecution?: () => void;
@@ -227,6 +236,7 @@ export interface AIChatShellProps {
   extraHeaderActions?: React.ReactNode;
   contextAccessLabel?: string;
   storeId?: string | null;
+  storeName?: string;
   isSending?: boolean;
   isStreaming?: boolean;
   currentUserProfileId?: string;
@@ -345,6 +355,7 @@ export function AIChatShell({
   onQuickToolModeChange,
   onOpenComputer,
   computerStepsCount = 0,
+  vfsFiles = [],
   executionPlan = [],
   isExecutionPaused = false,
   onPauseExecution,
@@ -353,6 +364,7 @@ export function AIChatShell({
   extraHeaderActions,
   contextAccessLabel = "Acesso completo",
   storeId,
+  storeName,
   isSending = false,
   isStreaming = false,
   currentUserProfileId: _currentUserProfileId,
@@ -396,6 +408,11 @@ export function AIChatShell({
   const [memorySheetOpen, setMemorySheetOpen] = useState<boolean>(false);
   const [composerPrefill, setComposerPrefill] = useState<string | null>(null);
   const [activeArtifact, setActiveArtifact] = useState<ChatArtifactData | null>(null);
+  useEffect(() => {
+    if (viewMode !== "chat") {
+      setActiveArtifact(null);
+    }
+  }, [viewMode]);
   const [internalFolderId, setInternalFolderId] = useState<string | null>(null);
   const [internalProjectId, setInternalProjectId] = useState<string | null>(null);
   const [creationMode, setCreationMode] = useState<"folder" | "project" | null>(null);
@@ -647,7 +664,7 @@ export function AIChatShell({
         offerPrice: tpl.offerPrice,
         installments: tpl.installments,
         ctaText: tpl.ctaText,
-        storeName: "Sua Marca",
+        storeName: storeName || "Minha Empresa",
         locationLabel: tpl.locationLabel,
         hashtags: tpl.hashtags,
       },
@@ -679,7 +696,7 @@ export function AIChatShell({
           offerPrice: baseTemplate.offerPrice,
           installments: baseTemplate.installments,
           ctaText: baseTemplate.ctaText,
-          storeName: "Sua Marca",
+          storeName: storeName || "Minha Empresa",
           locationLabel: baseTemplate.locationLabel,
           hashtags: baseTemplate.hashtags,
         };
@@ -1059,12 +1076,34 @@ export function AIChatShell({
               )}
 
             {/* Alterações */}
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="flex items-center gap-2 font-medium text-foreground">
-                <FileText className="size-4 text-muted-foreground" />
-                <span>Alterações</span>
-              </span>
-              <span className="font-mono text-2xs">{artifactMessages.length}</span>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="flex items-center gap-2 font-medium text-foreground">
+                  <FileText className="size-4 text-muted-foreground" />
+                  <span>Alterações</span>
+                </span>
+                <span className="font-mono text-2xs">
+                  {artifactMessages.length + vfsFiles.length}
+                </span>
+              </div>
+              {vfsFiles.length > 0 && (
+                <div className="space-y-1">
+                  {vfsFiles.slice(0, 4).map((vf) => (
+                    <button
+                      key={vf.path}
+                      type="button"
+                      onClick={() => {
+                        onOpenComputer?.();
+                        if (isSheet) setShowContextPanel(false);
+                      }}
+                      className="w-full min-h-11 text-left px-3 py-2 rounded-lg border border-border/40 bg-background hover:bg-muted/40 transition-colors text-2xs flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="truncate font-mono text-foreground">{vf.path}</span>
+                      <span className="text-muted-foreground shrink-0 uppercase">{vf.language}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Resultados */}
@@ -1077,6 +1116,7 @@ export function AIChatShell({
                   size="icon"
                   onClick={() => {
                     onQuickToolModeChange?.("document");
+                    setComposerPrefill("Crie um documento executivo sobre ");
                     if (isSheet) setShowContextPanel(false);
                   }}
                   className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1114,17 +1154,60 @@ export function AIChatShell({
                   ))}
                 </div>
               ) : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    onQuickToolModeChange?.("website_builder");
-                    if (isSheet) setShowContextPanel(false);
-                  }}
-                  className="w-full h-11 min-h-11 px-3 justify-start rounded-xl text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Criar um conteúdo
-                </Button>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      onQuickToolModeChange?.("website_builder");
+                      setComposerPrefill("Crie uma landing page profissional para ");
+                      if (isSheet) setShowContextPanel(false);
+                    }}
+                    className="h-11 min-h-11 px-3 justify-start rounded-xl text-2xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Globe className="size-3.5 mr-2 text-muted-foreground shrink-0" />
+                    <span className="truncate">Criar site</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      onQuickToolModeChange?.("hot_offer");
+                      setComposerPrefill("@oferta ");
+                      if (isSheet) setShowContextPanel(false);
+                    }}
+                    className="h-11 min-h-11 px-3 justify-start rounded-xl text-2xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Zap className="size-3.5 mr-2 text-muted-foreground shrink-0" />
+                    <span className="truncate">Oferta</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      onQuickToolModeChange?.("interactive_map");
+                      setComposerPrefill("Mostre no mapa os principais pontos de ");
+                      if (isSheet) setShowContextPanel(false);
+                    }}
+                    className="h-11 min-h-11 px-3 justify-start rounded-xl text-2xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <MapPin className="size-3.5 mr-2 text-muted-foreground shrink-0" />
+                    <span className="truncate">Mapas</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      onQuickToolModeChange?.("document");
+                      setComposerPrefill("Elabore uma proposta comercial para ");
+                      if (isSheet) setShowContextPanel(false);
+                    }}
+                    className="h-11 min-h-11 px-3 justify-start rounded-xl text-2xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <FileText className="size-3.5 mr-2 text-muted-foreground shrink-0" />
+                    <span className="truncate">Proposta</span>
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -2119,8 +2202,8 @@ export function AIChatShell({
                 size="icon"
                 onClick={onOpenTelemetry}
                 className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                title="Telemetria da sessão"
-                aria-label="Telemetria da sessão"
+                title="Detalhes da sessão"
+                aria-label="Detalhes da sessão"
               >
                 <Activity className="size-4" />
               </Button>
@@ -2333,6 +2416,13 @@ export function AIChatShell({
                               <span className="text-muted-foreground truncate block">
                                 {msg.replyTo.text}
                               </span>
+                            </div>
+                          )}
+
+                          {!msg.text && !isUser && msg.status === "sending" && (
+                            <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground" aria-live="polite">
+                              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none text-primary shrink-0" />
+                              <span>Elaborando resposta...</span>
                             </div>
                           )}
 

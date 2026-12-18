@@ -359,7 +359,7 @@ export default function WorkspaceCrmPage() {
     >
       <WorkspaceCanonicalToolbar
         tabs={[
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           { id: "clientes", label: "Clientes", icon: Users, count: metrics.total },
           { id: "funil", label: "Funil de Vendas", icon: Kanban, count: leadStats?.total },
           { id: "personas", label: "Personas", icon: Brain },

@@ -226,7 +226,7 @@ function ResolutionDrawer({
                     <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-xs space-y-1">
                       <div className="flex items-center gap-2 font-bold text-destructive">
                         <ShieldAlert className="size-4 shrink-0" />
-                        <span>Alerta de Imagem Sintética (IA)</span>
+                        <span>Alerta de Imagem Gerada por IA</span>
                       </div>
                       <p className="text-muted-foreground leading-relaxed">
                         Risco alto: padrões visuais ou fonte de imagem indicam possível geração por IA ou foto da web.
@@ -581,7 +581,7 @@ function ExchangesDashboardPage() {
         tabs={[
           { id: "kanban", label: "Kanban", icon: KanbanSquare, count: filteredExchanges.length },
           { id: "table", label: "Tabela", icon: TableIcon, count: filteredExchanges.length },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : viewMode}
         onTabChange={(tabId) => {

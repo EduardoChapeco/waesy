@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Calendar, Ticket, QrCode, Users, DollarSign, Plus, ArrowLeft, ExternalLink, Clock, MapPin, CheckCircle2, Utensils, Megaphone, Settings, Edit, Trash2, Gift, Search, Receipt, TrendingUp, Percent, Kanban, FileSpreadsheet, Layers, Mic2, ShieldCheck, FileText, ShoppingBag, ClipboardList, Store, BarChart3 } from "lucide-react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { EventoKanban } from "@/components/eventos/evento-kanban";
@@ -30,6 +31,7 @@ import { CurrencyField } from "@/components/ui/currency-field";
 import { EmptyState } from "@/components/state/states";
 import { getAdminEventById, listEventLots, listEventTickets, listEventBudgets, upsertEventLot, deleteEventLot, issueComplimentaryTicket, validateTicketCheckin, listEventConcessionRevenue } from "@/services/events.functions";
 import { formatMoney } from "@/lib/money";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/eventos/$id")({
  head: ({ loaderData }: { loaderData?: any }) => ({
@@ -55,7 +57,15 @@ export const Route = createFileRoute("/workspace/eventos/$id")({
  return { event: null, lots: [], tickets: [], budgets: [], concessionRevenue: null };
  }
  },
- component: EventoIdRouteSwitch,
+ component: () => (
+   <NicheOperationalGuard
+     targetNiche="events"
+     toolTitle="Gestão do Evento & Bilheteria"
+     toolDescription="O módulo de gestão de eventos, lotes, ingressos e subpainéis é exclusivo para produtoras e organizadores de eventos."
+   >
+     <EventoIdRouteSwitch />
+   </NicheOperationalGuard>
+ ),
 });
 
 function EventoIdRouteSwitch() {
@@ -164,8 +174,8 @@ function SubPainelEventoPage() {
  }
  };
 
- const handleDeleteLot = async (lotId: string) => {
- if (!confirm("Tem certeza que deseja excluir este lote?")) return;
+ const handleDeleteLot = (lotId: string) => {
+ confirmActionToast("Tem certeza que deseja excluir este lote?", async () => {
  try {
  await deleteEventLot({ data: { lotId } });
  toast.success("Lote excluído.");
@@ -174,6 +184,7 @@ function SubPainelEventoPage() {
  } catch (err: any) {
  toast.error(err?.message || "Erro ao excluir lote.");
  }
+ });
  };
 
  const handleIssueComplimentary = async (e: React.FormEvent) => {
@@ -286,7 +297,7 @@ function SubPainelEventoPage() {
  { id: "credenciais", label: "Credenciais", icon: QrCode },
  { id: "auditoria", label: "Auditoria", icon: ShieldCheck },
  { id: "loja", label: "Lojinha", icon: ShoppingBag },
- { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+ { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
  ]}
  activeTab={activeTab}
  onTabChange={setActiveTab}

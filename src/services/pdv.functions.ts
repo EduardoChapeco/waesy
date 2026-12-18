@@ -19,6 +19,7 @@ export const listKdsStations = createServerFn({ method: "GET" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "waiter", "seller"]);
  await requireStoreVerticalAccess("gastronomy", identity.store_id);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const { data, error } = await supabase
  .from("kds_stations")
@@ -49,6 +50,7 @@ export const saveKdsStation = createServerFn({ method: "POST" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const payload = {
  store_id: identity.store_id,
@@ -101,6 +103,7 @@ export const listKdsActiveOrders = createServerFn({ method: "GET" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "waiter", "seller"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  let query = supabase
  .from("kds_orders")
@@ -137,6 +140,7 @@ export const updateKdsOrderStatus = createServerFn({ method: "POST" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const updates: Record<string, unknown> = {
  status: data.status,
@@ -174,6 +178,7 @@ export const updateKdsItemStatus = createServerFn({ method: "POST" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const updates: Record<string, unknown> = {
  status: data.status,
@@ -287,7 +292,7 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
  // 1. Validar Pedido
  const { data: order, error: orderErr } = await supabase
  .from("orders")
- .select("id, store_id, total_cents, status")
+ .select("id, store_id, total_cents, subtotal_cents, discount_cents, seller_id, status")
  .eq("id", data.orderId)
  .eq("store_id", identity.store_id)
  .single();
@@ -602,6 +607,29 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
 
   if (orderUpdateErr) {
     throw new Error("Erro ao atualizar status do pedido PDV: " + orderUpdateErr.message);
+  }
+
+  // 5B. Propagação idempotente de comissão de venda PDV conforme política SSOT
+  try {
+    const sellerId = (order as any).seller_id || identity.id;
+    if (sellerId) {
+      const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+      await recordTransactionalCommissionServer(supabase, {
+        storeId: identity.store_id,
+        employeeId: sellerId,
+        sourceType: "pdv",
+        sourceId: data.orderId,
+        orderId: data.orderId,
+        grossBaseCents: Number((order as any).subtotal_cents ?? totalPaidCents),
+        discountCents: Number((order as any).discount_cents ?? 0),
+        actorId: identity.id,
+        actorRole: identity.role ?? "cashier",
+        idempotencyKey: `pdv:${data.orderId}:${sellerId}`,
+        metadata: { channel: data.tableId ? "table" : "pdv" },
+      });
+    }
+  } catch (commErr) {
+    console.warn("[processPosMultiPayment] Falha ao registrar comissão PDV:", commErr);
   }
 
  // 5. Liberar mesa caso informada

@@ -15,6 +15,7 @@ import { listCustomerSuccessOnboardingSheet, type CustomerSuccessSheetRowDTO } f
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { formatMoney } from "@/lib/money";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/")({
   head: () => ({
@@ -36,7 +37,15 @@ export const Route = createFileRoute("/workspace/turismo/viagens/")({
       };
     }
   },
-  component: WorkspaceTripsListPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Viagens Confirmadas"
+      toolDescription="A carteira de viagens confirmadas e pós-venda é exclusiva para agências de turismo."
+    >
+      <WorkspaceTripsListPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type TripStatus = "all" | "confirmed" | "in_progress" | "completed" | "cancelled";
@@ -217,8 +226,8 @@ export default function WorkspaceTripsListPage() {
         activeTab={activeStatus}
         onTabChange={(id) => setActiveStatus(id as TripStatus)}
         viewModes={[
+          { id: "cs_sheet", label: "Lista", icon: Table2 },
           { id: "cards", label: "Cards", icon: LayoutGrid },
-          { id: "cs_sheet", label: "Modo Planilha", icon: Table2 },
         ]}
         activeViewMode={viewLayout}
         onViewModeChange={(mode) => {

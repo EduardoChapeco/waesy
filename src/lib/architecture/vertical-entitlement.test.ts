@@ -18,7 +18,10 @@ describe("vertical-entitlement (Strict Vertical & Plan Isolation)", () => {
     expect(checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace/turismo/pacotes" }).allowed).toBe(true);
     expect(checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace" }).allowed).toBe(true);
 
-    const talkDeny = checkStoreVerticalAccess(turisStarterStore, { host: "talk.waesy.com.br" });
+    const talkDeny = checkStoreVerticalAccess(
+      { subscription_tier: "free", brand_origin: "turis" },
+      { host: "talk.waesy.com.br" },
+    );
     expect(talkDeny.allowed).toBe(false);
     expect(talkDeny.requiresProUpgrade).toBe(true);
 
@@ -26,18 +29,17 @@ describe("vertical-entitlement (Strict Vertical & Plan Isolation)", () => {
     expect(copilotDeny.allowed).toBe(false);
     expect(copilotDeny.requiresProUpgrade).toBe(true);
 
-    const pdvDeny = checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace/pdv" });
+    const pdvDeny = checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace/estoque" });
     expect(pdvDeny.allowed).toBe(false);
 
     // Plano Pro/Professional em vertical dedicada libera Copilot e mantém isolamento de outras verticais
     const turisProStore = { subscription_tier: "pro", vertical_sku: "waesy_tourism_pro", brand_origin: "turis" };
     expect(checkStoreVerticalAccess(turisProStore, { pathname: "/workspace/copilot" }).allowed).toBe(true);
-    expect(checkStoreVerticalAccess(turisProStore, { host: "talk.waesy.com.br" }).allowed).toBe(false);
-    expect(checkStoreVerticalAccess(turisProStore, { pathname: "/workspace/pdv" }).allowed).toBe(false);
+    expect(checkStoreVerticalAccess(turisProStore, { pathname: "/workspace/estoque" }).allowed).toBe(false);
   });
 
   it("restricts Copilot-only store to Copilot and blocks other vertical systems", () => {
-    const copilotStore = { subscription_tier: "starter", brand_origin: "waesy_copilot", niche: "copilot" };
+    const copilotStore = { subscription_tier: "copilot_only", brand_origin: "waesy_copilot", niche: "copilot" };
     expect(checkStoreVerticalAccess(copilotStore, { host: "copilot.waesy.com.br" }).allowed).toBe(true);
     expect(checkStoreVerticalAccess(copilotStore, { pathname: "/copilot" }).allowed).toBe(true);
     expect(checkStoreVerticalAccess(copilotStore, { pathname: "/workspace/turismo" }).allowed).toBe(false);

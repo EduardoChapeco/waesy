@@ -24,6 +24,7 @@ import {
   deleteTravelProposal,
   duplicateTravelProposal,
   listAgencyTravelProposals,
+  revokeTravelProposalApproval,
   updateTravelProposal,
   type ProposalVisibilityMode,
   type TravelProposalDTO,
@@ -67,6 +68,7 @@ type ProposalViewMode = "sheet" | "grid";
 
 export interface TourismProposalsManagerProps {
   initialProposals?: TravelProposalDTO[];
+  initialStatusFilter?: ProposalListStatus;
   store?: any;
   searchParams?: {
     leadId?: string;
@@ -87,6 +89,7 @@ export interface TourismProposalsManagerProps {
  */
 export function TourismProposalsManager({
   initialProposals,
+  initialStatusFilter,
   store,
   searchParams,
   embedded = false,
@@ -110,7 +113,15 @@ export function TourismProposalsManager({
   };
 
   const [search, setSearch] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState<ProposalListStatus>("todos");
+  const [selectedStatus, setSelectedStatus] = useState<ProposalListStatus>(
+    initialStatusFilter || "todos",
+  );
+
+  useEffect(() => {
+    if (initialStatusFilter && isProposalListStatus(initialStatusFilter)) {
+      setSelectedStatus(initialStatusFilter);
+    }
+  }, [initialStatusFilter]);
   const [viewMode, setViewMode] = useState<ProposalViewMode>(() => {
     if (typeof window !== "undefined") {
       const saved = window.localStorage.getItem("waesy.proposals.viewMode");
@@ -201,6 +212,20 @@ export function TourismProposalsManager({
     },
     onError: (err: any) =>
       toast.error(err?.message || "Erro ao converter proposta em viagem."),
+  });
+
+  const revokeApprovalMutation = useMutation({
+    mutationFn: (proposalId: string) =>
+      revokeTravelProposalApproval({
+        data: { proposalId, reason: "reopened_from_proposals_workspace" },
+      }),
+    onSuccess: () => {
+      toast.success("Aprovação revogada. Proposta reaberta como Publicada.");
+      setPreviewProposal(null);
+      void syncProposalCaches();
+    },
+    onError: (err: any) =>
+      toast.error(err?.message || "Não foi possível reabrir a proposta."),
   });
 
   const triggerCreateProposal = () => {
@@ -647,6 +672,7 @@ export function TourismProposalsManager({
           onExportPng={(p) => setExportJob({ proposal: p, format: "png" })}
           onExportJson={handleExportJson}
           onConvertToTrip={(p) => triggerConvertToTrip(p.id)}
+          onRevokeApproval={(p) => revokeApprovalMutation.mutate(p.id)}
           onDelete={async (id) => {
             await deleteMutation.mutateAsync(id);
           }}
@@ -673,6 +699,7 @@ export function TourismProposalsManager({
               onExportPng={(item) => setExportJob({ proposal: item, format: "png" })}
               onExportJson={handleExportJson}
               onConvertToTrip={(item) => triggerConvertToTrip(item.id)}
+              onRevokeApproval={(item) => revokeApprovalMutation.mutate(item.id)}
               onDelete={async (id) => {
                 await deleteMutation.mutateAsync(id);
               }}
@@ -727,12 +754,14 @@ export function TourismProposalsManager({
       <ProposalQuickPreviewSheet
         proposal={previewProposal}
         exportingKey={exportingKey}
+        isRevokingApproval={revokeApprovalMutation.isPending}
         onClose={() => setPreviewProposal(null)}
         onCopyLink={handleCopyLink}
         onPublishDraft={handlePublishDraft}
         onOpenSecurityDialog={setSecurityTarget}
         onOpenWhatsappModal={setWhatsappProposal}
         onExportPdf={(p) => setExportJob({ proposal: p, format: "pdf" })}
+        onRevokeApproval={(p) => revokeApprovalMutation.mutate(p.id)}
         onExportPng={(p) => setExportJob({ proposal: p, format: "png" })}
         onExportJson={handleExportJson}
       />

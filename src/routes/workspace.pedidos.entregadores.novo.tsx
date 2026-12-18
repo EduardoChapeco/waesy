@@ -10,10 +10,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { createCourier, vehicleTypeEnum } from "@/services/fleet.functions";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/pedidos/entregadores/novo")({
  head: () => ({ meta: [{ title: "Novo Entregador | Workspace Waesy" }] }),
- component: NovoEntregadorPage,
+ component: () => (
+   <NicheOperationalGuard
+     requiredNiches={["gastronomy", "retail", "supermarket", "market_perishables", "pharmacy", "wholesale"]}
+     toolTitle="Cadastro de Entregadores"
+     toolDescription="O cadastro de entregadores e frota própria é exclusivo para operações de delivery, mercados, farmácias e varejo."
+   >
+     <NovoEntregadorPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 const VEHICLE_OPTIONS = [

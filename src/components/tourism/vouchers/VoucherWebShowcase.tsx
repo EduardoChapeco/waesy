@@ -3,39 +3,40 @@ import {
   Building2,
   Calendar,
   Car,
+  Check,
   CheckCircle2,
-  Clock,
   Compass,
+  Copy,
   ExternalLink,
-  FileText,
   Info,
-  Luggage,
   MapPin,
   MessageCircle,
   Phone,
   PhoneCall,
   Plane,
-  QrCode,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Ticket,
   Users,
-  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { generateQrCodeDataUri } from "@/lib/qr-code";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { toast } from "sonner";
 import { resolveVoucherThemeTokens } from "@/lib/tourism/proposal-theme-palettes";
 import { FlightRouteMap } from "@/components/tourism/shared/FlightRouteMap";
 import {
   buildUnifiedEmergencyGroups,
   classifyVoucherFlights,
 } from "@/lib/tourism/voucher-emergency-defaults";
+import {
+  resolveAirlineCheckinInfo,
+  resolveFlightLocator,
+} from "@/lib/tourism/voucher-airline-checkin";
+import { sanitizePlaceholderCode } from "@/lib/ai/ocr-payload-sanitizer";
 import type {
-  VoucherEmergencyContact,
   VoucherMediaItem,
   VoucherRuleItem,
   VoucherStudioConfig,
@@ -54,20 +55,27 @@ export interface VoucherWebShowcaseProps {
   } | null;
   compactPreview?: boolean;
   publicUrl?: string;
+  isStandalonePublicView?: boolean;
 }
 
 const DEFAULT_TRAVELER_RULES: VoucherRuleItem[] = [
   {
-    title: "Apresentação e Check-in no Aeroporto",
+    title: "Check-in Online e Cartão de Embarque",
+    description:
+      "O cartão de embarque (QR Code) é emitido exclusivamente pela companhia aérea ao fazer o check-in online (24h a 48h antes do voo) usando o código localizador.",
+    badge: "Cia Aérea",
+    highlight: true,
+  },
+  {
+    title: "Antecedência no Aeroporto",
     description:
       "Compareça com antecedência mínima de 2 horas para voos nacionais e 3 horas para voos internacionais.",
     badge: "Aeroporto",
-    highlight: true,
   },
   {
     title: "Documentação Oficial Obrigatória",
     description:
-      "Documento oficial com foto (RG ou CNH dentro da validade). Para viagens internacionais, passaporte válido.",
+      "Documento oficial com foto (RG ou CNH dentro da validade). Para viagens internacionais, passaporte válido e vistos aplicáveis.",
     badge: "Documentos",
   },
   {
@@ -83,11 +91,20 @@ export function VoucherWebShowcase({
   trip,
   store,
   compactPreview = false,
-  publicUrl,
+  isStandalonePublicView = false,
 }: VoucherWebShowcaseProps) {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const [qrOpen, setQrOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"embarque" | "destino" | "emergencia">("embarque");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"servicos" | "destino" | "emergencia">("servicos");
+
+  const handleCopyCode = (value: string, key: string, label = "Código") => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      toast.success(`${label} ${value} copiado!`);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    }
+  };
 
   const studioConfig: VoucherStudioConfig = useMemo(() => {
     const fromDirect = voucher?.studio_config;
@@ -116,7 +133,7 @@ export function VoucherWebShowcase({
     () => new Set(Array.isArray(studioConfig.hidden_sections) ? studioConfig.hidden_sections : []),
     [studioConfig.hidden_sections],
   );
-  const generalLocator = studioConfig.general_locator || null;
+  const generalLocator = sanitizePlaceholderCode(studioConfig.general_locator) || null;
 
   const destination =
     voucher?.destination || trip?.destination_city || trip?.title || "Sua Viagem";
@@ -203,16 +220,40 @@ export function VoucherWebShowcase({
     : [];
   const linkedTripId = voucher?.trip_id || trip?.id || null;
 
-  const qrValue =
-    publicUrl ||
-    (voucher?.public_token
-      ? `${typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br"}/voucher/${voucher.public_token}`
-      : voucherCode);
-  const qrDataUri = useMemo(() => generateQrCodeDataUri(qrValue, { border: 1 }), [qrValue]);
+  const hasDestinationContent =
+    destinationTips.length > 0 ||
+    tours.length > 0 ||
+    curatedTours.length > 0 ||
+    curatedPlaces.length > 0 ||
+    itinerary.length > 0;
+
+  const hasEmergencyContent =
+    !hiddenSections.has("emergency") &&
+    (emergencyGroups.agencyContacts.length > 0 || emergencyGroups.localContacts.length > 0);
+
+  const periodLabel = useMemo(() => {
+    const start = studioConfig.travel_start_date || trip?.travel_start_date;
+    const end = studioConfig.travel_end_date || trip?.travel_end_date;
+    if (!start) return null;
+    const formattedStart = formatDateBr(start);
+    if (!formattedStart) return null;
+    const formattedEnd = end ? formatDateBr(end) : null;
+    return formattedEnd ? `${formattedStart} → ${formattedEnd}` : formattedStart;
+  }, [studioConfig.travel_start_date, studioConfig.travel_end_date, trip?.travel_start_date, trip?.travel_end_date]);
+
+  const servicesSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (flights.length > 0) parts.push(`${flights.length} ${flights.length === 1 ? "voo" : "voos"}`);
+    if (hotels.length > 0) parts.push(`${hotels.length} ${hotels.length === 1 ? "hotel" : "hotéis"}`);
+    if (transfers.length > 0) parts.push(`${transfers.length} ${transfers.length === 1 ? "transfer" : "transfers"}`);
+    if (tours.length > 0) parts.push(`${tours.length} ${tours.length === 1 ? "passeio" : "passeios"}`);
+    if (voucher?.insurance?.provider || voucher?.insurance?.policy_number) parts.push("Seguro");
+    return parts.join(" · ");
+  }, [flights.length, hotels.length, transfers.length, tours.length, voucher?.insurance]);
 
   const cardSurfaceClass = cn(
     "rounded-2xl p-5 sm:p-6 transition-colors",
-    theme.isDark ? "border border-white/10" : "border border-border/70",
+    theme.isDark ? "border border-border/30" : "border border-border/70",
   );
 
   return (
@@ -241,50 +282,42 @@ export function VoucherWebShowcase({
             compactPreview ? "max-w-md" : "max-w-5xl",
           )}
         >
-          {/* Topo: Agência + QR rápido */}
-          <div className="flex items-center justify-between gap-4 pb-6">
-            <div className="flex items-center gap-3 min-w-0">
-              {agencyLogo ? (
-                <img
-                  src={agencyLogo}
-                  alt={agencyName}
-                  className="h-10 w-auto max-w-36 object-contain rounded-lg"
-                />
-              ) : (
-                <div
-                  className="size-10 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                >
-                  <Compass className="size-5" />
+          {/* Topo: Agência (omitido quando já exibido na barra pública standalone) */}
+          {!isStandalonePublicView && (
+            <div className="flex items-center justify-between gap-4 pb-6">
+              <div className="flex items-center gap-3 min-w-0">
+                {agencyLogo ? (
+                  <img
+                    src={agencyLogo}
+                    alt={agencyName}
+                    className="h-10 w-auto max-w-36 object-contain rounded-lg"
+                  />
+                ) : (
+                  <div
+                    className="size-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                  >
+                    <Compass className="size-5" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wider break-words" style={{ color: theme.textMuted }}>
+                    Voucher de Viagem
+                  </p>
+                  <p className="text-sm font-bold break-words" style={{ color: theme.textPrimary }}>
+                    {agencyName}
+                  </p>
                 </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wider truncate" style={{ color: theme.textMuted }}>
-                  Documento Oficial de Embarque
-                </p>
-                <p className="text-sm font-bold truncate" style={{ color: theme.textPrimary }}>
-                  {agencyName}
-                </p>
               </div>
-            </div>
-
-            {studioConfig.show_qr_code !== false && (
-              <button
-                type="button"
-                onClick={() => setQrOpen(true)}
-                className="flex items-center gap-2 rounded-xl px-3 py-2 border min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                style={{
-                  backgroundColor: theme.cardAltBg,
-                  borderColor: theme.cardBorder,
-                  color: theme.textPrimary,
-                }}
-                title="Ampliar QR Code de Embarque"
+              <Badge
+                variant="outline"
+                className="font-mono text-xs font-bold shrink-0"
+                style={{ borderColor: theme.cardBorder, color: theme.textMuted }}
               >
-                <QrCode className="size-4" style={{ color: theme.accentHex }} />
-                <span className="text-xs font-mono font-bold hidden sm:inline">{voucherCode}</span>
-              </button>
-            )}
-          </div>
+                {voucherCode}
+              </Badge>
+            </div>
+          )}
 
           {/* Conteúdo Hero conforme Layout */}
           {heroLayout === "immersive" && coverUrl ? (
@@ -429,7 +462,7 @@ export function VoucherWebShowcase({
                       </a>
                     </Button>
                   )}
-                  {linkedTripId && (
+                  {!isStandalonePublicView && linkedTripId && (
                     <Button
                       asChild
                       variant="outline"
@@ -452,16 +485,22 @@ export function VoucherWebShowcase({
                       </a>
                     </Button>
                   )}
-                  {studioConfig.show_qr_code !== false && (
+                  {generalLocator && (
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => setQrOpen(true)}
+                      onClick={() => handleCopyCode(generalLocator, "hero-loc", "Localizador")}
                       className="h-11 min-h-11 rounded-xl font-bold text-xs gap-2"
                       style={{ borderColor: theme.cardBorder, color: theme.textPrimary }}
                     >
-                      <QrCode className="size-4" />
-                      <span>QR Code de Embarque</span>
+                      {copiedKey === "hero-loc" ? (
+                        <Check className="size-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="size-4" />
+                      )}
+                      <span className="font-mono">
+                        {copiedKey === "hero-loc" ? "Localizador copiado" : `Copiar LOC: ${generalLocator}`}
+                      </span>
                     </Button>
                   )}
                 </div>
@@ -480,46 +519,103 @@ export function VoucherWebShowcase({
               )}
             </div>
           )}
+          {/* Faixa Executiva de Resumo da Viagem */}
+          {(periodLabel || passengers.length > 0 || servicesSummary || generalLocator) && (
+            <div
+              className={cn(
+                "mt-6 pt-5 border-t grid gap-3",
+                compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
+              )}
+              style={{ borderColor: theme.cardBorder }}
+            >
+              {periodLabel && (
+                <div className="space-y-1">
+                  <span className="text-xs font-medium block" style={{ color: theme.textMuted }}>
+                    Período
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold block break-words">{periodLabel}</span>
+                </div>
+              )}
+              {passengers.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-xs font-medium block" style={{ color: theme.textMuted }}>
+                    Viajantes
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold block">
+                    {passengers.length} {passengers.length === 1 ? "titular" : "titulares"}
+                  </span>
+                </div>
+              )}
+              {servicesSummary && (
+                <div className="space-y-1">
+                  <span className="text-xs font-medium block" style={{ color: theme.textMuted }}>
+                    Serviços Confirmados
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold block break-words">{servicesSummary}</span>
+                </div>
+              )}
+              <div className="space-y-1">
+                <span className="text-xs font-medium block" style={{ color: theme.textMuted }}>
+                  Código do Voucher
+                </span>
+                <span className="text-xs sm:text-sm font-mono font-bold block">{voucherCode}</span>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* ── 2. RÉGUA DE ABAS DO VOUCHER DIGITAL ── */}
-      <div
-        className="border-b sticky top-0 z-20"
-        style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
-      >
+      {/* ── 2. RÉGUA DE ABAS DO VOUCHER DIGITAL (OMISSÃO DINÂMICA DE ABAS VAZIAS) ── */}
+      {(hasDestinationContent || hasEmergencyContent) && (
         <div
-          className={cn(
-            "mx-auto px-4 sm:px-8 py-3 flex flex-wrap items-center gap-2",
-            compactPreview ? "max-w-md" : "max-w-5xl",
-          )}
+          className={cn("border-b", !isStandalonePublicView && "sticky top-0 z-20")}
+          style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
         >
-          {[
-            { id: "embarque" as const, label: "Embarque & Serviços", icon: Plane },
-            { id: "destino" as const, label: "O que fazer no destino", icon: Compass },
-            { id: "emergencia" as const, label: "Emergência", icon: PhoneCall },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
-                style={
-                  isActive
-                    ? { backgroundColor: theme.accentHex, color: theme.accentTextOn }
-                    : { backgroundColor: theme.cardAltBg, color: theme.textMuted }
-                }
-              >
-                <Icon className="size-4 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+          <div
+            className={cn(
+              "mx-auto px-4 sm:px-8 py-3 flex flex-wrap items-center gap-2",
+              compactPreview ? "max-w-md" : "max-w-5xl",
+            )}
+          >
+            {[
+              { id: "servicos" as const, label: "Voucher & Serviços", icon: Ticket, visible: true },
+              {
+                id: "destino" as const,
+                label: "O que fazer no destino",
+                icon: Compass,
+                visible: hasDestinationContent,
+              },
+              {
+                id: "emergencia" as const,
+                label: "Emergência",
+                icon: PhoneCall,
+                visible: hasEmergencyContent,
+              },
+            ]
+              .filter((tab) => tab.visible)
+              .map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+                    style={
+                      isActive
+                        ? { backgroundColor: theme.accentHex, color: theme.accentTextOn }
+                        : { backgroundColor: theme.cardAltBg, color: theme.textMuted }
+                    }
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── 3. CORPO MODULAR DO VOUCHER DIGITAL ── */}
       <div
@@ -528,7 +624,7 @@ export function VoucherWebShowcase({
           compactPreview ? "max-w-md" : "max-w-5xl",
         )}
       >
-        {activeTab === "embarque" && (
+        {activeTab === "servicos" && (
         <>
         {/* Passageiros */}
         {passengers.length > 0 && (
@@ -536,37 +632,63 @@ export function VoucherWebShowcase({
             className={cardSurfaceClass}
             style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
           >
-            <div className="flex items-center gap-2 mb-4">
-              <Users className="size-4" style={{ color: theme.accentHex }} />
-              <h2 className="text-sm font-bold uppercase tracking-wider">Viajantes Titulares</h2>
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div className="flex items-center gap-2">
+                <Users className="size-4" style={{ color: theme.accentHex }} />
+                <h2 className="text-sm font-bold uppercase tracking-wider">Viajantes Titulares</h2>
+              </div>
+              <Badge
+                variant="outline"
+                className="font-mono text-xs font-semibold"
+                style={{ borderColor: theme.cardBorder, color: theme.textMuted }}
+              >
+                {passengers.length} {passengers.length === 1 ? "viajante" : "viajantes"}
+              </Badge>
             </div>
             <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
-              {passengers.map((p: any, idx: number) => (
-                <div
-                  key={idx}
-                  className="p-4 rounded-xl flex items-center justify-between gap-3"
-                  style={{ backgroundColor: theme.cardAltBg }}
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold break-words">{p.name || p}</p>
-                    {p.document && (
-                      <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
-                        Doc: {p.document}
-                      </p>
+              {passengers.map((p: any, idx: number) => {
+                const fullName = String(p.name || p || "Viajante").trim();
+                const initials = fullName
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0]?.toUpperCase() || "")
+                  .join("");
+                return (
+                  <div
+                    key={idx}
+                    className="p-3 sm:p-4 rounded-xl flex items-center justify-between gap-3"
+                    style={{ backgroundColor: theme.cardAltBg }}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="size-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                        style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                        aria-hidden="true"
+                      >
+                        {initials || idx + 1}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold break-words">{fullName}</p>
+                        {p.document && (
+                          <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                            Doc: {p.document}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {p.seat && (
+                      <Badge variant="outline" className="font-mono text-xs shrink-0" style={{ borderColor: theme.cardBorder }}>
+                        Assento {p.seat}
+                      </Badge>
                     )}
                   </div>
-                  {p.seat && (
-                    <Badge variant="outline" className="font-mono text-xs shrink-0" style={{ borderColor: theme.cardBorder }}>
-                      Assento {p.seat}
-                    </Badge>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
 
-        {/* Voos (Separados com clareza em Ida / Volta / Trechos) */}
+        {/* Voos (Separados com clareza em Ida / Volta / Trechos + Check-in Real da Cia Aérea) */}
         {flights.length > 0 && (
           <section
             className={cardSurfaceClass}
@@ -581,7 +703,7 @@ export function VoucherWebShowcase({
                   <Plane className="size-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold uppercase tracking-wider">Voos e Embarque Aéreo</h2>
+                  <h2 className="text-sm font-bold uppercase tracking-wider">Voos & Check-in Aéreo</h2>
                   <p className="text-xs" style={{ color: theme.textMuted }}>
                     {classifiedFlights.outbound.length > 0 && classifiedFlights.inbound.length > 0
                       ? "Trechos de ida e volta organizados por etapa"
@@ -603,6 +725,20 @@ export function VoucherWebShowcase({
               </div>
             </div>
 
+            {/* Aviso operacional claro: QR Code de embarque é emitido pela cia aérea */}
+            <div
+              className="p-4 rounded-xl mb-4 flex items-start gap-3 text-xs"
+              style={{ backgroundColor: theme.softAccentBg, color: theme.textPrimary }}
+            >
+              <Info className="size-4 shrink-0 mt-1" style={{ color: theme.accentHex }} />
+              <div className="space-y-1">
+                <p className="font-bold">Cartão de embarque (QR Code) emitido pela companhia aérea</p>
+                <p className="leading-relaxed" style={{ color: theme.textMuted }}>
+                  Este documento confirma sua reserva pela agência. Para embarcar no aeroporto, realize o check-in online no site ou app da companhia aérea utilizando o código localizador (PNR) de cada trecho.
+                </p>
+              </div>
+            </div>
+
             <div className="space-y-4">
               {classifiedFlights.items.map(({ flight: f, index: idx, direction, directionLabel }) => {
                 const isOutbound = direction === "ida";
@@ -618,38 +754,78 @@ export function VoucherWebShowcase({
                     ? "border-l-4 border-l-sky-500"
                     : "border-l-4 border-l-warning";
 
+                const cleanLocator = resolveFlightLocator(f);
+                const airlineName = f.airline_name || f.airline || "";
+                const flightNumber = f.flight_number || f.flightNumber || "";
+                const checkinInfo = resolveAirlineCheckinInfo(airlineName, flightNumber);
+                const copyId = `flight-loc-${idx}`;
+
                 return (
                   <div
                     key={idx}
-                    className={cn("p-4 rounded-xl space-y-3 border", dirAccentBorder)}
+                    className={cn("p-4 rounded-xl space-y-4 border", dirAccentBorder)}
                     style={{ backgroundColor: theme.cardAltBg, borderColor: theme.cardBorder }}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge className={cn("text-xs font-bold uppercase tracking-wide", dirBadgeClass)}>
                           {directionLabel}
                         </Badge>
-                        <span className="text-base font-black">
+                        <span className="text-base font-black break-words">
                           {f.origin || "Origem"} → {f.destination || "Destino"}
                         </span>
-                        <span className="text-xs font-semibold" style={{ color: theme.textMuted }}>
-                          {f.airline || ""} {f.flight_number || f.flightNumber || ""}
-                        </span>
+                        {(airlineName || flightNumber) && (
+                          <span className="text-xs font-semibold" style={{ color: theme.textMuted }}>
+                            {[airlineName, flightNumber].filter(Boolean).join(" · ")}
+                          </span>
+                        )}
                       </div>
-                      {(f.locator || f.pnr) && (
-                        <Badge
-                          className="font-mono text-xs font-bold"
-                          style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                        >
-                          LOC: {f.locator || f.pnr}
-                        </Badge>
-                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {cleanLocator && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleCopyCode(cleanLocator, copyId, "Localizador")}
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg font-mono text-xs font-bold gap-2"
+                            style={{
+                              backgroundColor: theme.softAccentBg,
+                              borderColor: theme.accentHex,
+                              color: theme.accentHex,
+                            }}
+                          >
+                            {copiedKey === copyId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                            <span>{copiedKey === copyId ? "Copiado" : `LOC: ${cleanLocator}`}</span>
+                          </Button>
+                        )}
+                        {checkinInfo && (
+                          <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold gap-2"
+                            style={{ borderColor: theme.cardBorder, color: theme.textPrimary }}
+                          >
+                            <a
+                              href={checkinInfo.checkinUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <ExternalLink className="size-3.5" />
+                              <span>Check-in {checkinInfo.iataCode}</span>
+                            </a>
+                          </Button>
+                        )}
+                      </div>
                     </div>
 
                     <div className={cn("grid gap-3 text-xs", compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
                       <div>
                         <span className="block" style={{ color: theme.textMuted }}>Data</span>
-                        <span className="font-semibold">{formatDateBr(f.date || f.departureDate) || "—"}</span>
+                        <span className="font-semibold">
+                          {formatDateBr(f.departure_date || f.date || f.departureDate) || "—"}
+                        </span>
                       </div>
                       <div>
                         <span className="block" style={{ color: theme.textMuted }}>Horário</span>
@@ -660,11 +836,13 @@ export function VoucherWebShowcase({
                       </div>
                       <div>
                         <span className="block" style={{ color: theme.textMuted }}>Bagagem</span>
-                        <span className="font-semibold">{f.baggage || "1x 10kg mão"}</span>
+                        <span className="font-semibold">
+                          {f.baggage || f.baggage_included || "Conforme bilhete"}
+                        </span>
                       </div>
                       <div>
                         <span className="block" style={{ color: theme.textMuted }}>Classe / Assento</span>
-                        <span className="font-semibold">
+                        <span className="font-semibold break-words">
                           {[
                             f.class || f.cabinClass || "Econômica",
                             f.seat ? `Assento ${f.seat}` : "",
@@ -676,6 +854,12 @@ export function VoucherWebShowcase({
                         </span>
                       </div>
                     </div>
+
+                    {checkinInfo && (
+                      <p className="text-xs pt-2 border-t" style={{ borderColor: theme.cardBorder, color: theme.textMuted }}>
+                        {checkinInfo.windowHint}
+                      </p>
+                    )}
                   </div>
                 );
               })}
@@ -710,63 +894,107 @@ export function VoucherWebShowcase({
               <h2 className="text-sm font-bold uppercase tracking-wider">Hospedagem</h2>
             </div>
             <div className="space-y-3">
-              {hotels.map((h: any, idx: number) => (
-                <div
-                  key={idx}
-                  className="p-4 rounded-xl flex flex-col sm:flex-row gap-4"
-                  style={{ backgroundColor: theme.cardAltBg }}
-                >
-                  {h.photo_url && (
-                    <button
-                      type="button"
-                      onClick={() => setLightboxUrl(h.photo_url)}
-                      className="w-full sm:w-36 aspect-video sm:aspect-square rounded-xl overflow-hidden shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <img src={h.photo_url} alt={h.name || h.hotelName || "Hotel"} className="w-full h-full object-cover" />
-                    </button>
-                  )}
-                  <div className="flex-1 min-w-0 space-y-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-base font-bold break-words">{h.name || h.hotelName || "Hotel"}</h3>
-                        {(h.city || h.address) && (
-                          <p className="text-xs flex items-center gap-1" style={{ color: theme.textMuted }}>
-                            <MapPin className="size-3.5 shrink-0" />
-                            <span>{[h.city, h.address].filter(Boolean).join(" · ")}</span>
-                          </p>
-                        )}
-                      </div>
-                      {(h.confirmation || h.confirmationCode) && (
-                        <Badge
-                          className="font-mono text-xs font-bold"
-                          style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                        >
-                          Reserva: {h.confirmation || h.confirmationCode}
-                        </Badge>
-                      )}
-                    </div>
+              {hotels.map((h: any, idx: number) => {
+                const hotelName = h.hotel_name || h.name || h.hotelName || "Hotel";
+                const confirmationCode = sanitizePlaceholderCode(
+                  h.confirmation || h.confirmation_id || h.confirmationCode,
+                );
+                const hotelCopyId = `hotel-conf-${idx}`;
+                const mapsQuery = [hotelName, h.address, h.city || destination].filter(Boolean).join(" ");
 
-                    <div className={cn("grid gap-3 text-xs", compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
-                      <div>
-                        <span className="block" style={{ color: theme.textMuted }}>Check-in</span>
-                        <span className="font-semibold">{formatDateBr(h.checkin || h.checkInDate || h.checkIn) || "—"}</span>
+                return (
+                  <div
+                    key={idx}
+                    className="p-4 rounded-xl flex flex-col sm:flex-row gap-4"
+                    style={{ backgroundColor: theme.cardAltBg }}
+                  >
+                    {h.photo_url && (
+                      <button
+                        type="button"
+                        onClick={() => setLightboxUrl(h.photo_url)}
+                        className="w-full sm:w-36 aspect-video sm:aspect-square rounded-xl overflow-hidden shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <img src={h.photo_url} alt={hotelName} className="w-full h-full object-cover" />
+                      </button>
+                    )}
+                    <div className="flex-1 min-w-0 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold break-words">{hotelName}</h3>
+                          {(h.city || h.address) && (
+                            <p className="text-xs flex items-center gap-1 break-words" style={{ color: theme.textMuted }}>
+                              <MapPin className="size-3.5 shrink-0" />
+                              <span>{[h.city, h.address].filter(Boolean).join(" · ")}</span>
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {confirmationCode && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleCopyCode(confirmationCode, hotelCopyId, "Reserva")}
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg font-mono text-xs font-bold gap-2"
+                              style={{
+                                backgroundColor: theme.softAccentBg,
+                                borderColor: theme.accentHex,
+                                color: theme.accentHex,
+                              }}
+                            >
+                              {copiedKey === hotelCopyId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                              <span>{copiedKey === hotelCopyId ? "Copiado" : `Reserva: ${confirmationCode}`}</span>
+                            </Button>
+                          )}
+                          <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold gap-2"
+                            style={{ borderColor: theme.cardBorder, color: theme.textPrimary }}
+                          >
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <MapPin className="size-3.5" />
+                              <span>Mapa</span>
+                            </a>
+                          </Button>
+                        </div>
                       </div>
-                      <div>
-                        <span className="block" style={{ color: theme.textMuted }}>Check-out</span>
-                        <span className="font-semibold">{formatDateBr(h.checkout || h.checkOutDate || h.checkOut) || "—"}</span>
-                      </div>
-                      <div>
-                        <span className="block" style={{ color: theme.textMuted }}>Acomodação</span>
-                        <span className="font-semibold">{h.room_type || h.roomType || "Standard"}</span>
-                      </div>
-                      <div>
-                        <span className="block" style={{ color: theme.textMuted }}>Regime</span>
-                        <span className="font-semibold">{h.meal_plan || h.boardBasis || "Conforme reserva"}</span>
+
+                      <div className={cn("grid gap-3 text-xs", compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
+                        <div>
+                          <span className="block" style={{ color: theme.textMuted }}>Check-in</span>
+                          <span className="font-semibold">
+                            {formatDateBr(h.checkin_date || h.checkin || h.checkInDate || h.checkIn) || "—"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block" style={{ color: theme.textMuted }}>Check-out</span>
+                          <span className="font-semibold">
+                            {formatDateBr(h.checkout_date || h.checkout || h.checkOutDate || h.checkOut) || "—"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block" style={{ color: theme.textMuted }}>Acomodação</span>
+                          <span className="font-semibold break-words">
+                            {h.room_category || h.room_type || h.roomType || "Conforme reserva"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block" style={{ color: theme.textMuted }}>Regime</span>
+                          <span className="font-semibold break-words">
+                            {h.board_basis || h.meal_plan || h.boardBasis || "Conforme reserva"}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -1120,7 +1348,7 @@ export function VoucherWebShowcase({
                       style={{ backgroundColor: theme.cardAltBg }}
                     >
                       <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-bold truncate">{cp.name}</p>
+                        <p className="text-sm font-bold break-words">{cp.name}</p>
                         {cp.category && (
                           <Badge variant="outline" className="text-2xs" style={{ borderColor: theme.cardBorder }}>
                             {cp.category}
@@ -1220,7 +1448,7 @@ export function VoucherWebShowcase({
                           <p className="text-xs font-semibold uppercase" style={{ color: theme.textMuted }}>
                             {c.category || "Plantão"}
                           </p>
-                          <p className="text-sm font-bold truncate">{c.name}</p>
+                          <p className="text-sm font-bold break-words">{c.name}</p>
                           <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
                             {c.phone}
                           </p>
@@ -1282,9 +1510,9 @@ export function VoucherWebShowcase({
                         <p className="text-xs font-semibold uppercase text-destructive">
                           {c.category || "Emergência Local"}
                         </p>
-                        <p className="text-sm font-bold truncate">{c.name}</p>
+                        <p className="text-sm font-bold break-words">{c.name}</p>
                         {c.description && (
-                          <p className="text-xs truncate" style={{ color: theme.textMuted }}>
+                          <p className="text-xs break-words" style={{ color: theme.textMuted }}>
                             {c.description}
                           </p>
                         )}
@@ -1315,20 +1543,6 @@ export function VoucherWebShowcase({
           </div>
         )}
       </div>
-
-      {/* Modal QR Code */}
-      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
-        <DialogContent className="sm:max-w-xs text-center space-y-4">
-          <DialogHeader>
-            <DialogTitle className="text-sm font-bold">QR Code de Embarque</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col items-center gap-3 py-2">
-            <img src={qrDataUri} alt={`QR ${voucherCode}`} className="size-48 object-contain rounded-lg" />
-            <p className="text-xs font-mono font-bold text-foreground">{voucherCode}</p>
-            <p className="text-xs text-muted-foreground">{destination}</p>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Lightbox de Imagem */}
       <Dialog open={Boolean(lightboxUrl)} onOpenChange={(o) => !o && setLightboxUrl(null)}>

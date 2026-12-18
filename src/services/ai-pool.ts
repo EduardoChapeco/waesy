@@ -4,7 +4,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getServerIdentity } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
 import { getActiveSecretForProvider } from "./secret-vault.functions";
 import {
   buildFallbackChain,
@@ -145,12 +145,18 @@ export const executeAiChat = createServerFn({ method: "POST" })
   .validator(AiChatRequestSchema)
   .handler(async ({ data }): Promise<AiChatResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const storeId = identity?.store_id || data.storeId || undefined;
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para executar IA.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    const storeId = data.storeId || identity.store_id || undefined;
     const attempts: string[] = [];
     let lastError: unknown;
 
     for (const provider of buildFallbackChain(data.provider)) {
-      const apiKey = await getActiveSecretForProvider(provider, storeId);
+      const apiKey = await getActiveSecretForProvider(provider, identity.id, storeId);
       if (!apiKey) {
         attempts.push(`${provider}:missing_key`);
         continue;
@@ -174,7 +180,14 @@ export const executeAiCrawl = createServerFn({ method: "POST" })
   .validator(AiCrawlRequestSchema)
   .handler(async ({ data }): Promise<AiCrawlResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const apiKey = await getActiveSecretForProvider("firecrawl", identity?.store_id || data.storeId || undefined);
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para extração web.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    const resolvedStoreId = data.storeId || identity.store_id || undefined;
+    const apiKey = await getActiveSecretForProvider("firecrawl", identity.id, resolvedStoreId);
     if (!apiKey) return { url: data.url, content: "", provider: "firecrawl", status: "error", errorMessage: "Chave Firecrawl ausente no cofre." };
     try {
       const response = await fetch("https://api.firecrawl.dev/v1/scrape", {
@@ -195,7 +208,13 @@ export const executeAiBrowse = createServerFn({ method: "POST" })
   .validator(AiBrowseRequestSchema)
   .handler(async ({ data }): Promise<AiBrowseResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const resolvedStoreId = identity?.store_id || data.storeId || undefined;
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para navegação autônoma.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    const resolvedStoreId = data.storeId || identity.store_id || undefined;
     if (!data.url) {
       return {
         task: data.task,

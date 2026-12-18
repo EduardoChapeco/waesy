@@ -1,8 +1,8 @@
-import React from "react";
-import { Plus, ArrowRight, ArrowLeft, ShieldCheck } from "lucide-react";
+import React, { useState } from "react";
+import { Plus, ArrowRight, ArrowLeft, ShieldCheck, X, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { WorkspaceTask } from "./task-types";
+import type { TaskPriority, WorkspaceTask } from "./task-types";
 import { TaskItemCard } from "./task-item-card";
 import type { KanbanStageDTO } from "@/services/kanban-config.functions";
 import {
@@ -13,11 +13,13 @@ import {
 interface TaskKanbanProps {
   tasks: WorkspaceTask[];
   stages?: KanbanStageDTO[];
+  defaultQuickPriority?: TaskPriority;
   onToggleStatus: (task: WorkspaceTask) => void;
   onToggleMyDay: (task: WorkspaceTask) => void;
   onSelectTask: (task: WorkspaceTask) => void;
   onMoveTaskPhase: (task: WorkspaceTask, targetStageKey: string) => void;
   onNewTaskClick: (stageKey?: string) => void;
+  onQuickAddTask?: (params: { title: string; priority?: TaskPriority; stageKey?: string }) => Promise<void>;
 }
 
 const DEFAULT_STAGES: KanbanStageDTO[] = [
@@ -30,12 +32,48 @@ const DEFAULT_STAGES: KanbanStageDTO[] = [
 export function TaskKanbanBoard({
   tasks,
   stages,
+  defaultQuickPriority = "medium",
   onToggleStatus,
   onToggleMyDay,
   onSelectTask,
   onMoveTaskPhase,
   onNewTaskClick,
+  onQuickAddTask,
 }: TaskKanbanProps) {
+  const [quickAddStageKey, setQuickAddStageKey] = useState<string | null>(null);
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickPriority, setQuickPriority] = useState<TaskPriority>(defaultQuickPriority);
+  const [quickSubmitting, setQuickSubmitting] = useState(false);
+
+  const openInlineQuickAdd = (stageKey: string) => {
+    setQuickAddStageKey(stageKey);
+    setQuickTitle("");
+    setQuickPriority(defaultQuickPriority);
+  };
+
+  const closeInlineQuickAdd = () => {
+    setQuickAddStageKey(null);
+    setQuickTitle("");
+  };
+
+  const handleInlineQuickSubmit = async (e: React.FormEvent, stageKey: string) => {
+    e.preventDefault();
+    const clean = quickTitle.trim();
+    if (!clean || !onQuickAddTask || quickSubmitting) return;
+    setQuickSubmitting(true);
+    try {
+      await onQuickAddTask({
+        title: clean,
+        priority: quickPriority,
+        stageKey,
+      });
+      setQuickTitle("");
+    } catch {
+      // Erro já notificado via toast no pai
+    } finally {
+      setQuickSubmitting(false);
+    }
+  };
   const visibleStages = React.useMemo(() => {
     if (!stages || stages.length === 0) return DEFAULT_STAGES;
     const filtered = [...stages]
@@ -175,18 +213,76 @@ export function TaskKanbanBoard({
       emptyState: (
         <span className="text-xs text-muted-foreground/70">Sem tarefas</span>
       ),
-      footerAction: (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => onNewTaskClick(col.stage_key)}
-          className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
-        >
-          <Plus className="size-3.5 shrink-0" />
-          <span>Adicionar tarefa</span>
-        </Button>
-      ),
+      footerAction:
+        onQuickAddTask && quickAddStageKey === col.stage_key ? (
+          <form
+            onSubmit={(e) => void handleInlineQuickSubmit(e, col.stage_key)}
+            className="space-y-2 rounded-xl border border-border/80 bg-card p-2"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  closeInlineQuickAdd();
+                }
+              }}
+              placeholder={`Nova tarefa em ${col.title}...`}
+              aria-label={`Título rápido em ${col.title}`}
+              className="w-full h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg bg-background border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <select
+                aria-label="Prioridade da tarefa rápida"
+                value={quickPriority}
+                onChange={(e) => setQuickPriority(e.target.value as TaskPriority)}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg border border-border/70 bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="low">Baixa</option>
+                <option value="medium">Normal</option>
+                <option value="high">Alta</option>
+                <option value="urgent">Urgente</option>
+              </select>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={closeInlineQuickAdd}
+                  aria-label="Cancelar captura rápida"
+                  className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="size-4" />
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!quickTitle.trim() || quickSubmitting}
+                  className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Check className="size-3.5" />
+                  <span>Criar</span>
+                </Button>
+              </div>
+            </div>
+          </form>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              onQuickAddTask ? openInlineQuickAdd(col.stage_key) : onNewTaskClick(col.stage_key)
+            }
+            className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-3.5 shrink-0" />
+            <span>Adicionar tarefa</span>
+          </Button>
+        ),
     };
   });
 

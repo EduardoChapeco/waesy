@@ -944,7 +944,7 @@ function HomePage() {
     <div className="w-full flex flex-col gap-6">
       <header className="py-8 border-b border-border/60 text-center">
         <h1 className="text-4xl font-extrabold tracking-tight">{${JSON.stringify(pageTitle)}}</h1>
-        <p className="text-sm text-muted-foreground mt-2 font-mono">Rotas e blocos provisionados pelo Omni Builder</p>
+        <p className="text-sm text-muted-foreground mt-2 font-mono">Rotas e blocos provisionados pelo Construtor de Páginas</p>
       </header>
 
 ${renderedBlocksJsx || `      <div className="p-12 text-center text-muted-foreground">Nenhum bloco visível configurado.</div>`}

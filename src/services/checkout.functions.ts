@@ -342,7 +342,8 @@ export const processCheckout = createServerFn({ method: "POST" })
  const db = await getServerClient();
 
  // Idempotency key prevents double-processing
- const idempotencyKey = `checkout-${params.cartId}-${params.paymentMethod}-${params.paymentMethodId || ""}-${params.giftCardCode || ""}-${params.orderBump?.variantId || ""}-${params.deliveryToDoor ? "door" : "std"}-${params.useWzBalance ? "wz" : "nowz"}`;
+ const selectedItemsKey = Array.isArray(params.selectedItemIds) ? [...params.selectedItemIds].sort().join(",") : "all";
+ const idempotencyKey = `checkout-${params.cartId}-${params.paymentMethod}-${params.paymentMethodId || ""}-${params.giftCardCode || ""}-${params.orderBump?.variantId || ""}-${params.deliveryToDoor ? "door" : "std"}-${params.deliveryLocationType || ""}-${params.passengerCount || 1}-${params.installments || 1}-${selectedItemsKey}-${params.useWzBalance ? "wz" : "nowz"}`;
 
  // Ensure anti-hijacking by extracting the actual current identity
  const identity = await getCurrentIdentity();
@@ -771,7 +772,7 @@ export const processCheckout = createServerFn({ method: "POST" })
           try {
             const { data: bumpVariant } = await db
               .from("product_variants")
-              .select("id, price_override_cents, products(store_id, title, price_cents)")
+              .select("id, stock_on_hand, price_override_cents, products(store_id, title, price_cents)")
               .eq("id", params.orderBump.variantId)
               .maybeSingle();
 
@@ -794,6 +795,13 @@ export const processCheckout = createServerFn({ method: "POST" })
               if (bumpInsertErr) {
                 console.warn('[checkout.functions] Erro SQL ao gravar order bump item:', bumpInsertErr.message);
               } else {
+                const currentBumpStock = Number((bumpVariant as any).stock_on_hand ?? 0);
+                if (currentBumpStock > 0) {
+                  await db
+                    .from("product_variants")
+                    .update({ stock_on_hand: currentBumpStock - 1, updated_at: new Date().toISOString() })
+                    .eq("id", bumpVariant.id);
+                }
                 runningTotalCents += verifiedBumpPriceCents;
                 runningSubtotalCents += verifiedBumpPriceCents;
                 prePaymentTotalBeforeWz += verifiedBumpPriceCents;
@@ -988,6 +996,15 @@ export const processCheckout = createServerFn({ method: "POST" })
             })
             .eq("cart_id", params.cartId)
             .in("status", ["pending", "contacted"]);
+
+          // Rastreamento autoritativo e idempotente de comissão de afiliado (SSOT)
+          if (affiliateId && result.orderId) {
+            const { trackOrderCommissionServer } = await import("@/services/affiliate-ledger.functions");
+            await trackOrderCommissionServer(db, {
+              orderId: result.orderId,
+              referralHandle: affiliateId,
+            });
+          }
         } catch (attrErr) {
           console.warn("[checkout.functions] Falha não-bloqueante ao persistir atribuição do pedido:", attrErr);
         }

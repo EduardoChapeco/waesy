@@ -190,7 +190,7 @@ function CmsStoriesPage() {
    tabs={[
      { id: "stories", label: "Stories Ativos", icon: Video, count: stories.length },
      { id: "collabs", label: "Co-Publicações", icon: Share2, count: collabs.length },
-     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}
    activeTab={activeTab}
    onTabChange={setActiveTab}

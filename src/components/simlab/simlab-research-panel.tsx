@@ -290,7 +290,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
       }
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : "Erro desconhecido ao carregar dados do SimLab.",
+        err instanceof Error ? err.message : "Erro ao carregar dados do simulador.",
       );
     } finally {
       setIsLoading(false);
@@ -306,7 +306,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
 
   const handleSimulate = async () => {
     if (!storeId) {
-      toast.error("Selecione um workspace válido antes de iniciar o enxame.");
+      toast.error("Selecione uma empresa válida antes de iniciar a simulação.");
       return;
     }
     if (!prompt.trim()) {
@@ -358,7 +358,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
       if (!expId) throw new Error("O experimento não foi persistido.");
 
       await executeSimLabBatchSimulation({ experimentId: expId, storeId });
-      toast.success("Enxame SimLabs 4.0 concluído com cálculo econométrico McFadden & POF!");
+      toast.success("Simulação de mercado concluída!");
       setPrompt("");
       setSelectedRunId(expId);
       await loadData();
@@ -387,7 +387,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
         },
       });
       toast.success(
-        `Calibração Bayesiana concluída! Precisão aferida: ${res.accuracyScorePercent}%`,
+        `Calibração concluída! Precisão medida: ${res.accuracyScorePercent}%`,
       );
       await loadData();
     } catch (err: unknown) {
@@ -407,18 +407,17 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-primary/10 border border-primary/20 rounded-full">
             <BrainCircuit size={14} className="text-primary" />
             <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-              SimLabs 4.0 Sovereign Swarm Engine
+              Simulador de Mercado
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            Enxame multiagente no Pool IA combinado com Solvência POF/IBGE, Utilidade de McFadden,
-            Média, Moda, Elasticidade-Preço, Feed Social e Barganha P2P.
+            Simule a aceitação de preço, demanda e objeções com base no perfil de renda da sua região.
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <Users size={16} className="text-primary" />
           <span className="font-semibold text-foreground">
-            {personasCount} arquétipos base + expansão procedural IBGE
+            {personasCount} perfis regionais disponíveis
           </span>
           <Button
             variant="outline"
@@ -429,7 +428,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
             }}
             disabled={isRefreshing}
             className="size-11 min-h-11 min-w-11 rounded-lg"
-            aria-label="Atualizar sessões do SimLabs"
+            aria-label="Atualizar simulações"
           >
             <RefreshCw size={16} className={cn(isRefreshing && "animate-spin motion-reduce:animate-none text-primary")} />
           </Button>
@@ -465,17 +464,17 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
         <div className="lg:col-span-4 space-y-4 rounded-lg border border-border/80 bg-card p-5">
           <div className="space-y-1">
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-              <Zap size={14} className="text-primary" /> Configurar Enxame & Oferta
+              <Zap size={14} className="text-primary" /> Configurar Oferta
             </h3>
             <p className="text-xs text-muted-foreground">
-              Estratifique por município (IBGE/POF), defina o preço base e dispare o enxame.
+              Escolha a cidade, informe o preço base e inicie a simulação.
             </p>
           </div>
 
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="simlab-municipality" className="text-xs font-semibold">
-                Município / Estratificação Censitária IBGE
+                Cidade / Região
               </Label>
               <select
                 id="simlab-municipality"
@@ -522,7 +521,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="simlab-cohort" className="text-xs font-semibold">
-                  Tamanho Coorte
+                  Tamanho do Público
                 </Label>
                 <select
                   id="simlab-cohort"
@@ -530,19 +529,19 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                   onChange={(e) => setCohortSize(Number(e.target.value))}
                   className="w-full h-11 min-h-11 rounded-lg border border-input bg-background px-2 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <option value={8}>8 personas</option>
-                  <option value={12}>12 personas</option>
-                  <option value={16}>16 personas</option>
-                  <option value={24}>24 personas</option>
-                  <option value={36}>36 personas</option>
-                  <option value={50}>50 personas</option>
+                  <option value={8}>8 perfis</option>
+                  <option value={12}>12 perfis</option>
+                  <option value={16}>16 perfis</option>
+                  <option value={24}>24 perfis</option>
+                  <option value={36}>36 perfis</option>
+                  <option value={50}>50 perfis</option>
                 </select>
               </div>
             </div>
 
             <div className="space-y-1">
               <Label htmlFor="simlab-prompt" className="text-xs font-semibold">
-                Pitch Completo da Oferta, Produto ou Anúncio
+                Descrição da Oferta, Produto ou Anúncio
               </Label>
               <textarea
                 id="simlab-prompt"
@@ -562,11 +561,11 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
             >
               {isDispatching ? (
                 <>
-                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> Simulando Enxame & Econometria...
+                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> Simulando mercado...
                 </>
               ) : (
                 <>
-                  <Zap size={16} /> Executar Enxame SimLabs 4.0
+                  <Zap size={16} /> Simular Oferta
                 </>
               )}
             </Button>
@@ -610,8 +609,8 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
               <BrainCircuit size={44} className="text-primary" />
               <p className="font-bold text-sm text-foreground">Nenhuma simulação selecionada</p>
               <p className="text-xs text-muted-foreground max-w-md">
-                Configure o município, o preço e o pitch da oferta ao lado para calcular a
-                solvência POF, utilidade de McFadden, moda de preço e viralidade social.
+                Configure a cidade, o preço e a descrição da oferta ao lado para estimar aceitação,
+                faixa de preço ideal e interesse do público.
               </p>
             </div>
           ) : selectedRun.status === "running" || selectedRun.status === "queued" ? (
@@ -619,71 +618,70 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
               <Loader2 size={44} className="text-primary animate-spin motion-reduce:animate-none" />
               <div className="space-y-1">
                 <p className="font-bold text-sm text-foreground">
-                  Processando Enxame Multiagente & Equações de McFadden...
+                  Simulando reações do público...
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Calculando restrição orçamentária POF, reserva de preço (WTP), reação no feed e
-                  barganha P2P para {selectedRun.municipality || "a coorte"}.
+                  Estimando aceitação de preço, comentários e potencial de venda para {selectedRun.municipality || "a região selecionada"}.
                 </p>
               </div>
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Faixa Superior de Indicadores Estatísticos & Econométricos */}
+              {/* Faixa Superior de Indicadores */}
               {econ && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
                   <div className="rounded-lg border border-border/70 bg-card p-3 space-y-1">
-                    <span className="text-xs text-muted-foreground">Média Ponderada</span>
+                    <span className="text-xs text-muted-foreground">Aceitação Média</span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       {econ.mean_intent_percent ?? econ.overall_approval_rate ?? 0}%
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Mediana: {econ.median_intent_percent ?? 0}%
+                      Centro: {econ.median_intent_percent ?? 0}%
                     </span>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-card p-3 space-y-1">
-                    <span className="text-xs text-muted-foreground">Moda Intenção / σ</span>
+                    <span className="text-xs text-muted-foreground">Mais Comum</span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       {econ.mode_intent_percent ?? 0}%
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Desvio σ: ±{econ.std_dev_intent ?? 0}%
+                      Variação: ±{econ.std_dev_intent ?? 0}%
                     </span>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-card p-3 space-y-1">
-                    <span className="text-xs text-muted-foreground">Moda Preço (WTP)</span>
+                    <span className="text-xs text-muted-foreground">Preço Mais Aceito</span>
                     <p className="text-lg font-bold font-mono text-primary">
                       R$ {Number(econ.mode_reservation_price_brl || 0).toFixed(0)}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Reserva Psicológica
+                      Valor percebido
                     </span>
                   </div>
                   <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-1">
-                    <span className="text-xs font-semibold text-primary">Preço Ótimo (P*)</span>
+                    <span className="text-xs font-semibold text-primary">Preço Ideal</span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       R$ {Number(econ.optimal_price_point_brl || 0).toFixed(0)}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Elasticidade: {econ.price_elasticity_score ?? 0}
+                      Sensibilidade: {econ.price_elasticity_score ?? 0}
                     </span>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-card p-3 space-y-1">
-                    <span className="text-xs text-muted-foreground">NPS Sintético</span>
+                    <span className="text-xs text-muted-foreground">Satisfação Estimada</span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       {econ.synthetic_nps ?? 0}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Viralidade: {econ.social_virality_index ?? 0}/10
+                      Indicação: {econ.social_virality_index ?? 0}/10
                     </span>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-card p-3 space-y-1">
-                    <span className="text-xs text-muted-foreground">Fechamento PIX (P2P)</span>
+                    <span className="text-xs text-muted-foreground">Fechamento no PIX</span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       R$ {Number(econ.p2p_clearing_price_brl || 0).toFixed(0)}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      IC Wilson: {econ.estimated_conversion_range?.[0] ?? 0}%–
+                      Faixa: {econ.estimated_conversion_range?.[0] ?? 0}%–
                       {econ.estimated_conversion_range?.[1] ?? 0}%
                     </span>
                   </div>
@@ -752,7 +750,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                       </h4>
                       <p className="text-xs text-muted-foreground">
                         Cada persona é avaliada sob sua restrição de renda líquida POF e equação
-                        Logit de McFadden.
+                        modelo de demanda.
                       </p>
                     </div>
                   </div>
@@ -810,7 +808,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                             {res.primary_barrier_objection || "Cautela no orçamento"}
                           </div>
                           <div className="font-mono">
-                            <strong className="text-foreground">McFadden U:</strong>{" "}
+                            <strong className="text-foreground">Índice de Aceitação:</strong>{" "}
                             {res.net_utility_mcfadden ?? 0} ·{" "}
                             <strong className="text-foreground">Peso na Sobra:</strong>{" "}
                             {res.discretionary_burden_percent ?? 0}%
@@ -944,8 +942,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                   {econ?.chronos_temporal_cascade && econ.chronos_temporal_cascade.length > 0 && (
                     <div className="rounded-lg border border-border/80 bg-card p-5 space-y-4">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                        <CalendarClock size={15} className="text-primary" /> Projeção Temporal de
-                        Cascata de 30 Dias (Chronos TGN Engine)
+                        <CalendarClock size={15} className="text-primary" /> Projeção de Vendas em 30 Dias
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         {econ.chronos_temporal_cascade.map((step) => (
@@ -958,7 +955,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                                 Dia {step.day_milestone}
                               </Badge>
                               <span className="text-xs font-mono text-muted-foreground">
-                                WoM: {step.word_of_mouth_multiplier}x
+                                Indicação: {step.word_of_mouth_multiplier}x
                               </span>
                             </div>
                             <p className="text-xs font-bold text-foreground">{step.phase_title}</p>
@@ -981,11 +978,10 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                   <div className="rounded-lg border border-border/80 bg-card p-5 space-y-3">
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                        <Handshake size={15} className="text-primary" /> Mesa de Barganha P2P
-                        (DeepMind Concordia Game Theory)
+                        <Handshake size={15} className="text-primary" /> Simulação de Negociação de Preço
                       </h4>
                       <Badge variant="outline" className="text-xs font-mono">
-                        Clearing Price PIX: R$ {Number(econ?.p2p_clearing_price_brl || 0).toFixed(2)}
+                        Fechamento no PIX: R$ {Number(econ?.p2p_clearing_price_brl || 0).toFixed(2)}
                       </Badge>
                     </div>
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -1018,12 +1014,10 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                          <ShieldCheck size={16} className="text-primary" /> Loop Fechado de
-                          Auto-Calibração Real (Truth-Loop & Memória Criptografada SHA-256)
+                          <ShieldCheck size={16} className="text-primary" /> Calibração com Resultados Reais
                         </h4>
                         <p className="text-xs text-muted-foreground">
-                          Confronte a previsão do SimLabs com resultados reais de Meta/Google Ads,
-                          Pedidos ou Conversas de WhatsApp para calibrar os pesos bayesianos.
+                          Compare a simulação com seus resultados reais de anúncios, pedidos e conversas para aumentar a precisão.
                         </p>
                       </div>
                       {econ?.calibration_ledger && (
@@ -1074,8 +1068,7 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
 
                     <div className="space-y-1">
                       <Label className="text-xs">
-                        Resumo de Conversas / Objeções Reais Observadas (Anonimizado com Hash
-                        Criptográfico SHA-256)
+                        Resumo de Conversas e Objeções Reais Observadas
                       </Label>
                       <Input
                         value={obsNotes}
@@ -1094,12 +1087,11 @@ export function SimLabResearchPanel({ storeId }: { storeId: string }) {
                     >
                       {isCalibrating ? (
                         <>
-                          <Loader2 size={15} className="animate-spin motion-reduce:animate-none" /> Calibrando Pesos
-                          Bayesianos...
+                          <Loader2 size={15} className="animate-spin motion-reduce:animate-none" /> Calibrando precisão...
                         </>
                       ) : (
                         <>
-                          <ShieldCheck size={15} /> Executar Auto-Calibração Real (Truth-Loop)
+                          <ShieldCheck size={15} /> Calibrar com Dados Reais
                         </>
                       )}
                     </Button>

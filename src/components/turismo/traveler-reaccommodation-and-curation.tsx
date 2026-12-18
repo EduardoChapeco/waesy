@@ -373,10 +373,12 @@ export function DepartureDayVisualChecklistBanner({
   departureDate,
   voucherUrl,
   officialDocuments,
+  travelScope = "national",
 }: {
   departureDate?: string | null;
   voucherUrl?: string | null;
   officialDocuments?: any[];
+  travelScope?: "national" | "international";
 }) {
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const hoursUntil = useMemo(() => {
@@ -387,31 +389,43 @@ export function DepartureDayVisualChecklistBanner({
   }, [departureDate]);
 
   const isImminent = hoursUntil !== null && hoursUntil >= -12 && hoursUntil <= 72;
+  const isInternational = travelScope === "international";
 
-  const items = [
-    { id: "doc_foto", label: "Documento Oficial com Foto (RG < 10 anos ou Passaporte válido)" },
-    { id: "bilhete_aereo", label: "Cartão de Embarque / Localizador Aéreo conferido" },
-    { id: "voucher_hotel", label: "Voucher de Hospedagem e Receptivo salvos no celular" },
-    { id: "seguro_visto", label: "Apólice de Seguro Viagem / Vistos / Vacinas obrigatórias" },
-  ];
+  const items = isInternational
+    ? [
+        { id: "doc_foto", label: "Passaporte original válido (mínimo 6 meses após retorno)" },
+        { id: "bilhete_aereo", label: "Check-in online e Localizador Aéreo conferidos" },
+        { id: "voucher_hotel", label: "Voucher de hospedagem e passagem de volta salvos offline" },
+        { id: "seguro_visto", label: "Visto / ETA, vacinas exigidas e apólice de Seguro Viagem" },
+      ]
+    : [
+        { id: "doc_foto", label: "Documento oficial com foto (RG ou CNH válida)" },
+        { id: "bilhete_aereo", label: "Check-in online e Localizador Aéreo conferidos" },
+        { id: "voucher_hotel", label: "Voucher de hospedagem e receptivo salvos no celular" },
+        { id: "bagagem_mao", label: "Documentos, remédios e powerbank na bagagem de mão" },
+      ];
 
   return (
     <div
-      className={`p-4 rounded-xl border space-y-3 ${
+      className={`p-5 sm:p-6 rounded-2xl border space-y-4 ${
         isImminent ? "border-primary bg-primary/5" : "border-border bg-card"
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="size-5 text-primary shrink-0" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <ShieldCheck className="size-5 shrink-0" />
+          </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground">
-              Checklist Rápido do Dia da Viagem
+            <h3 className="text-base font-bold text-foreground">
+              Checklist do Dia do Embarque
             </h3>
             <p className="text-xs text-muted-foreground">
               {isImminent
-                ? `Embarque próximo (${Math.max(0, hoursUntil || 0)}h)! Confira seus documentos e abra seus vouchers em 1 clique.`
-                : "Documentos obrigatórios e comprovantes essenciais para o embarque."}
+                ? `Embarque próximo (${Math.max(0, hoursUntil || 0)}h). Confira os itens essenciais abaixo.`
+                : isInternational
+                  ? "Conferência rápida de documentos internacionais e comprovantes."
+                  : "Conferência rápida de documentos nacionais e vouchers."}
             </p>
           </div>
         </div>
@@ -419,7 +433,7 @@ export function DepartureDayVisualChecklistBanner({
           <Button
             asChild
             size="sm"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <a href={voucherUrl} target="_blank" rel="noopener noreferrer">
               <FileText className="size-4" />
@@ -429,13 +443,13 @@ export function DepartureDayVisualChecklistBanner({
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         {items.map((it) => (
           <button
             key={it.id}
             type="button"
             onClick={() => setCheckedIds((prev) => ({ ...prev, [it.id]: !prev[it.id] }))}
-            className="h-11 min-h-11 px-3 rounded-lg border border-border bg-background flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 p-3 rounded-xl bg-muted/40 hover:bg-muted/70 flex items-center gap-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <CheckCircle2
               className={`size-4 shrink-0 ${checkedIds[it.id] ? "text-primary" : "text-muted-foreground/40"}`}
@@ -480,6 +494,7 @@ export function TravelerOperationalPreBoardingSection({
   departureDate,
   paxCount = 2,
   stayDays = 7,
+  hideProcedures = false,
 }: {
   tripId: string;
   portalContent?: Record<string, any> | null;
@@ -488,6 +503,7 @@ export function TravelerOperationalPreBoardingSection({
   departureDate?: string | null;
   paxCount?: number;
   stayDays?: number;
+  hideProcedures?: boolean;
 }) {
   const [localPortal, setLocalPortal] = useState<Record<string, any>>(portalContent || {});
   const autoPayload = useMemo(() => {
@@ -522,9 +538,10 @@ export function TravelerOperationalPreBoardingSection({
     ...autoPayload.requiredProcedures.filter((p) => !savedProcIds.has(p.id)),
   ];
 
+  const visibleProcedures = hideProcedures ? [] : procedures;
   const meetings = Array.isArray(localPortal.trip_meetings) ? localPortal.trip_meetings : [];
 
-  if (extraFees.length === 0 && procedures.length === 0 && meetings.length === 0) {
+  if (extraFees.length === 0 && visibleProcedures.length === 0 && meetings.length === 0) {
     return null;
   }
 
@@ -581,17 +598,17 @@ export function TravelerOperationalPreBoardingSection({
 
   return (
     <div className="space-y-4">
-      {procedures.length > 0 && (
-        <div className="p-5 rounded-xl border border-border bg-card space-y-3">
+      {visibleProcedures.length > 0 && (
+        <div className="p-5 rounded-2xl border border-border bg-card space-y-3">
           <div className="flex items-center gap-2 text-sm font-bold text-foreground">
             <ClipboardCheck className="size-4 text-primary" />
             <span>Procedimentos Obrigatórios Antes do Embarque</span>
           </div>
           <div className="space-y-2 text-xs">
-            {procedures.map((proc: any, idx: number) => (
+            {visibleProcedures.map((proc: any, idx: number) => (
               <div
                 key={proc.id || idx}
-                className="p-3 rounded-lg border border-border/70 bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-4 rounded-xl bg-muted/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

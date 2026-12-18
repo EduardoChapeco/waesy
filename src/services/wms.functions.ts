@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, requireStoreVerticalAccess } from "@/lib/server-access";
 
 export const startPickingSession = createServerFn({ method: "POST" })
  .validator(z.object({ orderId: z.string().uuid() }))
@@ -16,6 +16,7 @@ export const startPickingSession = createServerFn({ method: "POST" })
  "operator",
  "stock",
  ]);
+ await requireStoreVerticalAccess("retail", identity.store_id);
 
  const db = getServerClient();
 
@@ -50,6 +51,7 @@ export const getPickingSessionItems = createServerFn({ method: "GET" })
  "operator",
  "stock",
  ]);
+ await requireStoreVerticalAccess("retail", identity.store_id);
 
  const db = getServerClient();
  const { data, error } = await db
@@ -87,6 +89,7 @@ export const pickWmsItem = createServerFn({ method: "POST" })
  "operator",
  "stock",
  ]);
+ await requireStoreVerticalAccess("retail", identity.store_id);
 
  const db = getServerClient();
  const { error } = await db.rpc("pick_wms_item", {
@@ -119,6 +122,7 @@ export const completePickingSession = createServerFn({ method: "POST" })
  "operator",
  "stock",
  ]);
+ await requireStoreVerticalAccess("retail", identity.store_id);
 
  const db = getServerClient();
  const { error } = await db.rpc("complete_wms_picking", {

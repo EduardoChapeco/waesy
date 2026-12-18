@@ -140,11 +140,11 @@
   .waesy-toolbar-search {
     flex: 1 1 14rem;
     min-width: 12rem;
-    max-width: 20rem;
+    max-width: 24rem;
   }
 
   .waesy-toolbar-filters {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
   }
 
   .waesy-toolbar-actions {
@@ -2452,6 +2452,56 @@ u.copilot-underline {
 .waesy-app-font-shell h2,
 .waesy-app-font-shell h3 {
   font-family: var(--brand-heading-font, var(--font-sans));
+}
+
+.waesy-app-font-shell[data-surface-style="flat"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="flat"] [data-app-surface="card"] {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.waesy-app-font-shell[data-surface-style="clean"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="clean"] [data-app-surface="card"] {
+  background-color: var(--card);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.waesy-app-font-shell[data-surface-style="outlined"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="outlined"] [data-app-surface="card"] {
+  background-color: var(--background);
+  border-color: var(--border);
+  border-width: 1.5px;
+}
+
+.waesy-app-font-shell[data-surface-style="elevated"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="elevated"] [data-app-surface="card"] {
+  background-color: var(--card);
+  border-color: var(--border);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.waesy-app-font-shell[data-surface-style="editorial"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="editorial"] [data-app-surface="card"] {
+  background-color: transparent;
+  border-color: transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.waesy-app-font-shell[data-surface-style="dark_luxury"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="dark_luxury"] [data-app-surface="card"] {
+  background-color: var(--card);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+}
+
+.waesy-app-hero-scrim {
+  background-color: color-mix(in srgb, var(--color-neutral-950) 68%, transparent);
+}
+
+.waesy-app-glass-pill {
+  background-color: color-mix(in srgb, var(--card) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 /* ── Waesy App Studio Fullpage Split (Estilo OmniBuilder: Rail + Inspector Espaçoso + Palco Full-Bleed) ── */

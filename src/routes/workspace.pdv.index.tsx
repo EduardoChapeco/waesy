@@ -61,7 +61,7 @@ import { processPosMultiPayment } from "@/services/pdv.functions";
 import { listPriceTables, type PriceTableDTO } from "@/services/price-tables.functions";
 import { getStoreFloorPlan } from "@/services/reservations.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
-import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { getNicheSemantics, isFoodDeliveryNiche } from "@/lib/niches/niche-semantics";
 import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
@@ -1326,7 +1326,7 @@ function PdvTerminal() {
    className="px-4 pt-3 pb-2 border-b border-border/70 bg-card shrink-0"
    tabs={[
      { id: "terminal", label: "Terminal PDV", icon: ShoppingCart },
-     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}
    activeTab={activeView}
    onTabChange={(val) => setActiveView(val as "terminal" | "dashboard")}
@@ -1498,6 +1498,8 @@ function PdvTerminal() {
          <ExternalLink className="size-4" />
        </Button>
 
+       {isFoodDeliveryNiche(semantics) && (
+         <>
        <Button
          asChild
          variant="outline"
@@ -1536,6 +1538,8 @@ function PdvTerminal() {
            <span className="hidden xl:inline">Reservas</span>
          </Link>
        </Button>
+         </>
+       )}
 
        <Button
          asChild
@@ -1734,7 +1738,7 @@ function PdvTerminal() {
       <Dialog open={isFloorPlanModalOpen} onOpenChange={setIsFloorPlanModalOpen}>
         <DialogContent className="sm:max-w-2xl w-full p-0 gap-0 overflow-hidden rounded-lg bg-card border border-border">
           <DialogHeader className="p-5 pb-3 border-b border-border/80 bg-muted/20">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                   <Armchair className="size-5" />

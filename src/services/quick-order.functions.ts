@@ -440,6 +440,24 @@ export const createQuickOrder = createServerFn({ method: "POST" })
       const orderId = orderData.id;
       const systemicOrderNumber = orderData.order_number || `WSY-${orderData.public_token.slice(0, 6).toUpperCase()}`;
 
+      // Atribuição autoritativa de afiliado via cookie waesy_affiliate_id (quando presente)
+      try {
+        const { getRequest } = await import("@tanstack/react-start/server");
+        const req = getRequest();
+        const cookieHeader = req?.headers?.get?.("cookie") || "";
+        const affMatch = cookieHeader.match(/(?:^|;\s*)waesy_affiliate_id=([^;]+)/);
+        const affiliateRef = affMatch ? decodeURIComponent(affMatch[1]).trim() : null;
+        if (affiliateRef) {
+          const { trackOrderCommissionServer } = await import("@/services/affiliate-ledger.functions");
+          await trackOrderCommissionServer(db, {
+            orderId,
+            referralHandle: affiliateRef,
+          });
+        }
+      } catch (affErr) {
+        console.warn("[quick-order] Aviso ao rastrear comissão de afiliado:", affErr);
+      }
+
       // 5. Inserção dos itens na tabela `order_items`
       try {
         const orderItemsPayload = input.items.map((item) => ({

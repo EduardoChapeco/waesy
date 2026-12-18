@@ -160,7 +160,7 @@ function CustomerDetailPage() {
           physicalProofUrl: physicalProofUrl.trim() || undefined,
         },
       });
-      toast.success("Consentimento presencial registrado com telemetria probatória.");
+      toast.success("Consentimento presencial registrado com sucesso.");
       setIsPhysicalConsentModalOpen(false);
       router.invalidate();
     } catch (err: any) {
@@ -714,7 +714,7 @@ function CustomerDetailPage() {
         {/* Grid de KPIs 360° */}
         <div className="md:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
-            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">LTV Total</span>
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Total Comprado</span>
             <div className="text-lg sm:text-xl font-black text-foreground">{formatMoney(data.totalLtvCents || 0)}</div>
             <span className="text-xs text-muted-foreground font-mono">{data.totalOrdersCount || 0} compras</span>
           </div>
@@ -734,7 +734,7 @@ function CustomerDetailPage() {
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Recência</span>
             <div className="text-lg sm:text-xl font-black text-foreground">{data.daysSinceLastOrder || 0}d</div>
             <span className="text-xs text-muted-foreground">
-              {(data.daysSinceLastOrder || 0) > 60 ? "️ Risco Churn" : "Ativo"}
+              {(data.daysSinceLastOrder || 0) > 60 ? "Risco de Perda" : "Ativo"}
             </span>
           </div>
         </div>
@@ -1086,7 +1086,7 @@ function CustomerDetailPage() {
                 <div className="p-4 rounded-lg bg-muted/40 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <span className="text-xs font-bold text-foreground block">
-                      Benchmark Histórico de Tarifas
+                      Histórico de Tarifas
                     </span>
                     <span className="text-xs text-muted-foreground block">
                       {(data as any).historicalBenchmark.verdictLabelPt}
@@ -1912,11 +1912,11 @@ function CustomerDetailPage() {
               <div className="flex items-center gap-2">
                 <ShieldCheck className="size-4 text-primary" />
                 <h3 className="text-sm font-bold text-foreground">
-                  Governança de Consentimentos & Telemetria LGPD
+                  Consentimentos e Privacidade (LGPD)
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground">
-                Marco Civil da Internet (Lei 12.965/2014) e LGPD (Lei 13.709/2018). Registros imutáveis com assinatura SHA-256 e rastreabilidade forense.
+                Marco Civil da Internet (Lei 12.965/2014) e LGPD (Lei 13.709/2018). Registros imutáveis com comprovante digital e rastreabilidade completa.
               </p>
             </div>
             <Button
@@ -2014,7 +2014,7 @@ function CustomerDetailPage() {
                           className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 flex-1 border-border/60 hover:bg-muted cursor-pointer"
                         >
                           <Lock className="size-3.5 text-primary" />
-                          <span>Ver Certidão Forense</span>
+                          <span>Ver Comprovante de Assinatura</span>
                         </Button>
                         <Button
                           type="button"
@@ -2452,7 +2452,7 @@ function CustomerDetailPage() {
               </div>
 
               <div className="space-y-1 font-mono text-2xs">
-                <Label className="text-xs font-semibold font-sans">Telemetria de Rede & Dispositivo</Label>
+                <Label className="text-xs font-semibold font-sans">Dados de Acesso e Dispositivo</Label>
                 <div className="p-2 rounded bg-muted/60 text-muted-foreground space-y-1">
                   <div>IP: {selectedCertificate.ip_address}</div>
                   <div>User-Agent: {selectedCertificate.user_agent}</div>
@@ -2487,12 +2487,12 @@ function CustomerDetailPage() {
               variant="outline"
               onClick={() => {
                 navigator.clipboard.writeText(JSON.stringify(selectedCertificate, null, 2));
-                toast.success("Payload probatório copiado para a área de transferência.");
+                toast.success("Comprovante de consentimento copiado.");
               }}
               className="text-xs font-semibold border-border/60 min-h-11"
             >
               <Copy className="size-3.5 mr-1" />
-              Copiar Prova JSON
+              Copiar Comprovante
             </Button>
             <Button
               type="button"

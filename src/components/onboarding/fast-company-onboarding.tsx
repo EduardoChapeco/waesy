@@ -1308,7 +1308,7 @@ export function FastCompanyOnboarding({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-1">
                 <h2 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
-                  Onboarding Guiado da Empresa
+                  Configuração Guiada da Empresa
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Etapa {activeStageAnchor} de 5 · {selectedCat.label} · {city ? `${city}/${state}` : "Brasil"}
@@ -2162,7 +2162,7 @@ export function FastCompanyOnboarding({
                   onClick={() => handleAdvanceStage(3)}
                   className="h-11 min-h-11 px-6 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
                 >
-                  <span>Continuar para Etapa 3 (Briefing & Viabilidade)</span>
+                  <span>Continuar para Etapa 3 (Perfil e Viabilidade)</span>
                   <ArrowRight className="size-4" />
                 </Button>
               </div>
@@ -2184,7 +2184,7 @@ export function FastCompanyOnboarding({
               <div className="flex items-center gap-2">
                 <BarChart3 className="size-4 text-primary" />
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                  Etapa 3. Briefing Estratégico & Estudo de Viabilidade Local
+                  Etapa 3. Perfil da Marca e Estudo de Viabilidade Local
                 </h3>
               </div>
               <Badge variant="outline" className="text-xs">
@@ -2460,7 +2460,7 @@ export function FastCompanyOnboarding({
                   onClick={() => handleAdvanceStage(4)}
                   className="h-11 min-h-11 px-6 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
                 >
-                  <span>Continuar para Etapa 4 (Brand Kit & App)</span>
+                  <span>Continuar para Etapa 4 (Identidade Visual e App)</span>
                   <ArrowRight className="size-4" />
                 </Button>
               </div>
@@ -2482,7 +2482,7 @@ export function FastCompanyOnboarding({
               <div className="flex items-center gap-2">
                 <Palette className="size-4 text-primary" />
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                  Etapa 4. Brand Kit, Ofertas Exemplo & App Oficial
+                  Etapa 4. Identidade Visual, Ofertas Exemplo e App Oficial
                 </h3>
               </div>
               <Badge variant="outline" className="text-2xs">
@@ -2880,7 +2880,7 @@ export function FastCompanyOnboarding({
               </div>
               <Badge variant="outline" className="text-2xs gap-1">
                 <Lock className="size-3 text-primary" />
-                <span>Governança Zero-Trust Ativa</span>
+                <span>Proteção de Conta Ativa</span>
               </Badge>
             </div>
 
@@ -2931,7 +2931,7 @@ export function FastCompanyOnboarding({
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="size-3.5 text-primary shrink-0" />
-                  <span>BrandKit &amp; DNA (Copilot + Talk CRM)</span>
+                  <span>Identidade Visual e Perfil da Marca</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="size-3.5 text-primary shrink-0" />
@@ -2964,7 +2964,7 @@ export function FastCompanyOnboarding({
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                    <span>Provisionando Empresa, Brand Kit e Briefing...</span>
+                    <span>Preparando sua empresa e identidade visual...</span>
                   </>
                 ) : checkoutResult ? (
                   <>

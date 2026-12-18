@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { listLogisticsPriceTables, saveLogisticsPriceTable } from "@/services/mobility.functions";
 import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
+import { ErrorState } from "@/components/state/states";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/logistica/tabelas")({
   head: () => ({
@@ -19,12 +21,23 @@ export const Route = createFileRoute("/workspace/logistica/tabelas")({
   loader: async () => {
     try {
       const res = await listLogisticsPriceTables();
-      return res || [];
-    } catch {
-      return [];
+      return { items: res || [], loadError: null as string | null };
+    } catch (err: any) {
+      return {
+        items: [] as any[],
+        loadError: err?.message || "Não foi possível carregar as tabelas de frete.",
+      };
     }
   },
-  component: WorkspaceLogisticsPriceTablesPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["gastronomy", "retail", "supermarket", "market_perishables", "pharmacy", "wholesale"]}
+      toolTitle="Tabelas de Preço de Frete"
+      toolDescription="As tabelas de frete e tele-entrega são destinadas a operações de comércio, mercados, farmácias e delivery."
+    >
+      <WorkspaceLogisticsPriceTablesPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 interface PriceTableItem {
@@ -78,7 +91,9 @@ const DEFAULT_TABLES: PriceTableItem[] = [
 ];
 
 function WorkspaceLogisticsPriceTablesPage() {
-  const loadedTables = Route.useLoaderData();
+  const loaderRes = Route.useLoaderData() as any;
+  const loadedTables = Array.isArray(loaderRes) ? loaderRes : (loaderRes?.items || []);
+  const loadError: string | null = !Array.isArray(loaderRes) ? (loaderRes?.loadError || null) : null;
   const router = useRouter();
 
   const [tables, setTables] = useState<PriceTableItem[]>(() => {
@@ -166,7 +181,7 @@ function WorkspaceLogisticsPriceTablesPage() {
         title="Tabelas de Tarifas"
         tabs={[
           { id: "tabelas", label: "Tabelas & Simulador", count: tables.length },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as "tabelas" | "dashboard")}
@@ -178,7 +193,13 @@ function WorkspaceLogisticsPriceTablesPage() {
         }}
       />
 
-      {activeTab === "dashboard" ? (
+      {loadError ? (
+        <ErrorState
+          title="Erro ao carregar tabelas de frete"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      ) : activeTab === "dashboard" ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">

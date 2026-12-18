@@ -78,7 +78,7 @@ const PALETTE_PRESETS = [
 ];
 
 const FONT_PRESETS = [
-  { id: "Inter, sans-serif", label: "Inter (Canônica e Neutra)" },
+  { id: "Inter, sans-serif", label: "Inter (Moderna e Limpa)" },
   { id: "'Plus Jakarta Sans', sans-serif", label: "Plus Jakarta Sans (Fintech/SaaS)" },
   { id: "Outfit, sans-serif", label: "Outfit (Geométrica e Elegante)" },
   { id: "Montserrat, sans-serif", label: "Montserrat (Impacto e Títulos)" },
@@ -168,7 +168,7 @@ export function BuilderGlobalThemePanel({
               className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Brush className="size-4" />
-              <span>{isApplyingBrandKit ? "Aplicando Brand Kit..." : "Aplicar Brand Kit Oficial"}</span>
+              <span>{isApplyingBrandKit ? "Aplicando Identidade Visual..." : "Aplicar Identidade Visual"}</span>
             </Button>
           </div>
         )}

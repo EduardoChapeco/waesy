@@ -2010,7 +2010,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                 className="h-11 min-h-11 px-3 rounded-lg text-2xs font-bold gap-1"
                 title="Carregar preset completo CVC Turismo (9 botões)"
               >
-                <span>Preset CVC</span>
+                <span>Modelo CVC</span>
               </Button>
               <Button
                 type="button"
@@ -3494,7 +3494,7 @@ export const BidirectionalDeviceStylingFields: React.FC<BidirectionalDeviceStyli
 
       <div>
         <label className="block text-xs font-semibold text-foreground mb-1">
-          Superfície Tonal Canônica
+          Estilo de Fundo
         </label>
         <select
           value={styling?.surfacePreset || "default"}

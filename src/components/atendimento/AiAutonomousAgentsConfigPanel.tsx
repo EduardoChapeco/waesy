@@ -103,7 +103,7 @@ export function AiAutonomousAgentsConfigPanel() {
       };
       const res = await saveStoreAiAutomationConfigFn({ data: payload });
       setConfig(res.config);
-      toast.success("Motor de IA WhatsApp atualizado.");
+      toast.success("Assistente de IA do WhatsApp atualizado.");
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Falha ao salvar configuração.");
     } finally {

@@ -52,11 +52,20 @@ import {
 } from "@/services/service-packages.functions";
 import { listBookingServices } from "@/services/booking.functions";
 import { formatMoney } from "@/lib/money";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/pacotes/")({
   head: () => ({ meta: [{ title: "Pacotes de Aulas e Serviços | Workspace" }] }),
-  component: WorkspacePackagesPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "pet", "education", "law_firm", "legal", "accounting", "automotive", "events"]}
+      toolTitle="Pacotes, Passes & Clubes"
+      toolDescription="O módulo de pacotes recorrentes e sessões é exclusivo para serviços, clínicas, barbearias, academias e escolas."
+    >
+      <WorkspacePackagesPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspacePackagesPage() {
@@ -73,7 +82,7 @@ function WorkspacePackagesPage() {
   const [adjustDelta, setAdjustDelta] = useState<number>(1);
   const [adjustReason, setAdjustReason] = useState<string>("");
 
-  const { data: packages = [], isLoading: isLoadingPackages } = useQuery({
+  const { data: packages = [], isLoading: isLoadingPackages, isError: isPackagesError, error: packagesError, refetch: refetchPackages } = useQuery({
     queryKey: ["workspace-packages"],
     queryFn: () => listWorkspacePackages(),
   });
@@ -293,7 +302,13 @@ function WorkspacePackagesPage() {
       {/* ── ABA 1: Pacotes Cadastrados ── */}
       {activeTab === "pacotes" && (
         <>
-          {packages.length === 0 ? (
+          {isPackagesError ? (
+            <ErrorState
+              title="Falha ao carregar pacotes"
+              description={packagesError instanceof Error ? packagesError.message : "Não foi possível listar os pacotes cadastrados."}
+              onRetry={() => void refetchPackages()}
+            />
+          ) : packages.length === 0 ? (
             <EmptyState
               title="Nenhum pacote cadastrado"
               description="Crie passes de aulas, mensalidades ou combos de sessões com desconto."

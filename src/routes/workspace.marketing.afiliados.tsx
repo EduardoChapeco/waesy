@@ -5,6 +5,7 @@ import { adminListPayoutRequests, adminProcessPayoutRequest } from "@/services/a
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { PageHeader } from "@/components/commerce/page-header";
+import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,7 +44,7 @@ function WorkspaceAffiliatesPage() {
   const [adminNotes, setAdminNotes] = useState("");
   const [isProcessModalOpen, setIsProcessModalOpen] = useState(false);
 
-  const { data: payouts = [], isLoading } = useQuery({
+  const { data: payouts = [], isLoading, isError: isPayoutsError, error: payoutsError, refetch: refetchPayouts } = useQuery({
     queryKey: ["admin-payout-requests", statusFilter],
     queryFn: () => adminListPayoutRequests({ data: { status: statusFilter as any } }),
     initialData: statusFilter === "all" ? initialPayouts : undefined,
@@ -103,6 +104,14 @@ function WorkspaceAffiliatesPage() {
         title="Afiliados"
         description="Acompanhe solicitações de repasse, aprove saques de comissão de criadores e audite comprovantes bancários."
       />
+
+      {isPayoutsError && (
+        <ErrorState
+          title="Falha ao carregar solicitações de saque"
+          description={payoutsError instanceof Error ? payoutsError.message : "Não foi possível listar os repasses de afiliados."}
+          onRetry={() => void refetchPayouts()}
+        />
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

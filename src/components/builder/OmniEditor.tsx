@@ -1098,7 +1098,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
       {(selectedBlock.type === "dynamic_booking_hero" || selectedBlock.type === "tourism_quote_hero") && (
         <div className="pt-3 border-t border-border/50 space-y-3 bg-muted/20 p-3 rounded-lg border border-border/60">
           <span className="text-xs font-bold text-foreground block">
-            Motor de Busca & Cotação (Turismo / GDS)
+            Buscador de Viagens e Cotações
           </span>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -1645,7 +1645,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                 {(
                   [
                     { id: "circle", label: "Redondo" },
-                    { id: "squircle", label: "Squircle" },
+                    { id: "squircle", label: "Cantos Suaves" },
                     { id: "square", label: "Quadrado" },
                   ] as const
                 ).map((shape) => {
@@ -1925,7 +1925,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                       className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
                     >
                       <option value="pill">Pill</option>
-                      <option value="squircle">Squircle</option>
+                      <option value="squircle">Cantos Suaves</option>
                       <option value="square">Reto (Quadrado)</option>
                     </select>
                   </div>
@@ -2029,7 +2029,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               {(
                 [
                   { id: "circle", label: "Redondo" },
-                  { id: "squircle", label: "Squircle" },
+                  { id: "squircle", label: "Cantos Suaves" },
                   { id: "square", label: "Quadrado" },
                 ] as const
               ).map((shape) => (
@@ -3669,12 +3669,12 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
       }
 
       if (applied) {
-        toast.success("Brand Kit oficial aplicado à página!");
+        toast.success("Identidade Visual aplicada à página!");
       } else {
-        toast.info("Configure cores ou tipografia em Brand Kit para aplicar automaticamente.");
+        toast.info("Configure cores ou fontes em Identidade Visual para aplicar automaticamente.");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível carregar o Brand Kit da loja.");
+      toast.error(err?.message || "Não foi possível carregar a Identidade Visual da empresa.");
     } finally {
       setIsApplyingBrandKit(false);
     }
@@ -4169,7 +4169,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                 if (nextValue === document.slug) return;
                 const surf = CANONICAL_PLATFORM_SURFACES.find((s) => s.slug === nextValue);
                 try {
-                  toast.info(`Abrindo página ${surf?.title || nextValue} no Omni Builder...`);
+                  toast.info(`Abrindo página ${surf?.title || nextValue} no Construtor...`);
                   const res = await openOrCreatePageExperienceDocument({
                     data: { pageSlug: nextValue, pageTitle: surf?.title || nextValue },
                   });
@@ -4272,7 +4272,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
               editorMode === "split" ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
             } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            title="Lovable AI Squad Split View"
+            title="Assistente de Criação com IA"
           >
             <Code2 className="size-3.5" />
             <span>Split IA</span>
@@ -6142,7 +6142,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
         onRestoreVersion={(restoredDoc) => {
           commitDocumentMutation(() => restoredDoc);
           setIsVersionHistoryOpen(false);
-          toast.success("Versão restaurada com sucesso no Omni Builder!");
+          toast.success("Versão restaurada com sucesso!");
         }}
       />
     </div>
@@ -6191,7 +6191,7 @@ const VersionHistorySheet: React.FC<VersionHistorySheetProps> = ({
         }
       })
       .catch((err) => {
-        console.error("Erro ao listar versões do documento Omni Builder:", err);
+        console.error("Erro ao listar versões do documento:", err);
         toast.error("Não foi possível carregar as versões anteriores.");
       })
       .finally(() => {

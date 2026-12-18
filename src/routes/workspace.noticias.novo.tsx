@@ -17,10 +17,19 @@ import {
 } from "@/services/magazine.functions";
 import { processUrlWithAI } from "@/services/mining.functions";
 import { toast } from "sonner";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/noticias/novo")({
  head: () => ({ meta: [{ title: "Nova Matéria | Redação Waesy | Workspace Waesy" }] }),
- component: WorkspaceNovaMateriaPage,
+ component: () => (
+   <NicheOperationalGuard
+     requiredNiches={["news", "creator"]}
+     toolTitle="Nova Matéria Editorial"
+     toolDescription="A publicação de reportagens e matérias é exclusiva para portais de notícias e criadores editoriais."
+   >
+     <WorkspaceNovaMateriaPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 function WorkspaceNovaMateriaPage() {

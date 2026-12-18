@@ -315,7 +315,7 @@ export const getBookingServiceById = createServerFn({ method: "GET" })
           .from("service_packages")
           .select("*")
           .eq("service_id", id)
-          .eq("status", "active")
+          .eq("is_active", true)
           .order("price_cents"),
         db
           .from("booking_service_resources")
@@ -580,7 +580,7 @@ export const createAppointment = createServerFn({ method: "POST" })
  .eq("id", input.pass_id)
  .eq("customer_id", customer_id)
  .eq("store_id", storeId)
- .eq("service_id", input.service_id)
+ .eq("status", "active")
  .gte("remaining_credits", 1)
  .select("id, remaining_credits, status")
  .single();
@@ -1737,6 +1737,24 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
                   created_at: nowIso,
                 });
               }
+
+              // Propagação de comissão do profissional via service_collaborator_splits + Lei do Salão Parceiro (SSOT)
+              const beneficiaryId = completed_by || identity?.id;
+              if (beneficiaryId && storeId) {
+                const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+                await recordTransactionalCommissionServer(db, {
+                  storeId,
+                  employeeId: beneficiaryId,
+                  sourceType: "booking",
+                  sourceId: appt.id,
+                  serviceId: appt.service_id,
+                  grossBaseCents: servicePriceCents,
+                  actorId: identity?.id,
+                  actorRole: identity?.role ?? "professional",
+                  idempotencyKey: `booking:${appt.id}:${beneficiaryId}`,
+                  metadata: { service_title: serviceTitle, guest_name: appt.guest_name || null },
+                });
+              }
             }
           } catch (cashErr: any) {
             console.warn("[booking] Cash register entry warning:", cashErr?.message);
@@ -1760,6 +1778,24 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
         .eq("store_id", storeId);
 
       if (error) throw error;
+
+      // Estorno / clawback automático de comissão em cancelamento ou falta (no_show)
+      if ((status === "cancelled" || status === "no_show") && storeId) {
+        try {
+          const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
+          await reverseTransactionalCommissionsServer(db, {
+            storeId,
+            sourceType: "booking",
+            sourceId: id,
+            reason: cancellation_reason || `Agendamento marcado como ${status}`,
+            actorId: identity?.id,
+            actorRole: identity?.role ?? "manager",
+          });
+        } catch (revErr) {
+          console.warn("[booking] Falha ao reverter comissão do agendamento:", revErr);
+        }
+      }
+
       return { success: true };
     } catch (e: unknown) {
       console.error("[booking] updateAppointmentStatus error:", e);

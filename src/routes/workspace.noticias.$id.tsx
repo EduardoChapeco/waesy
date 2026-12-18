@@ -31,6 +31,7 @@ import {
   type MagazineLayoutVariant,
 } from "@/services/magazine.functions";
 import { toast } from "sonner";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/noticias/$id")({
   head: () => ({ meta: [{ title: "Editar Matéria | Redação Waesy" }] }),
@@ -54,7 +55,15 @@ export const Route = createFileRoute("/workspace/noticias/$id")({
       description="Não foi possível carregar os dados desta matéria no momento."
     />
   ),
-  component: WorkspaceEditarMateriaPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["news", "creator"]}
+      toolTitle="Edição de Matéria"
+      toolDescription="O editor de matérias e revistas digitais é exclusivo para portais de notícias e criadores editoriais."
+    >
+      <WorkspaceEditarMateriaPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceEditarMateriaPage() {

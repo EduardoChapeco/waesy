@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import {
   AlertCircle,
   Check,
@@ -93,7 +94,15 @@ export const Route = createFileRoute("/workspace/turismo/vouchers/$id")({
       return { voucher: null, availableTrips: [] };
     }
   },
-  component: VoucherStudioPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Voucher Studio"
+      toolDescription="O editor visual de vouchers turísticos é exclusivo para agências de turismo."
+    >
+      <VoucherStudioPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function VoucherStudioPage() {

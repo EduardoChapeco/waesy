@@ -437,7 +437,7 @@ function StockAlertsPage() {
             label: "Com Espera",
             count: variants.filter((v: any) => ((waitlistCounts as any)[v.id] || 0) > 0).length,
           },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : filterSeverity}
         onTabChange={(tabId) => {

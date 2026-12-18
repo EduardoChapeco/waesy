@@ -583,7 +583,7 @@ export const CANONICAL_DEFAULT_HOME_SECTIONS: HomePageSectionDTO[] = [
   {
     id: "canonical-hotpages-grid",
     section_key: "hotpages_grid",
-    title: "Hotpages em Destaque (Bento Grid)",
+    title: "Páginas de Campanha em Destaque",
     subtitle: "Páginas temáticas exclusivas",
     show_title: false,
     show_subtitle: false,

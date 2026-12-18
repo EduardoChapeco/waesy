@@ -487,7 +487,10 @@ export async function _createProduct(input: {
 
 				if (initialMovements.length > 0) {
 					try {
-						await db.from("stock_movements").insert(initialMovements);
+						const { error: stockMovErr } = await db.from("stock_movements").insert(initialMovements);
+						if (stockMovErr) {
+							console.warn("[admin-catalog] Erro SQL ao registrar stock_movements inicial:", stockMovErr.message);
+						}
 					} catch (err: any) {
 						console.warn("[admin-catalog] Falha não impeditiva ao registrar stock_movements inicial:", err);
 					}
@@ -513,7 +516,7 @@ export async function _createProduct(input: {
 				console.error("[admin-catalog] Erro ao inserir variante default:", defaultVarErr);
 			} else if (defaultVar) {
 				try {
-					await db.from("stock_movements").insert({
+					const { error: defaultMovErr } = await db.from("stock_movements").insert({
 						store_id: effectiveStoreId,
 						variant_id: defaultVar.id,
 						movement_type: "adjustment",
@@ -522,6 +525,9 @@ export async function _createProduct(input: {
 						note: `Saldo padrão inicial (${defaultVar.sku})`,
 						actor_id: (identity as any)?.id || null,
 					});
+					if (defaultMovErr) {
+						console.warn("[admin-catalog] Erro SQL ao registrar stock_movement default:", defaultMovErr.message);
+					}
 				} catch (err: any) {
 					console.warn("[admin-catalog] Falha não impeditiva ao registrar stock_movement default:", err);
 				}
@@ -1772,13 +1778,16 @@ export async function _duplicateProduct(productId: string) {
 
  if (original.product_variants && original.product_variants.length > 0) {
  for (const v of original.product_variants) {
- await db.from("product_variants").insert({
+ const { error: dupVarErr } = await db.from("product_variants").insert({
  product_id: duplicate.id,
  sku: `${v.sku}-CP${timestamp.toString().slice(-4)}`,
  price_override_cents: v.price_override_cents,
  attributes: v.attributes,
  stock_on_hand: 0,
  });
+ if (dupVarErr) {
+ console.warn("[admin-catalog] Falha ao duplicar variação:", dupVarErr.message);
+ }
  }
  }
 

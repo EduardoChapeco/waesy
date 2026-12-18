@@ -183,7 +183,7 @@ export const recordPwaInstallation = createServerFn({ method: "POST" })
     let req: Request | null = null;
     try {
       req = getRequest();
-    } catch {}
+    } catch (err) { console.warn("[pwa.functions] non-blocking operation failed:", err); }
 
     const ipAddress = getRealClientIP(req);
     const supabase = getAnonServerClient();

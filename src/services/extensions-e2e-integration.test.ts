@@ -288,6 +288,7 @@ describe("Extensions End-to-End Integration", () => {
       const makeChain = (table: string) => {
         const chain: any = {
           eq: vi.fn(() => chain),
+          ilike: vi.fn(() => chain),
           or: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
@@ -428,6 +429,11 @@ describe("Extensions End-to-End Integration", () => {
         const chain: any = {
           eq: vi.fn((col: string, val: any) => {
             filters.push((r) => String(r[col] ?? "") === String(val ?? ""));
+            return chain;
+          }),
+          ilike: vi.fn((col: string, val: any) => {
+            const needle = String(val ?? "").replace(/%/g, "").toLowerCase();
+            filters.push((r) => String(r[col] ?? "").toLowerCase().includes(needle));
             return chain;
           }),
           or: vi.fn((expr: string) => {

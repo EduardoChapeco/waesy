@@ -86,7 +86,7 @@ function WorkspaceCaptacaoHubPage() {
         title="Investimento"
         tabs={[
           { id: "oportunidades", label: "Oportunidades", count: businesses.length },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as "oportunidades" | "dashboard")}

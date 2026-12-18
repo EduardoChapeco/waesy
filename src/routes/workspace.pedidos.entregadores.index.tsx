@@ -812,7 +812,7 @@ function CouriersListPage() {
         <WorkspaceDashboardSheet
           open={dashboardOpen}
           onOpenChange={setDashboardOpen}
-          title="Telemetria da Frota"
+          title="Resumo da Frota"
           description="Controle em tempo real de disponibilidade, taxas e entregas ativas."
           metrics={dashboardMetrics}
         />

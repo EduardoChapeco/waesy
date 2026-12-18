@@ -512,7 +512,7 @@ function CuradoriaAdminPage() {
                   <TableHead className="text-xs">Operador / Concessionária</TableHead>
                   <TableHead className="text-xs">Horário</TableHead>
                   <TableHead className="text-xs">PABX</TableHead>
-                  <TableHead className="text-xs">Telemetria</TableHead>
+                  <TableHead className="text-xs">Métricas</TableHead>
                   <TableHead className="text-xs text-right">Ação</TableHead>
                 </TableRow>
               </TableHeader>

@@ -5,7 +5,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
-import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, STAFF_ROLES, requireStoreVerticalAccess } from "@/lib/server-access";
 
 export interface PudoLocationDTO {
  id: string;
@@ -97,6 +97,7 @@ export const listStorePudoPackages = createServerFn({ method: "GET" })
  assertStoreAccess(identity, STAFF_ROLES);
  const supabase = getServerClient();
  const storeId = identity.store_id;
+ await requireStoreVerticalAccess("retail", storeId);
 
  let query = supabase
  .from("pudo_packages")
@@ -153,6 +154,7 @@ export const checkInPudoPackage = createServerFn({ method: "POST" })
  assertStoreAccess(identity, STAFF_ROLES);
  const supabase = getServerClient();
  const storeId = identity.store_id;
+ await requireStoreVerticalAccess("retail", storeId);
 
  const { data: ownedLoc, error: locErr } = await supabase
  .from("pudo_partner_locations")
@@ -211,6 +213,7 @@ export const deliverPudoPackageToCustomer = createServerFn({ method: "POST" })
  assertStoreAccess(identity, STAFF_ROLES);
  const supabase = getServerClient();
  const storeId = identity.store_id;
+ await requireStoreVerticalAccess("retail", storeId);
 
  const { data: pkg, error } = await supabase
  .from("pudo_packages")
@@ -259,6 +262,7 @@ export const reportPackageDamageAndReturn = createServerFn({ method: "POST" })
  assertStoreAccess(identity, STAFF_ROLES);
  const supabase = getServerClient();
  const storeId = identity.store_id;
+ await requireStoreVerticalAccess("retail", storeId);
 
  const { data: pkg, error: lookupErr } = await supabase
  .from("pudo_packages")

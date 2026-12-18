@@ -740,7 +740,7 @@ export function WhatsAppLeadsInbox() {
                     <span className="font-mono text-muted-foreground block">{editPhone || editEmail || "Sem telefone"}</span>
                   </div>
                   <div className="p-2 rounded-lg bg-background border border-primary/40 space-y-1">
-                    <span className="font-semibold text-primary block">Lead Existente (Soberano)</span>
+                    <span className="font-semibold text-primary block">Contato Principal</span>
                     <span className="font-bold text-foreground block break-words">{collisionCandidate.full_name}</span>
                     <span className="font-mono text-muted-foreground block">{collisionCandidate.phone || collisionCandidate.email || collisionCandidate.source}</span>
                   </div>
@@ -828,7 +828,7 @@ export function WhatsAppLeadsInbox() {
                   </div>
 
                   <div className="p-3 rounded-xl bg-primary/5 border border-primary/40 space-y-1">
-                    <p className="text-xs font-semibold text-primary">Lead Destino (soberano)</p>
+                    <p className="text-xs font-semibold text-primary">Contato Principal</p>
                     <p className="text-sm font-semibold text-foreground break-words whitespace-normal">
                       {mergeTargetLead.name}
                     </p>

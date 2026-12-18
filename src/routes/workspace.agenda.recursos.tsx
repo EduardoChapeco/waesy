@@ -3,22 +3,30 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck } from "lucide-react";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { listResources, saveResource, deleteResource } from "@/services/booking.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
 import { toast } from "sonner";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/agenda/recursos")({
   head: () => ({ meta: [{ title: "Profissionais e Espaços | Workspace Waesy" }] }),
-  component: AdminResourcesPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "pet", "education", "law_firm", "legal", "accounting", "automotive", "real_estate", "rental", "events"]}
+      toolTitle="Profissionais & Recursos"
+      toolDescription="A gestão de profissionais, cadeiras e salas é exclusiva para operações com agendamento."
+    >
+      <AdminResourcesPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 const DAYS = [
@@ -99,6 +107,19 @@ function AdminResourcesPage() {
   );
 
   const [activeTab, setActiveTab] = useState<"professionals" | "spaces">("professionals");
+  const [search, setSearch] = useState("");
+
+  const filteredProfessionals = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return professionals;
+    return professionals.filter((r: any) => String(r.name || "").toLowerCase().includes(q));
+  }, [professionals, search]);
+
+  const filteredSpaces = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return physicalSpaces;
+    return physicalSpaces.filter((r: any) => String(r.name || "").toLowerCase().includes(q));
+  }, [physicalSpaces, search]);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -338,36 +359,49 @@ function AdminResourcesPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Agenda & Escalas"
+    <div className="space-y-6 w-full px-0 sm:px-4">
+      <WorkspaceCanonicalToolbar
         title={activeTab === "professionals" ? nicheCopy.plural : "Salas & Equipamentos"}
-        actions={
-          <div className="flex items-center gap-2">
-            <Button asChild variant="outline" className="rounded-lg font-semibold text-xs gap-2 h-11 min-h-11">
-              <Link to="/workspace/configuracoes/equipe">
-                <ShieldCheck className="size-4" />
-                <span>Equipe & Permissões</span>
-              </Link>
-            </Button>
-            <Button
-              onClick={activeTab === "professionals" ? openNewProfessionalModal : openNewSpaceModal}
-              className="rounded-lg font-bold text-xs gap-2 h-11 min-h-11"
-            >
-              {activeTab === "professionals" ? (
-                <>
-                  <UserPlus className="size-4" />
-                  <span>{nicheCopy.newLabel}</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="size-4" />
-                  <span>Nova Sala / Equipamento</span>
-                </>
-              )}
-            </Button>
-          </div>
+        tabs={[
+          {
+            id: "professionals",
+            label: nicheCopy.plural,
+            icon: Users,
+            count: professionals.length,
+          },
+          {
+            id: "spaces",
+            label: "Salas & Equipamentos",
+            icon: Building2,
+            count: physicalSpaces.length,
+          },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tabId) => setActiveTab(tabId as "professionals" | "spaces")}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={
+          activeTab === "professionals"
+            ? `Buscar ${nicheCopy.plural.toLowerCase()}...`
+            : "Buscar salas ou equipamentos..."
         }
+        filterSlot={
+          <Button
+            asChild
+            variant="outline"
+            className="rounded-lg font-semibold text-xs gap-2 h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Link to="/workspace/configuracoes/equipe">
+              <ShieldCheck className="size-4" />
+              <span>Equipe & Permissões</span>
+            </Link>
+          </Button>
+        }
+        primaryAction={{
+          label: activeTab === "professionals" ? nicheCopy.newLabel : "Nova Sala / Equipamento",
+          icon: activeTab === "professionals" ? UserPlus : Plus,
+          onClick: activeTab === "professionals" ? openNewProfessionalModal : openNewSpaceModal,
+        }}
       />
 
       {isLoading ? (
@@ -380,55 +414,34 @@ function AdminResourcesPage() {
           description="Não foi possível carregar os profissionais e espaços cadastrados."
           onRetry={() => refetch()}
         />
+      ) : activeTab === "professionals" ? (
+        filteredProfessionals.length === 0 ? (
+          <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+            title={search.trim() ? "Nenhum resultado encontrado" : nicheCopy.emptyTitle}
+            action={
+              !search.trim() ? (
+                <Button onClick={openNewProfessionalModal} className="rounded-lg font-bold text-xs h-11 min-h-11">
+                  {nicheCopy.emptyAction}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          renderResourceGrid(filteredProfessionals, "person")
+        )
+      ) : filteredSpaces.length === 0 ? (
+        <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+          title={search.trim() ? "Nenhum resultado encontrado" : "Nenhuma Sala ou Equipamento Cadastrado"}
+          action={
+            !search.trim() ? (
+              <Button onClick={openNewSpaceModal} className="rounded-lg font-bold text-xs h-11 min-h-11">
+                Cadastrar Sala ou Equipamento
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "professionals" | "spaces")} className="space-y-6">
-          <TabsList className="h-11 p-1 rounded-lg">
-            <TabsTrigger value="professionals" className="h-9 px-4 text-xs font-bold gap-2 rounded-md">
-              <Users className="size-3.5" />
-              <span>{nicheCopy.plural}</span>
-              <Badge variant="secondary" className="text-2xs px-2 py-0">
-                {professionals.length}
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger value="spaces" className="h-9 px-4 text-xs font-bold gap-2 rounded-md">
-              <Building2 className="size-3.5" />
-              <span>Salas & Equipamentos</span>
-              <Badge variant="secondary" className="text-2xs px-2 py-0">
-                {physicalSpaces.length}
-              </Badge>
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="professionals" className="mt-0">
-            {professionals.length === 0 ? (
-              <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-                title={nicheCopy.emptyTitle}
-                action={
-                  <Button onClick={openNewProfessionalModal} className="rounded-lg font-bold text-xs h-11 min-h-11">
-                    {nicheCopy.emptyAction}
-                  </Button>
-                }
-              />
-            ) : (
-              renderResourceGrid(professionals, "person")
-            )}
-          </TabsContent>
-
-          <TabsContent value="spaces" className="mt-0">
-            {physicalSpaces.length === 0 ? (
-              <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-                title="Nenhuma Sala ou Equipamento Cadastrado"
-                action={
-                  <Button onClick={openNewSpaceModal} className="rounded-lg font-bold text-xs h-11 min-h-11">
-                    Cadastrar Sala ou Equipamento
-                  </Button>
-                }
-              />
-            ) : (
-              renderResourceGrid(physicalSpaces, "space")
-            )}
-          </TabsContent>
-        </Tabs>
+        renderResourceGrid(filteredSpaces, "space")
       )}
 
       {/* ── Dialog de Criação / Edição (Profissional ou Sala/Equipamento) ── */}

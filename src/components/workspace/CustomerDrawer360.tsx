@@ -190,7 +190,7 @@ export function CustomerDrawer360(props: CustomerDrawer360Props) {
         className="p-0 flex flex-col bg-background border-l border-border"
       >
         {/* Header do Cliente */}
-        <div className="border-b border-border/60 p-6 flex items-start justify-between bg-background">
+        <div className="border-b border-border/60 p-6 pr-20 flex flex-wrap items-start justify-between gap-3 bg-background">
           <div className="flex items-center gap-4">
             <div className="h-14 w-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-lg select-none">
               {displayName.slice(0, 2).toUpperCase()}

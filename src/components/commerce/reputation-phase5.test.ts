@@ -5,7 +5,7 @@ describe("Fase 5: Portal de Reputação & SAC Auditado (Reclame Aqui)", () => {
  it("builderRegistry deve registrar reputation_score_header com campos de pontuação", () => {
  const manifest = builderRegistry["reputation_score_header"];
  expect(manifest).toBeDefined();
- expect(manifest.name).toBe("Score de Reputação & Confiança");
+ expect(manifest.name).toBe("Nota de Reputação e Confiança");
  expect(manifest.category).toBe("content");
  expect(manifest.icon).toBe("ShieldCheck");
  });

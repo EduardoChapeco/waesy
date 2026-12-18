@@ -250,7 +250,7 @@ function GastronomyReportsPage() {
    title="Gastronomia"
    tabs={[
      { id: "operacao", label: "Operação & Produtos", icon: UtensilsCrossed },
-     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}
    activeTab={activeTab}
    onTabChange={(val) => setActiveTab(val as "operacao" | "dashboard")}

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { recordTransactionalCommissionServer } from "@/services/commission-orchestrator.server";
 
 export const SettleCommercialInvoiceSchema = z.object({
   invoiceId: z.string().uuid(),
@@ -153,25 +154,30 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
       console.warn("[settlement] notice creating cash register entry:", cashErr);
     }
 
-    // 5. Registra comissão do consultor / vendedor se aplicável
+    // 5. Registra comissão do consultor / vendedor respeitando política SSOT e idempotência
     let commissionRegistered = false;
+    let finalConsultantCommissionCents = 0;
     const targetConsultantId = data.consultantId || invoice.creator_id;
-    if (consultantCommissionCents > 0 && targetConsultantId) {
+    if (targetConsultantId && (consultantPercent > 0 || data.consultantPercent === undefined)) {
       try {
-        const { error: commErr } = await supabase
-          .from("commissions")
-          .insert({
-            store_id: storeId,
-            employee_id: targetConsultantId,
-            commission_amount_cents: consultantCommissionCents,
-            commission_base_cents: grossAmountCents,
-            commission_rate_percent: grossAmountCents > 0 ? Number(((consultantCommissionCents / grossAmountCents) * 100).toFixed(2)) : 0,
-            status: "pending",
-          });
-
-        if (!commErr) {
-          commissionRegistered = true;
-        }
+        const commRes = await recordTransactionalCommissionServer(supabase, {
+          storeId,
+          employeeId: targetConsultantId,
+          sourceType: "commercial_invoice",
+          sourceId: invoice.id,
+          grossBaseCents: agencyGrossMarginCents > 0 ? agencyGrossMarginCents : grossAmountCents,
+          explicitRatePctOverride: data.consultantPercent !== undefined ? consultantPercent : null,
+          actorId: identity.id,
+          actorRole: identity.role ?? "finance",
+          idempotencyKey: `commercial_invoice:${invoice.id}:${targetConsultantId}`,
+          metadata: {
+            invoice_code: invoice.invoice_code,
+            gross_amount_cents: grossAmountCents,
+            operator_net_cents: operatorNetCents,
+          },
+        });
+        commissionRegistered = commRes.recorded;
+        finalConsultantCommissionCents = commRes.commissionAmountCents;
       } catch (commErr) {
         console.warn("[settlement] notice creating seller commission:", commErr);
       }
@@ -184,7 +190,7 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
       grossAmountCents,
       operatorNetCents,
       agencyGrossMarginCents,
-      consultantCommissionCents,
+      consultantCommissionCents: finalConsultantCommissionCents,
       cashRegisterUpdated,
       contractUpdated,
       commissionRegistered,

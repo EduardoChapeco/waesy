@@ -225,7 +225,7 @@ import { createTravelSupplier } from "./travel-suppliers.functions";
 import { getMySalesAndCommissionsSummaryFn, getAgencySalesAnalyticsDashboardFn } from "./travel-commissions-unified.functions";
 import { listTravelSaleFinancialSheets, upsertTravelSaleFinancialSheet } from "./travel-financials.functions";
 import { reconcileOperatorReceivableFn } from "./travel-operator-billing.functions";
-import { getRevenueGoalsAndForecast, saveRevenueGoals } from "./revenue-goals.functions";
+import { getRevenueGoalsAndForecast, saveRevenueGoals, generateGoalsAiInsightsFn } from "./revenue-goals.functions";
 
 describe("Tourism Commissions, Off-Payroll Segregation, Operator Billing & Strict RBAC", () => {
   beforeEach(() => {
@@ -402,6 +402,12 @@ describe("Tourism Commissions, Off-Payroll Segregation, Operator Billing & Stric
     const goals = await getRevenueGoalsAndForecast({ data: {} });
     expect(goals.can_edit_goals).toBe(false);
     expect(goals.is_personal_scope).toBe(true);
+    expect(goals.statistical.modelMethodLabel).not.toMatch(/EWMA|P10|P50|P90|S_m|Pipeline Ponderado/i);
+
+    const insights = await generateGoalsAiInsightsFn({ data: {} });
+    expect(insights.provider).not.toMatch(/ewma|p10|p50|p90/i);
+    expect(insights.headline).not.toMatch(/EWMA|P10|P50|P90|Mediana P50|Probabilidade estatística/i);
+    expect(insights.recommendations.join(" ")).not.toMatch(/EWMA|P10|P50|P90|peso de dia útil/i);
   });
 
   it("emits automatic off-payroll award receipt NEVER touching CLT employee_payslips, allows agent acknowledgement, and isolates CLT payroll closure", async () => {

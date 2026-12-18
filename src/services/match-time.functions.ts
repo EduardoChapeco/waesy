@@ -50,7 +50,7 @@ export const startMatchTimeSession = createServerFn({ method: "POST" }).handler(
  return { status: "success" as const, data: { sessionId: newSession.id } };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao iniciar sessão.");
  }
 });
@@ -70,7 +70,7 @@ export const endMatchTimeSession = createServerFn({ method: "POST" })
  return { status: "success" as const };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao encerrar sessão.");
  }
  });
@@ -127,7 +127,7 @@ export const getNextProductsForSwipe = createServerFn({ method: "GET" }).handler
  return products || [];
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao buscar produtos.");
  }
 });
@@ -236,7 +236,7 @@ export const recordSwipe = createServerFn({ method: "POST" })
  return { status: "success" as const };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao registrar swipe.");
  }
  });
@@ -347,7 +347,7 @@ export const getCustomerAffinityRecommendations = createServerFn({ method: "GET"
  };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error(
  (e instanceof Error ? e.message : String(e)) || "Erro ao calcular recomendações.",
  );
@@ -475,7 +475,7 @@ export const getMatchTimeReport = createServerFn({ method: "GET" }).handler(asyn
  };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao buscar relatório.");
  }
 });

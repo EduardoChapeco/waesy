@@ -39,6 +39,11 @@ import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import { NativeMobileHeader } from "@/components/navigation/native-mobile-header";
 import { cn } from "@/lib/utils";
+import {
+  computeTripCountdown,
+  formatPortalDateBr,
+  resolveTripTravelScope,
+} from "@/lib/tourism/traveler-portal-normalization";
 
 export const Route = createFileRoute("/_store/conta/viagens")({
   head: () => ({
@@ -477,11 +482,20 @@ function CustomerTripsPage() {
                 ? agencyTrip.trip_confirmation_items
                 : [];
               const cleanAgencyWhatsapp = String(agencyTrip.agency_whatsapp || "").replace(/\D/g, "");
+              const scope = resolveTripTravelScope({
+                destinationCity: agencyTrip.destination_city,
+                destinationCountry: agencyTrip.destination_country,
+                title: agencyTrip.title,
+              });
+              const countdown = computeTripCountdown(
+                agencyTrip.travel_start_date,
+                agencyTrip.travel_end_date,
+              );
 
               return (
                 <div
                   key={agencyTrip.id}
-                  className="p-4 sm:p-6 rounded-lg bg-card border border-border/70 flex flex-col md:flex-row gap-4 sm:gap-5 items-start md:items-center justify-between hover:border-foreground/20 transition-colors"
+                  className="p-4 sm:p-6 rounded-2xl bg-card border border-border/70 flex flex-col md:flex-row gap-4 sm:gap-5 items-start md:items-center justify-between hover:border-foreground/20 transition-colors"
                 >
                   {(agencyTrip.portal_content?.cover_image_url || agencyTrip.cover_image_url) && (
                     <div className="w-full md:w-36 aspect-video md:aspect-square rounded-lg overflow-hidden border border-border/60 bg-muted shrink-0">
@@ -509,8 +523,16 @@ function CustomerTripsPage() {
                         variant="secondary"
                         className="text-xs font-bold bg-primary/10 text-primary border border-primary/20"
                       >
-                        ● {agencyTrip.status === "confirmed" ? "Confirmada" : agencyTrip.status === "completed" ? "Concluída" : "Em Emissão"}
+                        {agencyTrip.status === "confirmed" ? "Confirmada" : agencyTrip.status === "completed" ? "Concluída" : "Em Emissão"}
                       </Badge>
+                      <Badge variant="outline" className="text-xs font-semibold">
+                        {scope === "international" ? "Internacional" : "Nacional"}
+                      </Badge>
+                      {countdown.status !== "unscheduled" && (
+                        <Badge variant="secondary" className="text-xs font-semibold">
+                          {countdown.shortLabel}
+                        </Badge>
+                      )}
                       {mainVoucher && (
                         <Badge variant="outline" className="text-xs font-mono text-primary border-primary/30">
                           Voucher {mainVoucher.voucher_code}
@@ -555,8 +577,8 @@ function CustomerTripsPage() {
                       {(agencyTrip.travel_start_date || agencyTrip.travel_end_date) && (
                         <div className="flex items-center gap-2">
                           <CalendarDots size={14} className="text-muted-foreground shrink-0" />
-                          <span>
-                            {agencyTrip.travel_start_date || "—"} até {agencyTrip.travel_end_date || "—"}
+                          <span className="tabular-nums">
+                            {formatPortalDateBr(agencyTrip.travel_start_date, "—")} até {formatPortalDateBr(agencyTrip.travel_end_date, "—")}
                           </span>
                         </div>
                       )}
@@ -594,7 +616,7 @@ function CustomerTripsPage() {
                     >
                       <Link to="/viajante/viagem/$id" params={{ id: String(agencyTrip.id) }} search={{ token: agencyTrip.portal_content?.public_token || undefined }}>
                         <Compass size={16} weight="bold" />
-                        <span>Dossiê da Viagem & Boletos</span>
+                        <span>Abrir Minha Viagem</span>
                       </Link>
                     </Button>
                     {voucherUrl ? (

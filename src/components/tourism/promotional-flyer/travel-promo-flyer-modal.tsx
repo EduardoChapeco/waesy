@@ -928,7 +928,8 @@ export function TravelPromoFlyerModal({
     <Dialog open={isModalOpen} onOpenChange={handleModalClose}>
       <DialogContent
         size="screen"
-        className="p-0 border-0 rounded-none bg-background flex flex-col overflow-hidden outline-none [&>button]:hidden z-50"
+        hideCloseButton
+        className="p-0 border-0 rounded-none bg-background flex flex-col overflow-hidden outline-none z-50"
       >
         {/* ── 1. Top Bar Estúdio (Piso 44px h-11 min-h-11) ── */}
         <header className="min-h-14 px-3 sm:px-6 py-2 border-b border-border bg-card flex items-center justify-between z-20 shrink-0 select-none">

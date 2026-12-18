@@ -41,6 +41,7 @@
     "check:naming": "node scripts/naming-convention-validator.mjs",
     "check:cycles": "node scripts/check-circular-deps.mjs",
     "check:bff": "node scripts/check-bff-table-contracts.mjs",
+    "check:bff:columns": "node scripts/check-bff-column-contracts.mjs",
     "check:schema": "node scripts/check-schema-consolidation.mjs",
     "check:migration-inventory": "node scripts/audit/validate-migration-inventory.mjs",
     "check:types-ssot": "node scripts/check-type-duplications.mjs",

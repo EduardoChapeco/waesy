@@ -310,7 +310,7 @@ export const updateOrderStatusFn = createServerFn({ method: "POST" })
       throw new Error(e?.message || "Erro ao atualizar status do pedido.");
     }
 
-    // 2. Sincroniza comissão apenas se NÃO for repetição idempotente ("Carimbou PAGO")
+    // 2. Sincroniza comissão (vendedor + afiliado) apenas se NÃO for repetição idempotente ("Carimbou PAGO")
     if (!isIdempotentReplay) {
       try {
         await syncCommissionOnOrderStatusChange({
@@ -321,7 +321,50 @@ export const updateOrderStatusFn = createServerFn({ method: "POST" })
           },
         });
       } catch (syncErr) {
-        console.warn("[orders.functions] Falha silenciosa ao sincronizar comissão de afiliados:", syncErr);
+        console.warn("[orders.functions] Falha ao sincronizar comissão de afiliados:", syncErr);
+      }
+      if (["paid", "delivered"].includes(data.status)) {
+        try {
+          const { data: orderRow } = await db
+            .from("orders")
+            .select("id, seller_id, subtotal_cents, total_cents, discount_cents")
+            .eq("id", data.orderId)
+            .eq("store_id", targetStoreId)
+            .maybeSingle();
+          const sellerId = (orderRow as any)?.seller_id as string | null;
+          if (orderRow && sellerId) {
+            const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+            await recordTransactionalCommissionServer(db, {
+              storeId: targetStoreId,
+              employeeId: sellerId,
+              sourceType: "order",
+              sourceId: data.orderId,
+              orderId: data.orderId,
+              grossBaseCents: Number((orderRow as any).subtotal_cents ?? orderRow.total_cents ?? 0),
+              discountCents: Number((orderRow as any).discount_cents ?? 0),
+              actorId: identity.id,
+              actorRole: identity.role ?? "manager",
+              idempotencyKey: `order:${data.orderId}:${sellerId}`,
+            });
+          }
+        } catch (commErr) {
+          console.warn("[orders.functions] Falha ao registrar comissão do vendedor:", commErr);
+        }
+      } else if (["cancelled", "refunded", "returned"].includes(data.status)) {
+        try {
+          const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
+          await reverseTransactionalCommissionsServer(db, {
+            storeId: targetStoreId,
+            sourceType: "order",
+            sourceId: data.orderId,
+            orderId: data.orderId,
+            reason: `Pedido alterado para ${data.status}`,
+            actorId: identity.id,
+            actorRole: identity.role ?? "manager",
+          });
+        } catch (revErr) {
+          console.warn("[orders.functions] Falha ao estornar comissão do vendedor:", revErr);
+        }
       }
       if (["paid", "processing", "ready", "shipped", "delivered"].includes(data.status)) {
         try {

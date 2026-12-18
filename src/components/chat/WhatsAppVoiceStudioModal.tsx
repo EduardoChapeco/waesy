@@ -82,7 +82,7 @@ export function WhatsAppVoiceStudioModal({
         toast.success("Áudio sintetizado com sucesso!");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao gerar voz sintética.");
+      toast.error(err?.message || "Erro ao gerar áudio por voz.");
     } finally {
       setIsGenerating(false);
     }

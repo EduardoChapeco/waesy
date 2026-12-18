@@ -4,6 +4,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff, MANAGER_ROLES } from "@/lib/server-access";
@@ -680,7 +681,10 @@ export const listAgencyGroupTours = createServerFn({ method: "GET" })
  }
 
  if (data?.search) {
- query = query.or(`title.ilike.%${data.search}%,destination.ilike.%${data.search}%,departure_city.ilike.%${data.search}%`);
+ const safeSearch = sanitizePostgrestFilterValue(data.search);
+ if (safeSearch) {
+ query = query.or(`title.ilike.%${safeSearch}%,destination.ilike.%${safeSearch}%,departure_city.ilike.%${safeSearch}%`);
+ }
  }
 
  const { data: rows, error } = await query;
@@ -1470,7 +1474,8 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
           .eq("store_id", tour.store_id);
 
         if (clientEmail && clientPhone) {
-          query = query.or(`email.eq.${clientEmail},phone.ilike.%${clientPhone.slice(-8)}%`);
+          const safeEmail = sanitizePostgrestFilterValue(clientEmail);
+          query = query.or(`email.eq.${safeEmail},phone.ilike.%${clientPhone.slice(-8)}%`);
         } else if (clientEmail) {
           query = query.eq("email", clientEmail);
         } else if (clientPhone) {

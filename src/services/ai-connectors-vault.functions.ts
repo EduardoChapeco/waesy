@@ -191,11 +191,54 @@ export const testAiConnectorConnection = createServerFn({ method: "POST" })
         }
         ok = true;
         message = `Slack conectado ao workspace ${slackJson.team || record.accountIdentifier || "ativo"}.`;
+      } else if (data.provider === "google") {
+        if (!token) throw new Error("Token OAuth Google ausente.");
+        const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error(`Google OAuth retornou HTTP ${res.status}. Token inválido ou expirado.`);
+        const gUser = (await res.json()) as { email?: string; name?: string };
+        ok = true;
+        message = `Google Workspace conectado (${gUser.email || gUser.name || record.accountIdentifier || "conta"}).`;
+      } else if (data.provider === "microsoft") {
+        if (!token) throw new Error("Token OAuth Microsoft Graph ausente.");
+        const res = await fetch("https://graph.microsoft.com/v1.0/me", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error(`Microsoft Graph retornou HTTP ${res.status}. Token inválido ou expirado.`);
+        const mUser = (await res.json()) as { mail?: string; userPrincipalName?: string };
+        ok = true;
+        message = `Microsoft 365 conectado (${mUser.mail || mUser.userPrincipalName || record.accountIdentifier || "conta"}).`;
+      } else if (data.provider === "email") {
+        const creds = record.credentials as Record<string, unknown> | undefined;
+        const host = String(creds?.host || creds?.smtpHost || "").trim();
+        const user = String(creds?.user || creds?.email || record.accountIdentifier || "").trim();
+        const pass = String(creds?.password || creds?.pass || token || "").trim();
+        if (!host || !user || !pass) {
+          throw new Error("Configuração de e-mail incompleta: informe servidor SMTP/IMAP, usuário e senha de app.");
+        }
+        const probeUrl = (process.env.WAESY_EMAIL_PROBE_URL || "").trim();
+        if (!probeUrl) {
+          throw new Error(
+            "Handshake SMTP/IMAP ativo indisponível no Edge Worker. Configure WAESY_EMAIL_PROBE_URL ou utilize um provedor de e-mail via API REST.",
+          );
+        }
+        const probeToken = (process.env.WAESY_EMAIL_PROBE_TOKEN || "").trim();
+        const probeRes = await fetch(probeUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(probeToken ? { Authorization: `Bearer ${probeToken}` } : {}),
+          },
+          body: JSON.stringify({ host, user, pass }),
+        });
+        if (!probeRes.ok) {
+          throw new Error(`Probe SMTP/IMAP retornou HTTP ${probeRes.status}.`);
+        }
+        ok = true;
+        message = `Handshake SMTP/IMAP validado para ${user} (${host}).`;
       } else {
-        ok = Boolean(token || record.credentials?.account || record.accountIdentifier);
-        message = ok
-          ? `Credenciais de ${data.provider} íntegras e decifradas com sucesso.`
-          : `Credencial de ${data.provider} incompleta.`;
+        throw new Error(`Validação ativa não suportada para o provedor "${data.provider}".`);
       }
     } catch (err: any) {
       ok = false;

@@ -9,13 +9,212 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.functions";
+import { reconcileAffiliatePartnerTotalsServer } from "@/services/commission-orchestrator.server";
 import {
   calculateCommissionSplit,
   computeCommissionMaturityDate,
   applyClawbackOnOrderCancellation,
   generatePhiaCuratedAffiliateLink,
-  calculateMonthlyInvoiceTotals,
 } from "@/lib/affiliate/affiliate-ledger-engine";
+
+type ServerSupabase = ReturnType<typeof getServerClient>;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Helper autoritativo server-side para rastrear comissão de afiliado no checkout.
+ * - Lê `store_id` e `total_cents`/`subtotal_cents` exclusivamente da tabela `orders` no banco (Zero Client Trust).
+ * - Respeita `store_commercial_policies.commissions_enabled` e taxa configurada sem fallback hardcoded `|| 5`.
+ * - Idempotente por `(store_id, order_id, affiliate_user_id)` — impede duplicação de ledger e fatura.
+ */
+export async function trackOrderCommissionServer(
+  supabase: ServerSupabase,
+  params: { orderId: string; referralHandle: string },
+): Promise<{
+  success: boolean;
+  replayed?: boolean;
+  ledgerId?: string;
+  commissionCents?: number;
+  affiliateShareCents?: number;
+  customerCashbackCents?: number;
+  reason?: string;
+  error?: string;
+}> {
+  const cleanRef = String(params.referralHandle || "").trim();
+  if (!params.orderId || !cleanRef) {
+    return { success: false, reason: "Pedido ou código de indicação ausente." };
+  }
+
+  // 1. Carrega pedido autoritativo do banco (proíbe confiar em valores enviados pelo cliente)
+  const { data: order, error: orderErr } = await supabase
+    .from("orders")
+    .select("id, store_id, subtotal_cents, total_cents")
+    .eq("id", params.orderId)
+    .maybeSingle();
+
+  if (orderErr || !order?.store_id) {
+    return { success: false, reason: "Pedido não encontrado para atribuição de afiliado." };
+  }
+
+  const authoritativeStoreId = order.store_id;
+  const authoritativeGrossCents = Math.max(
+    0,
+    Number(order.subtotal_cents ?? order.total_cents ?? 0),
+  );
+  if (authoritativeGrossCents <= 0) {
+    return { success: true, commissionCents: 0, reason: "Valor comissionável zerado." };
+  }
+
+  // 2. Verifica política comercial SSOT da loja
+  const policy = await loadStoreCommercialPolicyServer(supabase, authoritativeStoreId);
+  if (!policy.commissions_enabled) {
+    return {
+      success: true,
+      commissionCents: 0,
+      reason: "Comissões desativadas na política comercial da loja.",
+    };
+  }
+
+  // 3. Localiza parceiro por handle ou UUID
+  const partnerQuery = supabase
+    .from("affiliate_partners")
+    .select("id, user_id, handle, commission_rate_percent, status");
+
+  const { data: partner } = UUID_PATTERN.test(cleanRef)
+    ? await partnerQuery.eq("id", cleanRef).maybeSingle()
+    : await partnerQuery.eq("handle", cleanRef.toLowerCase()).maybeSingle();
+
+  if (!partner || partner.status !== "active") {
+    return { success: false, reason: "Parceiro inativo ou inexistente" };
+  }
+
+  // 4. Guarda de idempotência antes de tocar na fatura mensal da loja
+  const { data: existingEntry } = await supabase
+    .from("affiliate_commission_ledger")
+    .select("id, affiliate_share_cents, customer_cashback_cents, total_commission_cents")
+    .eq("store_id", authoritativeStoreId)
+    .eq("order_id", order.id)
+    .eq("affiliate_user_id", partner.user_id)
+    .maybeSingle();
+
+  if (existingEntry?.id) {
+    return {
+      success: true,
+      replayed: true,
+      ledgerId: existingEntry.id,
+      commissionCents: Number(existingEntry.total_commission_cents || 0),
+      affiliateShareCents: Number(existingEntry.affiliate_share_cents || 0),
+      customerCashbackCents: Number(existingEntry.customer_cashback_cents || 0),
+    };
+  }
+
+  // 5. Resolve taxa exclusivamente das configurações SSOT (zero fallback || 5)
+  let commissionRate = Math.max(0, Number(partner.commission_rate_percent ?? 0));
+
+  const { data: partnership } = await supabase
+    .from("affiliate_store_partnerships")
+    .select("custom_commission_pct, status")
+    .eq("store_id", authoritativeStoreId)
+    .eq("affiliate_user_id", partner.user_id)
+    .maybeSingle();
+
+  if (
+    partnership &&
+    partnership.status === "approved" &&
+    partnership.custom_commission_pct !== null &&
+    partnership.custom_commission_pct !== undefined
+  ) {
+    commissionRate = Math.max(0, Number(partnership.custom_commission_pct));
+  }
+
+  // 6. Calcula o split em centavos inteiros
+  const split = calculateCommissionSplit({
+    orderGrossCents: authoritativeGrossCents,
+    commissionRatePct: commissionRate,
+  });
+
+  if (split.totalCommissionCents <= 0) {
+    return { success: true, commissionCents: 0, reason: "Taxa de comissão igual a 0%." };
+  }
+
+  // 7. Localiza ou cria a fatura mensal aberta da loja (YYYY-MM)
+  const now = new Date();
+  const referenceMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  let { data: invoice } = await supabase
+    .from("merchant_affiliate_invoices")
+    .select("id, total_tracked_sales_cents, total_valid_commission_cents")
+    .eq("store_id", authoritativeStoreId)
+    .eq("reference_month", referenceMonth)
+    .maybeSingle();
+
+  if (!invoice) {
+    const { data: createdInvoice } = await supabase
+      .from("merchant_affiliate_invoices")
+      .insert({
+        store_id: authoritativeStoreId,
+        reference_month: referenceMonth,
+        total_tracked_sales_cents: authoritativeGrossCents,
+        total_valid_commission_cents: split.totalCommissionCents,
+        status: "open_accumulating",
+      })
+      .select()
+      .single();
+    invoice = createdInvoice;
+  } else {
+    await supabase
+      .from("merchant_affiliate_invoices")
+      .update({
+        total_tracked_sales_cents:
+          (Number(invoice.total_tracked_sales_cents) || 0) + authoritativeGrossCents,
+        total_valid_commission_cents:
+          (Number(invoice.total_valid_commission_cents) || 0) + split.totalCommissionCents,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", invoice.id);
+  }
+
+  // 8. Insere linha no Livro-Razão de Comissões (affiliate_commission_ledger)
+  const { data: ledgerEntry, error } = await supabase
+    .from("affiliate_commission_ledger")
+    .insert({
+      order_id: order.id,
+      store_id: authoritativeStoreId,
+      affiliate_user_id: partner.user_id,
+      invoice_id: invoice?.id || null,
+      source_type: "internal_store",
+      referral_handle: partner.handle || cleanRef.toLowerCase(),
+      order_gross_cents: authoritativeGrossCents,
+      commission_rate_pct: commissionRate,
+      total_commission_cents: split.totalCommissionCents,
+      affiliate_share_cents: split.affiliateShareCents,
+      platform_fee_cents: split.platformFeeCents,
+      customer_cashback_cents: split.customerCashbackCents,
+      status: "tracked_pending",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (String(error.code) === "23505") {
+      return { success: true, replayed: true, commissionCents: split.totalCommissionCents };
+    }
+    console.error("[affiliate-ledger] Erro ao gravar ledger de comissão:", error);
+    return { success: false, error: error.message };
+  }
+
+  await reconcileAffiliatePartnerTotalsServer(supabase, partner.user_id).catch(() => null);
+
+  return {
+    success: true,
+    replayed: false,
+    ledgerId: ledgerEntry.id,
+    commissionCents: split.totalCommissionCents,
+    affiliateShareCents: split.affiliateShareCents,
+    customerCashbackCents: split.customerCashbackCents,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // 1. RASTREAMENTO E REGISTRO DE COMISSÃO NO CHECKOUT (ORDEM PENDENTE)
@@ -40,110 +239,10 @@ export const trackOrderCommissionOnCheckout = createServerFn({ method: "POST" })
       throw new Error("Unauthorized: Identidade requerida para rastrear comissão.");
     }
     const supabase = getServerClient();
-    const cleanHandle = input.referralHandle.toLowerCase().trim();
-
-    // 1. Localiza o parceiro pelo handle
-    const { data: partner } = await supabase
-      .from("affiliate_partners")
-      .select("id, user_id, commission_rate_percent, status")
-      .eq("handle", cleanHandle)
-      .maybeSingle();
-
-    if (!partner || partner.status !== "active") {
-      return { success: false, reason: "Parceiro inativo ou inexistente" };
-    }
-
-    // 2. Busca configuração de comissão da loja (ou parceria bilateral específica)
-    let commissionRate = Number(partner.commission_rate_percent) || 5;
-
-    const { data: partnership } = await supabase
-      .from("affiliate_store_partnerships")
-      .select("custom_commission_pct, status")
-      .eq("store_id", input.storeId)
-      .eq("affiliate_user_id", partner.user_id)
-      .maybeSingle();
-
-    if (partnership && partnership.status === "approved" && partnership.custom_commission_pct) {
-      commissionRate = Number(partnership.custom_commission_pct);
-    }
-
-    // 3. Calcula o split de comissão
-    const split = calculateCommissionSplit({
-      orderGrossCents: input.orderGrossCents,
-      commissionRatePct: commissionRate,
+    return trackOrderCommissionServer(supabase, {
+      orderId: input.orderId,
+      referralHandle: input.referralHandle,
     });
-
-    if (split.totalCommissionCents <= 0) {
-      return { success: true, commissionCents: 0 };
-    }
-
-    // 4. Localiza ou cria a fatura mensal aberta da loja (YYYY-MM)
-    const now = new Date();
-    const referenceMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-    let { data: invoice } = await supabase
-      .from("merchant_affiliate_invoices")
-      .select("id, total_tracked_sales_cents, total_valid_commission_cents")
-      .eq("store_id", input.storeId)
-      .eq("reference_month", referenceMonth)
-      .maybeSingle();
-
-    if (!invoice) {
-      const { data: createdInvoice } = await supabase
-        .from("merchant_affiliate_invoices")
-        .insert({
-          store_id: input.storeId,
-          reference_month: referenceMonth,
-          total_tracked_sales_cents: input.orderGrossCents,
-          total_valid_commission_cents: split.totalCommissionCents,
-          status: "open_accumulating",
-        })
-        .select()
-        .single();
-      invoice = createdInvoice;
-    } else {
-      await supabase
-        .from("merchant_affiliate_invoices")
-        .update({
-          total_tracked_sales_cents: (Number(invoice.total_tracked_sales_cents) || 0) + input.orderGrossCents,
-          total_valid_commission_cents: (Number(invoice.total_valid_commission_cents) || 0) + split.totalCommissionCents,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", invoice.id);
-    }
-
-    // 5. Insere linha no Livro-Razão de Comissões (affiliate_commission_ledger)
-    const { data: ledgerEntry, error } = await supabase
-      .from("affiliate_commission_ledger")
-      .insert({
-        order_id: input.orderId,
-        store_id: input.storeId,
-        affiliate_user_id: partner.user_id,
-        invoice_id: invoice?.id || null,
-        source_type: "internal_store",
-        referral_handle: cleanHandle,
-        order_gross_cents: input.orderGrossCents,
-        commission_rate_pct: commissionRate,
-        total_commission_cents: split.totalCommissionCents,
-        affiliate_share_cents: split.affiliateShareCents,
-        platform_fee_cents: split.platformFeeCents,
-        customer_cashback_cents: split.customerCashbackCents,
-        status: "tracked_pending",
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error("[affiliate-ledger] Erro ao gravar ledger de comissão:", error);
-      return { success: false, error: error.message };
-    }
-
-    return {
-      success: true,
-      ledgerId: ledgerEntry.id,
-      affiliateShareCents: split.affiliateShareCents,
-      customerCashbackCents: split.customerCashbackCents,
-    };
   });
 
 // ---------------------------------------------------------------------------
@@ -163,9 +262,6 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
     if (!identity.id) {
       throw new Error("Unauthorized: Identidade requerida para sincronizar comissão.");
     }
-    const serverAccess: typeof import("@/lib/server-access") = await import("@/lib/server-access");
-    const assertStoreAccess: typeof serverAccess.assertStoreAccess = serverAccess.assertStoreAccess;
-    const { STAFF_ROLES } = serverAccess;
     const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
     const supabase = getServerClient();
 
@@ -179,9 +275,10 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
       return { syncedCount: 0 };
     }
 
+    const ALLOWED_SYNC_ROLES = ["owner", "admin", "manager", "finance", "seller", "cashier"];
     for (const comm of commissions) {
       if (!isPlatformAdminIdentity(identity)) {
-        assertStoreAccess(identity, STAFF_ROLES, comm.store_id);
+        assertStoreAccess(identity, ALLOWED_SYNC_ROLES, comm.store_id);
       }
       // Pedido cancelado ou devolvido -> Clawback Méliuz imediato
       if (["cancelled", "refunded", "returned", "payment_failed"].includes(input.newStatus)) {
@@ -241,6 +338,10 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
             })
             .eq("id", comm.id);
         }
+      }
+
+      if (comm.affiliate_user_id) {
+        await reconcileAffiliatePartnerTotalsServer(supabase, comm.affiliate_user_id).catch(() => null);
       }
     }
 
@@ -473,15 +574,27 @@ export const requestStoreAffiliatePartnership = createServerFn({ method: "POST" 
       throw new Error("Não autenticado.");
     }
 
+    const { data: storeRow } = await supabase
+      .from("stores")
+      .select("id, settings")
+      .eq("id", input.storeId)
+      .maybeSingle();
+
+    if (!storeRow) {
+      throw new Error("Loja não encontrada.");
+    }
+
+    const autoApprove = Boolean((storeRow.settings as any)?.affiliate_auto_approve === true);
+
     const { data, error } = await supabase
       .from("affiliate_store_partnerships")
       .upsert(
         {
           store_id: input.storeId,
           affiliate_user_id: identity.id,
-          status: "approved", // Default aberto para conectar na hora
+          status: autoApprove ? "approved" : "pending",
           notes: input.notes || null,
-          approved_at: new Date().toISOString(),
+          approved_at: autoApprove ? new Date().toISOString() : null,
         },
         { onConflict: "store_id, affiliate_user_id" }
       )
@@ -493,4 +606,75 @@ export const requestStoreAffiliatePartnership = createServerFn({ method: "POST" 
     }
 
     return { success: true, partnership: data };
+  });
+
+export const listStoreAffiliatePartnerships = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+  const { data: rows, error } = await supabase
+    .from("affiliate_store_partnerships")
+    .select("id, store_id, affiliate_user_id, custom_commission_pct, status, notes, approved_at, created_at")
+    .eq("store_id", identity.store_id)
+    .order("created_at", { ascending: false });
+
+  if (error || !rows) return [];
+
+  const userIds = Array.from(new Set(rows.map((r: any) => r.affiliate_user_id).filter(Boolean)));
+  const partnerMap = new Map<string, { handle: string; display_name: string }>();
+  if (userIds.length > 0) {
+    const { data: partners } = await supabase
+      .from("affiliate_partners")
+      .select("user_id, handle, display_name")
+      .in("user_id", userIds);
+    for (const p of (partners || []) as any[]) {
+      partnerMap.set(p.user_id, {
+        handle: p.handle || "",
+        display_name: p.display_name || p.handle || "Afiliado",
+      });
+    }
+  }
+
+  return rows.map((r: any) => ({
+    ...r,
+    affiliateName: partnerMap.get(r.affiliate_user_id)?.display_name || "Afiliado",
+    affiliateHandle: partnerMap.get(r.affiliate_user_id)?.handle || "",
+  }));
+});
+
+export const reviewStoreAffiliatePartnership = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      partnershipId: z.string().uuid(),
+      status: z.enum(["approved", "rejected", "pending"]),
+      customCommissionPct: z.number().min(0).max(100).nullable().optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const patch: Record<string, any> = {
+      status: input.status,
+      approved_at: input.status === "approved" ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    };
+    if (input.customCommissionPct !== undefined) {
+      patch.custom_commission_pct = input.customCommissionPct;
+    }
+
+    const { data: updated, error } = await supabase
+      .from("affiliate_store_partnerships")
+      .update(patch)
+      .eq("id", input.partnershipId)
+      .eq("store_id", identity.store_id)
+      .select("*")
+      .single();
+
+    if (error || !updated) {
+      throw new Error("Falha ao atualizar parceria de afiliado.");
+    }
+    return { success: true, partnership: updated };
   });

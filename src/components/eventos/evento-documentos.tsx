@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, FileText, Calendar, Download, AlertTriangle, CheckCircle2, ShieldAlert, Layers } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { listEventDocuments, upsertEventDocument, deleteEventDocument } from "@/services/events.functions";
 
 interface EventoDocumentosProps {
@@ -85,15 +86,16 @@ export function EventoDocumentos({ eventId }: EventoDocumentosProps) {
     });
   };
 
-  const handleDelete = async (documentId: string) => {
-    if (!confirm("Excluir este documento legal do evento?")) return;
-    try {
-      await deleteEventDocument({ data: { documentId } });
-      toast.success("Documento excluído.");
-      loadDocs();
-    } catch (err: any) {
-      toast.error("Erro: " + err.message);
-    }
+  const handleDelete = (documentId: string) => {
+    confirmActionToast("Excluir este documento legal do evento?", async () => {
+      try {
+        await deleteEventDocument({ data: { documentId } });
+        toast.success("Documento excluído.");
+        loadDocs();
+      } catch (err: any) {
+        toast.error("Erro: " + err.message);
+      }
+    });
   };
 
   if (loading) {

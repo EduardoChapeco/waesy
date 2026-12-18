@@ -64,11 +64,11 @@ export function CopilotAnalyticsDashboard({ className }: CopilotAnalyticsDashboa
               Métricas & Consumo
             </h2>
             <Badge variant="outline" className="bg-primary/5 text-primary border-primary/20 text-xs">
-              Telemetria Real
+              Uso e Desempenho
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Indicadores reais consolidados das execuções do Copilot, conectores e servidores MCP.
+            Indicadores consolidados de uso do assistente e integrações.
           </p>
         </div>
 

@@ -15,11 +15,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { useWorkspaceStore } from "@/lib/store-context";
+import {
+  DEFAULT_STORE_COMMERCIAL_POLICY,
+  type StoreCommercialPolicy,
+} from "@/lib/commercial/commercial-policies";
+import { getCommercialGovernanceConfigFn } from "@/services/commercial-policies.functions";
 import {
   calculateInlineSaleSpreadsheetRow,
   simulateTripCancellationAndCredit,
@@ -66,6 +72,9 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
     DEFAULT_OPERATOR_OVER_RETENTION_CONFIGS,
   );
   const [cancellationPolicies, setCancellationPolicies] = useState<AgencyCancellationPolicyConfig[]>([]);
+  const [storePolicy, setStorePolicy] = useState<StoreCommercialPolicy>(
+    DEFAULT_STORE_COMMERCIAL_POLICY,
+  );
   const [isManagerOrOwner, setIsManagerOrOwner] = useState<boolean>(false);
   const [showArchived, setShowArchived] = useState(false);
   const [showOperatorSettings, setShowOperatorSettings] = useState(false);
@@ -74,26 +83,32 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
   // Carrega configurações persistidas exclusivamente do servidor (multi-tenant + RBAC)
   useEffect(() => {
     let cancelled = false;
-    getAgencySalesAndCommissionConfigFn({ data: { storeId } })
-      .then((res) => {
-        if (cancelled || !res) return;
-        setIsManagerOrOwner(Boolean(res.isManagerOrOwner));
-        if (Array.isArray(res.rows)) {
-          setRows(res.rows);
-        }
-        if (Array.isArray(res.agents) && res.agents.length > 0) {
-          setAgents(res.agents);
-        }
-        if (Array.isArray(res.operatorConfigs) && res.operatorConfigs.length > 0) {
-          setOperatorConfigs(res.operatorConfigs);
-        }
-        if (Array.isArray(res.cancellationPolicies)) {
-          setCancellationPolicies(res.cancellationPolicies);
-        }
-      })
-      .catch(() => {
+    Promise.all([
+      getAgencySalesAndCommissionConfigFn({ data: { storeId } }).catch(() => null),
+      getCommercialGovernanceConfigFn({ data: {} }).catch(() => null),
+    ]).then(([res, gov]) => {
+      if (cancelled) return;
+      if (gov?.policy) {
+        setStorePolicy(gov.policy);
+      }
+      if (!res) {
         setIsManagerOrOwner(false);
-      });
+        return;
+      }
+      setIsManagerOrOwner(Boolean(res.isManagerOrOwner));
+      if (Array.isArray(res.rows)) {
+        setRows(res.rows);
+      }
+      if (Array.isArray(res.agents) && res.agents.length > 0) {
+        setAgents(res.agents);
+      }
+      if (Array.isArray(res.operatorConfigs) && res.operatorConfigs.length > 0) {
+        setOperatorConfigs(res.operatorConfigs);
+      }
+      if (Array.isArray(res.cancellationPolicies)) {
+        setCancellationPolicies(res.cancellationPolicies);
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -175,9 +190,30 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
       .filter((r) => (showArchived ? true : r.bookingStatus !== "arquivada"))
       .map((r) => {
         const agent = agents.find((a) => a.agentId === r.agentId) || agents[0];
-        return calculateInlineSaleSpreadsheetRow(r, agent);
+        const effectiveRow: InlineSaleSpreadsheetRowInput = {
+          ...r,
+          commissionEnabled:
+            storePolicy.commissions_enabled &&
+            storePolicy.agency_commission_enabled &&
+            r.commissionEnabled !== false,
+          overEnabled:
+            storePolicy.commissions_enabled &&
+            storePolicy.over_commission_enabled &&
+            r.overEnabled !== false,
+          sellerCommissionEnabled:
+            storePolicy.commissions_enabled &&
+            storePolicy.seller_commission_enabled &&
+            r.sellerCommissionEnabled !== false,
+        };
+        const effectiveAgent = agent
+          ? {
+              ...agent,
+              tiersEnabled: storePolicy.tiered_goals_enabled && agent.tiersEnabled !== false,
+            }
+          : undefined;
+        return calculateInlineSaleSpreadsheetRow(effectiveRow, effectiveAgent);
       });
-  }, [rows, agents, showArchived]);
+  }, [rows, agents, showArchived, storePolicy]);
 
   const updateRowField = <K extends keyof InlineSaleSpreadsheetRowInput>(
     id: string,
@@ -207,6 +243,8 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
             ? matchedOp.defaultRetentionPctWhenFinanced
             : r.overRetentionFeePct,
           baseCommissionPct: matchedOp ? matchedOp.baseAgencyCommissionPct : r.baseCommissionPct,
+          commissionEnabled: matchedOp ? matchedOp.commissionEnabled !== false : r.commissionEnabled,
+          overEnabled: matchedOp ? matchedOp.overEnabled !== false : r.overEnabled,
         };
       });
       persistChanges(next);
@@ -245,6 +283,16 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
       agentCommissionPctOverride: null,
       agentOverCommissionPctOverride: null,
       agentCommissionCentsOverride: null,
+      commissionEnabled:
+        storePolicy.commissions_enabled &&
+        storePolicy.agency_commission_enabled &&
+        (defaultOp as OperatorOverRetentionConfig).commissionEnabled !== false,
+      overEnabled:
+        storePolicy.commissions_enabled &&
+        storePolicy.over_commission_enabled &&
+        (defaultOp as OperatorOverRetentionConfig).overEnabled !== false,
+      sellerCommissionEnabled:
+        storePolicy.commissions_enabled && storePolicy.seller_commission_enabled,
       deductCommissionOnCancel: false,
       managerCommissionClawbackCents: null,
     };
@@ -293,7 +341,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary" className="text-xs font-bold">
-                {isManagerOrOwner ? "Modo Gerencial Multi-Tenant" : "Modo Somente Leitura"}
+                {isManagerOrOwner ? "Modo Gerencial da Rede" : "Modo Somente Leitura"}
               </Badge>
               <Badge variant="outline" className="text-xs">
                 Faixas Dinâmicas Server-Side • Base Líquida + Over Líquido (PIX 0% Retenção)
@@ -446,6 +494,65 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                         <Trash2 className="size-4" />
                       </Button>
                     )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2 border-y border-border/50">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-2xs text-muted-foreground">Comissão</span>
+                      <Switch
+                        disabled={!isManagerOrOwner}
+                        checked={op.commissionEnabled !== false}
+                        onCheckedChange={(checked) => {
+                          const next = operatorConfigs.map((item, i) =>
+                            i === idx ? { ...item, commissionEnabled: checked } : item,
+                          );
+                          setOperatorConfigs(next);
+                          persistChanges(undefined, undefined, next);
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-2xs text-muted-foreground">Over</span>
+                      <Switch
+                        disabled={!isManagerOrOwner}
+                        checked={op.overEnabled !== false}
+                        onCheckedChange={(checked) => {
+                          const next = operatorConfigs.map((item, i) =>
+                            i === idx ? { ...item, overEnabled: checked } : item,
+                          );
+                          setOperatorConfigs(next);
+                          persistChanges(undefined, undefined, next);
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-2xs text-muted-foreground">Vendas Sincr.</span>
+                      <Switch
+                        disabled={!isManagerOrOwner}
+                        checked={op.autoSyncFinancialsEnabled !== false}
+                        onCheckedChange={(checked) => {
+                          const next = operatorConfigs.map((item, i) =>
+                            i === idx ? { ...item, autoSyncFinancialsEnabled: checked } : item,
+                          );
+                          setOperatorConfigs(next);
+                          persistChanges(undefined, undefined, next);
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-2xs text-muted-foreground">Comissões Sincr.</span>
+                      <Switch
+                        disabled={!isManagerOrOwner}
+                        checked={op.autoSyncCommissionsEnabled !== false}
+                        onCheckedChange={(checked) => {
+                          const next = operatorConfigs.map((item, i) =>
+                            i === idx ? { ...item, autoSyncCommissionsEnabled: checked } : item,
+                          );
+                          setOperatorConfigs(next);
+                          persistChanges(undefined, undefined, next);
+                        }}
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -768,11 +875,25 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                     </td>
 
                     {/* Comissão Base da Agência junto à Operadora (% e R$) */}
-                    <td className="py-3 px-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
+                    <td className="py-3 px-3 text-right space-y-1">
+                      <div className="flex items-center justify-end gap-2">
+                        <span className="text-2xs text-muted-foreground">
+                          {row.commissionEnabled === false ? "Desativada" : "Ativa"}
+                        </span>
+                        <Switch
+                          aria-label={`Ativar comissão agência para ${row.clientName || "venda"}`}
+                          disabled={!isManagerOrOwner}
+                          checked={row.commissionEnabled !== false}
+                          onCheckedChange={(checked) =>
+                            updateRowField(row.id, "commissionEnabled", checked)
+                          }
+                        />
+                      </div>
+                      <div className={`flex items-center justify-end gap-1 ${row.commissionEnabled === false ? "opacity-60" : ""}`}>
                         <Input
                           type="number"
                           step="0.5"
+                          disabled={!isManagerOrOwner || row.commissionEnabled === false}
                           value={row.baseCommissionPct}
                           onChange={(e) =>
                             updateRowField(
@@ -792,7 +913,20 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
 
                     {/* Over Bruto, Forma de Pagamento (Pix Direto 0% vs Operadora Financiado %) e Over Líquido */}
                     <td className="py-3 px-3 text-right font-mono space-y-1">
-                      <div className="text-muted-foreground">
+                      <div className="flex items-center justify-end gap-2 font-sans">
+                        <span className="text-2xs text-muted-foreground">
+                          Over {row.overEnabled === false ? "Desativado" : "Ativo"}
+                        </span>
+                        <Switch
+                          aria-label={`Ativar over para ${row.clientName || "venda"}`}
+                          disabled={!isManagerOrOwner}
+                          checked={row.overEnabled !== false}
+                          onCheckedChange={(checked) =>
+                            updateRowField(row.id, "overEnabled", checked)
+                          }
+                        />
+                      </div>
+                      <div className={`text-muted-foreground ${row.overEnabled === false ? "opacity-60" : ""}`}>
                         Over Bruto:{" "}
                         <strong className="text-foreground">
                           {formatMoney(row.overGrossCents)}
@@ -860,6 +994,19 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
 
                     {/* Vendedor: % sobre Valor Líquido + % sobre Over Líquido */}
                     <td className="py-3 px-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-2xs text-muted-foreground">
+                          Comissão Equipe {row.sellerCommissionEnabled === false ? "Desativada" : "Ativa"}
+                        </span>
+                        <Switch
+                          aria-label={`Ativar comissão equipe para ${row.clientName || "venda"}`}
+                          disabled={!isManagerOrOwner}
+                          checked={row.sellerCommissionEnabled !== false}
+                          onCheckedChange={(checked) =>
+                            updateRowField(row.id, "sellerCommissionEnabled", checked)
+                          }
+                        />
+                      </div>
                       <select
                         disabled={!isManagerOrOwner}
                         value={row.agentId}
@@ -1206,6 +1353,65 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2 border-y border-border/50">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-2xs text-muted-foreground">Comissão</span>
+                  <Switch
+                    disabled={!isManagerOrOwner}
+                    checked={ag.isCommissionEnabled !== false}
+                    onCheckedChange={(checked) => {
+                      const next = agents.map((item, idx) =>
+                        idx === agIdx ? { ...item, isCommissionEnabled: checked } : item,
+                      );
+                      setAgents(next);
+                      persistChanges(undefined, next);
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-2xs text-muted-foreground">Base</span>
+                  <Switch
+                    disabled={!isManagerOrOwner || ag.isCommissionEnabled === false}
+                    checked={ag.isCommissionEnabled !== false && ag.baseCommissionEnabled !== false}
+                    onCheckedChange={(checked) => {
+                      const next = agents.map((item, idx) =>
+                        idx === agIdx ? { ...item, baseCommissionEnabled: checked } : item,
+                      );
+                      setAgents(next);
+                      persistChanges(undefined, next);
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-2xs text-muted-foreground">Over</span>
+                  <Switch
+                    disabled={!isManagerOrOwner || ag.isCommissionEnabled === false}
+                    checked={ag.isCommissionEnabled !== false && ag.overCommissionEnabled !== false}
+                    onCheckedChange={(checked) => {
+                      const next = agents.map((item, idx) =>
+                        idx === agIdx ? { ...item, overCommissionEnabled: checked } : item,
+                      );
+                      setAgents(next);
+                      persistChanges(undefined, next);
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-2xs text-muted-foreground">Faixas</span>
+                  <Switch
+                    disabled={!isManagerOrOwner || ag.isCommissionEnabled === false}
+                    checked={ag.isCommissionEnabled !== false && ag.tiersEnabled !== false}
+                    onCheckedChange={(checked) => {
+                      const next = agents.map((item, idx) =>
+                        idx === agIdx ? { ...item, tiersEnabled: checked } : item,
+                      );
+                      setAgents(next);
+                      persistChanges(undefined, next);
+                    }}
+                  />
+                </div>
+              </div>
+
               <div className="space-y-2">
                 {ag.tiers.map((tier, tIdx) => {
                   const isCurrent =
@@ -1222,6 +1428,26 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Switch
+                          aria-label={`Ativar faixa ${tier.tierName}`}
+                          disabled={!isManagerOrOwner || ag.isCommissionEnabled === false}
+                          checked={tier.isActive !== false}
+                          onCheckedChange={(checked) => {
+                            if (!isManagerOrOwner) return;
+                            const next = agents.map((item, idx) =>
+                              idx === agIdx
+                                ? {
+                                    ...item,
+                                    tiers: item.tiers.map((t, i) =>
+                                      i === tIdx ? { ...t, isActive: checked } : t,
+                                    ),
+                                  }
+                                : item,
+                            );
+                            setAgents(next);
+                            persistChanges(undefined, next);
+                          }}
+                        />
                         <Input
                           disabled={!isManagerOrOwner}
                           value={tier.tierName}
@@ -1271,7 +1497,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div className="space-y-1">
                           <Label className="text-xs text-muted-foreground">De Bruto (R$)</Label>
                           <CurrencyField

@@ -21,6 +21,7 @@ import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { playCheckinSuccessSound, playWarningAlert } from "@/lib/audio-chimes";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/eventos/$id/checkin")({
   head: () => ({ meta: [{ title: "Check-in de Ingressos | Workspace Waesy" }] }),
@@ -32,7 +33,15 @@ export const Route = createFileRoute("/workspace/eventos/$id/checkin")({
       return { event: null };
     }
   },
-  component: EventCheckinPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="events"
+      toolTitle="Check-in de Ingressos"
+      toolDescription="A portaria e validação de ingressos por QR Code é exclusiva para organizadores de eventos."
+    >
+      <EventCheckinPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function EventCheckinPage() {

@@ -263,8 +263,8 @@ export const getUserFull360Activity = createServerFn({ method: "GET" })
       db
         .from("device_registry")
         .select("*")
-        .eq("user_id", targetUserId)
-        .order("last_active_at", { ascending: false })
+        .eq("profile_id", targetUserId)
+        .order("last_seen_at", { ascending: false })
         .limit(50),
       db
         .from("pwa_telemetry")

@@ -17,7 +17,7 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/marketing/telemetria")({
  head: () => ({
- meta: [{ title: "Telemetria | Workspace Waesy" }],
+ meta: [{ title: "Métricas de Anúncios | Workspace Waesy" }],
  }),
  loader: async () => {
    try {
@@ -199,18 +199,18 @@ function WorkspaceTelemetriaPage() {
  return (
  <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
  <WorkspaceCanonicalToolbar
-   title="Telemetria"
+   title="Métricas de Anúncios"
    tabs={[
-     { id: "whatsapp", label: "Leads WhatsApp", icon: WhatsappLogo, count: wa.total_leads },
-     { id: "groups_ltv", label: "Grupos e LTV", icon: Funnel },
+     { id: "whatsapp", label: "Contatos WhatsApp", icon: WhatsappLogo, count: wa.total_leads },
+     { id: "groups_ltv", label: "Grupos e Receita", icon: Funnel },
      { id: "sponsors", label: "Patrocinadores", icon: ChartBar, count: sponsorsMetrics.length },
-     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}
    activeTab={activeTab}
    onTabChange={(id) => setActiveTab(id as "whatsapp" | "groups_ltv" | "sponsors" | "dashboard")}
    secondaryActions={[
      {
-       label: "Pixels e CAPI",
+       label: "Pixels e Rastreamento",
        icon: CursorClick,
        onClick: () => router.navigate({ to: "/workspace/marketing/pixels" }),
      },
@@ -236,28 +236,28 @@ function WorkspaceTelemetriaPage() {
      </span>
    </div>
    <div className="p-4 rounded-lg bg-card space-y-1">
-     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">ROAS & LTV / CAC</span>
+     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Retorno e Custo por Cliente</span>
      <p className="text-xl font-bold font-mono text-emerald-600">
        {(ltv?.roas != null && ltv.roas > 0)
          ? `${Number(ltv.roas).toFixed(2)}x`
          : (roi?.roas != null ? `${Number(roi.roas).toFixed(2)}x` : "—")}
      </p>
      <span className="text-xs text-muted-foreground block">
-       LTV: R$ {Number((ltv?.averageLtvCents || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} · CAC: R$ {Number((ltv?.attributedCacCents ?? ltv?.cacCents ?? 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+       Receita/Cliente: R$ {Number((ltv?.averageLtvCents || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} · Custo/Cliente: R$ {Number((ltv?.attributedCacCents ?? ltv?.cacCents ?? 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
      </span>
    </div>
    <div className="p-4 rounded-lg bg-card space-y-1">
-     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Jornada Multi-Touch</span>
-     <p className="text-xl font-bold font-mono text-foreground">{attr?.summary?.totalTouchpoints ?? 0} toques</p>
+     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Jornada do Cliente</span>
+     <p className="text-xl font-bold font-mono text-foreground">{attr?.summary?.totalTouchpoints ?? 0} interações</p>
      <span className="text-xs text-muted-foreground block">
-       CTWA: {attr?.summary?.ctwaCount ?? 0} · Recompra: {ltv?.repeatPurchaseRate ?? 0}%
+       Cliques WhatsApp: {attr?.summary?.ctwaCount ?? 0} · Recompra: {ltv?.repeatPurchaseRate ?? 0}%
      </span>
    </div>
    <div className="p-4 rounded-lg bg-card space-y-1">
-     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Entregas CAPI</span>
+     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Eventos Enviados</span>
      <p className="text-xl font-bold font-mono text-primary">{attr?.summary?.capiSuccessCount ?? 0}</p>
      <span className="text-xs text-muted-foreground block">
-       Falhas: {attr?.summary?.capiErrorCount ?? 0} · CPC: {ltv?.costPerClickCents ? `R$ ${(ltv.costPerClickCents / 100).toFixed(2)}` : "—"}
+       Falhas: {attr?.summary?.capiErrorCount ?? 0} · Custo/Clique: {ltv?.costPerClickCents ? `R$ ${(ltv.costPerClickCents / 100).toFixed(2)}` : "—"}
      </span>
    </div>
  </div>
@@ -286,7 +286,7 @@ function WorkspaceTelemetriaPage() {
  { label: "Impressões Totais", value: totalImpressions, sub: "Exibições renderizadas em tela", icon: <Eye size={18} weight="bold" className="text-primary" /> },
  { label: "Leitores Únicos", value: totalUniqueViews, sub: "Contas e sessões únicas validadas", icon: <TrendUp size={18} weight="bold" className="text-emerald-500" /> },
  { label: "Cliques nos Anúncios", value: totalClicks, sub: "Interações diretas para o anunciante", icon: <CursorClick size={18} weight="bold" className="text-info" /> },
- { label: "CTR Médio", value: `${avgCtr}%`, sub: "Taxa de conversão por impressão", icon: <Percent size={18} weight="bold" className="text-primary" /> },
+ { label: "Taxa de Cliques", value: `${avgCtr}%`, sub: "Cliques sobre exibições", icon: <Percent size={18} weight="bold" className="text-primary" /> },
  ].map((card) => (
  <div key={card.label} className="p-5 rounded-lg bg-card space-y-2 ">
  <div className="flex items-center justify-between text-muted-foreground">
@@ -310,7 +310,7 @@ function WorkspaceTelemetriaPage() {
    <div className="p-4 rounded-lg bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
        <div>
-         <span className="text-xs text-muted-foreground block">Outbox Conversões</span>
+         <span className="text-xs text-muted-foreground block">Fila de Conversões</span>
          <strong className="text-sm font-mono text-foreground">
            {pipelineStats.outbox?.delivered ?? 0} ok · {pipelineStats.outbox?.pending ?? 0} fila · {pipelineStats.outbox?.failed ?? 0} falha
          </strong>
@@ -343,7 +343,7 @@ function WorkspaceTelemetriaPage() {
  {ltv && (ltv.breakdownByCampaign.length > 0 || ltv.breakdownBySource.length > 0 || ltv.breakdownByPixel.length > 0) && (
  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
    <div className="p-4 rounded-lg bg-card space-y-2">
-     <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">ROAS por Campanha</h3>
+     <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Retorno por Campanha</h3>
      {ltv.breakdownByCampaign.length === 0 ? (
        <p className="text-xs text-muted-foreground">Sem campanhas atribuídas ainda.</p>
      ) : (

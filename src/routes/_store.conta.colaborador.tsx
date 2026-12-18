@@ -435,12 +435,12 @@ function ColaboradorPortalPage() {
                   </span>
                 </div>
                 <div className="bg-card border border-border rounded-lg p-4 space-y-1">
-                  <span className="text-xs text-muted-foreground block">Projeção P50</span>
+                  <span className="text-xs text-muted-foreground block">Previsão do Mês</span>
                   <span className="text-lg font-bold tabular-nums text-primary">
                     {formatMoney(myGoalsData.projected_closing_cents || 0)}
                   </span>
                   <span className="text-xs text-muted-foreground block">
-                    {myGoalsData.projected_percent || 0}% projetado
+                    {myGoalsData.projected_percent || 0}% estimado
                   </span>
                 </div>
                 <div className="bg-card border border-border rounded-lg p-4 space-y-1">

@@ -13,6 +13,7 @@ import { setClientContextCookies, getClientActiveContext, purgeClientSessionResi
 import { useCartContext } from "@/lib/cart-context";
 import { useQuery } from "@tanstack/react-query";
 import { getMyCreatorProfilesList } from "@/services/affiliates.functions";
+import { getMyStoresList } from "@/services/store.functions";
 import { GlobalMenuHub } from "@/components/shell/global-menu-hub";
 import { isPlatformAdminSession } from "@/lib/identity-core";
 import { toast } from "sonner";
@@ -90,6 +91,41 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
     staleTime: 60_000,
   });
   void isLoadingCreatorProfiles;
+
+  const { data: fetchedStores = [], isLoading: isLoadingStores } = useQuery({
+    queryKey: ["my-stores-list"],
+    queryFn: () => getMyStoresList(),
+    enabled: Boolean(session),
+    staleTime: 60_000,
+  });
+
+  const userStores = React.useMemo(() => {
+    const map = new Map<string, { id: string; name: string; slug?: string; logo_url?: string | null; role?: string }>();
+    for (const s of (fetchedStores as any[]) || []) {
+      if (s?.id) {
+        map.set(s.id, {
+          id: s.id,
+          name: s.name || "Empresa",
+          slug: s.slug,
+          logo_url: s.logo_url || null,
+          role: s.role,
+        });
+      }
+    }
+    for (const m of memberships) {
+      const sid = m?.store_id || m?.id;
+      if (sid && !map.has(sid)) {
+        map.set(sid, {
+          id: sid,
+          name: m.name || m.stores?.name || "Empresa",
+          slug: m.slug || m.stores?.slug,
+          logo_url: m.logo_url || m.stores?.logo_url || null,
+          role: m.role,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [fetchedStores, memberships]);
 
   const rawContext = typeof window !== "undefined"
     ? (document.cookie.match(/waesy_active_context=([^;]+)/)?.[1] as any) || "civil"
@@ -254,7 +290,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
             <Sheet open={isAccountOpen} onOpenChange={setIsAccountOpen}>
               <SheetContent side="right" className="w-full sm:max-w-md p-0 flex flex-col h-full bg-background border-l border-border/50">
                 {/* Header — Identidade Pessoal do Usuário */}
-                <div className="p-4 sm:p-5 border-b border-border/50 bg-muted/20 flex items-center gap-3 shrink-0">
+                <div className="p-4 pr-16 sm:p-5 sm:pr-16 border-b border-border/50 bg-muted/20 flex items-center gap-3 shrink-0">
                   <div className="size-12 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center border border-border/60">
                     {userAvatar && !avatarError ? (
                       <img src={userAvatar} alt={userName} className="size-full object-cover" onError={() => setAvatarError(true)} />
@@ -310,7 +346,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
 
                 {/* Conteúdo Contextual do Drawer com Alvo de Toque Canônico de 44px */}
                 <div className="flex-1 overflow-y-auto p-3 space-y-1">
-                  {isPlatformAdmin && activeContext !== "civil" && (
+                  {isPlatformAdmin && (
                     <Link
                       to="/admin-master"
                       onClick={() => setIsAccountOpen(false)}
@@ -318,7 +354,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                     >
                       <div className="flex items-center gap-3">
                         <ShieldAlert className="size-4 shrink-0" />
-                        <span>Painel Global Master</span>
+                        <span>Painel Admin Master</span>
                       </div>
                       <ArrowUpRight className="size-4 shrink-0" />
                     </Link>
@@ -534,24 +570,60 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
-                          {/* Tile 1: Criar Empresa ou Acessar Painel da Empresa */}
-                          {memberships.length > 0 ? (
-                            <Link
-                              to="/workspace"
-                              onClick={() => setIsAccountOpen(false)}
-                              className="col-span-2 p-3 rounded-lg bg-muted border border-border hover:bg-accent transition-colors flex items-center justify-between min-h-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="size-10 rounded-lg bg-card border border-border flex items-center justify-center shrink-0">
-                                  <Building2 className="size-5 text-foreground" />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-foreground truncate">Painel da Empresa</div>
-                                  <div className="text-xs text-muted-foreground truncate">Gerenciar catálogo, pedidos e caixa</div>
-                                </div>
-                              </div>
-                              <ArrowUpRight className="size-4 text-foreground shrink-0" />
-                            </Link>
+                          {/* Tile 1: Lista de Empresas ou Criar Empresa */}
+                          {isLoadingStores && userStores.length === 0 ? (
+                            <div className="col-span-2 h-14 rounded-lg bg-muted animate-pulse motion-reduce:animate-none" />
+                          ) : userStores.length > 0 ? (
+                            <div className="col-span-2 space-y-2">
+                              {userStores.map((st) => {
+                                const isCurrentStore = (activeStoreId || rawTenant) === st.id;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setIsAccountOpen(false);
+                                      void handleOpenWorkspace(st.id);
+                                    }}
+                                    className={cn(
+                                      "w-full p-3 rounded-lg border transition-colors flex items-center justify-between min-h-14 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                      isCurrentStore
+                                        ? "bg-primary/10 border-primary/40 hover:bg-primary/15"
+                                        : "bg-muted border-border hover:bg-accent"
+                                    )}
+                                  >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div className="size-10 rounded-lg bg-card border border-border flex items-center justify-center shrink-0 overflow-hidden">
+                                        {st.logo_url ? (
+                                          <img src={st.logo_url} alt={st.name} className="size-full object-cover" />
+                                        ) : (
+                                          <Building2 className="size-5 text-foreground" />
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-bold text-foreground truncate">{st.name}</div>
+                                        <div className="text-xs text-muted-foreground truncate">
+                                          {isCurrentStore ? "Empresa ativa • Abrir Workspace" : "Alternar para esta empresa"}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    {isCurrentStore ? (
+                                      <Check className="size-4 text-primary shrink-0" />
+                                    ) : (
+                                      <ArrowUpRight className="size-4 text-foreground shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                              <Link
+                                to="/onboarding/empresa"
+                                onClick={() => setIsAccountOpen(false)}
+                                className="w-full h-11 min-h-11 px-3 rounded-lg border border-dashed border-border hover:bg-muted/60 transition-colors flex items-center justify-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <Plus className="size-4" />
+                                <span>Criar Nova Empresa</span>
+                              </Link>
+                            </div>
                           ) : (
                             <Link
                               to="/criar-negocio"

@@ -302,6 +302,23 @@ export async function ensureStaffProposalAcceptanceForAction(
   });
   const passengerName = String(passengerManifest[0]?.name || "Passageiro Titular");
 
+  // Resolve nome real do colaborador que autorizou internamente (nunca atribuir ao cliente)
+  let staffActorName = "Equipe da Agência";
+  if (actorProfileId) {
+    try {
+      const { data: actorProfile } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", actorProfileId)
+        .maybeSingle();
+      if (typeof actorProfile?.full_name === "string" && actorProfile.full_name.trim().length >= 2) {
+        staffActorName = actorProfile.full_name.trim();
+      }
+    } catch {
+      // Fallback seguro sem bloquear a operação
+    }
+  }
+
   const fingerprint = createHash("sha256")
     .update(`${storeId}:${proposalId}:${snapshotHash}:${actorProfileId}:${nowIso}`)
     .digest("hex");
@@ -311,8 +328,8 @@ export async function ensureStaffProposalAcceptanceForAction(
     status: "accepted",
     proposal_snapshot_hash: snapshotHash,
     terms_version: "travel-v1",
-    accepted_by_name: passengerName,
-    accepted_by_email: updatedProposal.client_email || proposalRow.client_email || null,
+    accepted_by_name: staffActorName,
+    accepted_by_email: null,
     accepted_at: nowIso,
     acceptance_fingerprint: fingerprint,
     selected_option_id: selectedOptionId,
@@ -320,6 +337,9 @@ export async function ensureStaffProposalAcceptanceForAction(
     evidence: {
       source: "staff_admin_direct",
       actor_profile_id: actorProfileId,
+      actor_name: staffActorName,
+      client_name: passengerName,
+      client_email: updatedProposal.client_email || proposalRow.client_email || null,
       reason,
       authorized_at: nowIso,
     },

@@ -341,7 +341,7 @@ export function WhatsAppTeamSectorsDrawer({
                     }
                     className="h-11 rounded-md border border-input bg-background px-3 text-xs focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    <option value="ai_sdr_first">IA SDR + Transbordo</option>
+                    <option value="ai_sdr_first">Assistente IA + Equipe</option>
                     <option value="round_robin">Rodízio (Round-Robin)</option>
                     <option value="least_busy">Menos Ocupado</option>
                     <option value="manual_queue">Fila Manual</option>
@@ -388,7 +388,7 @@ export function WhatsAppTeamSectorsDrawer({
                           }
                           className="h-11 rounded-md border border-input bg-muted/40 px-3 text-xs focus-visible:ring-2 focus-visible:ring-primary"
                         >
-                          <option value="ai_sdr_first">IA SDR Primeiro</option>
+                          <option value="ai_sdr_first">Assistente IA Primeiro</option>
                           <option value="round_robin">Round-Robin</option>
                           <option value="least_busy">Menos Ocupado</option>
                           <option value="manual_queue">Fila Manual</option>
@@ -419,7 +419,7 @@ export function WhatsAppTeamSectorsDrawer({
                       </div>
                       <Input value={dept.awayMessage || ''} onChange={(e) => setDepartments((prev) => prev.map((d) => d.id === dept.id ? { ...d, awayMessage: e.target.value } : d))} placeholder="Mensagem automática fora do horário deste setor..." className="h-11 text-xs" />
                       <Label className="text-xs text-muted-foreground block pt-1">
-                        Diretriz da IA SDR neste setor
+                        Instruções do Assistente IA neste setor
                       </Label>
                       <Input
                         value={dept.aiSdrSkillPrompt}
@@ -647,7 +647,7 @@ export function WhatsAppTeamSectorsDrawer({
                       Catálogo de Compras, Reservas & Locação Conversacional
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      A IA SDR envia cards de produtos, agenda reservas de mesas/serviços e gera cobrança PIX direto na conversa.
+                      O Assistente IA envia cards de produtos, agenda reservas ou serviços e gera cobrança PIX direto na conversa.
                     </p>
                   </div>
                 </div>

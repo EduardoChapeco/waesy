@@ -1590,7 +1590,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         whatsapp: data.phone || (data.settings as any)?.whatsapp || null,
         city: data.city,
         state: data.state,
-        rating: data.google_rating || 5.0,
+        rating: data.google_rating ?? null,
         isVerified: Boolean(data.verified_badge_url),
       };
     },
@@ -1619,7 +1619,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
           logoUrl: s.logo_url,
           city: s.city,
           state: s.state,
-          rating: s.google_rating || 5.0,
+          rating: s.google_rating ?? null,
           isVerified: Boolean(s.verified_badge_url),
         })),
       };

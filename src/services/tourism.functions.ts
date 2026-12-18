@@ -1719,7 +1719,7 @@ export const createOperatorCommission = createServerFn({ method: "POST" })
       travel_departure_date: z.string().optional().nullable(),
       sale_date: z.string().optional(),
       gross_amount_cents: z.number().int().nonnegative(),
-      commission_rate_percent: z.number().min(0).max(100).default(10.0),
+      commission_rate_percent: z.number().min(0).max(100).default(0),
       payout_rule: z.enum(["departure_plus_30", "sale_plus_30", "on_checkout"]).default("departure_plus_30"),
       notes: z.string().optional().nullable(),
     })
@@ -1728,7 +1728,13 @@ export const createOperatorCommission = createServerFn({ method: "POST" })
     const identity = await requireStaff();
     assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
-    const commissionAmountCents = Math.round((data.gross_amount_cents * data.commission_rate_percent) / 100);
+    const { loadStoreCommercialPolicyServer } = await import("@/services/commercial-policies.functions");
+    const policy = await loadStoreCommercialPolicyServer(supabase, data.store_id);
+    const effectiveRatePct =
+      policy.commissions_enabled && policy.agency_commission_enabled
+        ? data.commission_rate_percent
+        : 0;
+    const commissionAmountCents = Math.round((data.gross_amount_cents * effectiveRatePct) / 100);
 
     let estimatedPayoutDate = null;
     const baseDate = data.payout_rule === "sale_plus_30" || !data.travel_departure_date
@@ -1748,7 +1754,7 @@ export const createOperatorCommission = createServerFn({ method: "POST" })
         travel_departure_date: data.travel_departure_date || null,
         sale_date: data.sale_date || new Date().toISOString().slice(0, 10),
         gross_amount_cents: data.gross_amount_cents,
-        commission_rate_percent: data.commission_rate_percent,
+        commission_rate_percent: effectiveRatePct,
         commission_amount_cents: commissionAmountCents,
         payout_rule: data.payout_rule,
         estimated_payout_date: estimatedPayoutDate,

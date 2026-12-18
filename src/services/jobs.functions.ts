@@ -3,6 +3,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getCurrentIdentity } from "@/services/cart-helpers";
@@ -805,7 +806,8 @@ export const getEmployerProfileInsights = createServerFn({ method: "GET" })
  .eq("status", "published");
 
  if (data.storeId) {
-   empQuery = empQuery.or(`store_id.eq.${data.storeId},company_name.ilike.%${cleanCompany}%`);
+   const safeCompany = sanitizePostgrestFilterValue(cleanCompany);
+   empQuery = empQuery.or(`store_id.eq.${data.storeId},company_name.ilike.%${safeCompany}%`);
  } else {
    empQuery = empQuery.ilike("company_name", `%${cleanCompany}%`);
  }

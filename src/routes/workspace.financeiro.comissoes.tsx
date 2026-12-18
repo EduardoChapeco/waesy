@@ -1,14 +1,17 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { DollarSign, CheckCircle, Users, Percent, Edit2, FileSpreadsheet, TrendingUp, Clock, CheckCircle2, Wallet, ArrowDownLeft, Loader2, ShieldCheck, Award, BarChart3 } from "lucide-react";
+import { DollarSign, CheckCircle, Users, Percent, Edit2, FileSpreadsheet, TrendingUp, Clock, CheckCircle2, Wallet, ArrowDownLeft, Loader2, ShieldCheck, Award, BarChart3, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/state/states";
 import { Input } from "@/components/ui/input";
-import { listCommissions, payCommission, payAllPendingCommissionsForSeller, listSellers, updateSellerCommissionRate } from "@/services/commission.functions";
+import { listCommissions, payCommission, payAllPendingCommissionsForSeller, listSellers, updateSellerCommissionRate, toggleSellerCommissionEnabled } from "@/services/commission.functions";
+import { listCommissionRules, saveCommissionRule } from "@/services/growth.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
@@ -17,14 +20,19 @@ export const Route = createFileRoute("/workspace/financeiro/comissoes")({
   head: () => ({ meta: [{ title: "Comissões" }] }),
   loader: async () => {
     try {
-      const [commissions, sellers] = await Promise.all([listCommissions(), listSellers()]);
+      const [commissions, sellers, dynamicRules] = await Promise.all([
+        listCommissions(),
+        listSellers(),
+        listCommissionRules().catch(() => []),
+      ]);
       return {
         commissions: Array.isArray(commissions) ? commissions : [],
         sellers: Array.isArray(sellers) ? sellers : [],
+        dynamicRules: Array.isArray(dynamicRules) ? dynamicRules : [],
       };
     } catch (err) {
       console.error("[loader:workspace.financeiro.comissoes] Unhandled loader error:", err);
-      return { commissions: [], sellers: [] };
+      return { commissions: [], sellers: [], dynamicRules: [] };
     }
   },
   component: CommissionsPage,
@@ -34,8 +42,18 @@ function CommissionsPage() {
   const data = (Route.useLoaderData?.() as any) || {};
   const [commissions, setCommissions] = useState<any[]>(data.commissions || []);
   const [sellers, setSellers] = useState<any[]>(data.sellers || []);
+  const [dynamicRules, setDynamicRules] = useState<any[]>(data.dynamicRules || []);
+  const [newRuleSellerId, setNewRuleSellerId] = useState<string>("");
+  const [newRuleRate, setNewRuleRate] = useState<string>("");
+  const [savingRule, setSavingRule] = useState(false);
   const router = useRouter();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    setCommissions(Array.isArray(data.commissions) ? data.commissions : []);
+    setSellers(Array.isArray(data.sellers) ? data.sellers : []);
+    setDynamicRules(Array.isArray(data.dynamicRules) ? data.dynamicRules : []);
+  }, [data.commissions, data.sellers, data.dynamicRules]);
 
   // Visão & Filtros do Extrato
   const [activeTab, setActiveTab] = useState<"dashboard" | "extrato" | "equipe">("extrato");
@@ -74,14 +92,12 @@ function CommissionsPage() {
     };
   }, [commissions, sellers]);
 
-  // Saldo pendente agrupado por vendedor
+  // Saldo pendente agrupado por employeeId (evita colisão por homônimos)
   const sellerPendingMap = useMemo(() => {
     const map = new Map<string, { totalPendingCents: number; count: number }>();
     commissions.forEach((c) => {
       if (c.status === "pending") {
-        // Encontra o vendedor pelo nome ou id
-        const matchedSeller = sellers.find((s) => s.full_name === c.sellerName);
-        const key = matchedSeller ? matchedSeller.id : c.sellerName;
+        const key = c.employeeId || sellers.find((s) => s.full_name === c.sellerName)?.id || c.sellerName;
         const current = map.get(key) || { totalPendingCents: 0, count: 0 };
         map.set(key, {
           totalPendingCents: current.totalPendingCents + (c.amountCents || 0),
@@ -98,7 +114,7 @@ function CommissionsPage() {
       // Filtro Status
       if (statusFilter === "pending" && c.status !== "pending") return false;
       if (statusFilter === "paid" && c.status !== "paid") return false;
-      if (statusFilter === "refunds" && c.amountCents >= 0) return false;
+      if (statusFilter === "refunds" && c.amountCents >= 0 && c.status !== "reversed" && c.status !== "cancelled") return false;
 
       // Busca texto
       if (searchTerm.trim()) {
@@ -138,7 +154,11 @@ function CommissionsPage() {
       playCashRegisterSound();
       toast.success(`Folha de comissões quitada! ${res.count} lançamentos liquidados (${formatMoney(res.totalSettledCents)}).`);
       setCommissions((prev) =>
-        prev.map((c) => (c.sellerName === sellerName && c.status === "pending" ? { ...c, status: "paid" } : c)),
+        prev.map((c) =>
+          (c.employeeId ? c.employeeId === sellerId : c.sellerName === sellerName) && c.status === "pending"
+            ? { ...c, status: "paid", paidAt: new Date().toISOString() }
+            : c,
+        ),
       );
       router.invalidate();
     } catch (e: unknown) {
@@ -150,8 +170,8 @@ function CommissionsPage() {
 
   const handleSaveRate = async (sellerId: string) => {
     try {
-      const rate = parseFloat(editingRate);
-      if (isNaN(rate) || rate < 0 || rate > 100) {
+      const rate = Number(editingRate.replace(",", "."));
+      if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
         toast.error("Taxa inválida. Use um valor entre 0 e 100.");
         return;
       }
@@ -164,6 +184,70 @@ function CommissionsPage() {
       router.invalidate();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Erro ao atualizar taxa");
+    }
+  };
+
+  const handleToggleSellerCommission = async (sellerId: string, enabled: boolean, name?: string) => {
+    try {
+      await toggleSellerCommissionEnabled({ data: { sellerId, enabled } });
+      setSellers((prev) =>
+        prev.map((s) => (s.id === sellerId ? { ...s, commission_enabled: enabled } : s)),
+      );
+      toast.success(
+        enabled
+          ? `Comissão ativada para ${name || "vendedor"}.`
+          : `Comissão desativada para ${name || "vendedor"}.`,
+      );
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Erro ao atualizar status de comissão.");
+    }
+  };
+
+  const handleCreateDynamicRule = async () => {
+    const rate = Number(newRuleRate.replace(",", "."));
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      toast.error("Informe uma taxa válida entre 0 e 100.");
+      return;
+    }
+    setSavingRule(true);
+    try {
+      await saveCommissionRule({
+        data: {
+          seller_id: newRuleSellerId || null,
+          rate_percentage: rate,
+          status: "active",
+        },
+      });
+      toast.success("Regra dinâmica de comissão criada.");
+      setNewRuleSellerId("");
+      setNewRuleRate("");
+      router.invalidate();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Erro ao salvar regra dinâmica.");
+    } finally {
+      setSavingRule(false);
+    }
+  };
+
+  const handleToggleDynamicRule = async (rule: any) => {
+    const nextStatus = rule.status === "active" ? "inactive" : "active";
+    try {
+      await saveCommissionRule({
+        data: {
+          id: rule.id,
+          seller_id: rule.seller_id || null,
+          product_id: rule.product_id || null,
+          rate_percentage: Number(rule.rate_percentage || 0),
+          status: nextStatus,
+          valid_until: rule.valid_until || null,
+        },
+      });
+      setDynamicRules((prev) =>
+        prev.map((r) => (r.id === rule.id ? { ...r, status: nextStatus } : r)),
+      );
+      toast.success(nextStatus === "active" ? "Regra ativada." : "Regra desativada.");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Erro ao atualizar regra.");
     }
   };
 
@@ -213,7 +297,7 @@ function CommissionsPage() {
       <WorkspaceCanonicalToolbar
         title="Comissões"
         tabs={[
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           { id: "extrato", label: "Extrato de Comissões", icon: DollarSign, count: commissions.length },
           { id: "equipe", label: "Equipe & Regras", icon: Users, count: sellers.length },
         ]}
@@ -366,7 +450,30 @@ function CommissionsPage() {
                         {c.sellerName}
                       </TableCell>
                       <TableCell className="font-mono text-xs font-bold text-primary">
-                        #{c.orderToken || c.id.slice(0, 8)}
+                        <div className="flex items-center gap-2">
+                          <span>#{c.orderToken || (c.sourceId || c.id).slice(0, 8)}</span>
+                          {c.sourceType && c.sourceType !== "order" && (
+                            <Badge variant="secondary" className="text-xs font-normal capitalize">
+                              {c.sourceType === "pdv"
+                                ? "PDV"
+                                : c.sourceType === "booking"
+                                  ? "Agenda"
+                                  : c.sourceType === "service_order"
+                                    ? "OS"
+                                    : c.sourceType === "service_package"
+                                      ? "Pacote"
+                                      : c.sourceType === "event_ticket"
+                                        ? "Evento"
+                                        : c.sourceType === "deal"
+                                          ? "Negociação"
+                                          : c.sourceType === "commercial_invoice"
+                                            ? "Fatura"
+                                            : c.sourceType === "reversal"
+                                              ? "Estorno"
+                                              : c.sourceType}
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">
                         {formatMoney(c.orderTotal)}
@@ -388,9 +495,9 @@ function CommissionsPage() {
                           <Badge className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold">
                             Paga
                           </Badge>
-                        ) : c.status === "cancelled" ? (
+                        ) : c.status === "reversed" || c.status === "cancelled" ? (
                           <Badge variant="outline" className="text-rose-600 border-rose-500/30 bg-rose-500/10 text-xs font-bold">
-                            Cancelada
+                            {c.status === "reversed" ? "Estornada" : "Cancelada"}
                           </Badge>
                         ) : c.amountCents < 0 ? (
                           <Badge variant="outline" className="text-rose-600 border-rose-500/30 bg-rose-500/10 text-xs font-bold">
@@ -427,13 +534,23 @@ function CommissionsPage() {
 
       {/* ── ABA 2: EQUIPE, REGRAS & QUITAÇÃO EM LOTE ── */}
       {activeTab === "equipe" && (
-        <div className="space-y-4">
+        <div className="space-y-6">
+          <CommercialPoliciesPanel
+            title="Políticas de Comissão da Loja"
+            description="Ative ou desative o cálculo de comissões da empresa e defina os percentuais padrão."
+            sections={["comissoes"]}
+            defaultTab="comissoes"
+            onSaved={() => {
+              router.invalidate();
+            }}
+          />
           <div className="bg-card rounded-lg border border-border/70 overflow-hidden shadow-2xs">
             <Table>
               <TableHeader>
                 <TableRow className="border-border/60 hover:bg-transparent">
                   <TableHead className="text-xs font-bold">Profissional</TableHead>
                   <TableHead className="text-xs font-bold">Cargo</TableHead>
+                  <TableHead className="text-xs font-bold">Comissão Ativa</TableHead>
                   <TableHead className="text-xs font-bold font-mono">Taxa Padrão (%)</TableHead>
                   <TableHead className="text-xs font-bold font-mono">Saldo Pendente</TableHead>
                   <TableHead className="text-right text-xs font-bold">Ações de Folha</TableHead>
@@ -442,7 +559,7 @@ function CommissionsPage() {
               <TableBody>
                 {sellers.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8 text-muted-foreground text-xs">
+                    <TableCell colSpan={6} className="text-center py-8 text-muted-foreground text-xs">
                       Nenhum profissional ou vendedor cadastrado na equipe.
                     </TableCell>
                   </TableRow>
@@ -453,6 +570,7 @@ function CommissionsPage() {
                       count: 0,
                     };
                     const isEditing = editingSellerId === seller.id;
+                    const isEnabled = seller.commission_enabled !== false;
 
                     return (
                       <TableRow key={seller.id} className="border-border/40 hover:bg-muted/30 transition-colors">
@@ -464,6 +582,20 @@ function CommissionsPage() {
                           <Badge variant="outline" className="text-xs font-bold capitalize">
                             {seller.role}
                           </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              aria-label={`Ativar comissão de ${seller.full_name || "vendedor"}`}
+                              checked={isEnabled}
+                              onCheckedChange={(checked) =>
+                                void handleToggleSellerCommission(seller.id, checked, seller.full_name)
+                              }
+                            />
+                            <span className="text-xs text-muted-foreground">
+                              {isEnabled ? "Ativa" : "Desativada"}
+                            </span>
+                          </div>
                         </TableCell>
                         <TableCell>
                           {isEditing ? (
@@ -481,8 +613,13 @@ function CommissionsPage() {
                               <span className="text-xs font-bold text-muted-foreground">%</span>
                             </div>
                           ) : (
-                            <div className="font-mono font-bold text-xs flex items-center gap-1 text-foreground">
-                              {seller.commission_rate ?? 5}%
+                            <div className="font-mono font-bold text-xs flex items-center gap-2 text-foreground">
+                              <span>{seller.commission_rate ?? 0}%</span>
+                              {!isEnabled && (
+                                <Badge variant="outline" className="text-2xs font-medium">
+                                  Desativada
+                                </Badge>
+                              )}
                             </div>
                           )}
                         </TableCell>
@@ -520,10 +657,10 @@ function CommissionsPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => {
-                                    setEditingRate((seller.commission_rate ?? 5).toString());
-                                    setEditingSellerId(seller.id);
-                                  }}
+                                    onClick={() => {
+                                      setEditingRate((seller.commission_rate ?? 0).toString());
+                                      setEditingSellerId(seller.id);
+                                    }}
                                   className="min-h-11 px-3 rounded-lg text-xs font-bold gap-1 text-muted-foreground hover:text-foreground"
                                 >
                                   <Edit2 className="size-3.5" />
@@ -554,6 +691,95 @@ function CommissionsPage() {
                 )}
               </TableBody>
             </Table>
+          </div>
+
+          {/* Regras Dinâmicas de Comissão (SSOT: dynamic_commission_rules) */}
+          <div className="bg-card rounded-lg border border-border/70 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-foreground">Regras Dinâmicas por Escopo</h2>
+                <p className="text-xs text-muted-foreground">
+                  Sobrepõem a taxa padrão da loja em pedidos, PDV, agenda, OS e negociações.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Selecionar vendedor para regra dinâmica"
+                  value={newRuleSellerId}
+                  onChange={(e) => setNewRuleSellerId(e.target.value)}
+                  className="h-11 sm:h-9 px-3 rounded-lg border border-input bg-background text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Toda a loja (regra geral)</option>
+                  {sellers.map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name || s.email || s.id.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Taxa %"
+                  value={newRuleRate}
+                  onChange={(e) => setNewRuleRate(e.target.value)}
+                  className="h-11 sm:h-9 w-24 rounded-lg text-xs font-mono"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingRule || !newRuleRate.trim()}
+                  onClick={() => void handleCreateDynamicRule()}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold focus-visible:ring-2"
+                >
+                  {savingRule ? "Salvando..." : "Adicionar Regra"}
+                </Button>
+              </div>
+            </div>
+
+            {dynamicRules.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-4 text-center border border-dashed border-border rounded-lg">
+                Nenhuma regra dinâmica configurada. Sem regra ou taxa padrão, o sistema aplica 0%.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-border/60 hover:bg-transparent">
+                    <TableHead className="text-xs font-bold">Escopo</TableHead>
+                    <TableHead className="text-xs font-bold">Produto</TableHead>
+                    <TableHead className="text-xs font-bold font-mono">Alíquota</TableHead>
+                    <TableHead className="text-xs font-bold">Status</TableHead>
+                    <TableHead className="text-right text-xs font-bold">Ativa</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {dynamicRules.map((rule: any) => (
+                    <TableRow key={rule.id} className="border-border/40">
+                      <TableCell className="text-xs font-medium text-foreground">
+                        {rule.seller?.name || (rule.seller_id ? rule.seller_id.slice(0, 8) : "Toda a loja")}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {rule.product?.title || "Todos os itens"}
+                      </TableCell>
+                      <TableCell className="text-xs font-mono font-bold text-foreground">
+                        {Number(rule.rate_percentage || 0)}%
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={rule.status === "active" ? "secondary" : "outline"} className="text-xs">
+                          {rule.status === "active" ? "Ativa" : "Inativa"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Switch
+                          aria-label={`Alternar regra dinâmica ${rule.id}`}
+                          checked={rule.status === "active"}
+                          onCheckedChange={() => void handleToggleDynamicRule(rule)}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </div>
         </div>
       )}

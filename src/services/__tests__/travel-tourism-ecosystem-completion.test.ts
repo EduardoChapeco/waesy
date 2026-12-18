@@ -111,6 +111,7 @@ vi.mock("@/lib/supabase", () => {
         return {
           select: (cols?: string) => ({
             eq: (field: string, val: any) => ({
+              maybeSingle: async () => ({ data: null, error: null }),
               eq: (f2: string, v2: any) => ({
                 order: () => Promise.resolve({
                   data: (table === "travel_operator_commissions" ? mockCommissionsStore : []).filter(

@@ -1,9 +1,35 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { useState, useMemo } from 'react';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useState, useMemo, useEffect } from 'react';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Plus, Plane, Hotel, CheckCircle2, Circle, ChevronLeft, ChevronRight, Send, FileText, ShieldAlert, ExternalLink, Loader2, AlertTriangle, Users, MapPin, Clock, Upload, X, Star, Download, Smartphone } from 'lucide-react';
+import {
+  Calendar,
+  Plus,
+  Plane,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  ShieldAlert,
+  ExternalLink,
+  Loader2,
+  AlertTriangle,
+  Users,
+  MapPin,
+  Clock,
+  Star,
+  Smartphone,
+  RefreshCw,
+  Ticket,
+  DollarSign,
+  ArrowRight,
+  Bus,
+  Hotel,
+  List,
+  ListChecks,
+} from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CardDetailPanel } from '@/components/tourism/boarding/CardDetailPanel';
+import { ChecklistTemplatesDialog } from '@/components/tourism/boarding/ChecklistTemplatesDialog';
 import { PreBoardingPresentationStudio } from '@/components/tourism/boarding/PreBoardingPresentationStudio';
 import { DigitalCompanionCard } from '@/components/documents/digital-companion-card';
 import { MultimodalOcrUploader } from '@/components/documents/multimodal-ocr-uploader';
@@ -13,16 +39,25 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { SegmentedControl } from '@/design-system/components';
-import { EmptyState } from '@/components/state/states';
 import { cn } from '@/lib/utils';
-import { FileAttachmentUpload } from '@/components/ui/file-attachment-upload';
 import { toast } from 'sonner';
 import { humanizeErrorMessage } from '@/lib/humanize-error';
 import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { exportElementAsPdf } from '@/lib/pdf-export';
-import { listDepartureCards, getDepartureWithChecklist, createDepartureCard, updateDepartureStage, updateDepartureDetails, toggleChecklistItem, addChecklistItem, uploadBoardingDocument, deleteDepartureCard, AIRLINE_CHECKIN_LINKS, resolveAirlineCheckinUrl, type DepartureWithChecklist, type ChecklistItem, type BoardingDocument, type ChecklistCategory, type DocumentType } from '@/services/travel-departures.functions';
+import {
+  listDepartureCards,
+  syncAllTripsToDepartures,
+  createDepartureCard,
+  updateDepartureStage,
+  applySuggestedStagesBatch,
+  AIRLINE_CHECKIN_LINKS,
+  resolveAirlineCheckinUrl,
+  type DepartureWithChecklist,
+} from '@/services/travel-departures.functions';
 import { listUpcomingRegulatoryDeadlines } from '@/services/travel-lifecycle.functions';
 import { DEPARTURE_STAGES, type DepartureStage } from '@/types/travel-departures';
 import { useWorkspaceStore } from '@/lib/store-context';
@@ -60,54 +95,16 @@ export const Route = createFileRoute('/workspace/turismo/embarques')({
       </Button>
     </div>
   ),
-  component: WorkspaceBoardingPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Calendário de Embarques"
+      toolDescription="A torre de controle de embarques é exclusiva para agências de turismo."
+    >
+      <WorkspaceBoardingPage />
+    </NicheOperationalGuard>
+  ),
 });
-
-// ── Constants ──
-const CATEGORY_LABELS: Record<ChecklistCategory, string> = {
-  documentation: 'Documentação',
-  health: 'Saúde & Vacinas',
-  insurance: 'Seguro Viagem',
-  financial: 'Taxas & Financeiro',
-  logistics: 'Logística',
-  communication: 'Comunicação',
-  airline: 'Aéreo & Check-in',
-  hotel: 'Hotel & Hospedagem',
-  custom: 'Personalizado',
-};
-
-const CATEGORY_COLORS: Record<ChecklistCategory, string> = {
-  documentation: 'text-blue-600 bg-blue-500/10',
-  health: 'text-emerald-600 bg-emerald-500/10',
-  insurance: 'text-violet-600 bg-violet-500/10',
-  financial: 'text-warning-strong bg-warning/10',
-  logistics: 'text-orange-600 bg-orange-500/10',
-  communication: 'text-sky-600 bg-sky-500/10',
-  airline: 'text-primary bg-indigo-500/10',
-  hotel: 'text-pink-600 bg-pink-500/10',
-  custom: 'text-muted-foreground bg-muted',
-};
-
-const STAGE_BAR_COLORS: Record<string, string> = {
-  booked: 'bg-blue-500',
-  vouchers_ready: 'bg-indigo-500',
-  checkin_48h: 'bg-warning',
-  traveling: 'bg-emerald-500',
-  post_trip: 'bg-purple-500',
-};
-
-const DOC_TYPE_LABELS: Record<DocumentType, string> = {
-  contract: 'Contrato/Reserva',
-  airline_ticket: 'Bilhete Aéreo',
-  hotel_voucher: 'Voucher Hotel',
-  insurance_policy: 'Seguro Viagem',
-  passport_copy: 'Passaporte',
-  visa_stamp: 'Visto/Carimbo',
-  vaccine_card: 'Cartão Vacinas',
-  invoice: 'Nota Fiscal',
-  transfer_voucher: 'Voucher Transfer',
-  other: 'Outro',
-};
 
 // ── Calendar helpers ──
 function getDaysInMonth(year: number, month: number) {
@@ -126,13 +123,35 @@ function isSameDay(d1: Date, d2: Date) {
 function WorkspaceBoardingPage() {
   const loaderData = Route.useLoaderData?.() as any;
   const { currentStore } = useWorkspaceStore();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const storeId = loaderData?.store?.id || currentStore?.id || '';
 
   // View mode
-  const [viewMode, setViewMode] = useState<'calendar' | 'kanban' | 'kanban_days' | 'pre_boarding_studio'>('calendar');
+  const [viewMode, setViewMode] = useState<'list' | 'calendar' | 'kanban' | 'kanban_days' | 'pre_boarding_studio'>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem('waesy.embarques.viewMode');
+      if (
+        saved === 'list' ||
+        saved === 'calendar' ||
+        saved === 'kanban' ||
+        saved === 'kanban_days' ||
+        saved === 'pre_boarding_studio'
+      ) {
+        return saved;
+      }
+    }
+    return 'kanban';
+  });
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('waesy.embarques.viewMode', viewMode);
+    }
+  }, [viewMode]);
   const [activeTab, setActiveTab] = useState('all');
   const [search, setSearch] = useState('');
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
 
   // Calendar state
   const today = new Date();
@@ -140,10 +159,9 @@ function WorkspaceBoardingPage() {
   const [calMonth, setCalMonth] = useState(today.getMonth());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
 
-  // Detail sheet
+  // Detail sheet & PDF export
   const [selectedDepartureId, setSelectedDepartureId] = useState<string | null>(null);
   const [exportingGuiaObj, setExportingGuiaObj] = useState<any>(null);
-  const [detailTab, setDetailTab] = useState<'checklist' | 'documents' | 'flight'>('checklist');
 
   // New departure sheet
   const [newOpen, setNewOpen] = useState(false);
@@ -158,20 +176,12 @@ function WorkspaceBoardingPage() {
   const [flightNumber, setFlightNumber] = useState('');
   const [airlineLocator, setAirlineLocator] = useState('');
   const [hotelName, setHotelName] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
-  // New checklist item
-  const [newItemLabel, setNewItemLabel] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState<ChecklistCategory>('custom');
-
-  // Document upload
-  const [docUrl, setDocUrl] = useState('');
-  const [docType, setDocType] = useState<DocumentType>('contract');
-
-  // Companion Card 9:16 & Multimodal OCR states
+  // Companion Card 9:16, Multimodal OCR & Templates states
   const [companionCardOpen, setCompanionCardOpen] = useState(false);
   const [companionCardData, setCompanionCardData] = useState<any>(null);
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   // ── Queries ──
   const { data: cards = [], isLoading } = useQuery({
@@ -186,13 +196,16 @@ function WorkspaceBoardingPage() {
     enabled: Boolean(storeId),
   });
 
-  const { data: detailData, isLoading: detailLoading } = useQuery({
-    queryKey: ['departure-detail', selectedDepartureId],
-    queryFn: () => getDepartureWithChecklist({ data: { departure_id: selectedDepartureId! } }),
-    enabled: Boolean(selectedDepartureId),
+  // ── Mutations ──
+  const syncTripsMutation = useMutation({
+    mutationFn: () => syncAllTripsToDepartures({ data: { store_id: storeId } }),
+    onSuccess: (res) => {
+      toast.success(`Sincronização concluída: ${res.createdCount} criado(s), ${res.updatedCount} atualizado(s).`);
+      qc.invalidateQueries({ queryKey: ['travel-departures', storeId] });
+    },
+    onError: (err: any) => toast.error(humanizeErrorMessage(err, 'Falha ao sincronizar viagens')),
   });
 
-  // ── Mutations ──
   const createMutation = useMutation({
     mutationFn: () => createDepartureCard({
       data: {
@@ -222,66 +235,34 @@ function WorkspaceBoardingPage() {
     onError: (err: any) => toast.error(humanizeErrorMessage(err, 'Não foi possível criar o embarque')),
   });
 
-  const toggleMutation = useMutation({
-    mutationFn: (args: { item_id: string; is_completed: boolean }) =>
-      toggleChecklistItem({ data: { item_id: args.item_id, departure_id: selectedDepartureId!, is_completed: args.is_completed } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['departure-detail', selectedDepartureId] });
-      qc.invalidateQueries({ queryKey: ['travel-departures', storeId] });
-    },
-  });
-
-  const addItemMutation = useMutation({
-    mutationFn: () => addChecklistItem({
-      data: {
-        store_id: storeId,
-        departure_id: selectedDepartureId!,
-        label: newItemLabel.trim(),
-        category: newItemCategory,
-      },
-    }),
-    onSuccess: () => {
-      setNewItemLabel('');
-      qc.invalidateQueries({ queryKey: ['departure-detail', selectedDepartureId] });
-    },
-    onError: (err: any) => toast.error(humanizeErrorMessage(err, 'Não foi possível adicionar o item à lista')),
-  });
-
-  const uploadDocMutation = useMutation({
-    mutationFn: () => uploadBoardingDocument({
-      data: {
-        store_id: storeId,
-        departure_id: selectedDepartureId!,
-        document_type: docType,
-        file_url: docUrl,
-      },
-    }),
-    onSuccess: () => {
-      toast.success('Documento registrado!');
-      setDocUrl('');
-      qc.invalidateQueries({ queryKey: ['departure-detail', selectedDepartureId] });
-    },
-    onError: (err: any) => toast.error(humanizeErrorMessage(err, 'Não foi possível registrar o documento')),
-  });
-
   const stageMutation = useMutation({
-    mutationFn: (args: { id: string; stage: string }) =>
+    mutationFn: (args: { id: string; stage: DepartureStage }) =>
       updateDepartureStage({ data: args }),
     onSuccess: () => {
-      toast.success('Etapa atualizada!');
+      toast.success('Estágio atualizado!');
       qc.invalidateQueries({ queryKey: ['travel-departures', storeId] });
       qc.invalidateQueries({ queryKey: ['departure-detail', selectedDepartureId] });
     },
+    onError: (err: any) => toast.error(humanizeErrorMessage(err, 'Não foi possível mover o embarque')),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteDepartureCard({ data: { id } }),
-    onSuccess: () => {
-      toast.success('Embarque removido.');
-      setSelectedDepartureId(null);
+  const applySuggestedBatchMutation = useMutation({
+    mutationFn: (updates: Array<{ id: string; stage: DepartureStage }>) =>
+      applySuggestedStagesBatch({ data: { updates } }),
+    onSuccess: (res) => {
+      toast.success(`${res.updatedCount} embarque(s) atualizado(s) para o estágio sugerido!`);
       qc.invalidateQueries({ queryKey: ['travel-departures', storeId] });
     },
+    onError: (err: any) => toast.error(humanizeErrorMessage(err, 'Falha ao aplicar estágios sugeridos')),
   });
+
+  const handleOpenCard = (card: DepartureWithChecklist) => {
+    if (card.source_kind === 'group_tour' && card.group_tour_id) {
+      navigate({ to: '/workspace/turismo/grupos/$id/embarque', params: { id: card.group_tour_id } });
+      return;
+    }
+    setSelectedDepartureId(card.id);
+  };
 
   async function exportGuiaPdf(detailObj: any) {
     const toastId = toast.loading("Gerando Guia de Embarque PDF...");
@@ -411,11 +392,32 @@ function WorkspaceBoardingPage() {
     });
   };
 
-  // Count urgent cards (departing in ≤ 3 days)
-  const urgentCount = cards.filter(c => {
-    const days = Math.ceil((new Date(c.departure_date).getTime() - Date.now()) / 86400000);
-    return days >= 0 && days <= 3;
-  }).length;
+  // Count operational tower metrics
+  const towerMetrics = useMemo(() => {
+    const now = Date.now();
+    let next7Days = 0;
+    let checkin48h = 0;
+    let withAlerts = 0;
+    let feesOrDocsPending = 0;
+    let groupTours = 0;
+    const suggestedUpdates: Array<{ id: string; stage: DepartureStage }> = [];
+    for (const c of cards) {
+      const days = Math.ceil((new Date(c.departure_date).getTime() - now) / 86400000);
+      if (days >= 0 && days <= 7) next7Days += 1;
+      if (c.readiness?.checkinWindowOpen || c.stage === 'checkin_48h') checkin48h += 1;
+      if (c.has_urgent_alert) withAlerts += 1;
+      if ((c.readiness?.unpaidFeesCount || 0) > 0 || (c.readiness?.pendingProceduresCount || 0) > 0) {
+        feesOrDocsPending += 1;
+      }
+      if (c.source_kind === 'group_tour') groupTours += 1;
+      if (c.source_kind !== 'group_tour' && c.suggested_stage && c.suggested_stage !== c.stage) {
+        suggestedUpdates.push({ id: c.id, stage: c.suggested_stage });
+      }
+    }
+    return { next7Days, checkin48h, withAlerts, feesOrDocsPending, groupTours, suggestedUpdates };
+  }, [cards]);
+
+  const urgentCount = towerMetrics.next7Days;
 
   const selectedDayDepartures = selectedDay
     ? cards.filter(c => c.departure_date && isSameDay(new Date(c.departure_date), selectedDay))
@@ -424,15 +426,26 @@ function WorkspaceBoardingPage() {
   // Kanban filtered
   const filteredKanban = useMemo(() =>
     cards.filter(c => {
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const matchSearch =
+          c.client_name.toLowerCase().includes(q) ||
+          c.destination.toLowerCase().includes(q) ||
+          String(c.airline_locator || '').toLowerCase().includes(q) ||
+          String(c.trip_number || '').toLowerCase().includes(q) ||
+          String(c.operator_name || '').toLowerCase().includes(q);
+        if (!matchSearch) return false;
+      }
       if (activeTab === 'urgent') {
         const days = Math.ceil((new Date(c.departure_date).getTime() - Date.now()) / 86400000);
         return days >= -1 && days <= 7;
       }
-      if (activeTab !== 'all') return c.stage === activeTab;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return c.client_name.toLowerCase().includes(q) || c.destination.toLowerCase().includes(q);
+      if (activeTab === 'alerts') return Boolean(c.has_urgent_alert);
+      if (activeTab === 'fees_docs') {
+        return (c.readiness?.unpaidFeesCount || 0) > 0 || (c.readiness?.pendingProceduresCount || 0) > 0;
       }
+      if (activeTab === 'groups') return c.source_kind === 'group_tour';
+      if (activeTab !== 'all') return c.stage === activeTab;
       return true;
     }),
     [cards, activeTab, search]
@@ -484,27 +497,6 @@ function WorkspaceBoardingPage() {
     return cols;
   }, [filteredKanban]);
 
-  // Detail card
-  const detail = detailData?.departure;
-  const checklist = detailData?.checklist || [];
-  const documents = detailData?.documents || [];
-  const checklistByCategory = useMemo(() => {
-    const grouped: Record<string, ChecklistItem[]> = {};
-    checklist.forEach(item => {
-      if (!grouped[item.category]) grouped[item.category] = [];
-      grouped[item.category].push(item);
-    });
-    return grouped;
-  }, [checklist]);
-
-  const completedRequired = checklist.filter(i => i.is_required && i.is_completed).length;
-  const totalRequired = checklist.filter(i => i.is_required).length;
-
-  // Days until departure
-  const daysUntilDeparture = detail
-    ? Math.ceil((new Date(detail.departure_date).getTime() - Date.now()) / 86400000)
-    : null;
-
   const isKanbanMode = viewMode === 'kanban' || viewMode === 'kanban_days';
 
   return (
@@ -521,6 +513,7 @@ function WorkspaceBoardingPage() {
       <WorkspaceCanonicalToolbar
         className="shrink-0"
         viewModes={[
+          { id: 'list', label: 'Lista', icon: List },
           { id: 'calendar', label: 'Calendário', icon: Calendar },
           { id: 'kanban', label: 'Estágios', icon: Users },
           { id: 'kanban_days', label: 'Diário', icon: Clock },
@@ -543,19 +536,61 @@ function WorkspaceBoardingPage() {
           onClick: () => setOcrModalOpen(true),
         }}
         filterSlot={
-          <div className="waesy-tab-strip flex items-center max-w-full">
+          <div className="waesy-tab-strip flex items-center gap-2 max-w-full">
             <SegmentedControl
               size="sm"
               value={activeTab}
               onChange={(val) => setActiveTab(val)}
               options={[
-                { id: 'all', label: 'Todos' },
-                { id: 'urgent', label: `Urgentes (${urgentCount})` },
+                { id: 'all', label: `Todos (${cards.length})` },
+                { id: 'urgent', label: `Próx. 7d (${urgentCount})` },
+                { id: 'alerts', label: `Alertas (${towerMetrics.withAlerts})` },
+                ...(towerMetrics.feesOrDocsPending > 0 ? [{ id: 'fees_docs', label: `Taxas/Docs (${towerMetrics.feesOrDocsPending})` }] : []),
                 { id: 'booked', label: 'Confirmados' },
-                { id: 'voucher_issued', label: 'Vouchers' },
-                { id: 'in_travel', label: 'Em Viagem' },
+                { id: 'vouchers_ready', label: 'Vouchers' },
+                { id: 'checkin_48h', label: 'Check-in 48h' },
+                { id: 'traveling', label: 'Em Viagem' },
+                { id: 'post_trip', label: 'Pós-Venda' },
+                ...(towerMetrics.groupTours > 0 ? [{ id: 'groups', label: `Grupos (${towerMetrics.groupTours})` }] : []),
               ]}
             />
+            {towerMetrics.suggestedUpdates.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={applySuggestedBatchMutation.isPending}
+                onClick={() => applySuggestedBatchMutation.mutate(towerMetrics.suggestedUpdates)}
+                className="h-11 px-3 gap-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer border-primary/40 text-primary"
+                title="Avançar em lote todos os embarques com estágio sugerido"
+              >
+                <ArrowRight className="size-3.5" />
+                <span>Atualizar Estágios ({towerMetrics.suggestedUpdates.length})</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setTemplatesOpen(true)}
+              className="h-11 px-3 gap-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer"
+              title="Gerenciar templates de checklist personalizáveis"
+            >
+              <ListChecks className="size-3.5" />
+              <span className="hidden md:inline">Templates</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={syncTripsMutation.isPending}
+              onClick={() => syncTripsMutation.mutate()}
+              className="h-11 px-3 gap-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer"
+              title="Reconciliar viagens ativas com o painel de Embarques"
+            >
+              <RefreshCw className={cn('size-3.5', syncTripsMutation.isPending && 'animate-spin motion-reduce:animate-none')} />
+              <span className="hidden md:inline">Sincronizar Viagens</span>
+            </Button>
           </div>
         }
       />
@@ -604,6 +639,127 @@ function WorkspaceBoardingPage() {
                 </Link>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* ── LIST VIEW ── */}
+        {viewMode === 'list' && (
+          <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+            {filteredKanban.length === 0 ? (
+              <div className="py-12 text-center text-xs text-muted-foreground">
+                Nenhum embarque encontrado para os filtros ativos.
+              </div>
+            ) : (
+              <div className="overflow-x-auto scroll-area-carousel native-scroll">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead>Passageiro</TableHead>
+                      <TableHead>Destino</TableHead>
+                      <TableHead>Embarque</TableHead>
+                      <TableHead>Voo / PNR</TableHead>
+                      <TableHead>Estágio</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredKanban.map((card) => (
+                      <TableRow key={card.id} className="hover:bg-muted/30 transition-colors">
+                        <TableCell className="align-middle py-3">
+                          <div className="space-y-1">
+                            <div className="font-semibold text-sm text-foreground">
+                              {card.client_name}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {card.passengers_count || 1} pax
+                              {card.trip_number ? ` · ${card.trip_number}` : ''}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <div className="space-y-1">
+                            <div className="text-sm font-medium text-foreground">
+                              {card.destination}
+                            </div>
+                            {card.hotel_name && (
+                              <div className="text-xs text-muted-foreground">
+                                {card.hotel_name}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle font-mono tabular-nums text-xs text-foreground">
+                          {card.departure_date
+                            ? formatIsoDatePtBr(card.departure_date, 'A confirmar')
+                            : 'A confirmar'}
+                        </TableCell>
+                        <TableCell className="align-middle font-mono text-xs text-muted-foreground">
+                          <div>
+                            {[card.airline_code, card.flight_number].filter(Boolean).join(' ') || 'A definir'}
+                          </div>
+                          {card.airline_locator && (
+                            <div className="text-foreground font-semibold">
+                              PNR {card.airline_locator}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          {card.source_kind === 'group_tour' ? (
+                            <Badge variant="secondary" className="text-xs">
+                              Grupo / Excursão
+                            </Badge>
+                          ) : (
+                            <Select
+                              value={card.stage}
+                              onValueChange={(nextStage) =>
+                                stageMutation.mutate({
+                                  id: card.id,
+                                  stage: nextStage as DepartureStage,
+                                })
+                              }
+                            >
+                              <SelectTrigger
+                                aria-label={`Alterar estágio de ${card.client_name}`}
+                                className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 text-xs rounded-lg bg-background"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {DEPARTURE_STAGES.map((st) => (
+                                  <SelectItem key={st.id} value={st.id} className="text-xs">
+                                    {st.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-middle text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => handleOpenCompanionForDeparture(card)}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Guia
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => handleOpenCard(card)}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Abrir
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
           </div>
         )}
 
@@ -712,12 +868,12 @@ function WorkspaceBoardingPage() {
                               key={card.id}
                               role="button"
                               tabIndex={0}
-                              onClick={(e) => { e.stopPropagation(); setSelectedDepartureId(card.id); }}
+                              onClick={(e) => { e.stopPropagation(); handleOpenCard(card); }}
                               onKeyDown={(event) => {
                                 if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault();
                                   event.stopPropagation();
-                                  setSelectedDepartureId(card.id);
+                                  handleOpenCard(card);
                                 }
                               }}
                               className={`text-xs font-medium px-2 py-1 rounded truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
@@ -748,7 +904,14 @@ function WorkspaceBoardingPage() {
                   {selectedDay.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
                 </h3>
                 <div className="waesy-card-grid gap-3">
-                  {selectedDayDepartures.map(card => <DepartureCard key={card.id} card={card} onOpen={() => setSelectedDepartureId(card.id)} />)}
+                  {selectedDayDepartures.map(card => (
+                    <DepartureCard
+                      key={card.id}
+                      card={card}
+                      onOpen={() => handleOpenCard(card)}
+                      onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
+                    />
+                  ))}
                 </div>
               </div>
             )}
@@ -761,7 +924,14 @@ function WorkspaceBoardingPage() {
                   {cards
                     .filter(c => Math.ceil((new Date(c.departure_date).getTime() - Date.now()) / 86400000) >= -1)
                     .slice(0, 9)
-                    .map(card => <DepartureCard key={card.id} card={card} onOpen={() => setSelectedDepartureId(card.id)} />)}
+                    .map(card => (
+                      <DepartureCard
+                        key={card.id}
+                        card={card}
+                        onOpen={() => handleOpenCard(card)}
+                        onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
+                      />
+                    ))}
                 </div>
               </div>
             )}
@@ -781,10 +951,32 @@ function WorkspaceBoardingPage() {
                 const colCards = filteredKanban.filter(
                   (c) => c.stage === col.id || (colIdx === 0 && !knownStages.has(c.stage)),
                 );
+                const isDropTarget = dragOverStage === col.id;
                 return (
                   <div
                     key={col.id}
-                    className="flex-none w-80 min-h-96 sm:min-h-0 sm:h-full border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverStage !== col.id) setDragOverStage(col.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverStage === col.id) setDragOverStage(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverStage(null);
+                      const droppedId = e.dataTransfer.getData('text/plain') || draggingCardId;
+                      setDraggingCardId(null);
+                      if (!droppedId || droppedId.startsWith('group:')) return;
+                      const cardObj = cards.find((c) => c.id === droppedId);
+                      if (cardObj && cardObj.stage !== col.id) {
+                        stageMutation.mutate({ id: droppedId, stage: col.id });
+                      }
+                    }}
+                    className={cn(
+                      'flex-none w-80 min-h-96 sm:min-h-0 sm:h-full border bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden transition-colors',
+                      isDropTarget ? 'border-primary bg-primary/5' : 'border-border/50',
+                    )}
                   >
                     <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
                       <div>
@@ -799,7 +991,17 @@ function WorkspaceBoardingPage() {
                           Sem viagens
                         </div>
                       ) : (
-                        colCards.map(card => <DepartureCard key={card.id} card={card} onOpen={() => setSelectedDepartureId(card.id)} compact />)
+                        colCards.map(card => (
+                          <DepartureCard
+                            key={card.id}
+                            card={card}
+                            onOpen={() => handleOpenCard(card)}
+                            draggable={card.source_kind !== 'group_tour'}
+                            onDragStart={() => setDraggingCardId(card.id)}
+                            onDragEnd={() => { setDraggingCardId(null); setDragOverStage(null); }}
+                            onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
+                          />
+                        ))
                       )}
                     </div>
                   </div>
@@ -847,8 +1049,8 @@ function WorkspaceBoardingPage() {
                         <DepartureCard
                           key={card.id}
                           card={card}
-                          onOpen={() => setSelectedDepartureId(card.id)}
-                          compact={false}
+                          onOpen={() => handleOpenCard(card)}
+                          onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
                         />
                       ))
                     )}
@@ -871,6 +1073,8 @@ function WorkspaceBoardingPage() {
         departureId={selectedDepartureId}
         onClose={() => setSelectedDepartureId(null)}
         storeId={storeId}
+        onOpenCompanionCard={handleOpenCompanionForDeparture}
+        onExportGuidePdf={exportGuiaPdf}
         onUpdated={() => {
           qc.invalidateQueries({ queryKey: ['travel-departures', storeId] });
         }}
@@ -1024,6 +1228,13 @@ function WorkspaceBoardingPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Modal de Templates de Checklist Personalizáveis */}
+      <ChecklistTemplatesDialog
+        open={templatesOpen}
+        onOpenChange={setTemplatesOpen}
+        storeId={storeId}
+      />
+
       {/* Modal de Scanner Multimodal OCR */}
       <Dialog open={ocrModalOpen} onOpenChange={setOcrModalOpen}>
         <DialogContent className="max-w-lg p-0 overflow-hidden border-border bg-card rounded-lg">
@@ -1116,25 +1327,41 @@ function WorkspaceBoardingPage() {
   );
 }
 
-// ── Card component ──
+// ── Card component (Rich Control Tower Card) ──
 function DepartureCard({
   card,
   onOpen,
-  compact = false,
+  draggable = false,
+  onDragStart,
+  onDragEnd,
+  onApplySuggestedStage,
 }: {
   card: DepartureWithChecklist;
   onOpen: () => void;
-  compact?: boolean;
+  draggable?: boolean;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
+  onApplySuggestedStage?: (stage: DepartureStage) => void;
 }) {
   const daysUntil = Math.ceil((new Date(card.departure_date).getTime() - Date.now()) / 86400000);
-
   const pct = card.checklist_completed_pct || 0;
-  const checkinUrl = resolveAirlineCheckinUrl(card.airline_code);
+  const checkinUrl = resolveAirlineCheckinUrl(card.airline_code || card.flight_number);
+  const readiness = card.readiness;
+  const isGroup = card.source_kind === 'group_tour';
+  const suggestedStageMeta = card.suggested_stage
+    ? DEPARTURE_STAGES.find((s) => s.id === card.suggested_stage)
+    : null;
 
   return (
     <div
       role="button"
       tabIndex={0}
+      draggable={draggable}
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/plain', card.id);
+        onDragStart?.();
+      }}
+      onDragEnd={() => onDragEnd?.()}
       onClick={onOpen}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -1142,90 +1369,221 @@ function DepartureCard({
           onOpen();
         }
       }}
-      className="p-4 rounded-2xl bg-card cursor-pointer hover:bg-card/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none overflow-hidden min-w-0"
+      className="p-4 rounded-2xl bg-card cursor-pointer hover:bg-card/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none overflow-hidden min-w-0 space-y-2"
     >
-      <div className="flex items-start justify-between gap-1 mb-2">
-        <div className="min-w-0 flex-1">
-          <h4 className="text-xs font-bold text-foreground leading-tight truncate">{card.client_name}</h4>
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1 truncate">
-            <MapPin className="size-2.5 shrink-0" />
-            <span className="truncate">{card.destination}</span>
-          </p>
+      {/* Linha 1: Origem + Countdown */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          {isGroup ? (
+            <Badge variant="secondary" className="text-2xs gap-1 font-semibold">
+              <Bus className="size-3" />
+              Grupo
+            </Badge>
+          ) : card.operator_name ? (
+            <Badge variant="outline" className="text-2xs font-medium truncate max-w-32">
+              {card.operator_name}
+            </Badge>
+          ) : card.trip_number ? (
+            <Badge variant="outline" className="text-2xs font-mono">
+              {card.trip_number}
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-2xs text-muted-foreground">
+              Manual
+            </Badge>
+          )}
         </div>
-        <span className={`text-xs font-mono font-bold px-2 py-1 rounded-md shrink-0 bg-muted ${
+
+        <span className={`text-2xs font-mono font-bold px-2 py-1 rounded-md shrink-0 bg-muted ${
           daysUntil <= 0 ? 'text-emerald-600 dark:text-emerald-400' :
           daysUntil <= 2 ? 'text-red-600 dark:text-red-400' :
           daysUntil <= 7 ? 'text-warning-strong' :
           'text-muted-foreground'
         }`}>
-          {daysUntil <= 0 ? ' Hoje/Passado' : `em ${daysUntil}d`}
+          {daysUntil === 0 ? 'Hoje' : daysUntil < 0 ? `Há ${Math.abs(daysUntil)}d` : `em ${daysUntil}d`}
         </span>
       </div>
 
-      {!compact && (
-        <>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono mb-2 flex-wrap">
-            <span>{formatIsoDatePtBr(card.departure_date)}</span>
+      {/* Linha 2: Cliente e Destino */}
+      <div className="min-w-0">
+        <h4 className="text-xs font-bold text-foreground leading-tight truncate">{card.client_name}</h4>
+        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1 truncate">
+          <MapPin className="size-3 shrink-0 text-primary" />
+          <span className="truncate">{card.destination}</span>
+        </p>
+      </div>
+
+      {/* Linha 3: Datas, Pax/Poltronas, Voo e Hotel */}
+      <div className="flex items-center gap-2 text-2xs text-muted-foreground font-mono flex-wrap">
+        <span>{formatIsoDatePtBr(card.departure_date)}</span>
+        {card.return_date && (
+          <>
+            <span>-&gt;</span>
+            <span>{formatIsoDatePtBr(card.return_date)}</span>
+          </>
+        )}
+        <span>·</span>
+        <span>
+          {isGroup && card.seats_total
+            ? `${card.passengers_count}/${card.seats_total} polt.`
+            : `${card.passengers_count} pax`}
+        </span>
+        {(card.airline_code || card.flight_number) && (
+          <>
             <span>·</span>
-            <span>{card.passengers_count}pax</span>
-            {card.airline_code && (
-              <>
-                <span>·</span>
-                <span className="text-primary font-semibold">{card.airline_code} {card.flight_number || ''}</span>
-              </>
+            <span className="text-primary font-semibold">
+              {card.airline_code || ''} {card.flight_number || ''}
+            </span>
+          </>
+        )}
+      </div>
+
+      {card.hotel_name && (
+        <p className="text-2xs text-muted-foreground flex items-center gap-1 truncate">
+          <Hotel className="size-3 shrink-0" />
+          <span className="truncate">{card.hotel_name}</span>
+        </p>
+      )}
+
+      {/* Linha 4: Semáforo de Prontidão Operacional */}
+      {readiness && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {!isGroup && (
+            <span className={cn(
+              'inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md',
+              readiness.vouchersCount > 0
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                : 'bg-muted text-muted-foreground',
+            )}>
+              <Ticket className="size-3" />
+              {readiness.vouchersCount > 0 ? `${readiness.vouchersCount} voucher` : 'Sem voucher'}
+            </span>
+          )}
+
+          {readiness.checkinWindowOpen && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-warning/15 text-warning-strong">
+              Check-in 48h
+            </span>
+          )}
+
+          {readiness.unpaidFeesCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-warning/15 text-warning-strong">
+              <DollarSign className="size-3" />
+              {readiness.unpaidFeesCount} taxa(s)
+            </span>
+          )}
+
+          {readiness.pendingProceduresCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-warning/15 text-warning-strong">
+              {readiness.pendingProceduresCount} doc(s)
+            </span>
+          )}
+
+          {readiness.financialOverdueCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-destructive/15 text-destructive">
+              <DollarSign className="size-3" />
+              {readiness.financialOverdueCount} vencida
+            </span>
+          )}
+
+          {readiness.visasPendingCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-warning/15 text-warning-strong">
+              Visto pendente
+            </span>
+          )}
+
+          {readiness.passportsExpiringCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-destructive/15 text-destructive">
+              Passaporte
+            </span>
+          )}
+
+          {(readiness.openIncidentsCount > 0 || readiness.openReaccommodationsCount > 0) && (
+            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md bg-destructive/15 text-destructive">
+              <ShieldAlert className="size-3" />
+              Alerta
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Linha 5: Progresso do Checklist / Ocupação */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-2xs text-muted-foreground">
+          <span>{isGroup ? 'Ocupação' : 'Checklist'}</span>
+          <span className={pct === 100 ? 'text-emerald-600 font-semibold' : pct < 50 ? 'text-red-600 font-semibold' : 'text-warning-strong font-semibold'}>
+            {pct}%
+          </span>
+        </div>
+        <div className="h-1 bg-muted rounded-full overflow-hidden">
+          <div
+            className={`h-full rounded-full ${pct === 100 ? 'bg-emerald-500' : pct < 50 ? 'bg-red-500' : 'bg-warning'}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Sugestão de avanço de estágio */}
+      {!isGroup && suggestedStageMeta && onApplySuggestedStage && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onApplySuggestedStage(suggestedStageMeta.id);
+          }}
+          className="w-full min-h-11 px-3 py-2 rounded-lg bg-primary/10 hover:bg-primary/15 text-primary text-2xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span>Mover para {suggestedStageMeta.shortLabel}</span>
+          <ArrowRight className="size-3.5 shrink-0" />
+        </button>
+      )}
+
+      {/* PNR, Check-in CIA e Link Dossiê */}
+      {(card.airline_locator || checkinUrl || card.trip_id) && (
+        <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2 flex-wrap">
+          {card.airline_locator ? (
+            <div className="flex items-center gap-1 font-mono text-2xs">
+              <span className="text-muted-foreground">PNR:</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigator.clipboard?.writeText(card.airline_locator || '');
+                  toast.success(`Localizador ${card.airline_locator} copiado!`);
+                }}
+                className="font-bold text-foreground hover:text-primary transition-colors cursor-pointer min-h-11 px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title="Clique para copiar"
+              >
+                {card.airline_locator}
+              </button>
+            </div>
+          ) : <div />}
+
+          <div className="flex items-center gap-2">
+            {checkinUrl && (
+              <a
+                href={checkinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 min-h-11 px-2 rounded text-2xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ExternalLink className="size-3" />
+                <span>Check-in</span>
+              </a>
+            )}
+            {card.trip_id && (
+              <Link
+                to="/workspace/turismo/viagens/$id"
+                params={{ id: card.trip_id }}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 min-h-11 px-2 rounded text-2xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>Viagem</span>
+              </Link>
             )}
           </div>
-
-          {/* Checklist progress */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Checklist</span>
-              <span className={pct === 100 ? 'text-emerald-600 font-semibold' : pct < 50 ? 'text-red-600 font-semibold' : 'text-warning-strong font-semibold'}>{pct}%</span>
-            </div>
-            <div className="h-1 bg-muted rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full ${pct === 100 ? 'bg-emerald-500' : pct < 50 ? 'bg-red-500' : 'bg-warning'}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Quick Airline Check-in & Locator */}
-          {(card.airline_locator || checkinUrl) && (
-            <div className="pt-2 mt-2 border-t border-border/40 flex items-center justify-between gap-2">
-              {card.airline_locator ? (
-                <div className="flex items-center gap-1 font-mono text-xs">
-                  <span className="text-muted-foreground text-xs">PNR:</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigator.clipboard?.writeText(card.airline_locator || '');
-                      toast.success(`Localizador ${card.airline_locator} copiado!`);
-                    }}
-                    className="font-bold text-foreground hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    title="Clique para copiar"
-                  >
-                    {card.airline_locator}
-                  </button>
-                </div>
-              ) : <div />}
-
-              {checkinUrl && (
-                <a
-                  href={checkinUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 min-h-11 px-2 rounded text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ExternalLink className="size-3" />
-                  <span>Check-in CIA</span>
-                </a>
-              )}
-            </div>
-          )}
-        </>
+        </div>
       )}
     </div>
   );

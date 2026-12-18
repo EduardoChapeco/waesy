@@ -13,7 +13,9 @@ import { cn } from "@/lib/utils";
 
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
-import { resolveWorkspaceNavigation } from "@/lib/workspace-navigation";
+import { getSidebarConfig } from "@/lib/workspace-navigation";
+import { checkStoreVerticalAccess } from "@/lib/architecture/vertical-entitlement";
+import { canAccessWorkspaceGroup } from "@/lib/multi-brand-engine";
 
 interface WorkspaceAllToolsDialogProps {
  open: boolean;
@@ -73,7 +75,7 @@ function getFrequentToolsForNiche(semantics: any, unifiedNicheId: string) {
       { title: isVehicle ? "Veículos" : "Imóveis", path: "/workspace/catalogo/produtos", icon: Building2, badge: "Carteira" },
       { title: "Funil CRM", path: "/workspace/crm", icon: Target, badge: "Leads" },
       { title: "Propostas", path: "/workspace/orcamentos", icon: FileSpreadsheet, badge: "Vendas" },
-      { title: "Vistorias", path: "/workspace/imoveis/manutencoes", icon: Wrench, badge: "Campo" },
+      { title: isVehicle ? "Ordens de Serviço" : "Vistorias", path: isVehicle ? "/workspace/ordens-servico" : "/workspace/imoveis/manutencoes", icon: Wrench, badge: isVehicle ? "OS" : "Campo" },
       { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "Interessados" },
       { title: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign, badge: "Caixa" },
     ];
@@ -230,25 +232,25 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
   {
     id: "strategy",
     title: "Estratégia & Planejamento",
-    description: "Modelo BMC, Matriz SWOT, Canvas Pecados, Briefing IA e Calendário Editorial",
+    description: "Plano de Negócio, Matriz SWOT, Argumentos de Venda, Perfil da Marca e Calendário",
     tools: [
-      { title: "Modelo BMC", path: "/workspace/marketing/canvas-bmc", icon: Layers },
-      { title: "Canvas Pecados", path: "/workspace/marketing/canvas-pecados", icon: Flame },
+      { title: "Plano de Negócio", path: "/workspace/marketing/canvas-bmc", icon: Layers },
+      { title: "Argumentos de Venda", path: "/workspace/marketing/canvas-pecados", icon: Flame },
       { title: "Matriz SWOT", path: "/workspace/marketing/swot", icon: Target },
-      { title: "Briefing IA", path: "/workspace/marketing/briefing", icon: FileText },
+      { title: "Perfil da Marca", path: "/workspace/marketing/briefing", icon: FileText },
       { title: "Calendário Editorial", path: "/workspace/cms/calendario", icon: Calendar },
     ],
   },
   {
     id: "vitrine",
     title: "Vitrine, App & Conteúdo",
-    description: "Vitrine, OmniBuilder, Brand Kit, páginas, stories e publicações",
+    description: "Vitrine, Construtor de Páginas, Identidade Visual, páginas, stories e publicações",
     tools: [
       { title: "Vitrine", path: "/workspace/marketing/vitrine", icon: Eye },
-      { title: "Construtor", path: "/workspace/builder", icon: Layers },
-      { title: "Brand Kit", path: "/workspace/marketing/brand-kit", icon: Layers },
-      { title: "Hotpages", path: "/workspace/marketing/hotpages", icon: Globe },
-      { title: "Biolink", path: "/workspace/cms/bio", icon: Link2 },
+      { title: "Construtor de Páginas", path: "/workspace/builder", icon: Layers },
+      { title: "Identidade Visual", path: "/workspace/marketing/brand-kit", icon: Layers },
+      { title: "Páginas de Campanha", path: "/workspace/marketing/hotpages", icon: Globe },
+      { title: "Link na Bio", path: "/workspace/cms/bio", icon: Link2 },
       { title: "Páginas", path: "/workspace/cms/paginas", icon: Globe },
       { title: "Menus", path: "/workspace/cms/navegacao", icon: Sliders },
       { title: "Vídeos & Stories", path: "/workspace/cms/stories", icon: Globe },
@@ -278,7 +280,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Conciliação", path: "/workspace/afiliados/conciliacao", icon: Coins },
       { title: "Patrocinadores", path: "/workspace/marketing/patrocinadores", icon: Award },
       { title: "Pixels", path: "/workspace/marketing/pixels", icon: Target },
-      { title: "Telemetria", path: "/workspace/marketing/telemetria", icon: BarChart3 },
+      { title: "Métricas de Anúncios", path: "/workspace/marketing/telemetria", icon: BarChart3 },
       { title: "Formulários", path: "/workspace/marketing/formularios", icon: FileText },
       { title: "Redes Sociais", path: "/workspace/marketing/social", icon: Share2 },
       { title: "Carrinhos", path: "/workspace/marketing/carrinhos", icon: ShoppingCart },
@@ -414,12 +416,8 @@ export function WorkspaceAllToolsDialog({
 
   const semantics = useMemo(() => getNicheSemantics(activeStore), [activeStore]);
   const unifiedNicheId = useMemo(() => resolveUnifiedNicheId(activeStore), [activeStore]);
-  const frequentTools = useMemo(
-    () => getFrequentToolsForNiche(semantics, unifiedNicheId),
-    [semantics, unifiedNicheId],
-  );
   const allowedNichePaths = useMemo(() => {
-    const navGroups = resolveWorkspaceNavigation(activeStore);
+    const navGroups = getSidebarConfig(activeStore, { isMasterMode: false });
     const paths = new Set<string>([
       "/workspace/configuracoes",
       "/workspace/notificacoes",
@@ -427,12 +425,25 @@ export function WorkspaceAllToolsDialog({
       "/workspace/ajuda",
     ]);
     for (const g of navGroups) {
+      if (!canAccessWorkspaceGroup(activeStore, g.id)) continue;
       for (const item of g.items) {
-        paths.add(item.path.split("?")[0]);
+        const cleanPath = item.path.split("?")[0];
+        const verticalCheck = checkStoreVerticalAccess(activeStore, { pathname: cleanPath });
+        if (verticalCheck.allowed) {
+          paths.add(cleanPath);
+        }
       }
     }
     return paths;
   }, [activeStore]);
+  const frequentTools = useMemo(
+    () =>
+      getFrequentToolsForNiche(semantics, unifiedNicheId).filter((tool) => {
+        const cleanPath = tool.path.split("?")[0];
+        return allowedNichePaths.has(cleanPath) || checkStoreVerticalAccess(activeStore, { pathname: cleanPath }).allowed;
+      }),
+    [semantics, unifiedNicheId, allowedNichePaths, activeStore],
+  );
 
   const handleToggleVoice = () => {
     const SpeechRec =
@@ -543,7 +554,7 @@ export function WorkspaceAllToolsDialog({
  <Dialog open={open} onOpenChange={onOpenChange}>
  <DialogContent className="sm:max-w-4xl max-h-5/6 sm:max-h-160 p-0 rounded-2xl border border-border/40 bg-background shadow-overlay overflow-hidden flex flex-col">
  {/* ── 1. Top Header com Busca Ampla (Padrão Meta Studio) ── */}
- <div className="p-4 sm:p-6 pb-4 border-b border-border/40 bg-card shrink-0 space-y-3">
+ <div className="p-4 pr-16 sm:p-6 sm:pr-16 pb-4 border-b border-border/40 bg-card shrink-0 space-y-3">
  <div className="flex items-center justify-between">
  <div className="flex items-center gap-2">
  <div className="size-8 rounded-xl bg-muted text-foreground flex items-center justify-center font-bold">
@@ -656,7 +667,7 @@ export function WorkspaceAllToolsDialog({
               <div className="space-y-3 pb-2 animate-in fade-in">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-2xs font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                    Resultado da Intenção MCP
+                    Resultado da Ação
                   </span>
                   <button
                     type="button"

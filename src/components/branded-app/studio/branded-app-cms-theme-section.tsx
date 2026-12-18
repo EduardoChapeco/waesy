@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download } from "lucide-react";
+import { CheckCircle2, Download, ShieldAlert, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { Label } from "@/components/ui/label";
@@ -14,8 +15,16 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/state/states";
 import { getThemeSettings, updateThemeSettings } from "@/services/cms.functions";
+import { APP_SURFACE_STYLE_OPTIONS } from "@/lib/branded-app-studio-themes";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
+import {
+  AppThemeConfigSchema,
+  type AppSurfaceStyle,
+  type AppThemeConfig,
+} from "@/features/branded-app/model/app-document.schema";
+import { resolveAppThemeTokens } from "@/features/branded-app/theme/theme-engine";
+import { GlobalButtonsThemeEditor } from "@/features/branded-app/editor/inspector/ServiceTileAndButtonInspector";
 
 const HEADING_FONT_OPTIONS = [
   { value: "Inter, sans-serif", label: "Inter" },
@@ -41,7 +50,7 @@ const BORDER_RADIUS_OPTIONS = [
   { value: "0.5rem", label: "Padrão (8px)" },
   { value: "0.75rem", label: "Elegante (12px)" },
   { value: "1rem", label: "Moderno (16px)" },
-  { value: "1.5rem", label: "Squircle (24px)" },
+  { value: "1.5rem", label: "Cantos Suaves (24px)" },
 ];
 
 export interface BrandedAppCmsThemeSectionProps {
@@ -52,13 +61,15 @@ export interface BrandedAppCmsThemeSectionProps {
   headingFont: string;
   bodyFont: string;
   borderRadius: string;
-  surfaceStyle: "clean" | "flat" | "elevated";
+  surfaceStyle: AppSurfaceStyle;
+  globalButtons?: AppThemeConfig["buttons"];
   logoUrl: string | null;
   faviconUrl: string;
   onHeadingFontChange: (val: string) => void;
   onBodyFontChange: (val: string) => void;
   onBorderRadiusChange: (val: string) => void;
-  onSurfaceStyleChange: (val: "clean" | "flat" | "elevated") => void;
+  onSurfaceStyleChange: (val: AppSurfaceStyle) => void;
+  onGlobalButtonsChange?: (buttons: AppThemeConfig["buttons"]) => void;
   onFaviconUrlChange: (val: string) => void;
   onImportFromCmsTheme: (payload: {
     primaryColor: string;
@@ -99,12 +110,14 @@ export function BrandedAppCmsThemeSection({
   bodyFont,
   borderRadius,
   surfaceStyle,
+  globalButtons,
   logoUrl,
   faviconUrl,
   onHeadingFontChange,
   onBodyFontChange,
   onBorderRadiusChange,
   onSurfaceStyleChange,
+  onGlobalButtonsChange,
   onFaviconUrlChange,
   onImportFromCmsTheme,
 }: BrandedAppCmsThemeSectionProps) {
@@ -157,6 +170,27 @@ export function BrandedAppCmsThemeSection({
   const resolvedHeading = headingFont || "Inter, sans-serif";
   const resolvedBody = bodyFont || "Inter, sans-serif";
   const resolvedRadius = borderRadius || "0.75rem";
+  const liveThemeConfig = AppThemeConfigSchema.parse({
+    presetId: "custom",
+    mode: surfaceStyle === "dark_luxury" ? "dark" : "light",
+    surfaceStyle,
+    primaryColor: normalizeSixHex(primaryColor, TOKEN_HEX.neutral900),
+    backgroundColor: normalizeSixHex(backgroundColor, TOKEN_HEX.white),
+    textColor: normalizeSixHex(textColor, TOKEN_HEX.neutral900),
+    headingFont: resolvedHeading,
+    bodyFont: resolvedBody,
+    borderRadius:
+      resolvedRadius === "0rem" ||
+      resolvedRadius === "0.375rem" ||
+      resolvedRadius === "0.75rem" ||
+      resolvedRadius === "1rem" ||
+      resolvedRadius === "1.5rem"
+        ? resolvedRadius
+        : "0.75rem",
+    buttons: globalButtons,
+  });
+  const liveResolvedTheme = resolveAppThemeTokens(liveThemeConfig);
+  const contrastAudit = liveResolvedTheme.contrastAudit;
 
   return (
     <section
@@ -241,32 +275,60 @@ export function BrandedAppCmsThemeSection({
         </Select>
       </div>
 
-      <div className="space-y-1">
-        <Label className="text-xs font-semibold">Superfície</Label>
-        <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
-          {(
-            [
-              { id: "clean", label: "Clean" },
-              { id: "flat", label: "Plana" },
-              { id: "elevated", label: "Elevada" },
-            ] as const
-          ).map((mode) => (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs font-semibold">Superfície (6 Estilos)</Label>
+          <Badge
+            variant={contrastAudit.passedAA ? "secondary" : "destructive"}
+            className="text-2xs gap-1"
+          >
+            {contrastAudit.passedAA ? (
+              <ShieldCheck className="size-3" />
+            ) : (
+              <ShieldAlert className="size-3" />
+            )}
+            <span>
+              WCAG AA {contrastAudit.textOnBackgroundRatio.toFixed(1)}:1
+            </span>
+          </Badge>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {APP_SURFACE_STYLE_OPTIONS.map((mode) => (
             <button
               key={mode.id}
               type="button"
               onClick={() => onSurfaceStyleChange(mode.id)}
               className={cn(
-                "flex-1 h-11 min-h-11 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-11 min-h-11 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 surfaceStyle === mode.id
-                  ? "bg-background text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground",
               )}
             >
               {mode.label}
             </button>
           ))}
         </div>
+        {!contrastAudit.passedAA && contrastAudit.issues[0] && (
+          <p className="text-xs text-destructive leading-snug">
+            {contrastAudit.issues[0].suggestion}
+          </p>
+        )}
       </div>
+
+      {onGlobalButtonsChange && (
+        <div className="space-y-2 pt-3 border-t border-border/60">
+          <Label className="text-xs font-semibold">Botões Globais do App</Label>
+          <GlobalButtonsThemeEditor
+            theme={liveThemeConfig}
+            onChange={(patch) => {
+              if (patch.buttons) {
+                onGlobalButtonsChange(patch.buttons);
+              }
+            }}
+          />
+        </div>
+      )}
 
       <div className="space-y-1">
         <ImageUpload

@@ -13,7 +13,10 @@ import {
   Lock,
   MessageCircle,
   PenSquare,
+  Plane,
+  RotateCcw,
   Send,
+  ShieldCheck,
 } from "lucide-react";
 import {
   Sheet,
@@ -39,6 +42,7 @@ import {
   formatProposalDateRange,
   formatProposalPaxSummary,
   formatProposalTotalAndRange,
+  getProposalApprovalProvenance,
   getProposalStatusMeta,
   getProposalVisibilityMeta,
 } from "./proposal-ui-helpers";
@@ -47,6 +51,7 @@ import { cn } from "@/lib/utils";
 interface ProposalQuickPreviewSheetProps {
   proposal: TravelProposalDTO | null;
   exportingKey?: string | null;
+  isRevokingApproval?: boolean;
   onClose: () => void;
   onCopyLink: (proposal: TravelProposalDTO) => void;
   onPublishDraft: (proposal: TravelProposalDTO) => void;
@@ -55,6 +60,7 @@ interface ProposalQuickPreviewSheetProps {
   onExportPdf: (proposal: TravelProposalDTO) => void;
   onExportPng: (proposal: TravelProposalDTO) => void;
   onExportJson: (proposal: TravelProposalDTO) => void;
+  onRevokeApproval?: (proposal: TravelProposalDTO) => void;
 }
 
 /**
@@ -65,6 +71,7 @@ interface ProposalQuickPreviewSheetProps {
 export function ProposalQuickPreviewSheet({
   proposal,
   exportingKey,
+  isRevokingApproval = false,
   onClose,
   onCopyLink,
   onPublishDraft,
@@ -73,6 +80,7 @@ export function ProposalQuickPreviewSheet({
   onExportPdf,
   onExportPng,
   onExportJson,
+  onRevokeApproval,
 }: ProposalQuickPreviewSheetProps) {
   const [previewMode, setPreviewMode] = useState<"canvas" | "web">("canvas");
   const [selectedOptionIdx, setSelectedOptionIdx] = useState(0);
@@ -118,6 +126,7 @@ export function ProposalQuickPreviewSheet({
   if (!proposal || !activeProposal) return null;
 
   const statusMeta = getProposalStatusMeta(proposal);
+  const approvalProvenance = getProposalApprovalProvenance(proposal);
   const visibilityMeta = getProposalVisibilityMeta(proposal);
   const priceInfo = formatProposalTotalAndRange(activeProposal);
   const publicHref = `/proposta/${proposal.public_token}`;
@@ -167,6 +176,75 @@ export function ProposalQuickPreviewSheet({
                 {formatProposalDateRange(proposal.travel_start_date, proposal.travel_end_date)} ·{" "}
                 {formatProposalPaxSummary(proposal.adults_count, proposal.children_count)}
               </SheetDescription>
+
+              {approvalProvenance.isApproved && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 text-xs">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <ShieldCheck
+                      className={cn(
+                        "size-4 mt-1 shrink-0",
+                        approvalProvenance.isClientVerified
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-sky-600 dark:text-sky-400",
+                      )}
+                      aria-hidden
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-semibold text-foreground">
+                        {approvalProvenance.shortLabel}
+                        {approvalProvenance.summaryLine ? ` · ${approvalProvenance.summaryLine}` : ""}
+                      </div>
+                      <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {approvalProvenance.reasonLabel && (
+                          <span>{approvalProvenance.reasonLabel}</span>
+                        )}
+                        {proposal.acceptance_summary?.acceptance_fingerprint && (
+                          <span className="font-mono">
+                            Hash {proposal.acceptance_summary.acceptance_fingerprint.slice(0, 10)}
+                          </span>
+                        )}
+                        <span className="font-mono">
+                          {(proposal.views_count || 0) > 0
+                            ? `${proposal.views_count} acessos no link`
+                            : "0 acessos no link"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {proposal.converted_trip_id ? (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+                      >
+                        <Link
+                          to="/workspace/turismo/viagens/$id"
+                          params={{ id: proposal.converted_trip_id }}
+                        >
+                          <Plane className="size-4" aria-hidden />
+                          <span>Abrir Viagem</span>
+                        </Link>
+                      </Button>
+                    ) : (
+                      onRevokeApproval && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isRevokingApproval}
+                          onClick={() => onRevokeApproval(proposal)}
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <RotateCcw className="size-4" aria-hidden />
+                          <span>{isRevokingApproval ? "Reabrindo..." : "Reabrir Proposta"}</span>
+                        </Button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { PageHeader } from "@/components/commerce/page-header";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { getChannelDRE, exportChannelDRECsv } from "@/services/channel-reports.functions";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/money";
@@ -98,7 +98,7 @@ function ChannelDREPage() {
     };
   };
 
-  const { data: dreRows = initialDre, isLoading } = useQuery({
+  const { data: dreRows = initialDre, isLoading, isError: isDreError, error: dreError, refetch: refetchDre } = useQuery({
     queryKey: ["channel-dre", period],
     queryFn: () => getChannelDRE({ data: getDateRange() }),
     initialData: initialDre,
@@ -190,6 +190,15 @@ function ChannelDREPage() {
           </div>
         }
       />
+
+      {/* ── ERRO DE CARREGAMENTO ── */}
+      {isDreError && (
+        <ErrorState
+          title="Falha ao carregar DRE por canal"
+          description={dreError instanceof Error ? dreError.message : "Não foi possível consultar os dados financeiros."}
+          onRetry={() => void refetchDre()}
+        />
+      )}
 
       {/* ── KPIS RESUMO CONSOLIDADOS ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

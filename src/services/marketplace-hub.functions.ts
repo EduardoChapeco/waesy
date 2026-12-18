@@ -1395,6 +1395,20 @@ export const triggerSyncConnector = createServerFn({ method: "POST" })
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
 
+    const { loadStoreCommercialPolicyServer } = await import(
+      "@/services/commercial-policies.functions"
+    );
+    const commercialPolicy = await loadStoreCommercialPolicyServer(supabase, targetStoreId);
+    if (
+      commercialPolicy.conflict_resolution_mode === "manual_only" ||
+      !commercialPolicy.sync_policies.marketplace_orders.enabled ||
+      commercialPolicy.sync_policies.marketplace_orders.mode === "manual"
+    ) {
+      throw new Error(
+        "Sincronização de marketplaces desativada nas políticas comerciais da loja. Ative em Integrações > Sincronização.",
+      );
+    }
+
     const { data: connector } = await supabase
       .from("marketplace_connectors")
       .select("id, status, access_token, refresh_token, external_account_id, settings")

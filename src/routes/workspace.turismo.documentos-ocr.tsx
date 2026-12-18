@@ -42,10 +42,19 @@ import {
   listTravelDocumentConflicts,
   resolveTravelDocumentConflict,
 } from "@/services/travel-document-conflicts.functions";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/documentos-ocr")({
   head: () => ({ meta: [{ title: "Revisão OCR | Turismo | Waesy" }] }),
-  component: TravelDocumentReviewPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Revisão OCR de Viagens"
+      toolDescription="O módulo de ingestão e revisão OCR de bilhetes e vouchers é exclusivo para agências de turismo."
+    >
+      <TravelDocumentReviewPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function statusLabel(status: string) {

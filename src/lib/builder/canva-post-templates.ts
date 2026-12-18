@@ -92,7 +92,7 @@ export const CANVA_STUDIO_TEMPLATES: CanvaTemplatePreset[] = [
     subheadline:
       "Hospedagem selecionada, passeios guiados e assessoria completa da nossa agência.",
     bullets: [
-      "Hotéis e resorts com avaliação máxima",
+      "Hotéis e resorts selecionados",
       "Roteiro planejado dia a dia",
       "Parcelamento facilitado no Pix ou cartão",
     ],
@@ -419,7 +419,7 @@ export function extractCreativePostSpecFromPrompt(
     brandMatch?.[1]?.trim() ||
     context.storeName ||
     (typeof workingMemory.store_name === "string" ? workingMemory.store_name : "") ||
-    (isTravel ? "Excelência Tour" : context.city ? `Negócios ${context.city}` : "Estúdio Waesy");
+    (isTravel ? "Agência de Viagens" : context.city ? `Negócios ${context.city}` : "Minha Empresa");
 
   // 5. Extrair copy entre aspas ou usar o conteúdo real do usuário
   const quotedMatch = raw.match(/["“]([^"”]{10,220})["”]/);
@@ -522,7 +522,7 @@ export function extractCreativePostSpecFromPrompt(
       ];
 
   const hashtags = isTravel
-    ? ["#viagem", "#allinclusive", "#turismo", "#ofertasdeviagem", "#excelenciatour"]
+    ? ["#viagem", "#allinclusive", "#turismo", "#ofertasdeviagem"]
     : ["#ofertas", "#destaque", "#negocioslocais", "#novidades"];
 
   return {

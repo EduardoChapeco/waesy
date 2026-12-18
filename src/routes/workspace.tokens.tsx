@@ -227,7 +227,7 @@ function WorkspaceTokensAuthorizedView({
      { id: "visao_geral", label: "Visão Geral e Pacotes" },
      { id: "calculadora", label: "Comparativo de Economia" },
      { id: "faturamento", label: "Faturamento e Limites" },
-     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}
    activeTab={activeTab}
    onTabChange={setActiveTab}

@@ -208,6 +208,24 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
         console.warn(`[multi-store-checkout] Aviso ao registrar microtaxa para loja ${group.storeId}:`, e?.message);
       });
 
+      // 5. Atribuição autoritativa de afiliado via cookie waesy_affiliate_id (quando presente)
+      try {
+        const { getRequest } = await import("@tanstack/react-start/server");
+        const req = getRequest();
+        const cookieHeader = req?.headers?.get?.("cookie") || "";
+        const affMatch = cookieHeader.match(/(?:^|;\s*)waesy_affiliate_id=([^;]+)/);
+        const affiliateRef = affMatch ? decodeURIComponent(affMatch[1]).trim() : null;
+        if (affiliateRef) {
+          const { trackOrderCommissionServer } = await import("@/services/affiliate-ledger.functions");
+          await trackOrderCommissionServer(supabase, {
+            orderId: order.id,
+            referralHandle: affiliateRef,
+          });
+        }
+      } catch (affErr) {
+        console.warn("[multi-store-checkout] Aviso ao rastrear comissão de afiliado:", affErr);
+      }
+
       createdOrders.push({
         storeId: group.storeId,
         storeName,

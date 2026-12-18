@@ -119,7 +119,7 @@ export function VoucherCanvasRenderer({
               </div>
             )}
             <p className="text-xs font-mono uppercase tracking-wider" style={{ color: mutedText }}>
-              Guia de Embarque & Voucher Oficial
+              Voucher de Viagem & Serviços Confirmados
             </p>
           </div>
 
@@ -150,11 +150,16 @@ export function VoucherCanvasRenderer({
               )}
             </div>
             {studioConfig.show_qr_code !== false && (
-              <img
-                src={qrDataUri}
-                alt={`QR ${voucherCode}`}
-                className="size-16 rounded-lg bg-card p-1 border border-border/50 shrink-0"
-              />
+              <div className="flex flex-col items-center gap-1 shrink-0">
+                <img
+                  src={qrDataUri}
+                  alt={`QR Versão Digital ${voucherCode}`}
+                  className="size-16 rounded-lg bg-card p-1 border border-border/50"
+                />
+                <span className="text-2xs font-medium" style={{ color: mutedText }}>
+                  Versão Digital
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -207,7 +212,7 @@ export function VoucherCanvasRenderer({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Plane className="size-4" style={{ color: theme.accentHex }} />
-                <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos e Conexões</span>
+                <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos & Check-in Aéreo</span>
               </div>
               <div className="flex items-center gap-2 text-2xs font-bold">
                 {classifiedFlights.outbound.length > 0 && (
@@ -222,6 +227,12 @@ export function VoucherCanvasRenderer({
                 )}
               </div>
             </div>
+            <p
+              className="text-2xs px-3 py-2 rounded-lg"
+              style={{ backgroundColor: theme.softAccentBg, color: mutedText }}
+            >
+              O cartão de embarque (QR Code) é emitido pela companhia aérea no check-in online (24h–48h antes do voo) usando o localizador (LOC) abaixo.
+            </p>
             <div className="space-y-3">
               {classifiedFlights.items.map(({ flight: f, index: i, direction, directionLabel }) => {
                 const isOutbound = direction === "ida";

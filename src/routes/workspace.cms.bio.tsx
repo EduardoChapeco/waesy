@@ -4,7 +4,7 @@ import { ErrorState } from "@/components/state/states";
 import { getOrCreateBiolinkExperienceDocument } from "@/services/builder.functions";
 
 export const Route = createFileRoute("/workspace/cms/bio")({
- head: () => ({ meta: [{ title: "Biolink | Waesy" }] }),
+ head: () => ({ meta: [{ title: "Link na Bio | Waesy" }] }),
  loader: async () => {
  try {
  const res = await getOrCreateBiolinkExperienceDocument();
@@ -31,7 +31,7 @@ function BiolinkRedirectPage() {
    return (
      <div className="p-6 max-w-4xl mx-auto">
        <ErrorState
-         title="Erro ao abrir Biolink"
+         title="Erro ao abrir Link na Bio"
          description={loaderData.loadError}
          onRetry={() => router.invalidate()}
        />

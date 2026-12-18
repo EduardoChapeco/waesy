@@ -693,12 +693,12 @@ export async function buildCompanyAiContext(
     bmcSummary
   ) {
     readiness += 10;
-    activeSignals.push("Memória estratégica (Briefing / Brand DNA / BMC / Base IA)");
+    activeSignals.push("Memória estratégica (Briefing / Perfil da Marca / Plano de Negócio / Base IA)");
   } else {
     missingGaps.push({
       key: "briefing",
       label: "Marca & Base de Conhecimento",
-      description: "Defina Brand Kit, tom de voz e base de conhecimento para alinhar todas as IAs.",
+      description: "Defina a Identidade Visual, tom de voz e base de conhecimento para alinhar todas as IAs.",
       actionRoute: "/workspace/configuracoes?tab=conhecimento",
       actionLabel: "Configurar Base IA",
     });

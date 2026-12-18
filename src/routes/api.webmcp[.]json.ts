@@ -16,7 +16,7 @@ export const Route = createFileRoute("/api/webmcp.json")({
         const manifest = {
           name: "Waesy Universal Commerce MCP Protocol",
           version: "2.2.0",
-          protocolVersion: "2024-11-05",
+          protocolVersion: "2025-03-26",
           description:
             "Especificação WebMCP oficial para descoberta, catálogo, empresas verificadas (CNPJ), notícias, simulação econométrica, propostas, turismo, contratos, logística e automação operacional com AI-Guards e isolamento multi-tenant estrito.",
           protocol: "model-context-protocol/v1",

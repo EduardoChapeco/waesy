@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { loadStoreCommercialChannelsServer } from "@/services/commercial-policies.functions";
 import { logSystemError } from "@/lib/logger";
 
 export type ChannelOrigin =
@@ -92,10 +93,23 @@ export const getChannelDRE = createServerFn({ method: "GET" })
 
     const { data: storeRow } = await supabase
       .from("stores")
-      .select("id, segment, primary_niche_id, vertical_sku")
+      .select("id, name, primary_niche_id, vertical_sku, settings")
       .eq("id", targetStoreId)
       .maybeSingle();
-    const isTourism = getNicheSemantics(storeRow || {}).nicheId === "tourism";
+    const semantics = getNicheSemantics(storeRow || {});
+    const isTourism = semantics.nicheId === "tourism";
+    const configuredChannels = await loadStoreCommercialChannelsServer(
+      supabase,
+      targetStoreId,
+      semantics.nicheId,
+      (storeRow?.settings as Record<string, any>) || {},
+      true,
+    );
+    const customLabelByKey = new Map<string, string>(
+      configuredChannels.map((c) => [c.channel_key, c.label]),
+    );
+    const resolveChannelLabel = (key: string) =>
+      customLabelByKey.get(key) || CHANNEL_LABELS[key] || key;
 
     // Busca vendas de turismo (GMV vs Receita Real da Agência e Premiações Comerciais)
     let travelQuery = supabase
@@ -153,7 +167,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
       const channel = (order.platform || "outros") as ChannelOrigin;
       const current = summaryMap.get(channel) || {
         channel,
-        channel_label: CHANNEL_LABELS[channel] || channel,
+        channel_label: resolveChannelLabel(channel),
         order_count: 0,
         gross_revenue_cents: 0,
         platform_fees_cents: 0,
@@ -178,7 +192,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
       const channel = (rawChannel as ChannelOrigin);
       const current = summaryMap.get(channel) || {
         channel,
-        channel_label: CHANNEL_LABELS[channel] || channel,
+        channel_label: resolveChannelLabel(channel),
         order_count: 0,
         gross_revenue_cents: 0,
         platform_fees_cents: 0,

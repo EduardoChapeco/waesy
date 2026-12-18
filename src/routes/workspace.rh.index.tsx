@@ -168,7 +168,7 @@ function WorkspaceRHHubPage() {
 
       <WorkspaceCanonicalToolbar
         tabs={[
-          { id: "overview", label: "Dashboard", icon: BarChart3 },
+          { id: "overview", label: "Visão Geral", icon: BarChart3 },
           { id: "colaboradores", label: "Colaboradores", icon: Users, count: employees.length },
           { id: "setores", label: "Setores", icon: Building2, count: departments.length },
         ]}

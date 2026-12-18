@@ -1,30 +1,28 @@
 /**
- * native-section-views.tsx — Renderizador 100% Nativo de Seções Avançadas do App Próprio.
- * Zero acoplamento com OmniEditor / OmniPageRenderer.
- * Consome estritamente tokens semânticos, grade 4px, touch targets >= 44px e zero hex hardcoded.
+ * native-section-views.tsx — Dispatcher 100% Nativo de Seções do App Próprio.
+ * Delega para renderizadores dedicados por família (`native-hero-views`, `native-showcase-views`,
+ * `native-interactive-views`) eliminando qualquer colapso genérico.
+ * Zero acoplamento com OmniEditor / OmniPageRenderer. Zero hex hardcoded.
  */
 
 import React, { useState } from "react";
 import {
-  ArrowRight,
-  CalendarDots,
   CaretDown,
-  ChatCircleDots,
-  Clock,
   Compass,
   MagnifyingGlass,
-  MapPin,
+  PlayCircle,
   ShieldCheck,
-  Sparkle,
-  Star,
-  Ticket,
   UserCircle,
-  WhatsappLogo,
 } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { sanitizeBrandedAppHref, isVideoMediaUrl } from "@/lib/branded-app-links";
+import { renderNativeHeroView } from "@/components/branded-app/renderers/native-hero-views";
+import { renderNativeShowcaseView } from "@/components/branded-app/renderers/native-showcase-views";
+import { renderNativeInteractiveView } from "@/components/branded-app/renderers/native-interactive-views";
+import {
+  AppServiceDock,
+  ServiceTileView,
+} from "@/features/branded-app/runtime/primitives/AppPrimitives";
 import { cn } from "@/lib/utils";
 import type {
   BrandedAppCustomCard,
@@ -140,9 +138,8 @@ export function renderNativeAppSectionView({
     return (
       <section
         aria-label={section.title || "Aviso"}
-        className={cn(
-          "rounded-xl border border-primary/20 bg-primary/10 px-4 py-3 flex items-center justify-between gap-3",
-        )}
+        data-native-widget="announcement_bar"
+        className="rounded-xl border border-primary/25 bg-primary/10 px-4 py-3 flex items-center justify-between gap-3"
       >
         <div className="min-w-0 space-y-1">
           {section.title && (
@@ -169,16 +166,17 @@ export function renderNativeAppSectionView({
   // ── 2. SEARCH EXPLORE BAR ──
   if (type === "search_explore_bar") {
     return (
-      <section aria-label={section.title || "Buscar no app"} className="space-y-2">
+      <section aria-label={section.title || "Buscar no app"} data-native-widget="search_explore_bar" className="space-y-2">
         <button
           type="button"
           onClick={() => {
             const cat = bundle.appConfig.navigation_tabs.find((t) => t.kind === "catalog");
             if (cat) onNavigateTab?.(cat.id);
           }}
+          data-app-surface="card"
           className="w-full h-11 min-h-11 px-4 rounded-xl border border-border bg-card flex items-center gap-3 text-left text-xs text-muted-foreground hover:border-primary/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <MagnifyingGlass className="size-4 text-muted-foreground shrink-0" />
+          <MagnifyingGlass className="size-4 text-primary shrink-0" weight="bold" />
           <span className="truncate">
             {cfg.subtitle || `Buscar em ${bundle.appConfig.app_name || bundle.store.name}...`}
           </span>
@@ -187,112 +185,29 @@ export function renderNativeAppSectionView({
     );
   }
 
-  // ── 3. HEROS EDITORIAIS (hero_carousel, split_banner, flash_sale_hero, metamorphic_banner, landing_hero_immersive, tourism_quote_hero, travel_package_hero, chef_special_banner, countdown_timer) ──
-  if (
-    type === "hero_carousel" ||
-    type === "split_banner" ||
-    type === "flash_sale_hero" ||
-    type === "metamorphic_banner" ||
-    type === "landing_hero_immersive" ||
-    type === "tourism_quote_hero" ||
-    type === "travel_package_hero" ||
-    type === "chef_special_banner" ||
-    type === "countdown_timer"
-  ) {
-    const heroCards =
-      cards.length > 0
-        ? cards
-        : [
-            {
-              id: `${section.id}-hero`,
-              title: section.title || bundle.appConfig.app_name || bundle.store.name,
-              subtitle: cfg.subtitle || bundle.store.description || "",
-              tag: cfg.badge || null,
-              imageUrl: mediaUrl || null,
-            },
-          ];
-
-    return (
-      <section aria-label={section.title || "Destaque"} className="space-y-3">
-        <div
-          className={cn(
-            heroCards.length > 1
-              ? "grid grid-cols-1 lg:grid-cols-2 gap-3"
-              : "grid grid-cols-1",
-          )}
-        >
-          {heroCards.map((card, idx) => {
-            const cardMedia = card.imageUrl || (idx === 0 ? mediaUrl : "");
-            return (
-              <div
-                key={card.id || idx}
-                className={cn(
-                  surfaceBox,
-                  "overflow-hidden flex flex-col justify-between gap-4",
-                  heroCards.length > 1 && "min-w-72 sm:min-w-96 snap-start shrink-0",
-                )}
-              >
-                {cardMedia && (
-                  <div className={cn("w-full overflow-hidden rounded-xl bg-muted", aspectCls)}>
-                    {isVideoMediaUrl(cardMedia) ? (
-                      <video
-                        src={cardMedia}
-                        muted
-                        loop
-                        playsInline
-                        autoPlay
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <img
-                        src={cardMedia}
-                        alt={card.title || section.title || "Destaque"}
-                        loading="lazy"
-                        className="size-full object-cover"
-                      />
-                    )}
-                  </div>
-                )}
-                <div className="space-y-2">
-                  {card.tag && (
-                    <Badge variant="secondary" className="text-xs font-bold">
-                      {card.tag}
-                    </Badge>
-                  )}
-                  <h2 className="text-lg sm:text-xl font-extrabold text-foreground tracking-tight break-words">
-                    {card.title || section.title}
-                  </h2>
-                  {card.subtitle && (
-                    <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-line break-words">
-                      {card.subtitle}
-                    </p>
-                  )}
-                </div>
-                {cfg.ctaLabel && (
-                  <div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={triggerDefaultAction}
-                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span>{cfg.ctaLabel}</span>
-                      <ArrowRight className="size-4" />
-                    </Button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    );
-  }
+  // ── 3. HEROS EDITORIAIS DISTINTOS ──
+  const heroView = renderNativeHeroView({
+    section,
+    bundle,
+    surfaceBox,
+    aspectCls,
+    mediaUrl,
+    cards,
+    onTriggerDefault: triggerDefaultAction,
+    onOpenQuote,
+    onNavigateTab,
+  });
+  if (heroView !== null) return heroView;
 
   // ── 4. VIDEO SECTION ──
   if (type === "video_section") {
     return (
-      <section aria-label={section.title || "Vídeo"} className={cn(surfaceBox, "space-y-3")}>
+      <section
+        aria-label={section.title || "Vídeo"}
+        data-native-widget="video_section"
+        data-app-surface="card"
+        className={cn(surfaceBox, "space-y-3")}
+      >
         {showHeader && section.title && (
           <h2 className="text-base font-extrabold text-foreground tracking-tight">
             {section.title}
@@ -308,7 +223,7 @@ export function renderNativeAppSectionView({
           </div>
         ) : (
           <div className="aspect-video w-full rounded-xl bg-muted/60 flex flex-col items-center justify-center p-4 text-center gap-2">
-            <Sparkle className="size-6 text-primary" />
+            <PlayCircle className="size-8 text-primary" weight="duotone" />
             <p className="text-xs text-muted-foreground">
               {cfg.subtitle || "Envie um vídeo MP4/WebM no inspetor lateral para exibir aqui."}
             </p>
@@ -318,7 +233,7 @@ export function renderNativeAppSectionView({
     );
   }
 
-  // ── 5. DOCK DE ATALHOS / CATEGORIAS / PÍLULAS (buttons_dock, category_icon_grid, subcategory_pills) ──
+  // ── 5. DOCK DE ATALHOS / CATEGORIAS / PÍLULAS (Noor Dock / iFood 4x2 / Pills) ──
   if (type === "buttons_dock" || type === "category_icon_grid" || type === "subcategory_pills") {
     const items: Array<{ id: string; title: string; imageUrl?: string | null; linkUrl?: string | null }> =
       cards.length > 0
@@ -338,17 +253,18 @@ export function renderNativeAppSectionView({
 
     if (type === "subcategory_pills") {
       return (
-        <section aria-label={section.title || "Subcategorias"} className="space-y-2">
+        <section aria-label={section.title || "Subcategorias"} data-native-widget="subcategory_pills" className="space-y-2">
           {showHeader && section.title && (
             <h2 className="text-sm font-extrabold text-foreground">{section.title}</h2>
           )}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
             {items.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={triggerDefaultAction}
-                className="h-11 min-h-11 px-4 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:border-primary/40 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-app-surface="card"
+                className="h-11 min-h-11 px-4 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:border-primary/50 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {item.title}
               </button>
@@ -358,172 +274,154 @@ export function renderNativeAppSectionView({
       );
     }
 
-    const isGrid = section.layout_mode === "grid";
+    const dockLayout = section.layout_mode === "grid" || type === "category_icon_grid" ? "grid" : "rail";
     return (
-      <section aria-label={section.title || "Atalhos"} className="space-y-3">
+      <section aria-label={section.title || "Atalhos"} data-native-widget={type} className="space-y-3">
         {showHeader && section.title && (
           <h2 className="text-base font-extrabold text-foreground tracking-tight">
             {section.title}
           </h2>
         )}
-        <div
-          className={cn(
-            isGrid
-              ? "grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3"
-              : "flex items-stretch gap-3 flex-wrap",
-          )}
-        >
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={triggerDefaultAction}
-              className={cn(
-                "min-h-11 rounded-xl border border-border bg-card p-3 flex flex-col items-center justify-center gap-2 text-center hover:border-primary/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                !isGrid && "min-w-24 snap-start shrink-0",
-              )}
-            >
-              {item.imageUrl ? (
-                <img
-                  src={item.imageUrl}
-                  alt={item.title}
-                  className="size-10 rounded-lg object-cover shrink-0"
-                />
-              ) : (
-                <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <Compass className="size-5" />
-                </div>
-              )}
-              <span className="text-xs font-semibold text-foreground line-clamp-2">
-                {item.title}
-              </span>
-            </button>
-          ))}
-        </div>
+        <AppServiceDock layout={dockLayout} columnsMobile={2} columnsDesktop={4}>
+          {items.map((item, idx) => {
+            const rawCard = cards[idx];
+            const rawFit = rawCard?.imageFit;
+            const rawSurface = rawCard?.surfaceStyle;
+            const rawPresentation = rawCard?.presentation;
+            const rawOrientation = rawCard?.orientation;
+            const rawImageSize = rawCard?.imageSize;
+            const presentation =
+              rawPresentation === "text_only" ||
+              rawPresentation === "icon_text" ||
+              rawPresentation === "image_text" ||
+              rawPresentation === "image_only" ||
+              rawPresentation === "thumbnail_card" ||
+              rawPresentation === "background_overlay"
+                ? rawPresentation
+                : item.imageUrl
+                  ? "image_text"
+                  : "icon_text";
+            const orientation =
+              rawOrientation === "bottom" ||
+              rawOrientation === "left" ||
+              rawOrientation === "right"
+                ? rawOrientation
+                : "top";
+            const imageSize =
+              rawImageSize === "sm" ||
+              rawImageSize === "lg" ||
+              rawImageSize === "full"
+                ? rawImageSize
+                : "md";
+            return (
+              <ServiceTileView
+                key={item.id}
+                nodeId={item.id}
+                assets={{}}
+                props={{
+                  label: item.title,
+                  subtitle: rawCard?.subtitle || undefined,
+                  badgeText: rawCard?.tag || undefined,
+                  presentation,
+                  iconName: rawCard?.icon || "Compass",
+                  imageUrl: item.imageUrl || null,
+                  imageFit: rawFit === "cover" ? "cover" : "contain",
+                  imageSize,
+                  aspectRatio: "1/1",
+                  orientation,
+                  surfaceStyle:
+                    rawSurface === "soft_pill" ||
+                    rawSurface === "outlined" ||
+                    rawSurface === "filled" ||
+                    rawSurface === "flat"
+                      ? rawSurface
+                      : "squircle",
+                  disabled: false,
+                  action: { type: "none" },
+                }}
+                onAction={() => {
+                  if (item.linkUrl) {
+                    const trimmed = item.linkUrl.trim();
+                    if (trimmed.startsWith("#") && onNavigateTab) {
+                      const targetId = trimmed.slice(1);
+                      const tabMatch = bundle.appConfig.navigation_tabs.find(
+                        (t) => t.id === targetId || t.kind === targetId,
+                      );
+                      if (tabMatch) {
+                        onNavigateTab(tabMatch.id);
+                        return;
+                      }
+                    }
+                    const safeHref = sanitizeBrandedAppHref(trimmed, {
+                      storeSlug: bundle.store.slug,
+                      allowHttp: true,
+                    });
+                    if (safeHref && /^https?:\/\//i.test(safeHref)) {
+                      window.open(safeHref, "_blank", "noopener,noreferrer");
+                      return;
+                    }
+                  }
+                  triggerDefaultAction();
+                }}
+              />
+            );
+          })}
+        </AppServiceDock>
       </section>
     );
   }
 
-  // ── 6. BENTO / MOSAICO / CARDS EDITORIAIS & SERVIÇOS (bento_tetris_grid, mosaic_banners, tourism_services_grid, service_pricing_table, specialist_team_grid, gallery_grid, testimonial_carousel, trust_badges, property_features_grid, size_guide_table, hotpages, shop_the_look_hotspots, before_after_slider) ──
-  if (
-    type === "bento_tetris_grid" ||
-    type === "mosaic_banners" ||
-    type === "tourism_services_grid" ||
-    type === "service_pricing_table" ||
-    type === "specialist_team_grid" ||
-    type === "gallery_grid" ||
-    type === "testimonial_carousel" ||
-    type === "trust_badges" ||
-    type === "property_features_grid" ||
-    type === "size_guide_table" ||
-    type === "hotpages" ||
-    type === "shop_the_look_hotspots" ||
-    type === "before_after_slider"
-  ) {
-    const isCarousel = section.layout_mode === "carousel";
-    const isBento = section.layout_mode === "bento" || type === "bento_tetris_grid";
-    const displayCards =
-      cards.length > 0
-        ? cards
-        : [
-            {
-              id: `${section.id}-item-1`,
-              title: section.title || "Destaque",
-              subtitle: cfg.subtitle || "Personalize este bloco no inspetor lateral.",
-              tag: cfg.badge || null,
-              imageUrl: mediaUrl || null,
-            },
-          ];
-
-    return (
-      <section aria-label={section.title || "Seção"} className="space-y-3">
-        {showHeader && (section.title || cfg.subtitle) && (
-          <div className="space-y-1">
-            {section.title && (
-              <h2 className="text-base sm:text-lg font-extrabold text-foreground tracking-tight">
-                {section.title}
-              </h2>
-            )}
-            {cfg.subtitle && (
-              <p className="text-xs text-muted-foreground">{cfg.subtitle}</p>
-            )}
-          </div>
-        )}
-        <div
-          className={cn(
-            isCarousel
-              ? "grid grid-cols-1 lg:grid-cols-2 gap-3"
-              : isBento
-                ? "grid grid-cols-1 sm:grid-cols-2 grid-flow-dense gap-3"
-                : "grid grid-cols-1 sm:grid-cols-2 gap-3",
-          )}
-        >
-          {displayCards.map((card, idx) => (
-            <div
-              key={card.id || idx}
-              className={cn(
-                surfaceBox,
-                "flex flex-col justify-between gap-3",
-                isCarousel && "min-w-64 sm:min-w-72 snap-start shrink-0",
-                isBento && idx === 0 && displayCards.length >= 3 && "sm:col-span-2",
-              )}
-            >
-              {card.imageUrl && (
-                <div className={cn("w-full rounded-xl overflow-hidden bg-muted", aspectCls)}>
-                  <img
-                    src={card.imageUrl}
-                    alt={card.title}
-                    loading="lazy"
-                    className="size-full object-cover"
-                  />
-                </div>
-              )}
-              <div className="space-y-1">
-                {card.tag && (
-                  <Badge variant="outline" className="text-xs font-semibold">
-                    {card.tag}
-                  </Badge>
-                )}
-                <h3 className="text-sm font-bold text-foreground break-words">{card.title}</h3>
-                {card.subtitle && (
-                  <p className="text-xs text-muted-foreground leading-relaxed break-words">
-                    {card.subtitle}
-                  </p>
-                )}
-              </div>
-              {cfg.ctaLabel && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={triggerDefaultAction}
-                  className="h-11 min-h-11 w-full rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {cfg.ctaLabel}
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-    );
-  }
+  // ── 6. SHOWCASES, BENTO, PREÇOS, EQUIPE, DEPOIMENTOS, ANTES/DEPOIS, HOTSPOTS, MEDIDAS, GALERIA ──
+  const showcaseView = renderNativeShowcaseView({
+    section,
+    bundle,
+    surfaceBox,
+    aspectCls,
+    mediaUrl,
+    cards,
+    showHeader,
+    onTriggerDefault: triggerDefaultAction,
+    onOpenQuote,
+    onBookService,
+  });
+  if (showcaseView !== null) return showcaseView;
 
   // ── 7. TIMELINE DE ROTEIRO (travel_itinerary_timeline) ──
   if (type === "travel_itinerary_timeline") {
+    const timelineSteps =
+      cards.length > 0
+        ? cards
+        : [
+            { id: "it-1", tag: "Passo 1", title: "Escolha seu destino e datas", subtitle: "Conte o estilo da viagem pelo app ou WhatsApp." },
+            { id: "it-2", tag: "Passo 2", title: "Curadoria personalizada", subtitle: "Montamos voos, hospedagens e roteiros sob medida." },
+            { id: "it-3", tag: "Passo 3", title: "Embarque tranquilo", subtitle: "Receba seus vouchers e checklist na Minha Área." },
+          ];
+
     return (
-      <section aria-label={section.title || "Roteiro"} className={cn(surfaceBox, "space-y-4")}>
+      <section
+        aria-label={section.title || "Roteiro"}
+        data-native-widget="travel_itinerary_timeline"
+        data-app-surface="card"
+        className={cn(surfaceBox, "space-y-4")}
+      >
         {showHeader && section.title && (
           <h2 className="text-base font-extrabold text-foreground">{section.title}</h2>
         )}
-        <ol className="space-y-3 border-l-2 border-primary/30 pl-4">
-          {cards.map((step, idx) => (
-            <li key={step.id || idx} className="space-y-1">
+        <ol className="space-y-4 border-l-2 border-primary/40 pl-4">
+          {timelineSteps.map((step, idx) => (
+            <li key={step.id || idx} className="relative space-y-1">
+              <span
+                aria-hidden="true"
+                className="absolute -left-5.5 top-1 size-3 rounded-full bg-primary border-2 border-card"
+              />
               {step.tag && (
-                <span className="text-xs font-bold text-primary">{step.tag}</span>
+                <span className="text-2xs font-extrabold uppercase tracking-wider text-primary block">
+                  {step.tag}
+                </span>
               )}
-              <h3 className="text-sm font-bold text-foreground">{step.title}</h3>
+              <h3 className="text-sm font-extrabold text-foreground">{step.title}</h3>
               {step.subtitle && (
-                <p className="text-xs text-muted-foreground">{step.subtitle}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{step.subtitle}</p>
               )}
             </li>
           ))}
@@ -533,7 +431,7 @@ export function renderNativeAppSectionView({
             type="button"
             variant="secondary"
             onClick={triggerDefaultAction}
-            className="h-11 min-h-11 w-full sm:w-auto px-4 rounded-xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 w-full sm:w-auto px-5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {cfg.ctaLabel}
           </Button>
@@ -547,86 +445,27 @@ export function renderNativeAppSectionView({
     return <NativeFaqSection section={section} cards={cards} surfaceBox={surfaceBox} />;
   }
 
-  // ── 9. PORTAL / AGENDAMENTO / COMANDA / RESERVA / CONTATO / MAPA / REPUTAÇÃO ──
-  if (
-    type === "customer_travel_portal" ||
-    type === "booking_calendar" ||
-    type === "table_order_comanda" ||
-    type === "table_booking_card" ||
-    type === "restaurant_hours_delivery" ||
-    type === "contact_form" ||
-    type === "newsletter_capture" ||
-    type === "location_map_card" ||
-    type === "reputation_score_header"
-  ) {
-    const icon =
-      type === "booking_calendar" ? (
-        <CalendarDots className="size-5 text-primary shrink-0" />
-      ) : type === "location_map_card" ? (
-        <MapPin className="size-5 text-primary shrink-0" />
-      ) : type === "reputation_score_header" ? (
-        <ShieldCheck className="size-5 text-primary shrink-0" weight="fill" />
-      ) : type === "restaurant_hours_delivery" ? (
-        <Clock className="size-5 text-primary shrink-0" />
-      ) : type === "customer_travel_portal" ? (
-        <Ticket className="size-5 text-primary shrink-0" />
-      ) : type === "contact_form" ? (
-        <WhatsappLogo className="size-5 text-primary shrink-0" />
-      ) : (
-        <ChatCircleDots className="size-5 text-primary shrink-0" />
-      );
-
-    const addressLine = [bundle.store.address, bundle.store.city, bundle.store.state]
-      .filter(Boolean)
-      .join(" · ");
-
-    return (
-      <section
-        aria-label={section.title || "Bloco interativo"}
-        className={cn(
-          surfaceBox,
-          "flex flex-col sm:flex-row sm:items-center justify-between gap-4",
-        )}
-      >
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="size-11 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-            {icon}
-          </div>
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-sm sm:text-base font-extrabold text-foreground break-words">
-              {section.title || bundle.store.name}
-            </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed break-words">
-              {cfg.subtitle ||
-                (type === "location_map_card"
-                  ? addressLine || "Consulte o endereço oficial na aba Empresa."
-                  : type === "reputation_score_header"
-                    ? `${bundle.store.name} — canal oficial verificado no aplicativo.`
-                    : "Atendimento oficial diretamente pelo aplicativo.")}
-            </p>
-          </div>
-        </div>
-        {cfg.ctaLabel && (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={triggerDefaultAction}
-            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {cfg.ctaLabel}
-          </Button>
-        )}
-      </section>
-    );
-  }
+  // ── 9. MÓDULOS INTERATIVOS REAIS (Agenda, Contato, Newsletter, Mapa, Horários, Comanda, Portal, Reputação, Hotéis) ──
+  const interactiveView = renderNativeInteractiveView({
+    section,
+    bundle,
+    surfaceBox,
+    cards,
+    onTriggerDefault: triggerDefaultAction,
+    onOpenQuote,
+    onNavigateTab,
+    onOpenDirectChat,
+    onBookService,
+  });
+  if (interactiveView !== null) return interactiveView;
 
   // ── 10. STORIES RING / SOCIAL STREAM / COMMUNITY FEED ──
   if (type === "stories_ring") {
     const stories = bundle.stories || [];
     if (stories.length === 0) return null;
     return (
-      <section aria-label={section.title || "Stories"} className="space-y-2">
-        <div className="flex items-center gap-3 flex-wrap">
+      <section aria-label={section.title || "Stories"} data-native-widget="stories_ring" className="space-y-2">
+        <div className="flex items-center gap-3 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
           {stories.slice(0, 12).map((st: any, idx: number) => (
             <div
               key={st.id || idx}
@@ -659,7 +498,7 @@ export function renderNativeAppSectionView({
     const posts = (bundle.posts || []).slice(0, section.items_limit || 6);
     if (posts.length === 0) return null;
     return (
-      <section aria-label={section.title || "Publicações"} className="space-y-3">
+      <section aria-label={section.title || "Publicações"} data-native-widget={type} className="space-y-3">
         {showHeader && section.title && (
           <h2 className="text-base font-extrabold text-foreground">{section.title}</h2>
         )}
@@ -667,7 +506,7 @@ export function renderNativeAppSectionView({
           {posts.map((post: any) => {
             const postMedia = post.media_url || post.image_url || null;
             return (
-              <article key={post.id} className={cn(surfaceBox, "space-y-3")}>
+              <article key={post.id} data-app-surface="card" className={cn(surfaceBox, "space-y-3")}>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-foreground">{bundle.store.name}</span>
                   {bundle.store.is_verified && (
@@ -691,28 +530,6 @@ export function renderNativeAppSectionView({
               </article>
             );
           })}
-        </div>
-      </section>
-    );
-  }
-
-  // ── 11. VITRINE DE HOSPEDAGENS (travel_hotel_slider) ──
-  if (type === "travel_hotel_slider") {
-    return (
-      <section aria-label={section.title || "Hospedagens"} className={cn(surfaceBox, "space-y-3")}>
-        <div className="flex items-center justify-between gap-2">
-          <div className="space-y-1">
-            <h2 className="text-base font-extrabold text-foreground">{section.title}</h2>
-            {cfg.subtitle && <p className="text-xs text-muted-foreground">{cfg.subtitle}</p>}
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={triggerDefaultAction}
-            className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {cfg.ctaLabel || "Cotar"}
-          </Button>
         </div>
       </section>
     );
@@ -743,7 +560,12 @@ function NativeFaqSection({
         ];
 
   return (
-    <section aria-label={section.title || "Perguntas Frequentes"} className={cn(surfaceBox, "space-y-3")}>
+    <section
+      aria-label={section.title || "Perguntas Frequentes"}
+      data-native-widget="faq_accordion"
+      data-app-surface="card"
+      className={cn(surfaceBox, "space-y-3")}
+    >
       {section.title && (
         <h2 className="text-base font-extrabold text-foreground">{section.title}</h2>
       )}

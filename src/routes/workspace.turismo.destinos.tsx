@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { MapPin, Plus, Search, Camera, Calendar, Compass, Edit2, Trash2, Hotel, Sun, ExternalLink, Plane, Building2, Layers, Image as ImageIcon, CheckCircle2, Utensils, Lightbulb, Tag, X, UploadCloud, Loader2, Award, Clock, HelpCircle, Eye, Check, ChevronDown, ChevronUp, ArrowRight, MessageSquare, ShieldCheck, Globe2, Sliders, ListPlus, FileText, Calculator } from "lucide-react";
+import { MapPin, Plus, Search, Camera, Calendar, Compass, Edit2, Trash2, Hotel, Sun, ExternalLink, Plane, Building2, Layers, Image as ImageIcon, CheckCircle2, Utensils, Lightbulb, Tag, X, UploadCloud, Loader2, Award, Clock, HelpCircle, Eye, Check, ChevronDown, ChevronUp, ArrowRight, MessageSquare, ShieldCheck, Globe2, Sliders, ListPlus, FileText, Calculator, List, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
@@ -47,6 +48,18 @@ export default function WorkspaceDestinationsPage() {
  const queryClient = useQueryClient();
  const [search, setSearch] = useState("");
  const [filterTag, setFilterTag] = useState("all");
+ const [viewMode, setViewMode] = useState<"list" | "grid">(() => {
+   if (typeof window !== "undefined") {
+     const saved = window.localStorage.getItem("waesy.destinos.viewMode");
+     if (saved === "list" || saved === "grid") return saved;
+   }
+   return "grid";
+ });
+ useEffect(() => {
+   if (typeof window !== "undefined") {
+     window.localStorage.setItem("waesy.destinos.viewMode", viewMode);
+   }
+ }, [viewMode]);
  const [isSheetOpen, setIsSheetOpen] = useState(false);
  const [isMetricsOpen, setIsMetricsOpen] = useState(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
@@ -595,6 +608,12 @@ export default function WorkspaceDestinationsPage() {
           ]}
           activeTab={filterTag}
           onTabChange={(id) => setFilterTag(id)}
+          viewModes={[
+            { id: "list", label: "Lista", icon: List },
+            { id: "grid", label: "Grade", icon: LayoutGrid },
+          ]}
+          activeViewMode={viewMode}
+          onViewModeChange={(mode) => setViewMode(mode === "list" ? "list" : "grid")}
           searchValue={search}
           onSearchChange={setSearch}
           searchPlaceholder="Buscar por cidade, UF, aeroporto IATA (ex: MCZ, Gramado)..."
@@ -614,7 +633,7 @@ export default function WorkspaceDestinationsPage() {
         <CancellationPenaltyCalculatorDialog open={isCalculatorOpen} onOpenChange={setIsCalculatorOpen} />
 
         <WorkspaceDashboardSheet
-          title="Telemetria de Destinos Turísticos"
+          title="Resumo de Destinos"
           open={isMetricsOpen}
           onOpenChange={setIsMetricsOpen}
           items={dashboardMetrics}
@@ -636,6 +655,77 @@ export default function WorkspaceDestinationsPage() {
  <Plus className="size-4" />
  <span>Cadastrar Primeiro Destino</span>
  </Button>
+ </div>
+ ) : viewMode === "list" ? (
+ <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+   <div className="overflow-x-auto scroll-area-carousel native-scroll">
+     <Table>
+       <TableHeader>
+         <TableRow className="bg-muted/40 hover:bg-muted/40">
+           <TableHead>Destino</TableHead>
+           <TableHead>Localização</TableHead>
+           <TableHead>IATA</TableHead>
+           <TableHead>Hotéis</TableHead>
+           <TableHead>Melhor Época</TableHead>
+           <TableHead className="text-right">Ações</TableHead>
+         </TableRow>
+       </TableHeader>
+       <TableBody>
+         {filtered.map((dest: DestinationDTO) => (
+           <TableRow key={dest.id} className="hover:bg-muted/30 transition-colors">
+             <TableCell className="align-middle py-3">
+               <div className="flex items-center gap-3">
+                 <div className="size-11 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center">
+                   {dest.cover_image_url ? (
+                     <img src={dest.cover_image_url} alt={dest.name} className="size-11 object-cover" />
+                   ) : (
+                     <Camera className="size-4 text-muted-foreground" />
+                   )}
+                 </div>
+                 <div className="font-semibold text-sm text-foreground">{dest.name}</div>
+               </div>
+             </TableCell>
+             <TableCell className="align-middle text-xs text-muted-foreground">
+               {dest.state ? `${dest.state} · ${dest.country}` : dest.country}
+             </TableCell>
+             <TableCell className="align-middle font-mono text-xs text-foreground">
+               {dest.iata_gateway ? (
+                 <Badge variant="outline" className="font-mono text-xs">{dest.iata_gateway}</Badge>
+               ) : (
+                 "—"
+               )}
+             </TableCell>
+             <TableCell className="align-middle font-mono tabular-nums text-xs text-foreground">
+               {dest.hotels_count || 0}
+             </TableCell>
+             <TableCell className="align-middle text-xs text-muted-foreground">
+               {dest.best_season || "—"}
+             </TableCell>
+             <TableCell className="align-middle text-right">
+               <div className="inline-flex items-center justify-end gap-2">
+                 <Button
+                   type="button"
+                   variant="outline"
+                   onClick={() => setPreviewModalDest(dest)}
+                   className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                 >
+                   Ver Página
+                 </Button>
+                 <Button
+                   type="button"
+                   variant="outline"
+                   onClick={() => handleOpenEdit(dest)}
+                   className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                 >
+                   Editar
+                 </Button>
+               </div>
+             </TableCell>
+           </TableRow>
+         ))}
+       </TableBody>
+     </Table>
+   </div>
  </div>
  ) : (
  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">

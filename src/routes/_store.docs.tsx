@@ -104,7 +104,7 @@ function TechnicalDocsPage() {
         </article>
 
         <article className="space-y-3 rounded-2xl border border-border p-6">
-          <h2 className="text-lg font-semibold">4. Seguranca Zero-Trust e Limites</h2>
+          <h2 className="text-lg font-semibold">4. Segurança e Limites</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
             Superficies administrativas (<code>/workspace</code>, <code>/admin-master</code>,{' '}
             <code>/conta</code>, <code>/checkout</code>) sao isoladas de indexacao e exigem sessao

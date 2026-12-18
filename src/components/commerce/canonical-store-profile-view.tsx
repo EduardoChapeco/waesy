@@ -2821,7 +2821,7 @@ function cleanAddressSegment(text: string): string {
                     href={companyLegalFicha.backlinks.canonicalStoreUrl}
                     className="inline-flex h-11 min-h-11 items-center justify-center rounded-lg border border-border bg-background px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    URL Canônica da Vitrine
+                    Endereço Oficial da Vitrine
                   </a>
                   <a
                     href={companyLegalFicha.backlinks.canonicalDirectoryUrl}
@@ -3140,7 +3140,7 @@ function cleanAddressSegment(text: string): string {
               {/* Uploads de Capa (21:9) e Logo (1:1) */}
               <div className="space-y-3 p-4 rounded-lg bg-muted/20 border border-border/50">
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">
-                  Identidade Visual Canônica
+                  Identidade Visual
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -3168,7 +3168,7 @@ function cleanAddressSegment(text: string): string {
                       className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2"
                     >
                       <Link to="/workspace/marketing/brand-kit">
-                        <span>Gerenciar no Brand Kit</span>
+                        <span>Gerenciar Identidade Visual</span>
                         <ArrowRight className="size-4" />
                       </Link>
                     </Button>

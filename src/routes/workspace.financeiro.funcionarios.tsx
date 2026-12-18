@@ -725,7 +725,7 @@ function HrFinancePage() {
           { id: "folha", label: "Folha Mensal", icon: FileSpreadsheet },
           { id: "colaboradores", label: "Dossiês & Fichas", icon: Users, count: storeEmployees.length },
           { id: "simulador", label: "Simulador CLT", icon: Calculator },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as "folha" | "colaboradores" | "simulador" | "dashboard")}

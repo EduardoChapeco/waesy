@@ -5,6 +5,7 @@
  */
 
 import { getServerClient } from "@/lib/supabase";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { formatMoney } from "@/lib/money";
 import { generatePixBrCode } from "@/lib/pix-payload";
 
@@ -343,7 +344,10 @@ export async function toolLookupTourismPackages(input: PackageLookupInput): Prom
     .limit(input.limit || 5);
 
   if (q) {
-    tripsQuery = tripsQuery.or(`title.ilike.%${q}%,destination_city.ilike.%${q}%`);
+    const safeQ = sanitizePostgrestFilterValue(q);
+    if (safeQ) {
+      tripsQuery = tripsQuery.or(`title.ilike.%${safeQ}%,destination_city.ilike.%${safeQ}%`);
+    }
   }
 
   const { data: trips } = await tripsQuery;

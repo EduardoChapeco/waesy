@@ -728,7 +728,7 @@ export const recordStoreOrganicReferral = createServerFn({ method: "POST" })
       tokens_awarded: BOUNTY_TOKENS,
       store_new_balance: (creditRes as any).new_balance,
       transaction_seal: (creditRes as any).transaction_seal,
-      message: `+${BOUNTY_TOKENS.toLocaleString()} Tokens creditados com selo forense!`,
+      message: `+${BOUNTY_TOKENS.toLocaleString()} Tokens creditados com sucesso!`,
     };
   });
 

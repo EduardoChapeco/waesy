@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   X,
   Calendar,
@@ -18,6 +18,7 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -32,7 +33,7 @@ import type {
   TaskWorkspaceResources,
 } from "./task-types";
 import { CONTEXT_TYPE_LABELS } from "./task-types";
-import { createWorkspaceTask } from "@/services/tasks.functions";
+import { createWorkspaceTask, searchTaskLinkableEntities } from "@/services/tasks.functions";
 import {
   resolveCanonicalStatusForPhase,
   resolveTagTokenClasses,
@@ -151,7 +152,15 @@ export function NewTaskModal({
   const [expiresAt, setExpiresAt] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [crmLeadId, setCrmLeadId] = useState<string>("");
+  const [selectedLeadOpt, setSelectedLeadOpt] = useState<SearchableOption | null>(null);
   const [customerId, setCustomerId] = useState<string>(initialCustomerId || "");
+  const [selectedCustomerOpt, setSelectedCustomerOpt] = useState<SearchableOption | null>(
+    initialCustomerId && initialCustomerName
+      ? { value: initialCustomerId, label: initialCustomerName }
+      : null,
+  );
+  const [leadCache, setLeadCache] = useState<Record<string, SearchableOption>>({});
+  const [customerCache, setCustomerCache] = useState<Record<string, SearchableOption>>({});
   const [contextType, setContextType] = useState<TaskContextType>(initialContextType);
   const [contextLabel, setContextLabel] = useState(initialEntityCode);
   const [customerName, setCustomerName] = useState(initialCustomerName);
@@ -181,12 +190,48 @@ export function NewTaskModal({
   useEffect(() => {
     if (open) {
       setIsMyDay(defaultMyDay);
-      if (initialDueDate) {
-        setDueDateTime(initialDueDate.includes("T") ? initialDueDate.slice(0, 16) : `${initialDueDate}T18:00`);
-      }
-      if (initialStageKey) setStageKey(initialStageKey);
+      setDueDateTime(
+        initialDueDate
+          ? initialDueDate.includes("T")
+            ? initialDueDate.slice(0, 16)
+            : `${initialDueDate}T18:00`
+          : "",
+      );
+      setStageKey(initialStageKey || visibleStages[0]?.stage_key || "todo");
     }
   }, [open, defaultMyDay, initialDueDate, initialStageKey]);
+
+  const searchLeads = useCallback(
+    async (query: string): Promise<SearchableOption[]> => {
+      if (!storeId) return [];
+      const rows = await searchTaskLinkableEntities({
+        data: { store_id: storeId, kind: "lead", query, limit: 25 },
+      });
+      setLeadCache((prev) => {
+        const next = { ...prev };
+        for (const r of rows) next[r.value] = r;
+        return next;
+      });
+      return rows;
+    },
+    [storeId],
+  );
+
+  const searchCustomers = useCallback(
+    async (query: string): Promise<SearchableOption[]> => {
+      if (!storeId) return [];
+      const rows = await searchTaskLinkableEntities({
+        data: { store_id: storeId, kind: "customer", query, limit: 25 },
+      });
+      setCustomerCache((prev) => {
+        const next = { ...prev };
+        for (const r of rows) next[r.value] = r;
+        return next;
+      });
+      return rows;
+    },
+    [storeId],
+  );
 
   const reset = () => {
     setTitle("");
@@ -197,7 +242,13 @@ export function NewTaskModal({
     setExpiresAt("");
     setAssigneeIds([]);
     setCrmLeadId("");
+    setSelectedLeadOpt(null);
     setCustomerId(initialCustomerId || "");
+    setSelectedCustomerOpt(
+      initialCustomerId && initialCustomerName
+        ? { value: initialCustomerId, label: initialCustomerName }
+        : null,
+    );
     setContextType(initialContextType);
     setContextLabel(initialEntityCode);
     setCustomerName(initialCustomerName);
@@ -336,7 +387,7 @@ export function NewTaskModal({
       <SheetContent
         side="right"
         size="2xl"
-        className="border-l p-0 flex flex-col bg-card overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
+        className="border-l p-0 gap-0 flex flex-col h-full overflow-hidden bg-card overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
       >
         {/* Header com folga pr-16 e safe-area (zero colisão com botão <X>) */}
         <SheetHeader className="pl-6 pr-16 pt-5 pt-safe-modal pb-4 border-b border-border/60 bg-background shrink-0 space-y-0">
@@ -365,13 +416,13 @@ export function NewTaskModal({
           </div>
         </SheetHeader>
 
-        {/* Dossiê em 2 Colunas (Sem Containeritis DL-31) */}
+        {/* Dossiê em 2 Colunas com Scroll Interno Independente por Coluna */}
         <form
           onSubmit={handleSubmit}
-          className="flex-1 min-h-0 overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-12"
+          className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden overscroll-contain scrollbar-waesy"
         >
           {/* Coluna Esquerda: Conteúdo Principal, Checklist, Mídias, Links e Documentos */}
-          <div className="lg:col-span-7 px-6 py-5 space-y-6 lg:border-r lg:border-border/60">
+          <div className="w-full lg:w-7/12 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-waesy px-6 py-5 pb-8 space-y-6 lg:border-r lg:border-border/60">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground mr-1">
                 Modelos:
@@ -540,8 +591,8 @@ export function NewTaskModal({
             </div>
           </div>
 
-          {/* Coluna Direita: Metadados Planos (Fase, Responsáveis, Prazos, Validade, CRM, Tags) */}
-          <div className="lg:col-span-5 px-6 py-5 divide-y divide-border/50 bg-muted/10">
+          {/* Coluna Direita: Metadados Planos com Scroll Interno Independente */}
+          <div className="w-full lg:w-5/12 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-waesy px-6 py-5 pb-8 divide-y divide-border/50 bg-muted/10">
             {/* Fase do Pipe & Prioridade */}
             <div className="pb-4 space-y-4">
               <div className="space-y-1">
@@ -633,8 +684,8 @@ export function NewTaskModal({
 
             {/* Datas: Entrega com Hora + Validade/Expiração + Recorrência + Estimativa */}
             <div className="py-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                <div className="space-y-1 min-w-0">
                   <label htmlFor="new-task-due" className="text-xs font-semibold text-foreground flex items-center gap-1">
                     <Calendar className="size-3.5 text-muted-foreground" />
                     <span>Entrega (Data e Hora)</span>
@@ -648,7 +699,7 @@ export function NewTaskModal({
                   />
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label htmlFor="new-task-exp" className="text-xs font-semibold text-foreground flex items-center gap-1">
                     <ShieldAlert className="size-3.5 text-muted-foreground" />
                     <span>Validade / Expiração</span>
@@ -664,7 +715,7 @@ export function NewTaskModal({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label htmlFor="new-task-rec" className="text-xs font-semibold text-foreground flex items-center gap-1">
                     <Repeat className="size-3.5 text-muted-foreground" />
                     <span>Recorrência</span>
@@ -720,64 +771,95 @@ export function NewTaskModal({
                 </span>
               </div>
 
-              {(resources?.leads?.length || 0) > 0 && (
-                <div className="space-y-1">
-                  <label htmlFor="new-task-lead" className="text-2xs font-medium text-muted-foreground">
-                    Lead / Oportunidade CRM
-                  </label>
-                  <select
-                    id="new-task-lead"
-                    value={crmLeadId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setCrmLeadId(id);
-                      const found = resources?.leads?.find((l) => l.id === id);
-                      if (found) {
-                        setContextType("lead");
-                        if (!customerName.trim()) setCustomerName(found.full_name);
-                      }
-                    }}
-                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">Sem lead vinculado</option>
-                    {resources?.leads?.map((lead) => (
-                      <option key={lead.id} value={lead.id}>
-                        {lead.full_name}
-                        {lead.destination ? ` · ${lead.destination}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <div className="space-y-1">
+                <span className="text-2xs font-medium text-muted-foreground block">
+                  Lead / Oportunidade CRM
+                </span>
+                <SearchableSelect
+                  value={crmLeadId}
+                  onChange={(id) => {
+                    setCrmLeadId(id);
+                    if (!id) {
+                      setSelectedLeadOpt(null);
+                      return;
+                    }
+                    const cached = leadCache[id];
+                    const fromRes = resources?.leads?.find((l) => l.id === id);
+                    const opt: SearchableOption | null =
+                      cached ||
+                      (fromRes
+                        ? {
+                            value: fromRes.id,
+                            label: fromRes.full_name,
+                            sublabel: fromRes.destination || undefined,
+                          }
+                        : null);
+                    setSelectedLeadOpt(opt);
+                    if (opt) {
+                      setContextType("lead");
+                      if (!customerName.trim()) setCustomerName(opt.label);
+                    }
+                  }}
+                  onSearch={searchLeads}
+                  selectedOptionFallback={
+                    selectedLeadOpt ||
+                    (() => {
+                      const found = resources?.leads?.find((l) => l.id === crmLeadId);
+                      return found
+                        ? { value: found.id, label: found.full_name, sublabel: found.destination || undefined }
+                        : null;
+                    })()
+                  }
+                  placeholder="Sem lead vinculado"
+                  searchPlaceholder="Buscar lead por nome ou destino..."
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                />
+              </div>
 
-              {(resources?.customers?.length || 0) > 0 && (
-                <div className="space-y-1">
-                  <label htmlFor="new-task-cust" className="text-2xs font-medium text-muted-foreground">
-                    Cliente Cadastrado
-                  </label>
-                  <select
-                    id="new-task-cust"
-                    value={customerId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setCustomerId(id);
-                      const found = resources?.customers?.find((c) => c.id === id);
-                      if (found) setCustomerName(found.full_name);
-                    }}
-                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">Selecionar cliente...</option>
-                    {resources?.customers?.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.full_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <div className="space-y-1">
+                <span className="text-2xs font-medium text-muted-foreground block">
+                  Cliente Cadastrado
+                </span>
+                <SearchableSelect
+                  value={customerId}
+                  onChange={(id) => {
+                    setCustomerId(id);
+                    if (!id) {
+                      setSelectedCustomerOpt(null);
+                      return;
+                    }
+                    const cached = customerCache[id];
+                    const fromRes = resources?.customers?.find((c) => c.id === id);
+                    const opt: SearchableOption | null =
+                      cached ||
+                      (fromRes
+                        ? {
+                            value: fromRes.id,
+                            label: fromRes.full_name,
+                            sublabel: fromRes.phone || undefined,
+                          }
+                        : null);
+                    setSelectedCustomerOpt(opt);
+                    if (opt) setCustomerName(opt.label);
+                  }}
+                  onSearch={searchCustomers}
+                  selectedOptionFallback={
+                    selectedCustomerOpt ||
+                    (() => {
+                      const found = resources?.customers?.find((c) => c.id === customerId);
+                      return found
+                        ? { value: found.id, label: found.full_name, sublabel: found.phone || undefined }
+                        : null;
+                    })()
+                  }
+                  placeholder="Selecionar cliente..."
+                  searchPlaceholder="Buscar cliente por nome ou telefone..."
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label className="text-2xs font-medium text-muted-foreground">Nome do Cliente</label>
                   <Input
                     value={customerName}
@@ -786,7 +868,7 @@ export function NewTaskModal({
                     className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label className="text-2xs font-medium text-muted-foreground">Setor</label>
                   <select
                     value={assignedSector}
@@ -800,7 +882,7 @@ export function NewTaskModal({
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label className="text-2xs font-medium text-muted-foreground">Contexto</label>
                   <select
                     value={contextType}
@@ -814,7 +896,7 @@ export function NewTaskModal({
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label className="text-2xs font-medium text-muted-foreground">Código / Referência</label>
                   <Input
                     value={contextLabel}

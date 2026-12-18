@@ -3,6 +3,7 @@ import { Wallet, ArrowDownLeft, ArrowUpRight, Plus, Trash2, Receipt, DollarSign,
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatMoney, parseReaisToCents } from "@/lib/money";
@@ -129,156 +130,174 @@ export function GroupTourCashLedger({ tourId, storeId }: GroupTourCashLedgerProp
 
  const balance = summary?.currentBalanceCents ?? 0;
 
- return (
- <div className="space-y-6">
- {/* ── 1. Resumo do Caixa da Viagem ── */}
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
- {/* Saldo Disponível */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Saldo Atual em Viagem</span>
- <Wallet className="size-4 text-primary" />
- </div>
- <p
- className={`text-2xl font-extrabold font-mono ${
- balance >= 0 ? "text-emerald-600" : "text-rose-600"
- }`}
- >
- {formatMoney(balance)}
- </p>
- <p className="text-2xs text-muted-foreground">Dinheiro disponível com o guia/motorista</p>
- </div>
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl bg-card border border-border/70 overflow-hidden">
+        {/* Cabeçalho do Caixa */}
+        <div className="p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <Wallet className="size-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground">
+                Livro Caixa da Excursão
+              </h2>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Entradas e saídas em trânsito para prestação de contas do guia e motorista.
+            </p>
+          </div>
 
- {/* Total de Entradas */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Total Suprimentos / Entradas</span>
- <ArrowDownLeft className="size-4 text-emerald-500" />
- </div>
- <p className="text-2xl font-extrabold text-foreground font-mono">
- {formatMoney(summary?.totalInflowsCents ?? 0)}
- </p>
- <p className="text-2xs text-muted-foreground">Adiantamentos e recebimentos no ônibus</p>
- </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => openNewEntry("inflow")}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ArrowDownLeft className="size-4 text-success" />
+              <span>Adicionar Suprimento</span>
+            </Button>
 
- {/* Total de Saídas */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Total Despesas Pagas</span>
- <ArrowUpRight className="size-4 text-rose-500" />
- </div>
- <p className="text-2xl font-extrabold text-foreground font-mono">
- {formatMoney(summary?.totalOutflowsCents ?? 0)}
- </p>
- <p className="text-2xs text-muted-foreground">Pedágios, alimentação e despesas locais</p>
- </div>
- </div>
+            <Button
+              type="button"
+              onClick={() => openNewEntry("outflow")}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-4" />
+              <span>Lançar Despesa</span>
+            </Button>
+          </div>
+        </div>
 
- {/* ── 2. Lista de Lançamentos do Caixa ── */}
- <div className="p-5 rounded-lg bg-card border border-border/70 space-y-4">
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
- <div>
- <h3 className="text-sm font-bold text-foreground">Livro Caixa da Excursão</h3>
- <p className="text-xs text-muted-foreground">
- Histórico detalhado de entradas e saídas durante a viagem para prestação de contas.
- </p>
- </div>
+        {/* Faixa Plana de 3 KPIs do Caixa (Zero Containeritis) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border/60 border-t border-b border-border/60 bg-muted/20">
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <Wallet className="size-3.5 text-primary" /> Saldo Atual em Viagem
+            </span>
+            <p
+              className={`text-lg font-semibold font-mono tabular-nums ${
+                balance >= 0 ? "text-success" : "text-destructive"
+              }`}
+            >
+              {formatMoney(balance)}
+            </p>
+            <p className="text-xs text-muted-foreground">Disponível com guia/motorista</p>
+          </div>
 
- <div className="flex items-center gap-2">
- <Button
- type="button"
- variant="outline"
- size="sm"
- onClick={() => openNewEntry("inflow")}
- className="h-9 px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer text-emerald-600 hover:text-emerald-700 min-h-11 sm:min-h-0"
- >
- <ArrowDownLeft className="size-3.5" /> Adicionar Suprimento
- </Button>
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <ArrowDownLeft className="size-3.5 text-success" /> Suprimentos e Entradas
+            </span>
+            <p className="text-lg font-semibold text-foreground font-mono tabular-nums">
+              {formatMoney(summary?.totalInflowsCents ?? 0)}
+            </p>
+            <p className="text-xs text-muted-foreground">Adiantamentos e recebimentos</p>
+          </div>
 
- <Button
- type="button"
- size="sm"
- onClick={() => openNewEntry("outflow")}
- className="h-9 px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs min-h-11 sm:min-h-0"
- >
- <Plus className="size-3.5" /> Lançar Despesa
- </Button>
- </div>
- </div>
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <ArrowUpRight className="size-3.5 text-destructive" /> Despesas Pagas
+            </span>
+            <p className="text-lg font-semibold text-foreground font-mono tabular-nums">
+              {formatMoney(summary?.totalOutflowsCents ?? 0)}
+            </p>
+            <p className="text-xs text-muted-foreground">Pedágios, alimentação e locais</p>
+          </div>
+        </div>
 
- {/* Itens do Caixa */}
- <div className="space-y-2">
- {entries.map((item) => {
- const cat = CATEGORY_MAP[item.category] || CATEGORY_MAP.other;
- const isInflow = item.entry_type === "inflow";
+        {/* Lista de Lançamentos */}
+        {loading ? (
+          <div className="p-5 space-y-3" aria-label="Carregando lançamentos do caixa">
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-12 w-full rounded-xl" />
+          </div>
+        ) : entries.length === 0 ? (
+          <div className="py-12 px-6 text-center text-xs text-muted-foreground space-y-1">
+            <p className="text-sm font-semibold text-foreground">Nenhum lançamento no caixa</p>
+            <p>Registre adiantamentos ou despesas em trânsito para prestação de contas.</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/60">
+            {entries.map((item) => {
+              const cat = CATEGORY_MAP[item.category] || CATEGORY_MAP.other;
+              const isInflow = item.entry_type === "inflow";
 
- return (
- <div
- key={item.id}
- className="flex items-center justify-between p-3 rounded-lg border border-border/60 bg-muted/15 hover:bg-muted/30 transition-colors"
- >
- <div className="flex items-center gap-3 min-w-0 flex-1">
- <div
- className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${
- isInflow
- ? "bg-emerald-500/10 text-emerald-600"
- : "bg-rose-500/10 text-rose-600"
- }`}
- >
- {isInflow ? (
- <ArrowDownLeft className="size-4" />
- ) : (
- <ArrowUpRight className="size-4" />
- )}
- </div>
+              return (
+                <div
+                  key={item.id}
+                  className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-muted/20 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div
+                      className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${
+                        isInflow
+                          ? "bg-success/15 text-success"
+                          : "bg-destructive/10 text-destructive"
+                      }`}
+                    >
+                      {isInflow ? (
+                        <ArrowDownLeft className="size-4" />
+                      ) : (
+                        <ArrowUpRight className="size-4" />
+                      )}
+                    </div>
 
- <div className="space-y-1 min-w-0 flex-1">
- <p className="text-xs font-semibold text-foreground truncate">
- {item.description}
- </p>
- <div className="flex items-center gap-2 text-2xs text-muted-foreground font-mono">
- <span>{cat.label}</span>
- <span>•</span>
- <span>{PAYMENT_METHODS[item.payment_method] || item.payment_method}</span>
- <span>•</span>
- <span>{new Date(item.occurred_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
- </div>
- </div>
- </div>
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground break-words">
+                        {item.description}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span>{cat.label}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{PAYMENT_METHODS[item.payment_method] || item.payment_method}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">
+                          {new Date(item.occurred_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
- <div className="flex items-center gap-3 shrink-0">
- <span
- className={`font-mono font-bold text-xs ${
- isInflow ? "text-emerald-600" : "text-rose-600"
- }`}
- >
- {isInflow ? "+" : "-"} {formatMoney(item.amount_cents)}
- </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span
+                      className={`font-mono font-semibold text-sm tabular-nums ${
+                        isInflow ? "text-success" : "text-destructive"
+                      }`}
+                    >
+                      {isInflow ? "+" : "-"} {formatMoney(item.amount_cents)}
+                    </span>
 
- <Button
- type="button"
- variant="ghost"
- size="icon"
- onClick={() => handleDeleteEntry(item.id)}
- disabled={Boolean(item.reversal_of_id || item.reversed_at)}
- aria-label={item.reversal_of_id || item.reversed_at ? "Lançamento já estornado" : "Estornar lançamento"}
- title={item.reversal_of_id || item.reversed_at ? "Lançamento já estornado" : "Estornar lançamento"}
- className="size-11 rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer disabled:cursor-not-allowed"
- >
- <Trash2 className="size-3.5" />
- </Button>
- </div>
- </div>
- );
- })}
-
- {entries.length === 0 && (
- <div className="p-8 text-center rounded-lg border border-dashed border-border/70 text-xs text-muted-foreground">
- Nenhum lançamento no caixa desta viagem. Lance adiantamentos ou despesas em trânsito.
- </div>
- )}
- </div>
- </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleDeleteEntry(item.id)}
+                      disabled={Boolean(item.reversal_of_id || item.reversed_at)}
+                      aria-label={
+                        item.reversal_of_id || item.reversed_at
+                          ? "Lançamento já estornado"
+                          : "Estornar lançamento"
+                      }
+                      title={
+                        item.reversal_of_id || item.reversed_at
+                          ? "Lançamento já estornado"
+                          : "Estornar lançamento"
+                      }
+                      className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
  {/* ── 3. Modal de Lançamento ── */}
  <Dialog open={modalOpen} onOpenChange={setModalOpen}>

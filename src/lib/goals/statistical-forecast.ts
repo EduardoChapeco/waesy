@@ -444,6 +444,6 @@ export function computeStatisticalGoalForecast(
       topHighImpactDeals: scoredDeals.slice(0, 6),
     },
     confidenceScore,
-    modelMethodLabel: "EWMA + Sazonalidade Empírica + Pipeline Ponderado (P10/P50/P90)",
+    modelMethodLabel: "Baseada no ritmo recente, histórico da época e propostas em aberto",
   };
 }

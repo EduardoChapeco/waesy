@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { getServerClient } from "@/lib/supabase";
@@ -3108,7 +3109,7 @@ export const listContractTemplates = createServerFn({ method: "GET" })
   .validator((data: unknown) => listContractTemplatesSchema.parse(data))
   .handler(async ({ data }) => {
     const { category, query } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();

@@ -63,7 +63,7 @@ describe("Cross-Module CRM, Contracts & Silent Design Integrations (Big Tech Cou
     const telemetriaPath = path.resolve(__dirname, "../routes/workspace.marketing.telemetria.tsx");
     const telemetriaContent = fs.readFileSync(telemetriaPath, "utf8");
     expect(
-      telemetriaContent.includes(">Telemetria</h1>") || telemetriaContent.includes('title="Telemetria"'),
+      telemetriaContent.includes('title="Métricas de Anúncios"'),
     ).toBe(true);
     expect(telemetriaContent).not.toContain("Central de Conversões");
 

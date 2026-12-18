@@ -3,6 +3,7 @@ import { Plus, Trash2, DollarSign, TrendingUp, Users, Calculator, ShieldCheck } 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
@@ -17,13 +18,13 @@ interface GroupTourBudgetProps {
 }
 
 const CATEGORY_LABELS: Record<string, { label: string; className: string }> = {
- transport: { label: "Transporte / Ônibus", className: "bg-sky-500/10 text-sky-600 border-sky-500/30" },
- hotel: { label: "Hospedagem / Hotel", className: "bg-indigo-500/10 text-indigo-600 border-indigo-500/30" },
- insurance: { label: "Seguro Viagem", className: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" },
- tickets: { label: "Ingressos / Passeios", className: "bg-warning/10 text-warning-strong border-warning/30" },
- guide: { label: "Guia Local", className: "bg-purple-500/10 text-purple-600 border-purple-500/30" },
- food: { label: "Alimentação / Refeições", className: "bg-rose-500/10 text-rose-600 border-rose-500/30" },
- other: { label: "Outros Custos", className: "bg-muted text-muted-foreground border-border" },
+  transport: { label: "Transporte / Ônibus", className: "bg-primary/10 text-primary border-primary/25" },
+  hotel: { label: "Hospedagem / Hotel", className: "bg-secondary text-secondary-foreground border-border" },
+  insurance: { label: "Seguro Viagem", className: "bg-success/15 text-success border-success/30" },
+  tickets: { label: "Ingressos / Passeios", className: "bg-warning/15 text-warning-strong border-warning/30" },
+  guide: { label: "Guia Local", className: "bg-accent text-accent-foreground border-border" },
+  food: { label: "Alimentação / Refeições", className: "bg-muted text-foreground border-border" },
+  other: { label: "Outros Custos", className: "bg-muted text-muted-foreground border-border" },
 };
 
 export function GroupTourBudgetManager({
@@ -135,138 +136,142 @@ export function GroupTourBudgetManager({
  const totalCostsCapacity = totalFixedCosts + totalSeats * variablePerPax;
  const netProfitCapacity = totalRevenueCapacity - totalCostsCapacity;
 
- return (
- <div className="space-y-6">
- {/* ── 1. Painel de Indicadores de Rentabilidade ── */}
- <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
- {/* Custos Fixos Totais */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Custos Fixos</span>
- <Calculator className="size-4 text-sky-500" />
- </div>
- <p className="text-xl sm:text-2xl font-extrabold text-foreground font-mono">
- {formatMoney(totalFixedCosts)}
- </p>
- <p className="text-2xs text-muted-foreground">Ônibus, guias e despesas fixas</p>
- </div>
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl bg-card border border-border/70 overflow-hidden">
+        {/* Cabeçalho & Ação Primária */}
+        <div className="p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <DollarSign className="size-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground">
+                Orçamento e Rentabilidade
+              </h2>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Custos fixos e variáveis com cálculo automático de ponto de equilíbrio e margem.
+            </p>
+          </div>
 
- {/* Custo Variável por Passageiro */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Custo / Passageiro</span>
- <Users className="size-4 text-indigo-500" />
- </div>
- <p className="text-xl sm:text-2xl font-extrabold text-foreground font-mono">
- {formatMoney(variablePerPax)}
- </p>
- <p className="text-2xs text-muted-foreground">Ingressos, kit e seguro individual</p>
- </div>
+          <Button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-4" />
+            <span>Adicionar Custo</span>
+          </Button>
+        </div>
 
- {/* Ponto de Equilíbrio (Break-Even) */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Break-Even (Mínimo)</span>
- <ShieldCheck className="size-4 text-warning-strong" />
- </div>
- <p className="text-xl sm:text-2xl font-extrabold text-foreground font-mono text-warning-strong">
- {summary?.breakEvenPax ?? 0} passageiros
- </p>
- <p className="text-2xs text-muted-foreground">
- Mínimo para zerar os custos da viagem
- </p>
- </div>
+        {/* Faixa Plana de 4 Indicadores (Zero Containeritis) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/60 border-t border-b border-border/60 bg-muted/20">
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <Calculator className="size-3.5 text-primary" /> Custos Fixos
+            </span>
+            <p className="text-lg font-semibold text-foreground font-mono tabular-nums">
+              {formatMoney(totalFixedCosts)}
+            </p>
+            <p className="text-xs text-muted-foreground">Ônibus, guias e despesas fixas</p>
+          </div>
 
- {/* Lucro Líquido Atual */}
- <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-semibold">Resultado Atual</span>
- <TrendingUp
- className={netProfitCurrent >= 0 ? "size-4 text-emerald-500" : "size-4 text-rose-500"}
- />
- </div>
- <p
- className={`text-xl sm:text-2xl font-extrabold font-mono ${
- netProfitCurrent >= 0 ? "text-emerald-600" : "text-rose-600"
- }`}
- >
- {formatMoney(netProfitCurrent)}
- </p>
- <p className="text-2xs text-muted-foreground">
- Potencial total: {formatMoney(netProfitCapacity)}
- </p>
- </div>
- </div>
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <Users className="size-3.5 text-primary" /> Custo / Passageiro
+            </span>
+            <p className="text-lg font-semibold text-foreground font-mono tabular-nums">
+              {formatMoney(variablePerPax)}
+            </p>
+            <p className="text-xs text-muted-foreground">Ingressos, kit e seguro</p>
+          </div>
 
- {/* ── 2. Lista de Custos & Ação de Adicionar ── */}
- <div className="p-5 rounded-lg bg-card border border-border/70 space-y-4">
- <div className="flex items-center justify-between">
- <div>
- <h3 className="text-sm font-bold text-foreground">Detalhamento dos Custos da Viagem</h3>
- <p className="text-xs text-muted-foreground">
- Cadastre todos os gastos contratados para cálculo automático da margem de lucro.
- </p>
- </div>
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <ShieldCheck className="size-3.5 text-warning-strong" /> Break-Even
+            </span>
+            <p className="text-lg font-semibold text-warning-strong font-mono tabular-nums">
+              {summary?.breakEvenPax ?? 0} pax
+            </p>
+            <p className="text-xs text-muted-foreground">Mínimo para cobrir custos</p>
+          </div>
 
- <Button
- type="button"
- onClick={() => setModalOpen(true)}
- className="h-9 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs min-h-11 sm:min-h-0"
- >
- <Plus className="size-3.5" /> Adicionar Custo
- </Button>
- </div>
+          <div className="px-4 sm:px-6 py-4 space-y-1">
+            <span className="text-xs text-muted-foreground flex items-center gap-2">
+              <TrendingUp
+                className={netProfitCurrent >= 0 ? "size-3.5 text-success" : "size-3.5 text-destructive"}
+              />
+              Resultado Atual
+            </span>
+            <p
+              className={`text-lg font-semibold font-mono tabular-nums ${
+                netProfitCurrent >= 0 ? "text-success" : "text-destructive"
+              }`}
+            >
+              {formatMoney(netProfitCurrent)}
+            </p>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Potencial: {formatMoney(netProfitCapacity)}
+            </p>
+          </div>
+        </div>
 
- {/* Tabela de Itens de Custo */}
- <div className="space-y-2">
- {costs.map((item) => {
- const cat = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
- return (
- <div
- key={item.id}
- className="flex items-center justify-between p-3 rounded-lg border border-border/60 bg-muted/15 hover:bg-muted/30 transition-colors"
- >
- <div className="flex items-center gap-3 min-w-0 flex-1">
- <Badge variant="outline" className={`text-2xs px-2 py-1 border ${cat.className}`}>
- {cat.label}
- </Badge>
+        {/* Lista de Itens de Custo */}
+        {loading ? (
+          <div className="p-5 space-y-3" aria-label="Carregando custos">
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-12 w-full rounded-xl" />
+          </div>
+        ) : costs.length === 0 ? (
+          <div className="py-12 px-6 text-center text-xs text-muted-foreground space-y-1">
+            <p className="text-sm font-semibold text-foreground">Nenhum custo cadastrado</p>
+            <p>Adicione a locação do ônibus, diárias do hotel e ingressos para calcular a margem.</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/60">
+            {costs.map((item) => {
+              const cat = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
+              return (
+                <div
+                  key={item.id}
+                  className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-muted/20 transition-colors"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                    <Badge variant="outline" className={`text-xs px-3 py-1 rounded-full shrink-0 self-start sm:self-center ${cat.className}`}>
+                      {cat.label}
+                    </Badge>
 
- <div className="space-y-1 min-w-0 flex-1">
- <p className="text-xs font-semibold text-foreground truncate">
- {item.description}
- </p>
- <p className="text-2xs text-muted-foreground font-mono">
- {item.is_fixed ? "Custo Fixo do Grupo" : "Custo Variável (Por Passageiro)"}
- </p>
- </div>
- </div>
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground break-words">
+                        {item.description}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {item.is_fixed ? "Custo Fixo do Grupo" : "Custo Variável (Por Passageiro)"}
+                      </p>
+                    </div>
+                  </div>
 
- <div className="flex items-center gap-3 shrink-0">
- <span className="font-mono font-bold text-xs text-foreground">
- {formatMoney(item.cost_cents)}
- </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-mono font-semibold text-sm text-foreground tabular-nums">
+                      {formatMoney(item.cost_cents)}
+                    </span>
 
- <Button
- type="button"
- variant="ghost"
- size="icon"
- onClick={() => handleDeleteCost(item.id)}
- className="size-7 rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
- >
- <Trash2 className="size-3.5" />
- </Button>
- </div>
- </div>
- );
- })}
-
- {costs.length === 0 && (
- <div className="p-8 text-center rounded-lg border border-dashed border-border/70 text-xs text-muted-foreground">
- Nenhum custo cadastrado. Adicione a locação do ônibus, diárias do hotel e ingressos para calcular a margem.
- </div>
- )}
- </div>
- </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleDeleteCost(item.id)}
+                      aria-label={`Remover custo ${item.description}`}
+                      className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
  {/* ── 3. Modal de Adicionar Custo ── */}
  <Dialog open={modalOpen} onOpenChange={setModalOpen}>

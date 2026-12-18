@@ -72,7 +72,7 @@ export async function checkAiCurationAccess(
       isPremium: false,
       hasByok: false,
       message:
-        "A curadoria avançada exige Plano Premium ou Chave de API própria (BYOK) nas Configurações.",
+        "A curadoria avançada exige Plano Premium ou chave de API própria nas Configurações.",
     };
   } catch (err: any) {
     console.error("[checkAiCurationAccess] Error checking access:", err);

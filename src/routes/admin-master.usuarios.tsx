@@ -2,6 +2,7 @@ import { cn } from "@/lib/utils";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { ImageUpload } from "@/components/ui/image-upload";
 import {
   Users,
@@ -208,7 +209,7 @@ function AdminUsuariosPage() {
       setReclaimTargetUser(null);
       router.invalidate();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Erro ao executar reivindicação soberana de handle.");
+      toast.error(err instanceof Error ? err.message : "Erro ao reivindicar nome de usuário.");
     } finally {
       setIsReclaimingHandle(false);
     }
@@ -336,53 +337,51 @@ function AdminUsuariosPage() {
     }
   };
 
-  const handleSendResetPassword = async (email: string) => {
-    if (!confirm(`Deseja disparar um link mágico de redefinição de senha para ${email}?`))
-      return;
-    try {
-      const res = await adminTriggerPasswordReset({ data: { email } });
-      toast.success(res.message);
-    } catch (e: unknown) {
-      toast.error(
-        e instanceof Error ? e.message : "Erro ao enviar e-mail de recuperação"
-      );
-    }
+  const handleSendResetPassword = (email: string) => {
+    confirmActionToast(`Deseja disparar um link mágico de redefinição de senha para ${email}?`, async () => {
+      try {
+        const res = await adminTriggerPasswordReset({ data: { email } });
+        toast.success(res.message);
+      } catch (e: unknown) {
+        toast.error(
+          e instanceof Error ? e.message : "Erro ao enviar e-mail de recuperação"
+        );
+      }
+    });
   };
 
-  const handleToggleAccess = async (shouldBlock: boolean) => {
+  const handleToggleAccess = (shouldBlock: boolean) => {
     if (!selectedUser) return;
     const actionLabel = shouldBlock ? "bloquear" : "desbloquear";
-    if (
-      !confirm(
-        `Tem certeza que deseja ${actionLabel} imediatamente o acesso de ${
-          selectedUser.full_name || selectedUser.email
-        }?`
-      )
-    )
-      return;
-
-    setIsTogglingAccess(true);
-    try {
-      const res = await adminToggleUserAccess({
-        data: {
-          userId: selectedUser.id,
-          block: shouldBlock,
-          reason: `Ação imediata pelo Master Admin em ${new Date().toISOString()}`,
-        },
-      });
-      toast.success(res.message || `Acesso do usuário ${shouldBlock ? "bloqueado" : "desbloqueado"} com sucesso!`);
-      router.invalidate();
-      if (dossierData) {
-        const refreshed = await getUserFull360Activity({
-          data: { userId: selectedUser.id },
-        }).catch(() => null);
-        if (refreshed) setDossierData(refreshed);
-      }
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Erro ao alterar status de acesso.");
-    } finally {
-      setIsTogglingAccess(false);
-    }
+    confirmActionToast(
+      `Tem certeza que deseja ${actionLabel} imediatamente o acesso de ${
+        selectedUser.full_name || selectedUser.email
+      }?`,
+      async () => {
+        setIsTogglingAccess(true);
+        try {
+          const res = await adminToggleUserAccess({
+            data: {
+              userId: selectedUser.id,
+              block: shouldBlock,
+              reason: `Ação imediata pelo Master Admin em ${new Date().toISOString()}`,
+            },
+          });
+          toast.success(res.message || `Acesso do usuário ${shouldBlock ? "bloqueado" : "desbloqueado"} com sucesso!`);
+          router.invalidate();
+          if (dossierData) {
+            const refreshed = await getUserFull360Activity({
+              data: { userId: selectedUser.id },
+            }).catch(() => null);
+            if (refreshed) setDossierData(refreshed);
+          }
+        } catch (e: unknown) {
+          toast.error(e instanceof Error ? e.message : "Erro ao alterar acesso do usuário");
+        } finally {
+          setIsTogglingAccess(false);
+        }
+      },
+    );
   };
 
   const handleTransferStore = async () => {
@@ -691,7 +690,7 @@ function AdminUsuariosPage() {
                         setVerificationModalUser(u);
                         setCustomBadgeUrlInput(u.verified_badge_url || "");
                       }}
-                      title="Gestão Soberana de Verificação e Selo Oficial"
+                      title="Gestão de Verificação e Selo Oficial"
                     >
                       <ShieldCheck className="size-4" />
                       {u.is_verified ? "Gerenciar Selo" : "Verificar"}
@@ -1025,7 +1024,7 @@ function AdminUsuariosPage() {
               <div className="space-y-3">
                 <h4 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-2">
                   <Activity className="size-4 text-primary" />
-                  Trilha de Telemetria Invisível (Segundo a Segundo)
+                  Histórico Detalhado de Atividades
                 </h4>
                 {dossierData.dossier?.telemetry_logs?.length === 0 ? (
                   <p className="text-muted-foreground text-xs p-4 border rounded-lg bg-card">
@@ -1165,7 +1164,7 @@ function AdminUsuariosPage() {
       >
         <div className="space-y-4 py-2">
           <div className="space-y-1">
-            <Label className="text-xs font-bold">ID do Estabelecimento (Store UUID) *</Label>
+            <Label className="text-xs font-bold">Código do Estabelecimento *</Label>
             <Input
               placeholder="ex: 5108ce27-2df1-4ce2-89f2-681fea6dba95"
               value={transferStoreId}
@@ -1174,7 +1173,7 @@ function AdminUsuariosPage() {
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs font-bold">ID do Novo Proprietário (User UUID) *</Label>
+            <Label className="text-xs font-bold">Código do Novo Proprietário *</Label>
             <Input
               placeholder="ex: 2ea9f0aa-8b04-4086-9e1d-e23105560302"
               value={transferNewOwnerId}
@@ -1270,7 +1269,7 @@ function AdminUsuariosPage() {
       <SheetPage
         open={isReclaimModalOpen}
         onOpenChange={setIsReclaimModalOpen}
-        title="Reivindicação Soberana de Identificador (@) & Marca"
+        title="Reivindicação de Nome de Usuário (@) e Marca"
         size="default"
         footer={
           <>
@@ -1397,7 +1396,7 @@ function AdminUsuariosPage() {
               className="rounded-lg text-xs"
             />
             <p className="text-xs text-muted-foreground">
-              Esta notificação será registrada com timestamp forense e carimbo civil na caixa de entrada do usuário.
+              Esta notificação será registrada com data e hora na caixa de entrada do usuário.
             </p>
           </div>
         </div>
@@ -1414,7 +1413,7 @@ function AdminUsuariosPage() {
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2">
               <ShieldCheck className="size-5 text-sky-500" />
-              <span>Verificação Soberana de Conta</span>
+              <span>Verificação Oficial de Conta</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Lei Pétrea: Apenas o Admin Master tem o poder de autenticar contas e fazer upload de selos oficiais.

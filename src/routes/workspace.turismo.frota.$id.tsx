@@ -18,6 +18,7 @@ import { getVehicleLayout, updateVehicleLayout, duplicateVehicleLayout, generate
 import { listTravelSuppliers } from "@/services/travel-suppliers.functions";
 import { FLEET_MODEL_PRESETS, generateFleetPresetSeatMap, STRUCTURAL_ELEMENT_LABELS, type FleetPresetId } from "@/lib/tourism/bus-seat-engine";
 import { BusSeatMap2D } from "@/components/tourism/groups/bus-seat-map-2d";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/frota/$id")({
  staleTime: 60_000,
@@ -43,7 +44,15 @@ export const Route = createFileRoute("/workspace/turismo/frota/$id")({
      return { store: null, layout: null };
    }
  },
- component: VehicleLayoutEditorPage,
+ component: () => (
+   <NicheOperationalGuard
+     targetNiche="tourism"
+     toolTitle="Editor de Assentos 2D"
+     toolDescription="O editor visual de poltronas e frota rodoviária é exclusivo para agências e fretadoras de turismo."
+   >
+     <VehicleLayoutEditorPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 const TOOL_OPTIONS: Array<{

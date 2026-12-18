@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { listAgencyTravelProposals } from "@/services/travel-proposal.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { TourismProposalsManager } from "@/components/tourism/proposals/TourismProposalsManager";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/propostas/")({
  staleTime: 60_000,
@@ -34,7 +35,15 @@ export const Route = createFileRoute("/workspace/turismo/propostas/")({
       return { proposals: null, store: null, loadError: err?.message || "Erro ao carregar propostas." };
     }
   },
-  component: WorkspaceProposalsIndexPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Propostas de Viagem"
+      toolDescription="O estúdio de propostas comerciais e roteiros interativos é exclusivo para agências de turismo."
+    >
+      <WorkspaceProposalsIndexPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceProposalsIndexPage() {

@@ -12,20 +12,20 @@ import {
   Clock,
   Flame,
   CheckCheck,
-  Settings2,
   X,
   Archive,
   Download,
   Timer,
   Square,
   UserCheck,
-  Zap,
   SlidersHorizontal,
   ArrowUpDown,
   Check,
+  RefreshCw,
+  RotateCcw,
 } from "lucide-react";
 
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -66,6 +66,7 @@ import {
   listTaskWorkspaceResources,
   processOverdueTaskAutomations,
   bulkUpdateWorkspaceTasks,
+  restoreWorkspaceTask,
   stopTaskTimer,
 } from "@/services/tasks.functions";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
@@ -73,6 +74,7 @@ import { useWorkspaceViewMode } from "@/components/workspace/view-modes";
 
 import {
   CONTEXT_TYPE_LABELS,
+  type TaskPriority,
   type WorkspaceTask,
   type TaskWorkspaceResources,
 } from "@/components/tasks/task-types";
@@ -273,12 +275,20 @@ function WorkspaceTasksPage() {
   const [contextFilter, setContextFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"default" | "due_asc" | "priority_desc" | "newest">("default");
 
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickPriority, setQuickPriority] = useState<"medium" | "high" | "urgent">("medium");
-  const [quickSubmitting, setQuickSubmitting] = useState(false);
-
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [bulkWorking, setBulkWorking] = useState(false);
+
+  useEffect(() => {
+    if (routeSearch?.tab) setActiveTab(routeSearch.tab);
+  }, [routeSearch?.tab]);
+
+  useEffect(() => {
+    if (routeSearch?.due) setDueFilter(routeSearch.due);
+  }, [routeSearch?.due]);
+
+  useEffect(() => {
+    if (routeSearch?.view) setViewMode(routeSearch.view);
+  }, [routeSearch?.view, setViewMode]);
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskInitialDueDate, setNewTaskInitialDueDate] = useState<string | undefined>(undefined);
@@ -466,29 +476,61 @@ function WorkspaceTasksPage() {
     }
   };
 
-  const handleQuickAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanTitle = quickTitle.trim();
-    if (!cleanTitle || !storeId || quickSubmitting) return;
-    setQuickSubmitting(true);
+  const handleQuickAdd = async (params: {
+    title: string;
+    priority?: TaskPriority;
+    stageKey?: string;
+  }) => {
+    const cleanTitle = params.title.trim();
+    if (!cleanTitle || !storeId) return;
+    const firstStage = stages.find((s) => s.is_visible !== false);
+    const targetStageKey = params.stageKey || firstStage?.stage_key || "todo";
+    const targetStage = stages.find((s) => s.stage_key === targetStageKey);
+    const resolvedStatus = resolveCanonicalStatusForPhase(targetStageKey, targetStage?.purpose);
+    const effectivePriority: TaskPriority =
+      params.priority || (activeTab === "urgent" ? "urgent" : "medium");
+
     try {
-      const firstStage = stages.find((s) => s.is_visible !== false);
       await createWorkspaceTask({
         data: {
           store_id: storeId,
           title: cleanTitle,
-          priority: quickPriority,
-          kanban_column_id: firstStage?.stage_key || "todo",
+          priority: effectivePriority,
+          status: resolvedStatus,
+          kanban_column_id: targetStageKey,
           is_my_day: activeTab === "my-day",
         },
       });
-      setQuickTitle("");
+      if (activeTab === "done" && resolvedStatus !== "done") {
+        setActiveTab("all");
+      }
       toast.success("Tarefa criada");
       void reloadTasks();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao criar tarefa rápida");
-    } finally {
-      setQuickSubmitting(false);
+      throw err;
+    }
+  };
+
+  const handleRestoreTask = async (task: WorkspaceTask) => {
+    if (!storeId) return;
+    const firstStage = stages.find((s) => s.is_visible !== false);
+    const fallbackStatus = resolveCanonicalStatusForPhase(
+      firstStage?.stage_key || "todo",
+      firstStage?.purpose,
+    );
+    try {
+      await restoreWorkspaceTask({
+        data: {
+          store_id: storeId,
+          task_id: task.id,
+          previous_status: fallbackStatus,
+        },
+      });
+      toast.success("Tarefa restaurada");
+      void reloadTasks();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao restaurar tarefa");
     }
   };
 
@@ -504,7 +546,7 @@ function WorkspaceTasksPage() {
   };
 
   const handleBulkAction = async (
-    action: "move_phase" | "set_priority" | "toggle_my_day" | "assign" | "archive",
+    action: "move_phase" | "set_priority" | "toggle_my_day" | "assign" | "archive" | "restore",
     opts?: { target_stage_key?: string; priority?: "low" | "medium" | "high" | "urgent"; is_my_day?: boolean; assignee_id?: string | null },
   ) => {
     if (!storeId || selectedTaskIds.size === 0 || bulkWorking) return;
@@ -647,6 +689,19 @@ function WorkspaceTasksPage() {
     searchQuery,
     sortBy,
   ]);
+
+  // Higieniza seleção em lote sempre que a coleção visível ou aba mudar
+  useEffect(() => {
+    setSelectedTaskIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visibleIds = new Set(filteredTasks.map((t) => t.id));
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (visibleIds.has(id)) next.add(id);
+      }
+      return next.size === prev.size ? prev : next;
+    });
+  }, [filteredTasks]);
 
   const activeNonArchivedTasks = useMemo(
     () => tasks.filter((t) => t.status !== "archived"),
@@ -909,12 +964,17 @@ function WorkspaceTasksPage() {
         onSearchChange={setSearchQuery}
         onOpenDashboard={() => setIsDashboardOpen(true)}
         dashboardLabel="Métricas"
-        onConfigureColumns={() => setIsCustomizerOpen(true)}
+        onConfigureColumns={
+          activeTab !== "archived" && viewMode !== "calendar"
+            ? () => setIsCustomizerOpen(true)
+            : undefined
+        }
         secondaryActions={[
           {
-            label: "Personalizar colunas",
-            icon: Settings2,
-            onClick: () => setIsCustomizerOpen(true),
+            label: "Atualizar",
+            icon: RefreshCw,
+            onClick: () => void reloadTasks(),
+            disabled: isReloading,
           },
           {
             label: `Exportar CSV (${filteredTasks.length})`,
@@ -1146,99 +1206,48 @@ function WorkspaceTasksPage() {
           </div>
         }
       >
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full min-w-0">
-          {activeTimerTask && (() => {
-            const baseSecs = activeTimerTask.timer_seconds || 0;
-            const elapsed = activeTimerTask.timer_started_at
-              ? Math.max(0, Math.floor((timerNowMs - new Date(activeTimerTask.timer_started_at).getTime()) / 1000))
-              : 0;
-            const totalSecs = baseSecs + elapsed;
-            const hrs = Math.floor(totalSecs / 3600);
-            const mins = Math.floor((totalSecs % 3600) / 60);
-            const secs = totalSecs % 60;
-            const clock = hrs > 0
-              ? `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
-              : `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-            return (
-              <div className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTask(activeTimerTask);
-                    setDetailOpen(true);
-                  }}
-                  className="inline-flex items-center gap-2 font-mono font-semibold text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 min-h-11 sm:min-h-0"
-                  title={`Timer ativo: ${activeTimerTask.title}`}
-                >
-                  <Timer className="size-4 animate-pulse motion-reduce:animate-none" />
-                  <span className="tabular-nums">{clock}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStopActiveTimer}
-                  aria-label="Pausar cronômetro ativo"
-                  title="Pausar cronômetro"
-                  className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-md text-primary hover:bg-primary/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Square className="size-3 fill-current" />
-                </button>
-              </div>
-            );
-          })()}
-
-          {/* Captura Rápida Acoplada (Enter para criar em 1 segundo) */}
-          <form
-            onSubmit={handleQuickAdd}
-            className="flex items-center flex-1 min-w-0 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card overflow-hidden focus-within:ring-2 focus-within:ring-ring transition-colors motion-reduce:transition-none"
-          >
-            <div className="relative flex-1 min-w-0 h-full flex items-center">
-              <Zap className="size-4 absolute left-3 text-primary pointer-events-none shrink-0" />
-              <input
-                type="text"
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="Captura rápida: título + Enter..."
-                aria-label="Captura rápida de tarefa"
-                className="w-full h-full bg-transparent pl-9 pr-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
-              />
-            </div>
-
-            <div aria-hidden="true" className="h-5 w-px bg-border/70 shrink-0" />
-
-            <Select
-              value={quickPriority}
-              onValueChange={(val) => setQuickPriority(val as "medium" | "high" | "urgent")}
-            >
-              <SelectTrigger
-                aria-label="Prioridade da captura rápida"
-                className="w-24 h-11 min-h-11 sm:h-9 sm:min-h-9 border-0 rounded-none bg-transparent px-2 py-0 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring shrink-0"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end">
-                <SelectItem value="medium" className="text-xs">Normal</SelectItem>
-                <SelectItem value="high" className="text-xs">Alta</SelectItem>
-                <SelectItem value="urgent" className="text-xs">Urgente</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Button
-              type="submit"
-              variant="ghost"
-              size="sm"
-              disabled={!quickTitle.trim() || quickSubmitting}
-              aria-label="Adicionar tarefa rápida"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-l-none rounded-r-lg border-l border-border/70 text-xs font-medium gap-1 shrink-0 text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">Adicionar</span>
-            </Button>
-          </form>
-        </div>
-
-        {/* Trilha Discreta de Filtros Ativos (oculta quando nenhum filtro facetado está aplicado) */}
-        {activeFilterChips.length > 0 && (
+        {/* Barra Auxiliar Condicional: só aparece quando há cronômetro ativo ou chips de filtro */}
+        {(activeTimerTask || activeFilterChips.length > 0) && (
           <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {activeTimerTask && (() => {
+              const baseSecs = activeTimerTask.timer_seconds || 0;
+              const elapsed = activeTimerTask.timer_started_at
+                ? Math.max(0, Math.floor((timerNowMs - new Date(activeTimerTask.timer_started_at).getTime()) / 1000))
+                : 0;
+              const totalSecs = baseSecs + elapsed;
+              const hrs = Math.floor(totalSecs / 3600);
+              const mins = Math.floor((totalSecs % 3600) / 60);
+              const secs = totalSecs % 60;
+              const clock = hrs > 0
+                ? `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+                : `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+              return (
+                <div className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 h-11 min-h-11 sm:h-8 sm:min-h-8 text-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTask(activeTimerTask);
+                      setDetailOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 font-mono font-semibold text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 min-h-11 sm:min-h-0"
+                    title={`Timer ativo: ${activeTimerTask.title}`}
+                  >
+                    <Timer className="size-4 animate-pulse motion-reduce:animate-none" />
+                    <span className="tabular-nums">{clock}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStopActiveTimer}
+                    aria-label="Pausar cronômetro ativo"
+                    title="Pausar cronômetro"
+                    className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-md text-primary hover:bg-primary/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Square className="size-3 fill-current" />
+                  </button>
+                </div>
+              );
+            })()}
+
             {activeFilterChips.map((chip) => (
               <button
                 key={chip.id}
@@ -1251,16 +1260,19 @@ function WorkspaceTasksPage() {
                 <X className="size-3 text-muted-foreground" />
               </button>
             ))}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={clearAllFilters}
-              className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X className="size-4" />
-              <span>Limpar filtros</span>
-            </Button>
+
+            {activeFilterChips.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={clearAllFilters}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="size-4" />
+                <span>Limpar filtros</span>
+              </Button>
+            )}
           </div>
         )}
       </WorkspaceCanonicalToolbar>
@@ -1269,7 +1281,7 @@ function WorkspaceTasksPage() {
       <div
         className={cn(
           "flex-1 min-h-0 flex flex-col",
-          viewMode === "kanban" && "sm:overflow-hidden",
+          viewMode === "kanban" && activeTab !== "archived" && "sm:overflow-hidden",
         )}
       >
         {isReloading && tasks.length === 0 ? (
@@ -1279,7 +1291,7 @@ function WorkspaceTasksPage() {
             <Skeleton className="h-64 rounded-2xl" />
             <Skeleton className="h-64 rounded-2xl" />
           </div>
-        ) : (viewMode as string) === "calendar" ? (
+        ) : (viewMode as string) === "calendar" && activeTab !== "archived" ? (
           <TaskCalendarView
             tasks={filteredTasks}
             onSelectTask={(task) => {
@@ -1288,19 +1300,30 @@ function WorkspaceTasksPage() {
             }}
             onAddTaskOnDate={(dateStr) => openNewTask({ dueDate: dateStr })}
           />
-        ) : viewMode === "kanban" ? (
-          <TaskKanbanBoard
-            tasks={filteredTasks}
-            stages={stages}
-            onToggleStatus={handleToggleStatus}
-            onToggleMyDay={handleToggleMyDay}
-            onSelectTask={(task) => {
-              setSelectedTask(task);
-              setDetailOpen(true);
-            }}
-            onMoveTaskPhase={handleMoveTaskPhase}
-            onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
-          />
+        ) : viewMode === "kanban" && activeTab !== "archived" ? (
+          filteredTasks.length === 0 && (searchQuery.trim().length > 0 || totalFacetFiltersCount > 0) ? (
+            <EmptyState
+              title="Nenhuma tarefa encontrada"
+              description="Ajuste a busca ou os filtros aplicados para visualizar tarefas no quadro."
+              actionLabel="Limpar filtros"
+              onAction={clearAllFilters}
+            />
+          ) : (
+            <TaskKanbanBoard
+              tasks={filteredTasks}
+              stages={stages}
+              defaultQuickPriority={activeTab === "urgent" ? "urgent" : "medium"}
+              onToggleStatus={handleToggleStatus}
+              onToggleMyDay={handleToggleMyDay}
+              onSelectTask={(task) => {
+                setSelectedTask(task);
+                setDetailOpen(true);
+              }}
+              onMoveTaskPhase={handleMoveTaskPhase}
+              onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
+              onQuickAddTask={handleQuickAdd}
+            />
+          )
         ) : (
           <div className="flex flex-col gap-3 flex-1 min-h-0">
             {selectedTaskIds.size > 0 && (
@@ -1309,75 +1332,116 @@ function WorkspaceTasksPage() {
                   {selectedTaskIds.size} selecionada(s)
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label="Mover selecionadas para fase"
-                    defaultValue=""
-                    disabled={bulkWorking}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        void handleBulkAction("move_phase", { target_stage_key: e.target.value });
-                        e.target.value = "";
-                      }
-                    }}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">Mover fase...</option>
-                    {stages.filter((s) => s.is_visible !== false).map((s) => (
-                      <option key={s.stage_key} value={s.stage_key}>
-                        {s.title}
-                      </option>
-                    ))}
-                  </select>
+                  {activeTab === "archived" ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={bulkWorking}
+                      onClick={() => void handleBulkAction("restore")}
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span>Restaurar</span>
+                    </Button>
+                  ) : (
+                    <>
+                      <select
+                        aria-label="Mover selecionadas para fase"
+                        defaultValue=""
+                        disabled={bulkWorking}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            void handleBulkAction("move_phase", { target_stage_key: e.target.value });
+                            e.target.value = "";
+                          }
+                        }}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">Mover fase...</option>
+                        {stages.filter((s) => s.is_visible !== false).map((s) => (
+                          <option key={s.stage_key} value={s.stage_key}>
+                            {s.title}
+                          </option>
+                        ))}
+                      </select>
 
-                  <select
-                    aria-label="Alterar prioridade das selecionadas"
-                    defaultValue=""
-                    disabled={bulkWorking}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        void handleBulkAction("set_priority", { priority: e.target.value as any });
-                        e.target.value = "";
-                      }
-                    }}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">Prioridade...</option>
-                    <option value="urgent">Urgente</option>
-                    <option value="high">Alta</option>
-                    <option value="medium">Média</option>
-                    <option value="low">Baixa</option>
-                  </select>
+                      <select
+                        aria-label="Alterar prioridade das selecionadas"
+                        defaultValue=""
+                        disabled={bulkWorking}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            void handleBulkAction("set_priority", { priority: e.target.value as any });
+                            e.target.value = "";
+                          }
+                        }}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">Prioridade...</option>
+                        <option value="urgent">Urgente</option>
+                        <option value="high">Alta</option>
+                        <option value="medium">Média</option>
+                        <option value="low">Baixa</option>
+                      </select>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={bulkWorking}
-                    onClick={() => void handleBulkAction("toggle_my_day", { is_my_day: true })}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1"
-                  >
-                    <Sun className="size-3.5" />
-                    <span>Meu Dia</span>
-                  </Button>
+                      {(resources.staff || []).length > 0 && (
+                        <select
+                          aria-label="Atribuir responsável às selecionadas"
+                          defaultValue=""
+                          disabled={bulkWorking}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              void handleBulkAction("assign", {
+                                assignee_id: e.target.value === "__none__" ? null : e.target.value,
+                              });
+                              e.target.value = "";
+                            }
+                          }}
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <option value="">Atribuir...</option>
+                          <option value="__none__">Remover responsável</option>
+                          {(resources.staff || []).map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.full_name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={bulkWorking}
-                    onClick={() => void handleBulkAction("archive")}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 text-destructive"
-                  >
-                    <Archive className="size-3.5" />
-                    <span>Arquivar</span>
-                  </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={bulkWorking}
+                        onClick={() => void handleBulkAction("toggle_my_day", { is_my_day: true })}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Sun className="size-3.5" />
+                        <span>Meu Dia</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={bulkWorking}
+                        onClick={() => void handleBulkAction("archive")}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Archive className="size-3.5" />
+                        <span>Arquivar</span>
+                      </Button>
+                    </>
+                  )}
 
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => setSelectedTaskIds(new Set())}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Limpar
                   </Button>
@@ -1407,16 +1471,23 @@ function WorkspaceTasksPage() {
               onToggleStatus={handleToggleStatus}
               onToggleMyDay={handleToggleMyDay}
               onMovePhase={handleMoveTaskPhase}
+              onRestoreTask={handleRestoreTask}
               onSelectTask={(t) => {
                 setSelectedTask(t);
                 setDetailOpen(true);
               }}
               emptyTitle={
-                activeTab === "my-day"
-                  ? "Nenhuma tarefa focada hoje"
-                  : "Nenhuma tarefa encontrada"
+                activeTab === "archived"
+                  ? "Nenhuma tarefa arquivada"
+                  : activeTab === "my-day"
+                    ? "Nenhuma tarefa focada hoje"
+                    : "Nenhuma tarefa encontrada"
               }
-              emptyDescription="Ajuste os filtros ativos ou crie uma nova tarefa para iniciar o fluxo."
+              emptyDescription={
+                activeTab === "archived"
+                  ? "Tarefas arquivadas aparecem aqui e podem ser restauradas a qualquer momento."
+                  : "Ajuste os filtros ativos ou crie uma nova tarefa para iniciar o fluxo."
+              }
             />
           </div>
         )}

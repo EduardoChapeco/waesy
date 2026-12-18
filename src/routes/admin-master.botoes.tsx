@@ -56,7 +56,7 @@ export const Route = createFileRoute("/admin-master/botoes")({
  tab: z.enum(["hero_module", "category_hub", "editorial_card", "drawer_module"]).optional(),
  module: z.string().optional(),
  }),
- head: () => ({ meta: [{ title: "Cards Herói, Chips e Hotpages | Admin Master" }] }),
+ head: () => ({ meta: [{ title: "Cards Herói, Chips e Páginas de Campanha | Admin Master" }] }),
  loader: async () => {
    try {
  const hotpages = await listHotpages({ data: { module: "all" } }).catch(() => []);
@@ -413,7 +413,7 @@ function AdminMasterHotpagesPage() {
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/80 pb-4">
  <div>
  <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
- <span>Hotpages e Destaques</span>
+ <span>Páginas de Campanha e Destaques</span>
  <Badge variant="outline" className="text-xs">
  {filteredItems.length}
  </Badge>
@@ -432,7 +432,7 @@ function AdminMasterHotpagesPage() {
  search={{ page: selectedModuleTab !== "all" ? selectedModuleTab : "home" }}
  >
  <Layers className="size-4 text-primary" />
- <span>Editar no Omni Builder</span>
+ <span>Editar no Construtor</span>
  </Link>
  </Button>
 
@@ -743,7 +743,7 @@ function AdminMasterHotpagesPage() {
                         {section}
                       </Badge>
                       <span className="text-3xs text-muted-foreground capitalize">
-                        {variant === "wide" ? "Amplo 2 Col" : variant === "full_width" ? "Full Width" : "Squircle 4 Col"}
+                        {variant === "wide" ? "Amplo 2 Col" : variant === "full_width" ? "Largura Total" : "Arredondado 4 Col"}
                       </span>
                     </div>
                   </div>
@@ -1153,7 +1153,7 @@ function AdminMasterHotpagesPage() {
  </div>
 
  <div className="space-y-2">
- <Label className="text-xs font-bold">Emoji de Fallback</Label>
+ <Label className="text-xs font-bold">Ícone Alternativo</Label>
  <Input
  value={emoji}
  onChange={(e) => setEmoji(e.target.value)}

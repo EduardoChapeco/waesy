@@ -142,11 +142,31 @@ export function WorkspaceCanonicalToolbar({
 }: WorkspaceCanonicalToolbarProps) {
   const hasExplicitTabs = Boolean(tabs && tabs.length > 0);
   const hasExplicitViewModes = Boolean(viewModes && viewModes.length > 0);
-  const effectiveTabs = hasExplicitTabs ? tabs! : viewModes || [];
+  const normalizedTitle = typeof title === "string" ? title.trim() : "";
+
+  const hasNonViewControls = Boolean(
+    onSearchChange ||
+      (filters && filters.length > 0) ||
+      filterSlot ||
+      secondaryAction ||
+      secondaryActions?.length ||
+      primaryAction
+  );
+
+  // Modo 1-linha unificado: quando NÃO há abas explícitas nem título, promove viewModes/viewSwitcher
+  // diretamente para a barra única (evita 2 fileiras empilhadas em telas de Kanban/Lista/Grade).
+  const inlineViewSwitcherInTier2 =
+    !hasExplicitTabs && !normalizedTitle && hasNonViewControls;
+
+  const effectiveTabs = hasExplicitTabs
+    ? tabs!
+    : inlineViewSwitcherInTier2
+      ? []
+      : viewModes || [];
   const currentActive = hasExplicitTabs ? activeTab || activeViewMode : activeViewMode || activeTab;
   const handleTabSelect = hasExplicitTabs ? onTabChange || onViewModeChange : onViewModeChange || onTabChange;
   const promotedViewSwitcher =
-    !viewSwitcher && hasExplicitTabs && hasExplicitViewModes && onViewModeChange
+    !viewSwitcher && hasExplicitViewModes && onViewModeChange && (hasExplicitTabs || inlineViewSwitcherInTier2)
       ? (
           <div
             role="group"
@@ -199,24 +219,32 @@ export function WorkspaceCanonicalToolbar({
   const handleColumns = onConfigureColumns || onColumnsClick;
 
   const hasTabs = effectiveTabs.length > 0;
-  const normalizedTitle = typeof title === "string" ? title.trim() : "";
-  const hasTier1 = hasTabs || Boolean(effectiveViewSwitcher) || Boolean(normalizedTitle);
+  const hasTier1 =
+    hasTabs ||
+    Boolean(normalizedTitle) ||
+    (!inlineViewSwitcherInTier2 && Boolean(effectiveViewSwitcher));
   const hasControls = Boolean(
     onSearchChange ||
       (filters && filters.length > 0) ||
       filterSlot ||
-      handleColumns ||
-      handleDashboard ||
+      (inlineViewSwitcherInTier2 && Boolean(effectiveViewSwitcher)) ||
+      (!hasTier1 && handleColumns) ||
+      (!hasTier1 && handleDashboard) ||
       secondaryAction ||
       secondaryActions?.length ||
       primaryAction
   );
 
   return (
-    <div className={cn("waesy-toolbar-container flex flex-col gap-3 py-1 select-none w-full min-w-0", className)}>
+    <div className={cn("waesy-toolbar-container flex flex-col gap-2 py-0 select-none w-full min-w-0", className)}>
       {/* ── TIER 1: Abas Segmentadas (Altura Canônica Unificada 36px/44px) + Utilitários de Visão ── */}
       {hasTier1 && (
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full min-w-0 border-b border-border pb-3">
+        <div
+          className={cn(
+            "flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full min-w-0",
+            hasControls ? "border-b border-border/60 pb-2" : "border-b border-border/50 pb-2",
+          )}
+        >
           {/* LADO ESQUERDO: Abas Segmentadas dentro de Trilho Coeso */}
           {hasTabs ? (
             <div
@@ -458,10 +486,15 @@ export function WorkspaceCanonicalToolbar({
             </div>
           )}
 
-          {/* ZONA 3: Trilho de Ações Secundárias, Métricas (sem abas) e CTA Primário */}
+          {/* ZONA 3: Trilho de ViewSwitcher (modo 1-linha), Métricas, Ações Secundárias e CTA Primário */}
           <div className="waesy-toolbar-actions waesy-tab-strip items-center gap-2">
-            {/* Quando NÃO houver abas no Tier 1, exibimos Métricas e Colunas aqui no Desktop */}
-            {hasTabs === false && handleColumns && (
+            {/* Modo 1-linha unificado: ViewSwitcher entra alinhado à direita junto com Métricas/Ações/CTA */}
+            {inlineViewSwitcherInTier2 && effectiveViewSwitcher && (
+              <div className="shrink-0 flex items-center">{effectiveViewSwitcher}</div>
+            )}
+
+            {/* Quando NÃO houver Tier 1, exibimos Colunas e Métricas aqui no Desktop */}
+            {!hasTier1 && handleColumns && (
               <Button
                 type="button"
                 variant="outline"
@@ -475,7 +508,7 @@ export function WorkspaceCanonicalToolbar({
               </Button>
             )}
 
-            {hasTabs === false && handleDashboard && (
+            {!hasTier1 && handleDashboard && (
               <Button
                 type="button"
                 variant="outline"

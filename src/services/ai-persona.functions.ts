@@ -107,7 +107,7 @@ export async function getAiPersonaContextInternal(params: {
           let q = supabase
             .from("orders")
             .select("status, total_cents, created_at")
-            .eq("buyer_id", uid)
+            .eq("customer_id", uid)
             .order("created_at", { ascending: false })
             .limit(20);
           if (storeId) q = q.eq("store_id", storeId);

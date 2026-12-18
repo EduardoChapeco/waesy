@@ -1,6 +1,6 @@
-import { Tag, Plane, Compass, ExternalLink, Copy } from "lucide-react";
+import { Tag, Plane, Compass, ExternalLink, Copy, List } from "lucide-react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   TravelIntentCard,
@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { listAgencyTravelQuotes, createAgencyTravelQuote, updateAgencyTravelQuote, deleteAgencyTravelQuote, type TravelQuoteRequestDTO } from "@/services/tourism.functions";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
@@ -116,7 +117,18 @@ export default function AgencyQuotesPage() {
  const [search, setSearch] = useState("");
  const [tripTypeFilter, setTripTypeFilter] = useState("all");
  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
- const [viewMode, setViewMode] = useState<"kanban" | "grid">("kanban");
+ const [viewMode, setViewMode] = useState<"list" | "kanban" | "grid">(() => {
+   if (typeof window !== "undefined") {
+     const saved = window.localStorage.getItem("waesy.cotacoes.viewMode");
+     if (saved === "list" || saved === "kanban" || saved === "grid") return saved;
+   }
+   return "kanban";
+ });
+ useEffect(() => {
+   if (typeof window !== "undefined") {
+     window.localStorage.setItem("waesy.cotacoes.viewMode", viewMode);
+   }
+ }, [viewMode]);
  const [mobileActiveStage, setMobileActiveStage] = useState<string>("new");
  const [draggingQuoteId, setDraggingQuoteId] = useState<string | null>(null);
  const [dragOverQuoteCol, setDragOverQuoteCol] = useState<string | null>(null);
@@ -516,25 +528,40 @@ export default function AgencyQuotesPage() {
             : "pb-20 sm:pb-8",
         )}
       >
-        {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
+        {/* ── 1. Barra Canônica de Operação Silenciosa (1 linha no Kanban; abas de status na Lista/Grade) ── */}
         <WorkspaceCanonicalToolbar
           className="shrink-0"
-          tabs={[
-            { id: "all", label: "Todas Cotações", icon: SuitcaseSimple, count: metrics.total },
-            { id: "new", label: "Novas", icon: Clock, count: metrics.newCount },
-            { id: "analyzing", label: "Em Análise", icon: ChatCircleDots, count: metrics.analyzingCount },
-            { id: "quoted", label: "Orçamentos", icon: CurrencyCircleDollar, count: metrics.quotedCount },
-            { id: "won", label: "Fechadas", icon: CheckCircle, count: metrics.wonCount },
-            { id: "lost", label: "Perdidas", icon: XCircle, count: metrics.lostCount },
+          tabs={
+            viewMode !== "kanban"
+              ? [
+                  { id: "all", label: "Todas Cotações", icon: SuitcaseSimple, count: metrics.total },
+                  { id: "new", label: "Novas", icon: Clock, count: metrics.newCount },
+                  { id: "analyzing", label: "Em Análise", icon: ChatCircleDots, count: metrics.analyzingCount },
+                  { id: "quoted", label: "Orçamentos", icon: CurrencyCircleDollar, count: metrics.quotedCount },
+                  { id: "won", label: "Fechadas", icon: CheckCircle, count: metrics.wonCount },
+                  { id: "lost", label: "Perdidas", icon: XCircle, count: metrics.lostCount },
+                ]
+              : undefined
+          }
+          activeTab={viewMode !== "kanban" ? selectedStatus : undefined}
+          onTabChange={
+            viewMode !== "kanban"
+              ? (id) => {
+                  setSelectedStatus(id);
+                }
+              : undefined
+          }
+          viewModes={[
+            { id: "list", label: "Lista", icon: List },
+            { id: "kanban", label: "Kanban", icon: Columns },
+            { id: "grid", label: "Grade", icon: SquaresFour },
           ]}
-          activeTab={selectedStatus}
-          onTabChange={(id) => {
-            setSelectedStatus(id);
-            if (id !== "all") {
-              setMobileActiveStage(id);
-              if (viewMode === "kanban") {
-                scrollKanbanToColumn(id);
-              }
+          activeViewMode={viewMode}
+          onViewModeChange={(mode) => {
+            const nextMode = mode === "list" || mode === "grid" ? mode : "kanban";
+            setViewMode(nextMode);
+            if (nextMode === "kanban") {
+              setSelectedStatus("all");
             }
           }}
           searchQuery={search}
@@ -585,38 +612,6 @@ export default function AgencyQuotesPage() {
             icon: Plus,
             onClick: () => setIsNewSheetOpen(true),
           }}
-          viewSwitcher={
-            <div className="flex items-center gap-1 bg-muted/40 border border-border/60 p-1 rounded-lg">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setViewMode("kanban")}
-                className={cn(
-                  "h-11 min-h-11 sm:h-7 sm:min-h-7 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-                  viewMode === "kanban"
-                    ? "bg-background text-foreground font-semibold"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Columns size={14} weight="bold" />
-                <span className="hidden sm:inline">Kanban</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setViewMode("grid")}
-                className={cn(
-                  "h-11 min-h-11 sm:h-7 sm:min-h-7 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-                  viewMode === "grid"
-                    ? "bg-background text-foreground font-semibold"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <SquaresFour size={14} weight="bold" />
-                <span className="hidden sm:inline">Grade</span>
-              </Button>
-            </div>
-          }
         />
 
         <input
@@ -732,7 +727,6 @@ export default function AgencyQuotesPage() {
           <div className="flex-1 min-h-0 flex flex-col gap-3 sm:overflow-hidden">
             <KanbanStageNavigatorBar
               className="shrink-0"
-              showOnDesktop
               stages={QUOTE_KANBAN_STAGES.map((col) => ({
                 id: col.id,
                 label: col.title,
@@ -1066,6 +1060,164 @@ export default function AgencyQuotesPage() {
               </div>
             </div>
           </div>
+        ) : viewMode === "list" ? (
+          <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+            <div className="overflow-x-auto scroll-area-carousel native-scroll">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead>Destino</TableHead>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Passageiros</TableHead>
+                    <TableHead>Valor</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Lâminas</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredQuotes.map((q: any) => {
+                    const cleanWhatsapp = (q.contact_whatsapp || "").replace(/\D/g, "");
+                    const waMessage = encodeURIComponent(
+                      `Olá ${q.contact_name}! Sobre sua cotação para ${q.destination_city || "seu destino"}, preparei algumas opções para você.`,
+                    );
+                    const roomsCount = Number(q.rooms_count || 1);
+                    const adultsCount = Number(q.adults_count || 2);
+                    const childrenCount = Number(q.children_count || 0);
+                    return (
+                      <TableRow
+                        key={q.id}
+                        className="hover:bg-muted/30 transition-colors"
+                      >
+                        <TableCell className="align-middle py-3">
+                          <div className="space-y-1">
+                            <div className="font-semibold text-sm text-foreground">
+                              {q.destination_city || "Destino a definir"}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {q.origin_city ? `${q.origin_city} → ${q.destination_city || "Destino"}` : q.destination_city || "Rota a definir"}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <div className="space-y-1">
+                            <div className="text-sm font-medium text-foreground">
+                              {q.contact_name || "Cliente"}
+                            </div>
+                            {cleanWhatsapp && (
+                              <a
+                                href={`https://wa.me/${cleanWhatsapp.startsWith("55") ? cleanWhatsapp : `55${cleanWhatsapp}`}?text=${waMessage}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs font-mono text-emerald-700 dark:text-emerald-300 hover:underline inline-flex items-center gap-1 min-h-11 -my-2 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <WhatsappLogo size={14} weight="fill" />
+                                <span>{q.contact_whatsapp}</span>
+                              </a>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle text-xs text-muted-foreground">
+                          <div className="space-y-1">
+                            <div className="font-mono tabular-nums text-foreground">
+                              {roomsCount} qto · {adultsCount} ad{childrenCount > 0 ? `, ${childrenCount} ch` : ""}
+                            </div>
+                            <div className="capitalize">{q.budget_tier || "Standard"}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle font-mono tabular-nums text-sm font-bold text-foreground">
+                          {q.quote_amount_cents && q.quote_amount_cents > 0
+                            ? formatMoney(q.quote_amount_cents)
+                            : "A cotar"}
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <Select
+                            value={q.status}
+                            onValueChange={(nextStatus) =>
+                              quickMoveStageMutation.mutate({
+                                id: q.id,
+                                nextStatus: nextStatus as TravelQuoteRequestDTO["status"],
+                              })
+                            }
+                          >
+                            <SelectTrigger
+                              aria-label={`Alterar status de ${q.contact_name || q.destination_city}`}
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 text-xs rounded-lg bg-background"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {QUOTE_KANBAN_STAGES.map((st) => (
+                                <SelectItem key={st.id} value={st.id} className="text-xs">
+                                  {st.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          {(q.linked_proposals_count || 0) > 0 && Array.isArray(q.linked_proposals) ? (
+                            <div className="flex items-center gap-1">
+                              <Link
+                                to="/workspace/turismo/propostas/$id"
+                                params={{ id: q.linked_proposals[0].id }}
+                                className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 min-h-11 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <FileText size={14} weight="bold" />
+                                <span>
+                                  {q.linked_proposals_count === 1
+                                    ? "1 lâmina"
+                                    : `${q.linked_proposals_count} lâminas`}
+                                </span>
+                              </Link>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => {
+                                  const token = q.linked_proposals?.[0]?.public_token;
+                                  if (!token) return;
+                                  navigator.clipboard.writeText(`${window.location.origin}/proposta/${token}`);
+                                  toast.success("Link da proposta vinculada copiado!");
+                                }}
+                                title="Copiar link da proposta"
+                                aria-label="Copiar link da proposta"
+                                className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <Copy className="size-4" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Nenhuma</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-middle text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={createProposalMutation.isPending}
+                              onClick={() => createProposalMutation.mutate(q)}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Lâmina
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => openManageModal(q)}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Gerenciar
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
  {filteredQuotes.map((q: any) => {
@@ -1374,9 +1526,9 @@ export default function AgencyQuotesPage() {
      size="wide"
      className="w-full sm:max-w-3xl lg:max-w-4xl p-0 flex flex-col h-full bg-card overflow-hidden overscroll-contain"
    >
-     <SheetHeader className="px-6 py-4 border-b border-border/60 bg-muted/20 shrink-0">
-       <div className="flex items-center justify-between">
-         <div>
+     <SheetHeader className="pl-6 pr-20 py-4 border-b border-border/60 bg-muted/20 shrink-0">
+       <div className="flex flex-wrap items-start justify-between gap-3">
+         <div className="min-w-0 flex-1">
            <SheetTitle className="text-base font-bold text-foreground">
              Gerenciar Cotação / Lead: {managingQuote?.contact_name}
            </SheetTitle>
@@ -1384,7 +1536,7 @@ export default function AgencyQuotesPage() {
              Atualize o estágio da cotação, valores do pacote e histórico de atendimento.
            </SheetDescription>
          </div>
-         <div className="flex flex-wrap items-center gap-2">
+         <div className="flex flex-wrap items-center gap-2 shrink-0">
            {managingQuote?.lead_id && (
              <Button
                variant="outline"
@@ -1664,23 +1816,23 @@ export default function AgencyQuotesPage() {
        )}
        {/* Card Resumo do Lead */}
        <div className="p-4 rounded-2xl bg-muted/30 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-         <div>
+         <div className="space-y-1 min-w-0">
            <span className="text-xs uppercase font-bold text-muted-foreground block">Destino Desejado</span>
-           <strong className="text-foreground text-sm font-semibold">{managingQuote?.destination_city || "A Definir"}</strong>
+           <strong className="text-foreground text-sm font-semibold block truncate">{managingQuote?.destination_city || "A Definir"}</strong>
          </div>
-         <div>
+         <div className="space-y-1 min-w-0">
            <span className="text-xs uppercase font-bold text-muted-foreground block">Passageiros</span>
-           <strong className="text-foreground text-sm font-semibold">
+           <strong className="text-foreground text-sm font-semibold block">
              {managingQuote?.adults_count || 1} adultos {managingQuote?.children_count ? `+ ${managingQuote.children_count} crianças` : ""}
              {Array.isArray(managingQuote?.children_ages) && managingQuote.children_ages.length > 0
                ? ` (${managingQuote.children_ages.join(", ")} anos)`
                : ""}
            </strong>
          </div>
-         <div>
+         <div className="space-y-1 min-w-0">
            <span className="text-xs uppercase font-bold text-muted-foreground block">WhatsApp / Contato</span>
-           <div className="flex items-center gap-2 mt-1">
-             <strong className="text-foreground text-sm font-mono font-medium">{managingQuote?.contact_whatsapp || "Não informado"}</strong>
+           <div className="flex items-center gap-2 min-w-0">
+             <strong className="text-foreground text-sm font-mono font-medium truncate">{managingQuote?.contact_whatsapp || "Não informado"}</strong>
              {managingQuote?.contact_whatsapp && (
                <Button
                  type="button"
@@ -1699,9 +1851,9 @@ export default function AgencyQuotesPage() {
              )}
            </div>
          </div>
-         <div>
+         <div className="space-y-1 min-w-0">
            <span className="text-xs uppercase font-bold text-muted-foreground block">Data de Solicitação</span>
-           <strong className="text-foreground text-sm font-medium">{managingQuote?.created_at ? formatDate(managingQuote.created_at) : "Recente"}</strong>
+           <strong className="text-foreground text-sm font-medium block">{managingQuote?.created_at ? formatDate(managingQuote.created_at) : "Recente"}</strong>
          </div>
        </div>
 
@@ -1824,7 +1976,7 @@ export default function AgencyQuotesPage() {
        )}
      </div>
 
-     <div className="p-4 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 shrink-0">
+     <div className="p-4 border-t border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-2 shrink-0">
        <Button
          type="button"
          variant="ghost"

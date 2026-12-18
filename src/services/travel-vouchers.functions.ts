@@ -592,6 +592,36 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
       },
     });
 
+    // Sincroniza avanço automático no Kanban de Embarques -> vouchers_ready (não-bloqueante)
+    try {
+      const { data: tripRow } = await db
+        .from('tourism_trips')
+        .select('id, client_name, client_whatsapp, destination_city, title, travel_start_date, travel_end_date, adults_count, children_count, flights, hotels')
+        .eq('id', data.tripId)
+        .eq('store_id', storeId)
+        .maybeSingle();
+
+      if (tripRow?.travel_start_date) {
+        const { upsertDepartureCardForTripServer } = await import('./travel-departures-sync.server');
+        await upsertDepartureCardForTripServer(db, {
+          storeId,
+          tripId: tripRow.id,
+          clientName: tripRow.client_name || tripRow.title || 'Passageiro',
+          clientPhone: tripRow.client_whatsapp || null,
+          destination: tripRow.destination_city || tripRow.title || 'Destino',
+          departureDate: tripRow.travel_start_date,
+          returnDate: tripRow.travel_end_date || null,
+          passengersCount: Math.max(1, Number(tripRow.adults_count || 0) + Number(tripRow.children_count || 0)),
+          flights: tripRow.flights,
+          hotels: tripRow.hotels,
+          promoteToStage: 'vouchers_ready',
+          seedChecklistIfMissing: true,
+        });
+      }
+    } catch (depErr) {
+      console.warn('[releaseTripVouchersToTraveler] Aviso ao sincronizar Embarques:', depErr);
+    }
+
     return {
       success: true,
       releasedCount: (releasedVouchers || []).length,

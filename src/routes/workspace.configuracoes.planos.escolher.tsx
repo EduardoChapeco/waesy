@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Check, CreditCard, Layers, Loader2 } from "lucide-react";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getStorePlanOverview } from "@/services/store-modules.functions";
 import { getStorePlanPricing } from "@/lib/architecture/module-plan-governance";
@@ -45,6 +45,7 @@ function WorkspaceEscolherPlanoPage() {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">(
     ((initialOverview?.store as any)?.billingCycle as "monthly" | "annual") || "monthly",
   );
+  const [activeTab, setActiveTab] = useState<"all" | "plataforma" | "vertical">("all");
 
   const storeId = initialOverview?.store?.id || "";
   const {
@@ -60,7 +61,7 @@ function WorkspaceEscolherPlanoPage() {
   if (error || !initialOverview) {
     return (
       <div className="space-y-6 w-full px-0 sm:px-4 md:px-0">
-        <PageHeader title="Escolher Plano" />
+        <WorkspaceCanonicalToolbar title="Escolher Plano" />
         <ErrorState
           title="Não foi possível carregar os planos"
           description={error || "Verifique sua conexão e tente novamente."}
@@ -86,7 +87,43 @@ function WorkspaceEscolherPlanoPage() {
 
   return (
     <div className="space-y-6 w-full px-0 sm:px-4 md:px-0 pb-20">
-      <PageHeader title="Escolher Plano" />
+      <WorkspaceCanonicalToolbar
+        title="Escolher Plano"
+        tabs={[
+          {
+            id: "all",
+            label: "Todos",
+            icon: Layers,
+            count: availablePlans.length + availableVerticalPlans.length,
+          },
+          { id: "plataforma", label: "Plataforma", count: availablePlans.length },
+          ...(availableVerticalPlans.length > 0
+            ? [{ id: "vertical", label: "Sistema da Vertical", count: availableVerticalPlans.length }]
+            : []),
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tabId) => setActiveTab(tabId as "all" | "plataforma" | "vertical")}
+        filterSlot={
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant={billingCycle === "monthly" ? "secondary" : "outline"}
+              onClick={() => setBillingCycle("monthly")}
+              className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Mensal
+            </Button>
+            <Button
+              type="button"
+              variant={billingCycle === "annual" ? "secondary" : "outline"}
+              onClick={() => setBillingCycle("annual")}
+              className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Anual (até 50% OFF)
+            </Button>
+          </div>
+        }
+      />
       <SubscriptionModuleNav openInvoicesCount={openInvoices.length} />
 
       <SubscriptionPendingBanner
@@ -107,32 +144,20 @@ function WorkspaceEscolherPlanoPage() {
       />
 
       {/* Planos da Plataforma */}
+      {(activeTab === "all" || activeTab === "plataforma") && (
       <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Layers className="size-4 text-primary" />
-            <h2 className="text-base font-bold text-foreground">Planos da Plataforma</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant={billingCycle === "monthly" ? "secondary" : "outline"}
-              onClick={() => setBillingCycle("monthly")}
-              className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Mensal
-            </Button>
-            <Button
-              type="button"
-              variant={billingCycle === "annual" ? "secondary" : "outline"}
-              onClick={() => setBillingCycle("annual")}
-              className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Anual (até 50% OFF)
-            </Button>
-          </div>
+        <div className="flex items-center gap-2">
+          <Layers className="size-4 text-primary" />
+          <h2 className="text-base font-bold text-foreground">Planos da Plataforma</h2>
         </div>
 
+        {availablePlans.length === 0 ? (
+          <EmptyState
+            icon={Layers}
+            title="Nenhum plano disponível"
+            description="Não há planos da plataforma disponíveis para contratação no momento."
+          />
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {availablePlans.map((tierDef) => {
             const isCurrent = tierDef.tier === store.tier && !store.verticalSku;
@@ -247,10 +272,12 @@ function WorkspaceEscolherPlanoPage() {
             );
           })}
         </div>
+        )}
       </section>
+      )}
 
       {/* Sistema da Vertical */}
-      {availableVerticalPlans.length > 0 && (
+      {(activeTab === "all" || activeTab === "vertical") && availableVerticalPlans.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-center gap-2">
             <Layers className="size-4 text-primary" />

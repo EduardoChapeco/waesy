@@ -579,51 +579,32 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
       }
     }
 
-    // Sincronização pós-fechamento (não-bloqueante): Embarques (boarding_checklist_items) e Vistos (travel_visas)
-    if (
-      regulatoryPayload.checklistItems.length > 0 &&
-      effectiveDepartureDate &&
-      (propAny.client_name || data.leadPassenger?.name)
-    ) {
+    // Sincronização pós-fechamento (não-bloqueante): Embarques (travel_departures_kanban + boarding_checklist_items) e Vistos (travel_visas)
+    if (effectiveDepartureDate && (propAny.client_name || data.leadPassenger?.name)) {
       const resolvedClientName = String(data.leadPassenger?.name || propAny.client_name || "").trim();
       const resolvedDest = String(propAny.destination || propAny.destination_city || propAny.title || "Destino").trim();
       const depDateIso = String(effectiveDepartureDate).slice(0, 10);
 
       try {
-        let departureId = result.departure_id || null;
-        if (!departureId) {
-          const existingDepRes = await supabase
-            .from("travel_departures_kanban")
-            .select("id")
-            .eq("store_id", effectiveStoreId)
-            .eq("client_name", resolvedClientName)
-            .eq("departure_date", depDateIso)
-            .limit(1)
-            .maybeSingle();
-          departureId = existingDepRes?.data?.id || null;
-        }
+        const isIntl = regulatoryReport.hasPassportOrVisaAlerts || Boolean(regulatoryReport.matchedLayoverAirports?.length);
+        const { upsertDepartureCardForTripServer } = await import("./travel-departures-sync.server");
+        const upserted = await upsertDepartureCardForTripServer(supabase, {
+          storeId: effectiveStoreId,
+          tripId: result.trip_id,
+          clientName: resolvedClientName,
+          clientPhone: data.leadPassenger?.phone || propAny.client_phone || null,
+          destination: resolvedDest,
+          departureDate: depDateIso,
+          returnDate: effectiveReturnDate ? String(effectiveReturnDate).slice(0, 10) : null,
+          passengersCount: effectivePaxCount,
+          flights: Array.isArray((syncPatch as any)?.flights) ? (syncPatch as any).flights : [],
+          hotels: Array.isArray((syncPatch as any)?.hotels) ? (syncPatch as any).hotels : [],
+          hasIntlSignals: isIntl,
+          seedChecklistIfMissing: true,
+        });
+        const departureId = upserted.departureId || result.departure_id || null;
 
-        if (!departureId) {
-          const isIntl = regulatoryReport.hasPassportOrVisaAlerts || Boolean(regulatoryReport.matchedLayoverAirports?.length);
-          const createdDepRes = await supabase
-            .from("travel_departures_kanban")
-            .insert({
-              store_id: effectiveStoreId,
-              client_name: resolvedClientName,
-              client_phone: data.leadPassenger?.phone || propAny.client_phone || null,
-              destination: resolvedDest,
-              departure_date: depDateIso,
-              return_date: effectiveReturnDate ? String(effectiveReturnDate).slice(0, 10) : null,
-              stage: "booked",
-              passengers_count: effectivePaxCount,
-              destination_type: isIntl ? "international" : "domestic",
-            })
-            .select("id")
-            .single();
-          departureId = createdDepRes?.data?.id || null;
-        }
-
-        if (departureId) {
+        if (departureId && regulatoryPayload.checklistItems.length > 0) {
           const existingChkRes = await supabase
             .from("boarding_checklist_items")
             .select("label")
@@ -637,7 +618,7 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
             .map((item, idx) => ({
               store_id: effectiveStoreId,
               departure_id: departureId,
-              category: item.category === "taxa" || item.category === "escala" ? "payment" : "documentation",
+              category: item.category === "taxa" || item.category === "escala" ? "financial" : "documentation",
               label: item.text,
               due_days_before: item.due_days_before,
               is_required: true,
@@ -1089,6 +1070,40 @@ export const saveConfirmationItem = createServerFn({ method: "POST" })
  .single();
 
  if (error || !created) throw new Error("Erro ao criar localizador: " + (error?.message || ""));
+
+ // Sincroniza PNR aéreo ou hotel com Kanban de Embarques (não-bloqueante)
+ if (effectiveStoreId && (data.itemType === "flight" || data.itemType === "hotel") && data.status !== "cancelled") {
+   try {
+     const { data: tripRow } = await supabase
+       .from("tourism_trips")
+       .select("id, client_name, client_whatsapp, destination_city, title, travel_start_date, travel_end_date, adults_count, children_count, flights, hotels")
+       .eq("id", data.tripId)
+       .eq("store_id", effectiveStoreId)
+       .maybeSingle();
+     if (tripRow?.travel_start_date) {
+       const { upsertDepartureCardForTripServer } = await import("./travel-departures-sync.server");
+       await upsertDepartureCardForTripServer(supabase, {
+         storeId: effectiveStoreId,
+         tripId: tripRow.id,
+         clientName: tripRow.client_name || tripRow.title || "Passageiro",
+         clientPhone: tripRow.client_whatsapp || null,
+         destination: tripRow.destination_city || tripRow.title || "Destino",
+         departureDate: tripRow.travel_start_date,
+         returnDate: tripRow.travel_end_date || null,
+         passengersCount: Math.max(1, Number(tripRow.adults_count || 0) + Number(tripRow.children_count || 0)),
+         flights: tripRow.flights,
+         hotels: tripRow.hotels,
+         airlineCode: data.itemType === "flight" ? data.providerName : null,
+         airlineLocator: data.itemType === "flight" ? data.locatorCode : null,
+         hotelName: data.itemType === "hotel" ? data.providerName : null,
+         seedChecklistIfMissing: true,
+       });
+     }
+   } catch {
+     // Não-bloqueante
+   }
+ }
+
  return { success: true, id: created.id };
  });
 
@@ -1263,12 +1278,19 @@ export const getPublicVoucherByToken = createServerFn({ method: "GET" })
  if (!projection) return null;
  const linkedTripId = projection.voucher?.trip_id || projection.trip?.id || null;
  let portalToken: string | null = null;
+ let safePortalContent: {
+   portal_tips?: string[];
+   curated_tours?: any[];
+   curated_places?: any[];
+   local_contacts?: any[];
+ } | null = null;
+ let tripItinerary: any[] | null = null;
  if (linkedTripId) {
    try {
      const adminDb = getServerClient();
      const { data: tripPortalRow } = await adminDb
        .from("tourism_trips")
-       .select("portal_content")
+       .select("portal_content, itinerary")
        .eq("id", linkedTripId)
        .maybeSingle();
      const pc = (tripPortalRow as any)?.portal_content;
@@ -1278,6 +1300,28 @@ export const getPublicVoucherByToken = createServerFn({ method: "GET" })
        if (savedToken.length >= 16 && (Number.isNaN(expMs) || expMs > Date.now())) {
          portalToken = savedToken;
        }
+       const portalTips = Array.isArray(pc.portal_tips)
+         ? pc.portal_tips.filter((t: unknown): t is string => typeof t === "string" && t.trim().length > 0)
+         : [];
+       const curatedTours = Array.isArray(pc.curated_tours) ? pc.curated_tours : [];
+       const curatedPlaces = Array.isArray(pc.curated_places) ? pc.curated_places : [];
+       const localContacts = Array.isArray(pc.local_contacts) ? pc.local_contacts : [];
+       if (
+         portalTips.length > 0 ||
+         curatedTours.length > 0 ||
+         curatedPlaces.length > 0 ||
+         localContacts.length > 0
+       ) {
+         safePortalContent = {
+           portal_tips: portalTips,
+           curated_tours: curatedTours,
+           curated_places: curatedPlaces,
+           local_contacts: localContacts,
+         };
+       }
+     }
+     if (Array.isArray((tripPortalRow as any)?.itinerary) && (tripPortalRow as any).itinerary.length > 0) {
+       tripItinerary = (tripPortalRow as any).itinerary;
      }
    } catch {
      portalToken = null;
@@ -1288,6 +1332,8 @@ export const getPublicVoucherByToken = createServerFn({ method: "GET" })
    trip: {
      ...projection.trip,
      portal_token: portalToken,
+     ...(safePortalContent ? { portal_content: safePortalContent } : {}),
+     ...(tripItinerary ? { itinerary: tripItinerary } : {}),
    },
  };
  });
@@ -1621,12 +1667,41 @@ export const createManualTrip = createServerFn({ method: "POST" })
         .single();
       if (!contractErr && contractRow?.id) {
         contractId = contractRow.id;
-        await supabase.from("contract_versions").insert({
+        const { error: versionInsertErr } = await supabase.from("contract_versions").insert({
           contract_id: contractRow.id,
           version_number: 1,
           content_html: contractMd,
           is_sealed: false,
         });
+        if (versionInsertErr) {
+          console.error("[travel-lifecycle] Falha ao inserir contract_versions:", versionInsertErr.message);
+        }
+      }
+    }
+
+    // Sincroniza criação de viagem manual com Kanban de Embarques (não-bloqueante)
+    if (effectiveStoreId && data.travelStartDate) {
+      try {
+        const { upsertDepartureCardForTripServer } = await import("./travel-departures-sync.server");
+        await upsertDepartureCardForTripServer(supabase, {
+          storeId: effectiveStoreId,
+          tripId,
+          clientName: data.clientName,
+          clientPhone: data.clientWhatsapp || null,
+          destination: data.destinationCity || data.title,
+          departureDate: data.travelStartDate,
+          returnDate: data.travelEndDate || null,
+          passengersCount: Math.max(1, Number(data.adultsCount || 1) + Number(data.childrenCount || 0)),
+          flights,
+          hotels,
+          airlineCode: data.airlineName || null,
+          airlineLocator: data.flightLocator || null,
+          hotelName: data.hotelName || null,
+          notes: data.notes || null,
+          seedChecklistIfMissing: true,
+        });
+      } catch (depErr) {
+        console.warn("[createManualTrip] Aviso ao sincronizar Embarques:", depErr);
       }
     }
 
@@ -2999,7 +3074,7 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
             .maybeSingle();
 
           if (!existingCommissionTx) {
-            await supabase.from("financial_transactions").insert({
+            const { error: finTxErr } = await supabase.from("financial_transactions").insert({
               store_id: identity.store_id,
               type: "revenue_sale",
               status: (savedSheet as any)?.is_cash_settled ? "paid" : "pending",
@@ -3017,10 +3092,37 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
                 is_agency_commission_only: true,
               },
             });
+            if (finTxErr) {
+              console.error("[applyParsedVoucherToTrip] Falha ao lançar financial_transactions:", finTxErr.message);
+            }
           }
         }
       } catch (finErr) {
         console.warn("[applyParsedVoucherToTrip] Aviso ao sincronizar comissão/financeiro:", finErr);
+      }
+    }
+
+    // Sincroniza voucher importado com Kanban de Embarques -> vouchers_ready (não-bloqueante)
+    if (resolvedTripId && identity.store_id && parsed.travel_start_date) {
+      try {
+        const { upsertDepartureCardForTripServer } = await import("./travel-departures-sync.server");
+        await upsertDepartureCardForTripServer(supabase, {
+          storeId: identity.store_id,
+          tripId: resolvedTripId,
+          clientName: parsed.client_name || parsed.passengers?.[0]?.name || "Passageiro",
+          clientPhone: parsed.client_whatsapp || null,
+          destination: parsed.destination_city || parsed.trip_title || "Destino",
+          departureDate: parsed.travel_start_date,
+          returnDate: parsed.travel_end_date || null,
+          passengersCount: Math.max(1, Array.isArray(parsed.passengers) ? parsed.passengers.length : 1),
+          flights: parsed.flights || [],
+          hotels: parsed.hotels || [],
+          airlineLocator: parsed.general_locator || null,
+          promoteToStage: "vouchers_ready",
+          seedChecklistIfMissing: true,
+        });
+      } catch (depErr) {
+        console.warn("[applyParsedVoucherToTrip] Aviso ao sincronizar Embarques:", depErr);
       }
     }
 
@@ -6367,37 +6469,25 @@ export const syncTripRegulatoryAndVisasFn = createServerFn({ method: "POST" })
     let departureId: string | null = null;
     if (trip.travel_start_date) {
       const depDateIso = String(trip.travel_start_date).slice(0, 10);
-      const { data: depCard } = await supabase
-        .from("travel_departures_kanban")
-        .select("id")
-        .eq("store_id", trip.store_id)
-        .eq("client_name", resolvedClientName)
-        .eq("departure_date", depDateIso)
-        .limit(1)
-        .maybeSingle();
-
-      departureId = depCard?.id || null;
-      if (!departureId) {
-        const isIntl =
-          regulatoryReport.hasPassportOrVisaAlerts ||
-          Boolean(regulatoryReport.matchedLayoverAirports?.length);
-        const { data: newDep } = await supabase
-          .from("travel_departures_kanban")
-          .insert({
-            store_id: trip.store_id,
-            client_name: resolvedClientName,
-            client_phone: trip.client_whatsapp || null,
-            destination: trip.destination_city || trip.title || "Destino",
-            departure_date: depDateIso,
-            return_date: trip.travel_end_date ? String(trip.travel_end_date).slice(0, 10) : null,
-            stage: "booked",
-            passengers_count: Math.max(1, (paxRes.data || []).length || 1),
-            destination_type: isIntl ? "international" : "domestic",
-          })
-          .select("id")
-          .maybeSingle();
-        departureId = newDep?.id || null;
-      }
+      const isIntl =
+        regulatoryReport.hasPassportOrVisaAlerts ||
+        Boolean(regulatoryReport.matchedLayoverAirports?.length);
+      const { upsertDepartureCardForTripServer } = await import("./travel-departures-sync.server");
+      const upserted = await upsertDepartureCardForTripServer(supabase, {
+        storeId: trip.store_id,
+        tripId: trip.id,
+        clientName: resolvedClientName,
+        clientPhone: trip.client_whatsapp || null,
+        destination: trip.destination_city || trip.title || "Destino",
+        departureDate: depDateIso,
+        returnDate: trip.travel_end_date ? String(trip.travel_end_date).slice(0, 10) : null,
+        passengersCount: Math.max(1, (paxRes.data || []).length || 1),
+        flights: Array.isArray((trip as any).flights) ? (trip as any).flights : [],
+        hotels: Array.isArray((trip as any).hotels) ? (trip as any).hotels : [],
+        hasIntlSignals: isIntl,
+        seedChecklistIfMissing: true,
+      });
+      departureId = upserted.departureId;
 
       if (departureId && regulatoryPayload.checklistItems.length > 0) {
         const { data: existingChk } = await supabase
@@ -6411,7 +6501,7 @@ export const syncTripRegulatoryAndVisasFn = createServerFn({ method: "POST" })
           .map((item, idx) => ({
             store_id: trip.store_id,
             departure_id: departureId,
-            category: item.category === "taxa" || item.category === "escala" ? "payment" : "documentation",
+            category: item.category === "taxa" || item.category === "escala" ? "financial" : "documentation",
             label: item.text,
             due_days_before: item.due_days_before,
             is_required: true,
@@ -6424,11 +6514,28 @@ export const syncTripRegulatoryAndVisasFn = createServerFn({ method: "POST" })
       }
     }
 
+    const existingFees: any[] = Array.isArray(prevPortal.extra_fees) ? prevPortal.extra_fees : [];
+    const existingFeeKeys = new Set(
+      existingFees.map((f: any) => String(f?.id || f?.title || "").trim().toLowerCase()).filter(Boolean),
+    );
+    const mergedFees = [...existingFees];
+    for (const fee of regulatoryPayload.extraFees || []) {
+      const keyId = String(fee.id || "").trim().toLowerCase();
+      const keyTitle = String(fee.title || "").trim().toLowerCase();
+      if ((keyId && existingFeeKeys.has(keyId)) || (keyTitle && existingFeeKeys.has(keyTitle))) continue;
+      mergedFees.push({
+        ...fee,
+        enabled: true,
+        status: fee.status || "pendente",
+      });
+    }
+
     await supabase
       .from("tourism_trips")
       .update({
         portal_content: {
           ...prevPortal,
+          extra_fees: mergedFees,
           required_procedures: mergedProcs,
           updated_at: new Date().toISOString(),
         },
@@ -6440,6 +6547,7 @@ export const syncTripRegulatoryAndVisasFn = createServerFn({ method: "POST" })
     return {
       success: true,
       detectedCount: regulatoryReport.requirements.length,
+      extraFeesCount: mergedFees.length,
       procedures: mergedProcs,
       departureId,
     };

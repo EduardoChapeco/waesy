@@ -160,14 +160,15 @@ function isAuthRoute(url) {
   );
 }
 
-// ── Rotas de admin/workspace — network-only (dados dinâmicos críticos) ─────
+// ── Rotas de admin/workspace/preview — network-only (dados dinâmicos críticos) ─────
 function isAdminRoute(url) {
   return (
     url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/workspace") ||
     url.pathname.startsWith("/conta") ||
     url.pathname.startsWith("/painel") ||
-    url.pathname.startsWith("/afiliados")
+    url.pathname.startsWith("/afiliados") ||
+    url.pathname.startsWith("/app/preview")
   );
 }
 

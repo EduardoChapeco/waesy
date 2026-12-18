@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getServerClient } from "@/lib/supabase";
 import { encryptSecret } from "@/lib/crypto-vault.server";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import {
@@ -7,6 +6,10 @@ import {
   exchangeMarketplaceOAuthCode,
 } from "@/lib/marketplace-api-client";
 import { safeDecryptVaultValue as safeDecrypt } from "@/lib/marketplace-vault.server";
+import {
+  loadMarketplaceOAuthContext,
+  saveMarketplaceOAuthConnection,
+} from "@/services/auth-callbacks.server";
 
 import type {} from "@tanstack/react-start";
 
@@ -95,23 +98,8 @@ export const Route = createFileRoute("/api/auth/marketplace/callback")({
             return Response.redirect(redirectUrl.toString(), 302);
           }
 
-          const supabase = getServerClient();
-
           // 1. Busca conector da loja e chaves Master da plataforma (waesy-matriz)
-          const [{ data: existingConn }, { data: masterStore }] = await Promise.all([
-            supabase
-              .from("marketplace_connectors")
-              .select("id, external_account_id, account_nickname, refresh_token, settings")
-              .eq("store_id", storeId)
-              .eq("platform", platform)
-              .maybeSingle(),
-            supabase
-              .from("stores")
-              .select("settings")
-              .or("slug.eq.waesy-matriz,is_platform_root.eq.true")
-              .limit(1)
-              .maybeSingle(),
-          ]);
+          const { existingConn, masterStore } = await loadMarketplaceOAuthContext(storeId, platform);
 
           const storeCreds = ((existingConn?.settings as any)?.credentials || {}) as Record<string, any>;
           const masterIntegrations = ((masterStore?.settings as any)?.integrations || {}) as Record<string, any>;
@@ -251,57 +239,19 @@ export const Route = createFileRoute("/api/auth/marketplace/callback")({
             credentials: updatedCredentials,
           };
 
-          const { data: savedConnector, error: upsertErr } = await supabase
-            .from("marketplace_connectors")
-            .upsert(
-              {
-                store_id: storeId,
-                platform: platform as any,
-                name: platformLabelMap[platform] || platform.toUpperCase(),
-                external_account_id: tokenResult.externalAccountId || existingConn?.external_account_id || null,
-                account_nickname: tokenResult.accountNickname || existingConn?.account_nickname || null,
-                access_token: encAccessToken,
-                refresh_token: encRefreshToken,
-                token_expires_at: tokenResult.tokenExpiresAt || null,
-                scope: tokenResult.scope || null,
-                credentials: updatedCredentials,
-                status: "connected",
-                settings: mergedSettings,
-                last_sync_at: new Date().toISOString(),
-                sync_status: "idle",
-                error_message: null,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: "store_id,platform" }
-            )
-            .select("id")
-            .maybeSingle();
-
-          if (upsertErr) {
-            throw new Error(`Erro ao persistir conector conectado: ${upsertErr.message}`);
-          }
-
-          if (savedConnector?.id) {
-            await supabase.from("marketplace_sync_logs").insert({
-              store_id: storeId,
-              connector_id: savedConnector.id,
-              platform,
-              sync_type: "full",
-              direction: "import",
-              status: "completed",
-              items_processed: 1,
-              items_created: 0,
-              items_updated: 1,
-              items_failed: 0,
-              duration_ms: 50,
-              errors: [],
-              metadata: {
-                action: "oauth_connected",
-                external_account_id: tokenResult.externalAccountId,
-                connected_at: new Date().toISOString(),
-              },
-            });
-          }
+          await saveMarketplaceOAuthConnection({
+            storeId,
+            platform,
+            name: platformLabelMap[platform] || platform.toUpperCase(),
+            externalAccountId: tokenResult.externalAccountId || existingConn?.external_account_id || null,
+            accountNickname: tokenResult.accountNickname || existingConn?.account_nickname || null,
+            encAccessToken,
+            encRefreshToken,
+            tokenExpiresAt: tokenResult.tokenExpiresAt || null,
+            scope: tokenResult.scope || null,
+            updatedCredentials,
+            mergedSettings,
+          });
 
           const redirectSuccessUrl = new URL(returnPath, url.origin);
           redirectSuccessUrl.searchParams.set("connected", "true");

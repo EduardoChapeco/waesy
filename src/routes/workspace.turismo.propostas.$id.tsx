@@ -6,6 +6,7 @@ import {
 } from "@/services/hot-offers.functions";
 import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useCallback, useEffect, useRef } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Download, Image as ImageIcon, Send, Check, Loader2, Copy, FileCheck2, Compass, SlidersHorizontal, ExternalLink, FileText, Globe, Monitor, Smartphone, Flame, TrendingDown, Save, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,15 @@ export const Route = createFileRoute("/workspace/turismo/propostas/$id")({
       return { proposal: null };
     }
   },
-  component: WorkspaceProposalStudioPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Estúdio de Propostas"
+      toolDescription="O editor visual de propostas de viagem é exclusivo para agências de turismo."
+    >
+      <WorkspaceProposalStudioPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceProposalStudioPage() {

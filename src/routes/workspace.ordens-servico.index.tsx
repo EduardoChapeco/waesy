@@ -44,9 +44,18 @@ import {
 import { getStoreSettings } from "@/services/store.functions";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { cn } from "@/lib/utils";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/ordens-servico/")({
-  component: WorkspaceServiceOrdersPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["automotive", "tech_repair", "services", "accounting"]}
+      toolTitle="Ordens de Serviço (OS)"
+      toolDescription="O painel de ordens de serviço técnicas e automotivas é exclusivo para oficinas, assistências e prestadores de serviços técnicos."
+    >
+      <WorkspaceServiceOrdersPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type ServiceOrderStatus =

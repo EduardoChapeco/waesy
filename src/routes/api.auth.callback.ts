@@ -33,15 +33,8 @@ export const Route = createFileRoute("/api/auth/callback")({
             let resolvedDestination = next;
             let memberStoreId: string | null = null;
             try {
-              const { getServerClient } = await import("@/lib/supabase");
-              const adminDb = getServerClient();
-              const wmRes = await adminDb
-                .from("workspace_members")
-                .select("store_id")
-                .or(`profile_id.eq.${data.session.user.id},user_id.eq.${data.session.user.id}`)
-                .limit(1)
-                .maybeSingle();
-              memberStoreId = wmRes?.data?.store_id || null;
+              const { findMemberStoreIdForUser } = await import("@/services/auth-callbacks.server");
+              memberStoreId = await findMemberStoreIdForUser(data.session.user.id);
               if (memberStoreId && (!resolvedDestination || resolvedDestination === "/")) {
                 resolvedDestination = "/auth/portal-selector";
               }

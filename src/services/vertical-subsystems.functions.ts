@@ -177,7 +177,7 @@ export const adminUpdateEcosystemFlagsFn = createServerFn({ method: "POST" })
         action: "update_ecosystem_flags",
         payload_snapshot: payload,
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true, ...data };
   });
@@ -235,7 +235,7 @@ export const adminUpdateVerticalSubsystemFn = createServerFn({ method: "POST" })
         action: data.isActive ? "subsystem_enabled" : "subsystem_disabled",
         payload_snapshot: data,
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true, subsystem: mapDbRowToSubsystem(saved) };
   });
@@ -286,7 +286,7 @@ export const adminSetCompanyApprovalFn = createServerFn({ method: "POST" })
         action: `company_approval_${data.approvalStatus}`,
         payload_snapshot: { approvalStatus: data.approvalStatus, isActive, notes: data.notes || null },
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true, approvalStatus: data.approvalStatus, isActive };
   });
@@ -341,7 +341,7 @@ export const adminUpdateUserGovernanceFn = createServerFn({ method: "POST" })
         action: "admin_update_user_governance",
         payload_snapshot: data,
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true };
   });

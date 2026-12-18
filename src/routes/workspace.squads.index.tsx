@@ -16,7 +16,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/workspace/squads/")({
-  head: () => ({ meta: [{ title: "Squads Agênticos Especializados | Waesy" }] }),
+  head: () => ({ meta: [{ title: "Equipes de IA | Waesy" }] }),
   loader: async () => {
     try {
       const session = await getUserSession().catch(() => null);
@@ -195,7 +195,7 @@ function SquadsWorkspaceAuthorizedView({
 
   const dashboardMetrics: MetricCardItem[] = useMemo(() => [
     {
-      title: "Departamentos Agênticos",
+      title: "Equipes de IA",
       value: squads.length,
       description: "Escritórios virtuais ativos",
       icon: Briefcase,
@@ -256,7 +256,7 @@ function SquadsWorkspaceAuthorizedView({
       />
 
       <WorkspaceDashboardSheet
-        title="Telemetria dos Squads Agênticos"
+        title="Desempenho das Equipes de IA"
         open={isMetricsOpen}
         onOpenChange={setIsMetricsOpen}
         items={dashboardMetrics}

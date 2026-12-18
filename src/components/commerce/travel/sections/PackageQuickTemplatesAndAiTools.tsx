@@ -179,7 +179,7 @@ export function PackageQuickTemplatesAndAiTools({
         <div className="space-y-1">
           <Label className="text-xs font-medium text-foreground flex items-center gap-1">
             <MapPin className="size-3.5 text-primary" />
-            <span>Destino Canônico (GPS + IATA)</span>
+            <span>Destino Oficial (Mapa + Aeroporto)</span>
           </Label>
           <Select value={selectedCanonicalDest} onValueChange={handleApplyCanonicalDestination}>
             <SelectTrigger className="h-11 rounded-lg text-xs bg-background focus-visible:ring-2 focus-visible:ring-ring">

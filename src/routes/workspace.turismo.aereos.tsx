@@ -18,6 +18,7 @@ import { listTravelSuppliers } from '@/services/travel-suppliers.functions';
 import type { TravelFlightItinerary, FlightCabin, FlightItineraryType } from '@/types/travel-flights';
 import { AirportCombobox } from '@/components/ui/airport-combobox';
 import { formatMoney, parseReaisToCents } from '@/lib/money';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 const CONSOLIDATOR_PRESETS = [
   'RexturAdvance',
@@ -43,7 +44,15 @@ export const Route = createFileRoute('/workspace/turismo/aereos')({
       return { store: null };
     }
   },
-  component: FlightsPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Emissões Aéreas"
+      toolDescription="O painel de emissões aéreas e consolidadoras é exclusivo para agências de turismo."
+    >
+      <FlightsPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 export default function FlightsPage() {

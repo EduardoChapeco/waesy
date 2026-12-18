@@ -468,6 +468,7 @@ export const checkoutClassifiedEventTicket = createServerFn({ method: "POST" })
       buyerDocument: z.string().optional(),
       buyerEmail: z.string().optional(),
       paymentMethod: z.enum(["pix", "card", "free"]).default("free"),
+      affiliateCode: z.string().max(60).optional(),
     })
   )
   .handler(async ({ data: input }) => {
@@ -579,6 +580,46 @@ export const checkoutClassifiedEventTicket = createServerFn({ method: "POST" })
     }
 
     const pixKey = String(attrs.pix_key || attrs.organizer_pix || "eventos@waesy.com.br");
+
+    // Propagação idempotente de comissão de promoter/afiliado do evento (event_ticket_affiliates)
+    if (input.affiliateCode?.trim() && classified.store_id && totalAmountCents > 0 && issuedTickets[0]?.id) {
+      try {
+        const cleanCode = input.affiliateCode.trim().toUpperCase();
+        const { data: affRule } = await supabase
+          .from("event_ticket_affiliates")
+          .select("id, promoter_profile_id, commission_percent, commission_fixed_cents, is_active")
+          .eq("code", cleanCode)
+          .eq("is_active", true)
+          .maybeSingle();
+
+        if (affRule?.promoter_profile_id) {
+          const fixedTotal = Math.max(0, Number(affRule.commission_fixed_cents || 0)) * input.quantity;
+          const pct = Math.max(0, Number(affRule.commission_percent || 0));
+          if (fixedTotal > 0 || pct > 0) {
+            const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+            await recordTransactionalCommissionServer(supabase, {
+              storeId: classified.store_id,
+              employeeId: affRule.promoter_profile_id,
+              sourceType: "event_ticket",
+              sourceId: issuedTickets[0].id,
+              grossBaseCents: totalAmountCents,
+              explicitRatePctOverride: fixedTotal > 0 ? null : pct,
+              explicitFixedAmountCentsOverride: fixedTotal > 0 ? fixedTotal : null,
+              actorId: ownerProfileId,
+              actorRole: "customer",
+              idempotencyKey: `event_ticket:${issuedTickets[0].id}:${affRule.promoter_profile_id}`,
+              metadata: {
+                classified_id: classified.id,
+                affiliate_code: cleanCode,
+                quantity: input.quantity,
+              },
+            });
+          }
+        }
+      } catch (evtCommErr) {
+        console.warn("[classifieds-events] Falha ao propagar comissão de promoter:", evtCommErr);
+      }
+    }
     const pixCopyPaste =
       totalAmountCents > 0
         ? buildEmvPixCopyPaste({
@@ -728,7 +769,7 @@ export const verifyClassifiedTicketByCode = createServerFn({ method: "POST" })
 
     const { data: row } = await supabase
       .from("classified_applications")
-      .select("id, name, feedback_notes, cover_letter, status")
+      .select("id, classified_id, name, feedback_notes, cover_letter, status")
       .ilike("cover_letter", `%${cleanCode}%`)
       .maybeSingle();
 
@@ -741,10 +782,32 @@ export const verifyClassifiedTicketByCode = createServerFn({ method: "POST" })
     }
 
     if (input.markAsCheckedIn && row.status !== "checked_in") {
-      await supabase
+      const identity = await getIdentity();
+      if (!identity?.id) {
+        throw new Error("Autenticação obrigatória para registrar check-in de credencial.");
+      }
+      if (row.classified_id) {
+        const { data: cls } = await supabase
+          .from("classifieds")
+          .select("store_id, author_profile_id")
+          .eq("id", row.classified_id)
+          .maybeSingle();
+        const isPlatformAdmin = identity.role === "platform_admin" || identity.role === "master";
+        const isOwnerOrStaff =
+          isPlatformAdmin ||
+          (cls?.author_profile_id && cls.author_profile_id === identity.id) ||
+          (cls?.store_id && identity.store_id && cls.store_id === identity.store_id);
+        if (!isOwnerOrStaff) {
+          throw new Error("Acesso negado: apenas o organizador ou equipe do evento pode registrar check-in.");
+        }
+      }
+      const { error: checkinErr } = await supabase
         .from("classified_applications")
         .update({ status: "checked_in" })
         .eq("id", row.id);
+      if (checkinErr) {
+        throw new Error(`Falha ao registrar check-in da credencial: ${checkinErr.message}`);
+      }
     }
 
     let parsedTier = "";

@@ -30,6 +30,10 @@ export const CreateTravelSupplierSchema = z.object({
   kind: supplierKindEnum.default('operator'),
   document: z.string().nullable().optional(),
   commission_rate: z.number().min(0).max(100).default(0),
+  commission_enabled: z.boolean().optional().default(true),
+  over_enabled: z.boolean().optional().default(true),
+  auto_sync_financials_enabled: z.boolean().optional().default(true),
+  auto_sync_commissions_enabled: z.boolean().optional().default(true),
   app_markup_percent: z.number().min(0).max(100).nullable().optional(),
   agency_markup_percent: z.number().min(0).max(100).nullable().optional(),
   corporate_markup_percent: z.number().min(0).max(100).nullable().optional(),
@@ -65,6 +69,10 @@ export const UpdateTravelSupplierSchema = z.object({
     kind: supplierKindEnum.optional(),
     document: z.string().nullable().optional(),
     commission_rate: z.number().min(0).max(100).optional(),
+    commission_enabled: z.boolean().optional(),
+    over_enabled: z.boolean().optional(),
+    auto_sync_financials_enabled: z.boolean().optional(),
+    auto_sync_commissions_enabled: z.boolean().optional(),
     app_markup_percent: z.number().min(0).max(100).nullable().optional(),
     agency_markup_percent: z.number().min(0).max(100).nullable().optional(),
     corporate_markup_percent: z.number().min(0).max(100).nullable().optional(),
@@ -160,6 +168,10 @@ export const createTravelSupplier = createServerFn({ method: 'POST' })
 
     const fullInsert = {
       ...baseInsert,
+      commission_enabled: data.commission_enabled ?? true,
+      over_enabled: data.over_enabled ?? true,
+      auto_sync_financials_enabled: data.auto_sync_financials_enabled ?? true,
+      auto_sync_commissions_enabled: data.auto_sync_commissions_enabled ?? true,
       app_markup_percent: data.app_markup_percent ?? null,
       agency_markup_percent: data.agency_markup_percent ?? null,
       corporate_markup_percent: data.corporate_markup_percent ?? null,
@@ -173,7 +185,12 @@ export const createTravelSupplier = createServerFn({ method: 'POST' })
       .select('*')
       .single();
 
-    if (error && /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent/i.test(error.message)) {
+    if (
+      error &&
+      /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent|commission_enabled|over_enabled|auto_sync_/i.test(
+        error.message,
+      )
+    ) {
       const retry = await db
         .from('travel_suppliers')
         .insert(baseInsert as any)
@@ -211,13 +228,22 @@ export const updateTravelSupplier = createServerFn({ method: 'POST' })
       .select('*')
       .single();
 
-    if (error && /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent/i.test(error.message)) {
+    if (
+      error &&
+      /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent|commission_enabled|over_enabled|auto_sync_/i.test(
+        error.message,
+      )
+    ) {
       const {
         app_markup_percent: _a,
         agency_markup_percent: _b,
         corporate_markup_percent: _c,
         fare_pricing_mode: _d,
         over_markup_percent: _e,
+        commission_enabled: _ce,
+        over_enabled: _oe,
+        auto_sync_financials_enabled: _asf,
+        auto_sync_commissions_enabled: _asc,
         ...legacyPatch
       } = patchPayload;
       const retry = await db

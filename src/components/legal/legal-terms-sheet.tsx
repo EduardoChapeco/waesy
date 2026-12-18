@@ -73,7 +73,7 @@ export function LegalTermsSheet({
  <Sheet open={isOpen} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl flex flex-col justify-between overflow-hidden overscroll-contain p-0">
  {/* Header Fixo */}
- <div className="p-5 pb-3 border-b border-border/40 space-y-3 bg-card">
+ <div className="p-5 pr-20 pb-3 border-b border-border/40 space-y-3 bg-card">
  <div className="flex items-center justify-between">
  <div className="flex items-center gap-2">
  <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">

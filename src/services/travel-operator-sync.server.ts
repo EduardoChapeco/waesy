@@ -5,6 +5,8 @@ import {
   normalizeOperatorCode,
   OperatorCodeSchema,
 } from "@/lib/travel-operator-sync";
+import { mergeApiPayloadRespectingManualLocks } from "@/lib/commercial/commercial-policies";
+import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.functions";
 
 export const OperatorSyncPassengerSchema = z.object({
   nome: z.string().min(1),
@@ -855,49 +857,67 @@ export async function reconcileOperatorSyncBatch(input: {
 
         // 5. Kanban de Embarques (travel_departures_kanban) — somente quando há data de embarque real
         if (departureIso) {
-          const kanbanPayload = {
-            store_id: input.storeId,
-            trip_id: tripId,
-            client_name: primaryName,
-            client_phone: titularPhone,
-            destination: destinationLabel,
-            departure_date: `${departureIso}T09:00:00Z`,
-            return_date: returnIso ? `${returnIso}T18:00:00Z` : null,
-            stage: tripStatus === "completed" ? "completed" : tripStatus === "in_progress" ? "traveling" : "booked",
-            passengers_count: Math.max(1, resolvedTravelers.length),
-            airline_locator: item.localizador || item.id,
-            hotel_name: item.hotel || null,
-            notes: `Importado de ${itemOpCode.toUpperCase()} #${item.id}`,
-          };
-
-          const { data: existingKanban } = await supabase
-            .from("travel_departures_kanban")
-            .select("id")
-            .eq("store_id", input.storeId)
-            .eq("trip_id", tripId)
-            .limit(1)
-            .maybeSingle();
-
-          if (existingKanban?.id) {
-            await supabase
-              .from("travel_departures_kanban")
-              .update({ ...kanbanPayload, updated_at: new Date().toISOString() })
-              .eq("id", existingKanban.id);
-          } else {
-            const { error: kanbanErr } = await supabase
-              .from("travel_departures_kanban")
-              .insert(kanbanPayload);
-            if (kanbanErr) {
-              errors.push({ id: item.id, reason: `travel_departures_kanban: ${kanbanErr.message}` });
-            }
+          try {
+            const { upsertDepartureCardForTripServer } = await import("./travel-departures-sync.server");
+            await upsertDepartureCardForTripServer(supabase, {
+              storeId: input.storeId,
+              tripId,
+              clientName: primaryName,
+              clientPhone: titularPhone,
+              destination: destinationLabel,
+              departureDate: `${departureIso}T09:00:00Z`,
+              returnDate: returnIso ? `${returnIso}T18:00:00Z` : null,
+              passengersCount: Math.max(1, resolvedTravelers.length),
+              flights: Array.isArray(item.voos) ? item.voos : [],
+              airlineLocator: item.localizador || item.id,
+              hotelName: item.hotel || null,
+              notes: `Importado de ${itemOpCode.toUpperCase()} #${item.id}`,
+              promoteToStage:
+                tripStatus === "completed" ? "completed" : tripStatus === "in_progress" ? "traveling" : null,
+              seedChecklistIfMissing: true,
+            });
+          } catch (kanbanErr: any) {
+            errors.push({ id: item.id, reason: `travel_departures_kanban: ${kanbanErr?.message || String(kanbanErr)}` });
           }
         }
 
-        // 6. Ficha Financeira da Venda (travel_sale_financial_sheets)
-        if (totalCents > 0) {
+        // 6. Ficha Financeira da Venda (travel_sale_financial_sheets) com governanca global + por operadora e protecao manual
+        const [syncPolicy, operatorRuleRes] = await Promise.all([
+          loadStoreCommercialPolicyServer(supabase, input.storeId),
+          supabase
+            .from("travel_suppliers")
+            .select("commission_enabled, over_enabled, auto_sync_financials_enabled, auto_sync_commissions_enabled")
+            .eq("store_id", input.storeId)
+            .ilike("name", `%${itemOpCode}%`)
+            .limit(1)
+            .maybeSingle()
+            .then((r) => (r.error ? { data: null as any } : r)),
+        ]);
+        const opFlags = (operatorRuleRes?.data || {}) as Record<string, any>;
+        const operatorAllowsSheetSync = opFlags.auto_sync_financials_enabled !== false;
+        const operatorAllowsCommissionSync =
+          opFlags.commission_enabled !== false && opFlags.auto_sync_commissions_enabled !== false;
+
+        const allowOperatorSheetSync =
+          operatorAllowsSheetSync &&
+          syncPolicy.sync_policies.operator_sync_sheets.enabled &&
+          syncPolicy.sync_policies.operator_sync_sheets.mode !== "manual" &&
+          syncPolicy.conflict_resolution_mode !== "manual_only";
+        const allowOperatorCommissionSync =
+          operatorAllowsCommissionSync &&
+          syncPolicy.commissions_enabled &&
+          syncPolicy.agency_commission_enabled &&
+          syncPolicy.sync_policies.operator_sync_commissions.enabled &&
+          syncPolicy.sync_policies.operator_sync_commissions.mode !== "manual";
+
+        if (totalCents > 0 && allowOperatorSheetSync) {
+          const competenceMonth = saleDateIso.slice(0, 7);
+          const effectiveCommissionCents = allowOperatorCommissionSync ? commissionCents : 0;
+          const nowSyncIso = new Date().toISOString();
           const sheetPayload = {
             store_id: input.storeId,
             internal_code: tripNumber,
+            competence_month: competenceMonth,
             client_name: primaryName,
             client_document: primaryDocument,
             seller_name: (item.vendedor || "").trim() || "Consultor Principal",
@@ -918,10 +938,10 @@ export async function reconcileOperatorSyncBatch(input: {
             gross_sale_cents: totalCents,
             non_commissionable_cents: taxesCents,
             net_sale_cents: netSaleCents,
-            commission_calculated_cents: commissionCents,
-            commission_final_cents: commissionCents,
-            agency_revenue_cents: commissionCents,
-            expected_receipt_cents: commissionCents,
+            commission_calculated_cents: effectiveCommissionCents,
+            commission_final_cents: effectiveCommissionCents,
+            agency_revenue_cents: effectiveCommissionCents,
+            expected_receipt_cents: effectiveCommissionCents,
             receivable_status: (item.statusPagto || "").toLowerCase().includes("liquidado")
               ? "recebido"
               : "a_receber",
@@ -930,21 +950,64 @@ export async function reconcileOperatorSyncBatch(input: {
 
           const { data: existingSheet } = await supabase
             .from("travel_sale_financial_sheets")
-            .select("id")
+            .select("id, manual_locked_fields")
             .eq("store_id", input.storeId)
             .eq("internal_code", tripNumber)
             .limit(1)
-            .maybeSingle();
+            .maybeSingle()
+            .then(
+              (r) =>
+                r.error
+                  ? supabase
+                      .from("travel_sale_financial_sheets")
+                      .select("id")
+                      .eq("store_id", input.storeId)
+                      .eq("internal_code", tripNumber)
+                      .limit(1)
+                      .maybeSingle()
+                  : r,
+            );
 
           if (existingSheet?.id) {
-            await supabase
-              .from("travel_sale_financial_sheets")
-              .update({ ...sheetPayload, updated_at: new Date().toISOString() })
-              .eq("id", existingSheet.id);
+            const { shouldUpdate, mergedPatch } = mergeApiPayloadRespectingManualLocks({
+              existingRow: existingSheet as Record<string, any>,
+              incomingPayload: sheetPayload,
+              conflictMode: syncPolicy.conflict_resolution_mode,
+              lockedFields: (existingSheet as any).manual_locked_fields,
+            });
+            if (shouldUpdate) {
+              const { error: updErr } = await supabase
+                .from("travel_sale_financial_sheets")
+                .update({
+                  ...mergedPatch,
+                  sync_source: input.sourceKind,
+                  last_synced_at: nowSyncIso,
+                  last_synced_snapshot: sheetPayload,
+                  updated_at: nowSyncIso,
+                })
+                .eq("id", existingSheet.id);
+              if (updErr && /sync_source|last_synced_at|last_synced_snapshot/i.test(updErr.message)) {
+                await supabase
+                  .from("travel_sale_financial_sheets")
+                  .update({ ...mergedPatch, updated_at: nowSyncIso })
+                  .eq("id", existingSheet.id);
+              }
+            }
           } else {
-            const { error: sheetErr } = await supabase
+            let { error: sheetErr } = await supabase
               .from("travel_sale_financial_sheets")
-              .insert(sheetPayload);
+              .insert({
+                ...sheetPayload,
+                sync_source: input.sourceKind,
+                last_synced_at: nowSyncIso,
+                last_synced_snapshot: sheetPayload,
+              });
+            if (sheetErr && /sync_source|last_synced_at|last_synced_snapshot/i.test(sheetErr.message)) {
+              const retry = await supabase
+                .from("travel_sale_financial_sheets")
+                .insert(sheetPayload);
+              sheetErr = retry.error;
+            }
             if (sheetErr) {
               errors.push({
                 id: item.id,

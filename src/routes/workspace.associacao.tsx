@@ -178,7 +178,7 @@ export default function WorkspaceAssociacaoPage() {
         tabs={[
           { id: "membros", label: "Associadas", icon: Building2, count: members.length },
           { id: "metricas", label: "Negócios B2B", icon: TrendingUp, count: metrics?.recentTransactions?.length || 0 },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={(tabId) => setActiveTab(tabId as "membros" | "metricas" | "dashboard")}

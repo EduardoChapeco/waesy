@@ -1614,6 +1614,11 @@ export type OverPaymentMethod = "pix_direto_agencia" | "operadora_financiado";
 export interface OperatorOverRetentionConfig {
   operatorKey?: string;
   operatorName: string;
+  isActive?: boolean;
+  commissionEnabled?: boolean;
+  overEnabled?: boolean;
+  autoSyncFinancialsEnabled?: boolean;
+  autoSyncCommissionsEnabled?: boolean;
   defaultRetentionPctWhenFinanced: number; // ex: Orinter 16%, FRT 15%, Incomum 14%, Cativa 12%
   baseAgencyCommissionPct: number; // ex: 10% ou 12%
   maxBoletoInstallments?: number;
@@ -1631,14 +1636,6 @@ export interface OperatorOverRetentionConfig {
 }
 
 export const DEFAULT_OPERATOR_OVER_RETENTION_CONFIGS: OperatorOverRetentionConfig[] = [];
-const _LEGACY_OPERATOR_CONFIGS_UNUSED: OperatorOverRetentionConfig[] = [
-  { operatorName: "Orinter", defaultRetentionPctWhenFinanced: 16, baseAgencyCommissionPct: 10 },
-  { operatorName: "FRT Operadora", defaultRetentionPctWhenFinanced: 15, baseAgencyCommissionPct: 12 },
-  { operatorName: "Incomum", defaultRetentionPctWhenFinanced: 14, baseAgencyCommissionPct: 10 },
-  { operatorName: "Cativa", defaultRetentionPctWhenFinanced: 12, baseAgencyCommissionPct: 10 },
-  { operatorName: "BeFly", defaultRetentionPctWhenFinanced: 15, baseAgencyCommissionPct: 10 },
-  { operatorName: "Confiança", defaultRetentionPctWhenFinanced: 10, baseAgencyCommissionPct: 10 },
-];
 
 export interface AgentCommissionTierRule {
   tierName: string; // Ex: "Faixa 1 (Até R$ 99.999,99 Bruto)" / "Faixa 2 (R$ 100.000,00+ Bruto)"
@@ -1647,11 +1644,17 @@ export interface AgentCommissionTierRule {
   commissionPct: number; // Ex: 1.0% ou 1.5% pagos sobre o Valor Líquido
   overCommissionPct?: number; // Ex: 30% pagos sobre o Over Líquido (editável por faixa/agência)
   bonusFixedCents: number;
+  isActive?: boolean;
 }
 
 export interface AgentCommissionProfile {
   agentId: string;
   agentName: string;
+  isCommissionEnabled?: boolean;
+  baseCommissionEnabled?: boolean;
+  overCommissionEnabled?: boolean;
+  tiersEnabled?: boolean;
+  includeInTeamGoals?: boolean;
   goalEvaluationBasis?: GoalEvaluationBasis; // Padrão: "gross_sale" (Meta avaliada pelo Faturamento Bruto)
   commissionCalculationBasis?: CommissionCalculationBasis; // Padrão: "net_sale_plus_over" (Paga % sobre Líquido + % sobre Over Líquido)
   baseCommissionPct: number; // Ex: 1.0% sobre o líquido
@@ -1681,6 +1684,9 @@ export interface InlineSaleSpreadsheetRowInput {
   agentCommissionPctOverride: number | null; // Override inline da % sobre o Valor Líquido (ex: 1% -> 1.5%)
   agentOverCommissionPctOverride?: number | null; // Override inline da % sobre o Over Líquido (padrão 30%)
   agentCommissionCentsOverride: number | null; // Override inline do valor final em R$
+  commissionEnabled?: boolean;
+  overEnabled?: boolean;
+  sellerCommissionEnabled?: boolean;
   deductCommissionOnCancel?: boolean; // Padrão FALSE: multas/cancelamentos NÃO afetam vendas/comissão salvo se o ADM descontar manualmente
   managerCommissionClawbackCents?: number | null; // Valor manual de estorno/desconto definido pelo gestor
 }
@@ -1711,11 +1717,25 @@ export function resolveAgentCommissionTier(
   overCommissionPct: number;
   bonusFixedCents: number;
 } {
+  if (profile.isCommissionEnabled === false) {
+    return {
+      tierName: "Comissão Desativada",
+      commissionPct: 0,
+      overCommissionPct: 0,
+      bonusFixedCents: 0,
+    };
+  }
   const rev = Math.max(0, profile.currentMonthAgencyRevenueCents);
-  const defaultOverPct = profile.defaultOverCommissionPct ?? 30;
-  const sorted = [...(profile.tiers || [])].sort(
-    (a, b) => a.minMonthlyRevenueCents - b.minMonthlyRevenueCents,
-  );
+  const baseEnabled = profile.baseCommissionEnabled !== false;
+  const overEnabled = profile.overCommissionEnabled !== false;
+  const defaultBasePct = baseEnabled ? Math.max(0, Number(profile.baseCommissionPct || 0)) : 0;
+  const defaultOverPct = overEnabled ? Math.max(0, Number(profile.defaultOverCommissionPct ?? 0)) : 0;
+  const sorted =
+    profile.tiersEnabled === false
+      ? []
+      : [...(profile.tiers || [])]
+          .filter((t) => t.isActive !== false)
+          .sort((a, b) => a.minMonthlyRevenueCents - b.minMonthlyRevenueCents);
 
   for (const tier of sorted) {
     const aboveMin = rev >= tier.minMonthlyRevenueCents;
@@ -1723,8 +1743,8 @@ export function resolveAgentCommissionTier(
     if (aboveMin && belowMax) {
       return {
         tierName: tier.tierName,
-        commissionPct: tier.commissionPct,
-        overCommissionPct: tier.overCommissionPct ?? defaultOverPct,
+        commissionPct: baseEnabled ? tier.commissionPct : 0,
+        overCommissionPct: overEnabled ? (tier.overCommissionPct ?? defaultOverPct) : 0,
         bonusFixedCents: tier.bonusFixedCents || 0,
       };
     }
@@ -1732,7 +1752,7 @@ export function resolveAgentCommissionTier(
 
   return {
     tierName: "Base Padrão",
-    commissionPct: profile.baseCommissionPct || 1,
+    commissionPct: defaultBasePct,
     overCommissionPct: defaultOverPct,
     bonusFixedCents: 0,
   };
@@ -1752,8 +1772,16 @@ export function calculateInlineSaleSpreadsheetRow(
   // Valor Líquido comissionável (Tabela menos taxas de embarque, sem o Over cobrado à parte)
   const netCommissionableBaseCents = Math.max(0, Math.min(gross, tablePrice) - taxes);
 
-  const baseCommissionPct = Math.max(0, Math.min(100, row.baseCommissionPct || 0));
-  const baseCommissionGrossCents = Math.round((netCommissionableBaseCents * baseCommissionPct) / 100);
+  const rowCommissionEnabled = row.commissionEnabled !== false;
+  const rowOverEnabled = row.overEnabled !== false;
+  const rowSellerCommissionEnabled = row.sellerCommissionEnabled !== false;
+
+  const baseCommissionPct = rowCommissionEnabled
+    ? Math.max(0, Math.min(100, row.baseCommissionPct || 0))
+    : 0;
+  const baseCommissionGrossCents = rowCommissionEnabled
+    ? Math.round((netCommissionableBaseCents * baseCommissionPct) / 100)
+    : 0;
 
   // Regra Dinâmica do Over:
   // Se o Over foi pago em Dinheiro/Pix direto à agência ("pix_direto_agencia" ou paid100PctViaOperator === false),
@@ -1763,45 +1791,57 @@ export function calculateInlineSaleSpreadsheetRow(
   const isPaidDirectPixOrCash =
     row.overPaymentMethod === "pix_direto_agencia" || row.paid100PctViaOperator === false;
 
-  const effectiveOverRetentionPct = isPaidDirectPixOrCash
+  const effectiveOverRetentionPct = !rowOverEnabled || isPaidDirectPixOrCash
     ? 0
     : Math.max(0, Math.min(50, row.overRetentionFeePct ?? 0));
 
-  const overRetentionDeductionCents = Math.round((overGrossCents * effectiveOverRetentionPct) / 100);
-  const overNetCents = Math.max(0, overGrossCents - overRetentionDeductionCents);
+  const overRetentionDeductionCents = rowOverEnabled
+    ? Math.round((overGrossCents * effectiveOverRetentionPct) / 100)
+    : 0;
+  const overNetCents = rowOverEnabled
+    ? Math.max(0, overGrossCents - overRetentionDeductionCents)
+    : 0;
 
   const totalAgencyNetCommissionCents = baseCommissionGrossCents + overNetCents;
 
-  // Resolução da faixa de meta do consultor (avaliada pelo Faturamento Bruto Mensal, mas paga sobre o Líquido + % própria do Over Líquido)
+  // Resolução da faixa de meta do consultor (respeitando switches de ativacao sem fallbacks ocultos)
   const resolvedTier = agentProfile
     ? resolveAgentCommissionTier(agentProfile)
-    : { tierName: "Faixa Base", commissionPct: 1, overCommissionPct: 30, bonusFixedCents: 0 };
+    : { tierName: "Faixa Base", commissionPct: 0, overCommissionPct: 0, bonusFixedCents: 0 };
 
-  const effectiveAgentCommissionPct =
-    row.agentCommissionPctOverride != null
+  const agentEnabled = rowSellerCommissionEnabled && agentProfile?.isCommissionEnabled !== false;
+  const agentBaseEnabled = agentEnabled && agentProfile?.baseCommissionEnabled !== false;
+  const agentOverEnabled = agentEnabled && rowOverEnabled && agentProfile?.overCommissionEnabled !== false;
+
+  const effectiveAgentCommissionPct = !agentBaseEnabled
+    ? 0
+    : row.agentCommissionPctOverride != null
       ? Math.max(0, Math.min(100, row.agentCommissionPctOverride))
       : resolvedTier.commissionPct;
 
-  const effectiveAgentOverCommissionPct =
-    row.agentOverCommissionPctOverride != null
+  const effectiveAgentOverCommissionPct = !agentOverEnabled
+    ? 0
+    : row.agentOverCommissionPctOverride != null
       ? Math.max(0, Math.min(100, row.agentOverCommissionPctOverride))
       : resolvedTier.overCommissionPct;
 
   const calcBasis: CommissionCalculationBasis =
     agentProfile?.commissionCalculationBasis || "net_sale_plus_over";
 
-  const agentBaseCommissionCents =
-    calcBasis === "agency_commission_share"
+  const agentBaseCommissionCents = !agentBaseEnabled
+    ? 0
+    : calcBasis === "agency_commission_share"
       ? Math.round((totalAgencyNetCommissionCents * effectiveAgentCommissionPct) / 100)
       : Math.round((netCommissionableBaseCents * effectiveAgentCommissionPct) / 100);
 
   const agentOverCommissionCents =
-    calcBasis === "agency_commission_share"
+    !agentOverEnabled || calcBasis === "agency_commission_share"
       ? 0
       : Math.round((overNetCents * effectiveAgentOverCommissionPct) / 100);
 
-  const grossAgentCommissionCents =
-    row.agentCommissionCentsOverride != null
+  const grossAgentCommissionCents = !agentEnabled
+    ? 0
+    : row.agentCommissionCentsOverride != null
       ? Math.max(0, Math.round(row.agentCommissionCentsOverride))
       : agentBaseCommissionCents + agentOverCommissionCents;
 
@@ -2646,6 +2686,11 @@ export const getAgencySalesAndCommissionConfigFn = createServerFn({ method: "GET
       Array.isArray(opRes.data) && opRes.data.length > 0
         ? opRes.data.map((r: any) => ({
             operatorName: r.operator_name,
+            isActive: r.is_active !== false,
+            commissionEnabled: r.commission_enabled !== false,
+            overEnabled: r.over_enabled !== false,
+            autoSyncFinancialsEnabled: r.auto_sync_financials_enabled !== false,
+            autoSyncCommissionsEnabled: r.auto_sync_commissions_enabled !== false,
             baseAgencyCommissionPct: Number(r.base_agency_commission_pct) || 0,
             defaultRetentionPctWhenFinanced: Number(r.over_retention_pct_when_financed) || 0,
             maxBoletoInstallments: Number(r.max_boleto_installments) || 1,
@@ -2693,6 +2738,11 @@ export const getAgencySalesAndCommissionConfigFn = createServerFn({ method: "GET
             return {
               agentId: linkedProfileId || a.agent_identifier,
               agentName: a.agent_name,
+              isCommissionEnabled: a.is_commission_enabled !== false,
+              baseCommissionEnabled: a.base_commission_enabled !== false,
+              overCommissionEnabled: a.over_commission_enabled !== false,
+              tiersEnabled: a.tiers_enabled !== false,
+              includeInTeamGoals: a.include_in_team_goals !== false,
               goalEvaluationBasis: (a.goal_evaluation_basis as GoalEvaluationBasis) || "gross_sale",
               commissionCalculationBasis:
                 (a.commission_calculation_basis as CommissionCalculationBasis) || "net_sale_plus_over",
@@ -2822,41 +2872,79 @@ export const saveAgencySalesAndCommissionConfigFn = createServerFn({ method: "PO
       await supabase.from("agency_operator_rules").delete().eq("store_id", targetStoreId);
       const validOps = operatorConfigs.filter((op: any) => op?.operatorName?.trim());
       if (validOps.length > 0) {
-        await supabase.from("agency_operator_rules").insert(
-          validOps.map((op: any) => ({
-            store_id: targetStoreId,
-            operator_name: String(op.operatorName).trim(),
-            operator_slug: String(op.operatorName).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"),
-            base_agency_commission_pct: Number(op.baseAgencyCommissionPct) || 0,
-            over_retention_pct_when_financed: Number(op.defaultRetentionPctWhenFinanced) || 0,
-            max_boleto_installments: Number(op.maxBoletoInstallments) || 1,
-            boleto_requires_downpayment: Boolean(op.boletoRequiresDownpayment),
-            boleto_downpayment_pct: Number(op.boletoDownpaymentPct) || 0,
-            max_card_installments: Number(op.maxCardInstallments) || 1,
-            pix_discount_pct: Number(op.pixDiscountPct) || 0,
-            payment_channel_code: op.paymentChannelCode || "portal_operadora",
-            payment_guidance_title: op.paymentGuidanceTitle || "",
-            payment_guidance_instructions: op.paymentGuidanceInstructions || "",
-            payment_portal_url: op.paymentPortalUrl || null,
-            cancellation_fine_pct: Number(op.cancellationFinePct) || 0,
-            cancellation_free_days_before: Number(op.cancellationFreeDaysBefore) || 0,
-            cancellation_policy_notes: op.cancellationPolicyNotes || "",
-            updated_at: nowIso,
-          })),
-        );
+        const opRows = validOps.map((op: any) => ({
+          store_id: targetStoreId,
+          operator_name: String(op.operatorName).trim(),
+          operator_slug: String(op.operatorName).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+          is_active: op.isActive !== false,
+          commission_enabled: op.commissionEnabled !== false,
+          over_enabled: op.overEnabled !== false,
+          auto_sync_financials_enabled: op.autoSyncFinancialsEnabled !== false,
+          auto_sync_commissions_enabled: op.autoSyncCommissionsEnabled !== false,
+          base_agency_commission_pct: Number(op.baseAgencyCommissionPct) || 0,
+          over_retention_pct_when_financed: Number(op.defaultRetentionPctWhenFinanced) || 0,
+          max_boleto_installments: Number(op.maxBoletoInstallments) || 1,
+          boleto_requires_downpayment: Boolean(op.boletoRequiresDownpayment),
+          boleto_downpayment_pct: Number(op.boletoDownpaymentPct) || 0,
+          max_card_installments: Number(op.maxCardInstallments) || 1,
+          pix_discount_pct: Number(op.pixDiscountPct) || 0,
+          payment_channel_code: op.paymentChannelCode || "portal_operadora",
+          payment_guidance_title: op.paymentGuidanceTitle || "",
+          payment_guidance_instructions: op.paymentGuidanceInstructions || "",
+          payment_portal_url: op.paymentPortalUrl || null,
+          cancellation_fine_pct: Number(op.cancellationFinePct) || 0,
+          cancellation_free_days_before: Number(op.cancellationFreeDaysBefore) || 0,
+          cancellation_policy_notes: op.cancellationPolicyNotes || "",
+          updated_at: nowIso,
+        }));
+        const { error: opInsErr } = await supabase.from("agency_operator_rules").insert(opRows);
+        if (
+          opInsErr &&
+          /is_active|commission_enabled|over_enabled|auto_sync_/i.test(opInsErr.message)
+        ) {
+          await supabase.from("agency_operator_rules").insert(
+            opRows.map(
+              ({
+                is_active: _ia,
+                commission_enabled: _ce,
+                over_enabled: _oe,
+                auto_sync_financials_enabled: _asf,
+                auto_sync_commissions_enabled: _asc,
+                ...legacy
+              }) => legacy,
+            ),
+          );
+        }
 
         // Atualizar regras correspondentes no catálogo mestre `travel_suppliers`
         for (const op of validOps) {
-          await supabase
+          const supPatch: Record<string, any> = {
+            commission_rate: Number(op.baseAgencyCommissionPct) || 0,
+            base_agency_commission_pct: Number(op.baseAgencyCommissionPct) || 0,
+            over_retention_pct_when_financed: Number(op.defaultRetentionPctWhenFinanced) || 0,
+            commission_enabled: op.commissionEnabled !== false,
+            over_enabled: op.overEnabled !== false,
+            auto_sync_financials_enabled: op.autoSyncFinancialsEnabled !== false,
+            auto_sync_commissions_enabled: op.autoSyncCommissionsEnabled !== false,
+            updated_at: nowIso,
+          };
+          const { error: supErr } = await supabase
             .from("travel_suppliers")
-            .update({
-              commission_rate: Number(op.baseAgencyCommissionPct) || 0,
-              base_agency_commission_pct: Number(op.baseAgencyCommissionPct) || 0,
-              over_retention_pct_when_financed: Number(op.defaultRetentionPctWhenFinanced) || 0,
-              updated_at: nowIso,
-            })
+            .update(supPatch)
             .eq("store_id", targetStoreId)
             .ilike("name", String(op.operatorName).trim());
+          if (supErr && /commission_enabled|over_enabled|auto_sync_/i.test(supErr.message)) {
+            await supabase
+              .from("travel_suppliers")
+              .update({
+                commission_rate: Number(op.baseAgencyCommissionPct) || 0,
+                base_agency_commission_pct: Number(op.baseAgencyCommissionPct) || 0,
+                over_retention_pct_when_financed: Number(op.defaultRetentionPctWhenFinanced) || 0,
+                updated_at: nowIso,
+              })
+              .eq("store_id", targetStoreId)
+              .ilike("name", String(op.operatorName).trim());
+          }
         }
       }
     }
@@ -2867,22 +2955,45 @@ export const saveAgencySalesAndCommissionConfigFn = createServerFn({ method: "PO
       const validAgents = agents.filter((ag: any) => ag?.agentId && ag?.agentName);
       for (const ag of validAgents) {
         const isUuid = uuidRegex.test(String(ag.agentId));
-        await supabase.from("agency_agent_commission_profiles").upsert(
-          {
-            store_id: targetStoreId,
-            agent_identifier: String(ag.agentId),
-            profile_id: isUuid ? String(ag.agentId) : null,
-            user_id: isUuid ? String(ag.agentId) : null,
-            agent_name: String(ag.agentName),
-            goal_evaluation_basis: ag.goalEvaluationBasis || "gross_sale",
-            commission_calculation_basis: ag.commissionCalculationBasis || "net_sale_plus_over",
-            base_commission_pct: Number(ag.baseCommissionPct) || 0,
-            default_over_commission_pct: Number(ag.defaultOverCommissionPct) || 0,
-            tiers: Array.isArray(ag.tiers) ? ag.tiers : [],
-            updated_at: nowIso,
-          },
-          { onConflict: "store_id,agent_identifier" },
-        );
+        const agPayload: Record<string, any> = {
+          store_id: targetStoreId,
+          agent_identifier: String(ag.agentId),
+          profile_id: isUuid ? String(ag.agentId) : null,
+          user_id: isUuid ? String(ag.agentId) : null,
+          agent_name: String(ag.agentName),
+          is_commission_enabled: ag.isCommissionEnabled !== false,
+          base_commission_enabled: ag.baseCommissionEnabled !== false,
+          over_commission_enabled: ag.overCommissionEnabled !== false,
+          tiers_enabled: ag.tiersEnabled !== false,
+          include_in_team_goals: ag.includeInTeamGoals !== false,
+          goal_evaluation_basis: ag.goalEvaluationBasis || "gross_sale",
+          commission_calculation_basis: ag.commissionCalculationBasis || "net_sale_plus_over",
+          base_commission_pct: Number(ag.baseCommissionPct) || 0,
+          default_over_commission_pct: Number(ag.defaultOverCommissionPct) || 0,
+          tiers: Array.isArray(ag.tiers) ? ag.tiers : [],
+          updated_at: nowIso,
+        };
+        const { error: agErr } = await supabase
+          .from("agency_agent_commission_profiles")
+          .upsert(agPayload, { onConflict: "store_id,agent_identifier" });
+        if (
+          agErr &&
+          /is_commission_enabled|base_commission_enabled|over_commission_enabled|tiers_enabled|include_in_team_goals/i.test(
+            agErr.message,
+          )
+        ) {
+          const {
+            is_commission_enabled: _ic,
+            base_commission_enabled: _bc,
+            over_commission_enabled: _oc,
+            tiers_enabled: _te,
+            include_in_team_goals: _ig,
+            ...legacyAg
+          } = agPayload;
+          await supabase
+            .from("agency_agent_commission_profiles")
+            .upsert(legacyAg, { onConflict: "store_id,agent_identifier" });
+        }
       }
     }
 

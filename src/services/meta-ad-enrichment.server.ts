@@ -79,7 +79,7 @@ async function resolveStoreMetaGraphToken(db: any, storeId: string): Promise<str
           const parsed = JSON.parse(decryptSecret(c.secret_payload_encrypted));
           const tok = parsed?.access_token || parsed?.oauth_access_token;
           if (typeof tok === "string" && tok.trim().length > 8) return tok.trim();
-        } catch {}
+        } catch (err) { console.warn("[meta-ad-enrichment.server] non-blocking operation failed:", err); }
       }
       const tpTok = c?.token_payload?.access_token;
       if (typeof tpTok === "string" && tpTok.trim().length > 8) return tpTok.trim();

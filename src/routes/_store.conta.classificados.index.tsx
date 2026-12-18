@@ -1436,7 +1436,7 @@ function ClassificadosIndex() {
             </div>
             <div className="flex items-center gap-2 text-foreground font-semibold">
               <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />
-              <span>Telemetria do ponto físico e rotatividade mantidas</span>
+              <span>Indicadores do ponto físico e rotatividade mantidos</span>
             </div>
             <div className="flex items-center gap-2 text-foreground font-semibold">
               <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />

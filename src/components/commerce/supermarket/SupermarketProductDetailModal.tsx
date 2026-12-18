@@ -103,7 +103,7 @@ export function SupermarketProductDetailModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg p-0 rounded-3xl overflow-hidden gap-0 max-h-vh-92 flex flex-col">
+      <DialogContent hideCloseButton className="sm:max-w-lg p-0 rounded-3xl overflow-hidden gap-0 max-h-vh-92 flex flex-col">
         {/* ── Top Bar Flutuante com Fechar, Favorito e Compartilhar ── */}
         <div className="flex items-center justify-between p-4 border-b border-border/40 shrink-0 bg-background z-20">
           <button

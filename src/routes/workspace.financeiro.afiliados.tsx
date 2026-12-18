@@ -6,8 +6,11 @@ import { Users, Search, CheckCircle2, Clock, Banknote, MoreVertical, Loader2, Tr
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/commerce/page-header";
+import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
+import { ErrorState } from "@/components/state/states";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getAffiliatePerformance, getCommissionSummary, payAffiliateCommission } from "@/services/affiliates.functions";
+import { listStoreAffiliatePartnerships, reviewStoreAffiliatePartnership } from "@/services/affiliate-ledger.functions";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/financeiro/afiliados")({
@@ -46,18 +49,36 @@ function AfiliadosFinanceiroPage() {
  },
  });
 
- const { data: summary, isLoading: isSummaryLoading } = useQuery({
+ const { data: summary, isLoading: isSummaryLoading, isError: isSummaryError, error: summaryError, refetch: refetchSummary } = useQuery({
  queryKey: ["affiliates-summary"],
  queryFn: () => getCommissionSummary(),
  initialData: initialSummary,
  staleTime: 60_000,
  });
 
- const { data: performance, isLoading: isPerformanceLoading } = useQuery({
+ const { data: performance, isLoading: isPerformanceLoading, isError: isPerfError, error: perfError, refetch: refetchPerformance } = useQuery({
  queryKey: ["affiliates-performance"],
  queryFn: () => getAffiliatePerformance({ data: {} }),
  initialData: initialPerformance,
  staleTime: 60_000,
+ });
+
+ const { data: partnerships = [] } = useQuery({
+ queryKey: ["store-affiliate-partnerships"],
+ queryFn: () => listStoreAffiliatePartnerships(),
+ staleTime: 30_000,
+ });
+
+ const reviewPartnershipMutation = useMutation({
+ mutationFn: reviewStoreAffiliatePartnership,
+ onSuccess: () => {
+ toast.success("Solicitação de parceria atualizada.");
+ queryClient.invalidateQueries({ queryKey: ["store-affiliate-partnerships"] });
+ queryClient.invalidateQueries({ queryKey: ["affiliates-summary"] });
+ },
+ onError: (err: any) => {
+ toast.error(err?.message || "Erro ao atualizar parceria.");
+ },
  });
 
   // Client-side search (since list is usually small per tenant)
@@ -72,6 +93,32 @@ function AfiliadosFinanceiroPage() {
         title="Comissões de Parceiros"
         description="Desempenho e repasses consolidados de vendedores e afiliados."
       />
+
+      <CommercialPoliciesPanel
+        title="Políticas de Comissão da Loja"
+        description="Ative ou desative o cálculo de comissões de equipe e parceiros desta empresa."
+        sections={["comissoes"]}
+        defaultTab="comissoes"
+        onSaved={() => {
+          queryClient.invalidateQueries({ queryKey: ["affiliates-summary"] });
+          queryClient.invalidateQueries({ queryKey: ["affiliates-performance"] });
+        }}
+      />
+
+      {(isSummaryError || isPerfError) && (
+        <ErrorState
+          title="Falha ao carregar comissões de parceiros"
+          description={
+            (summaryError instanceof Error ? summaryError.message : null) ||
+            (perfError instanceof Error ? perfError.message : null) ||
+            "Não foi possível carregar o resumo de comissões."
+          }
+          onRetry={() => {
+            void refetchSummary();
+            void refetchPerformance();
+          }}
+        />
+      )}
 
       {/* Summary Cards (Clean Paradigm - Apple HIG) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -242,6 +289,67 @@ function AfiliadosFinanceiroPage() {
  ))}
  </tbody>
  </table>
+ </div>
+ )}
+
+ {/* Solicitações e Parcerias Bilaterais de Afiliados */}
+ {Array.isArray(partnerships) && partnerships.length > 0 && (
+ <div className="rounded-lg border border-border/70 bg-card p-4 space-y-3">
+ <div className="flex items-center justify-between">
+ <h2 className="text-sm font-bold text-foreground">Parcerias Bilaterais da Loja</h2>
+ <Badge variant="secondary" className="text-xs font-mono">
+ {partnerships.length} vínculo(s)
+ </Badge>
+ </div>
+ <div className="divide-y divide-border/60">
+ {partnerships.map((p: any) => (
+ <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+ <div>
+ <p className="text-sm font-semibold text-foreground">
+ {p.affiliateName} {p.affiliateHandle ? `(@${p.affiliateHandle})` : ""}
+ </p>
+ <p className="text-xs text-muted-foreground">
+ Status: {p.status === "approved" ? "Aprovado" : p.status === "rejected" ? "Recusado" : "Pendente"}
+ {p.custom_commission_pct != null ? ` · Taxa: ${p.custom_commission_pct}%` : ""}
+ </p>
+ </div>
+ <div className="flex items-center gap-2">
+ {p.status !== "approved" && (
+ <Button
+ type="button"
+ size="sm"
+ variant="outline"
+ disabled={reviewPartnershipMutation.isPending}
+ onClick={() =>
+ reviewPartnershipMutation.mutate({
+ data: { partnershipId: p.id, status: "approved" },
+ })
+ }
+ className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs font-semibold focus-visible:ring-2"
+ >
+ Aprovar
+ </Button>
+ )}
+ {p.status !== "rejected" && (
+ <Button
+ type="button"
+ size="sm"
+ variant="ghost"
+ disabled={reviewPartnershipMutation.isPending}
+ onClick={() =>
+ reviewPartnershipMutation.mutate({
+ data: { partnershipId: p.id, status: "rejected" },
+ })
+ }
+ className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs font-semibold text-destructive focus-visible:ring-2"
+ >
+ Recusar
+ </Button>
+ )}
+ </div>
+ </div>
+ ))}
+ </div>
  </div>
  )}
  </div>

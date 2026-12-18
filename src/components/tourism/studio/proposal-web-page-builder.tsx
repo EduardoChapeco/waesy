@@ -1567,7 +1567,7 @@ export function ProposalWebPageBuilder({
           <div className="flex items-center justify-between gap-2">
             <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
               <ShieldCheck className="size-4 text-primary" />
-              <span>Engine de Selos & Garantias</span>
+              <span>Selos e Garantias</span>
             </Label>
             <select
               aria-label="Layout dos selos de confiança"

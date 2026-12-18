@@ -1595,12 +1595,12 @@ export const getMyStoresList = createServerFn({ method: "GET" }).handler(async (
     console.warn("[stores] Erro ao buscar memberships em getMyStoresList:", memErr);
   }
 
-  // Também inclui lojas criadas pelo perfil via context_profile_id
+  // Também inclui lojas criadas pelo perfil via owner_id
   try {
     const { data: directStores } = await db
       .from("stores")
       .select("id")
-      .eq("context_profile_id", userId);
+      .eq("owner_id", userId);
 
     (directStores || []).forEach((st: any) => {
       if (st.id) {
@@ -1727,27 +1727,30 @@ export const updateStoreDetailsSchema = z.object({
  status: z.enum(["active", "draft", "maintenance"]).optional(),
 });
 
-export const updateStoreDetails = createServerFn({ method: "POST" })
- .validator(updateStoreDetailsSchema)
- .handler(async ({ data }) => {
+export async function _updateStoreDetails(data: z.infer<typeof updateStoreDetailsSchema>) {
  const identity = await getServerIdentity();
  const db = getServerClient();
 
  // Permissão estrita de proprietário com isolamento multi-tenant
  assertOwnerAccess(identity, data.store_id);
 
- const { data: currentStore } = await db
+ const { data: currentStore, error: readErr } = await db
  .from("stores")
  .select("settings")
  .eq("id", data.store_id)
  .single();
 
- const currentSettings = currentStore?.settings || {};
+ if (readErr) {
+ throw new Error("Erro ao ler configurações atuais da loja: " + readErr.message);
+ }
+
+ const currentSettings = (currentStore?.settings as Record<string, any>) || {};
  const updatedSettings = {
  ...currentSettings,
- logoUrl: data.logo_url,
- bannerUrl: data.banner_url,
- type: data.type,
+ ...(data.logo_url !== undefined ? { logoUrl: data.logo_url } : {}),
+ ...(data.banner_url !== undefined ? { bannerUrl: data.banner_url } : {}),
+ ...(data.type !== undefined ? { type: data.type } : {}),
+ ...(data.status !== undefined ? { status: data.status } : {}),
  hide_address_completely: data.hide_address_completely !== undefined ? data.hide_address_completely : (currentSettings.hide_address_completely ?? false),
  is_address_public: data.is_address_public !== undefined ? data.is_address_public : (data.hide_address_completely ? false : (currentSettings.is_address_public ?? true)),
  };
@@ -1766,12 +1769,6 @@ export const updateStoreDetails = createServerFn({ method: "POST" })
 
  if (data.slug) {
  updatePayload.slug = data.slug.toLowerCase().trim().replace(/[^a-z0-9-]/g, "-");
- }
- if (data.type) {
- updatePayload.type = data.type;
- }
- if (data.status) {
- updatePayload.status = data.status;
  }
  if (data.logo_url !== undefined) {
  updatePayload.logo_url = data.logo_url;
@@ -1798,7 +1795,11 @@ export const updateStoreDetails = createServerFn({ method: "POST" })
  });
 
   return { success: true, store_id: data.store_id, name: data.name };
-});
+}
+
+export const updateStoreDetails = createServerFn({ method: "POST" })
+ .validator(updateStoreDetailsSchema)
+ .handler(async ({ data }) => _updateStoreDetails(data));
 
 // --- SEÇÕES CUSTOMIZÁVEIS DA PÁGINA PÚBLICA (ESTILO WIX/APP EDITOR) ---
 

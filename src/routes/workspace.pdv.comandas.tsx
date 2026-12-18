@@ -250,7 +250,7 @@ function PdvComandasPage() {
             { id: "grid", label: "Mapa de Mesas", icon: LayoutGrid },
             { id: "list", label: "Comandas", icon: ListFilter, count: activeComandas.length },
             { id: "reservations", label: "Reservas do Dia", icon: CalendarDays, count: reservations.length },
-            { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+            { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           ]}
           activeTab={activeView}
           onTabChange={(val) => setActiveView(val as any)}

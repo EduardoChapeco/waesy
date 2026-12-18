@@ -283,7 +283,7 @@ export async function readMcpResource(
     const { data } = await supabase
       .from("stores")
       .select("city, state")
-      .eq("status", "active");
+      .eq("is_active", true);
 
     const uniqueCities = Array.from(new Set((data || []).map((s: any) => `${s.city} - ${s.state}`))).filter(Boolean);
 

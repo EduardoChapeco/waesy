@@ -195,9 +195,10 @@ export const deleteEventActivation = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    if (!identity?.empresa_id) throw new Error("Empresa nao identificada");
+    const storeScopeId = identity?.store_id || (identity as any)?.empresa_id;
+    if (!storeScopeId) throw new Error("Empresa nao identificada");
 
-    const { error } = await supabase.from("event_activations").delete().eq("id", data.id).eq("empresa_id", (identity as any).empresa_id);
+    const { error } = await supabase.from("event_activations").delete().eq("id", data.id).eq("store_id", storeScopeId);
     if (error) throw error;
     return { ok: true };
   });

@@ -188,7 +188,7 @@ export function CrmDashboardView({
 
         <div className="p-4 rounded-xl bg-card border border-border/60 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Ticket Médio & LTV</span>
+            <span className="text-xs font-medium text-muted-foreground">Ticket Médio</span>
             <span className="size-8 rounded-lg bg-warning/10 text-warning-strong flex items-center justify-center shrink-0">
               <DollarSign className="size-4" />
             </span>
@@ -372,7 +372,7 @@ export function CrmDashboardView({
       <section className="p-5 rounded-xl bg-card border border-border/60 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-foreground">Principais {clientsLabel} por Volume (LTV)</h2>
+            <h2 className="text-sm font-semibold text-foreground">Principais {clientsLabel} por Volume</h2>
             <p className="text-xs text-muted-foreground">Ranking real baseado em compras acumuladas</p>
           </div>
           <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1">
@@ -385,7 +385,7 @@ export function CrmDashboardView({
 
         {topCustomers.length === 0 ? (
           <p className="text-xs text-muted-foreground py-4">
-            Nenhuma compra registrada para ranqueamento de LTV até o momento.
+            Nenhuma compra registrada para o ranking até o momento.
           </p>
         ) : (
           <div className="divide-y divide-border/40">

@@ -12,6 +12,7 @@ const OmniEditor = React.lazy(() =>
 import { OmniPageDocument, OmniPageDocumentSchema, createEmptyOmniPage } from "@/components/builder/types";
 import { applyTemplateToPage } from "@/components/builder/templates";
 import { saveOmniPageDocument, publishOmniPageDocument } from "@/services/omni-builder.functions";
+import { ErrorState } from "@/components/state/states";
 
 export const Route = createFileRoute("/workspace/builder/$documentId/editor")({
   head: () => ({ meta: [{ title: "Waesy Builder | Editor Unificado" }] }),
@@ -38,6 +39,7 @@ export const Route = createFileRoute("/workspace/builder/$documentId/editor")({
 
       return {
         ...docPayload,
+        loadError: null as string | null,
         categories:
           Array.isArray(categories) && categories.length > 0
             ? categories
@@ -60,6 +62,7 @@ export const Route = createFileRoute("/workspace/builder/$documentId/editor")({
         document: null,
         version: null,
         nodes: [],
+        loadError: err instanceof Error ? err.message : "Erro ao carregar página no construtor.",
         categories: [],
         collections: [],
         products: [],
@@ -135,6 +138,18 @@ function BuilderEditorPage() {
       },
     });
   };
+
+  if (initialData?.loadError) {
+    return (
+      <div className="w-full h-screen flex items-center justify-center bg-background p-6">
+        <ErrorState
+          title="Erro ao abrir documento"
+          description={initialData.loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   if (!initialData?.document) {
     return (

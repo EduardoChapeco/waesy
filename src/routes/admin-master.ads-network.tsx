@@ -394,13 +394,13 @@ function AdminAdsNetworkPage() {
             </p>
           </div>
           <div className="pt-2 border-t border-warning/20 flex items-center justify-between text-2xs text-muted-foreground">
-            <span>Webhook de Telemetria:</span>
+            <span>URL de Notificação de Eventos:</span>
             <span className="font-mono text-2xs text-foreground">/api/webhooks/meta-ads</span>
           </div>
         </div>
       </div>
 
-      {/* ── 4. Alternador de Visão: Campanhas vs Livro-Razão (Ad-Ledger) ── */}
+      {/* ── 4. Alternador de Visão: Campanhas vs Extrato de Anúncios ── */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-0">
           <div className="flex items-center gap-2">
@@ -430,7 +430,7 @@ function AdminAdsNetworkPage() {
               } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
             >
               <BookOpen className="size-3.5 inline mr-2" />
-              Livro-Razão (Ad-Ledger)
+              Extrato de Anúncios
             </button>
           </div>
 
@@ -602,7 +602,7 @@ function AdminAdsNetworkPage() {
                             setActiveViewTab("ledger");
                           }}
                           className="size-7 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                          title="Ver lançamentos contábeis no Ad-Ledger"
+                          title="Ver lançamentos no extrato de anúncios"
                         >
                           <BookOpen className="size-3.5 text-primary" />
                         </Button>
@@ -749,7 +749,7 @@ function AdminAdsNetworkPage() {
             {/* Taxa de Arbitragem */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-foreground">
-                Taxa de Retenção Waesy (Take Rate %):
+                Taxa de Retenção Waesy (%):
               </label>
               <div className="flex items-center gap-3">
                 <Input

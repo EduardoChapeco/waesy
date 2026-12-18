@@ -692,7 +692,7 @@ export function WhatsAppQrConnectModal({
               <Badge variant="outline" className="text-xs">Graph API</Badge>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Receba DMs, menções de Story e áudios do Instagram na mesma caixa omnichannel.
+              Receba mensagens, menções de Story e áudios do Instagram na mesma caixa de atendimento.
             </p>
           </button>
         </div>

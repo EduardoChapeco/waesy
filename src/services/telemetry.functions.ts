@@ -355,7 +355,7 @@ export const dispatchPixelConversionEvent = createServerFn({ method: "POST" })
           error: e,
           payload: { store_id: data.store_id, event_name: data.event_name },
         });
-      } catch {}
+      } catch (err) { console.warn("[telemetry.functions] non-blocking operation failed:", err); }
       return { success: false, dispatched: false, reason: e?.message || "dispatch_error", event_name: data.event_name };
     }
   });

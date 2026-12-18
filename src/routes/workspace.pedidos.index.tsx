@@ -22,7 +22,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { listOrders, updateOrderStatus } from "@/services/order.functions";
 import { approvePayment } from "@/services/payment.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
-import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { getNicheSemantics, isFoodDeliveryNiche, isPhysicalLogisticsNiche, isServicesLikeNiche } from "@/lib/niches/niche-semantics";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { ShippingLabelModal } from "@/components/commerce/shipping-label-modal";
@@ -106,9 +106,10 @@ function AdminOrdersPage() {
   const [isChannelSheetOpen, setIsChannelSheetOpen] = useState(false);
 
   const isTourism = semantics.nicheId === "tourism";
-  const isGastro = semantics.nicheId === "gastronomy";
-  const isServices = semantics.nicheId === "services";
-  const isRetail = semantics.nicheId === "retail" || semantics.nicheId === "supermarket" || semantics.nicheId === "wholesale";
+  const isGastro = isFoodDeliveryNiche(semantics);
+  const isServices = isServicesLikeNiche(semantics);
+  const isPhysicalRetail = isPhysicalLogisticsNiche(semantics) && !isGastro;
+  const isRetail = isPhysicalRetail || semantics.nicheId === "retail" || semantics.nicheId === "supermarket" || semantics.nicheId === "wholesale";
 
   // Determina os modos de visualização permitidos para o nicho (Tabela de Vendas é primária)
   const availableViewModes = useMemo(() => {
@@ -1082,11 +1083,15 @@ function AdminOrdersPage() {
                           <SelectItem value="all" className="text-xs">Todos os Canais</SelectItem>
                           <SelectItem value="waesy_app" className="text-xs">App Waesy</SelectItem>
                           <SelectItem value="whatsapp" className="text-xs">WhatsApp</SelectItem>
-                          <SelectItem value="mercadolivre" className="text-xs">Mercado Livre</SelectItem>
-                          <SelectItem value="ifood" className="text-xs">iFood</SelectItem>
-                          <SelectItem value="shopee" className="text-xs">Shopee</SelectItem>
-                          <SelectItem value="amazon" className="text-xs">Amazon</SelectItem>
-                          <SelectItem value="magalu" className="text-xs">Magalu</SelectItem>
+                          {isPhysicalLogisticsNiche(semantics) && (
+                            <>
+                              <SelectItem value="mercadolivre" className="text-xs">Mercado Livre</SelectItem>
+                              {isGastro && <SelectItem value="ifood" className="text-xs">iFood</SelectItem>}
+                              <SelectItem value="shopee" className="text-xs">Shopee</SelectItem>
+                              <SelectItem value="amazon" className="text-xs">Amazon</SelectItem>
+                              <SelectItem value="magalu" className="text-xs">Magalu</SelectItem>
+                            </>
+                          )}
                           <SelectItem value="online_store" className="text-xs">Loja Online</SelectItem>
                           <SelectItem value="pos" className="text-xs">Balcão / PDV</SelectItem>
                         </SelectContent>

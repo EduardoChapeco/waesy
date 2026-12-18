@@ -292,7 +292,7 @@ function AdminMasterVitrinesPage() {
                 });
                 window.location.href = `/workspace/builder/${res.documentId}/editor?from=admin-master`;
               } catch (err: any) {
-                toast.error(err?.message || "Erro ao abrir vitrine no Omni Builder.");
+                toast.error(err?.message || "Erro ao abrir vitrine no Construtor de Páginas.");
               } finally {
                 setIsOpeningOmniBuilder(false);
               }
@@ -300,7 +300,7 @@ function AdminMasterVitrinesPage() {
             className="h-11 min-h-11 sm:h-9 px-4 rounded-lg gap-2 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Layout className="size-4" />
-            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Omni Builder"}</span>
+            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Construtor"}</span>
           </Button>
 
           <Button

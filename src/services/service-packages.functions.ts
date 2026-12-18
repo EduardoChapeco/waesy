@@ -1227,6 +1227,43 @@ export const buyServicePackageDirect = createServerFn({ method: "POST" })
       isPos: false,
     });
 
+    // 6B. Propagação idempotente de comissões configuradas em service_package_commissions (SSOT)
+    if (finalTotalCents > 0) {
+      try {
+        const { data: pkgComms } = await supabase
+          .from("service_package_commissions")
+          .select("professional_id, commission_percent, commission_fixed_cents, status")
+          .eq("package_id", pkgAny.id)
+          .eq("status", "active");
+
+        if (Array.isArray(pkgComms) && pkgComms.length > 0) {
+          const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+          for (const rule of pkgComms as any[]) {
+            if (!rule.professional_id) continue;
+            const fixedCents = Math.max(0, Number(rule.commission_fixed_cents || 0));
+            const pct = Math.max(0, Number(rule.commission_percent || 0));
+            if (fixedCents <= 0 && pct <= 0) continue;
+            await recordTransactionalCommissionServer(supabase, {
+              storeId: pkgAny.store_id,
+              employeeId: rule.professional_id,
+              sourceType: "service_package",
+              sourceId: pass.id,
+              orderId,
+              grossBaseCents: finalTotalCents,
+              explicitRatePctOverride: fixedCents > 0 ? null : pct,
+              explicitFixedAmountCentsOverride: fixedCents > 0 ? fixedCents : null,
+              actorId: identity.id,
+              actorRole: identity.role ?? "customer",
+              idempotencyKey: `service_package:${pass.id}:${rule.professional_id}`,
+              metadata: { package_id: pkgAny.id, package_title: pkgAny.title },
+            });
+          }
+        }
+      } catch (pkgCommErr) {
+        console.warn("[buyServicePackageDirect] Falha ao propagar comissão de pacote:", pkgCommErr);
+      }
+    }
+
     // 7. Se for assinatura recorrente, cria registro oficial em service_package_recurrences
     let recurrenceId: string | null = null;
     if (isSubscription) {
@@ -1275,7 +1312,19 @@ export const buyServicePackageDirect = createServerFn({ method: "POST" })
 export const listPackageCommissions = createServerFn({ method: "GET" })
   .validator(z.object({ packageId: z.string().uuid() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: pkg, error: pkgErr } = await supabase
+      .from("service_packages")
+      .select("id, store_id")
+      .eq("id", data.packageId)
+      .maybeSingle();
+
+    if (pkgErr || !pkg?.store_id) {
+      throw new Error("Pacote de serviços não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"], pkg.store_id);
+
     const { data: rows, error } = await supabase
       .from("service_package_commissions")
       .select("*")
@@ -1283,8 +1332,7 @@ export const listPackageCommissions = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.warn("[listPackageCommissions] Erro:", error.message);
-      return [];
+      throw new Error("Erro ao listar comissões do pacote: " + error.message);
     }
     return rows || [];
   });

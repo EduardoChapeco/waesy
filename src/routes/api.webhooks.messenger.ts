@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { verifyMetaWebhookSignature } from "@/lib/webhook-signature";
-import { decryptSecret } from "@/lib/crypto-vault.server";
+import { decryptJsonSecret as decryptJson } from "@/lib/crypto-vault.server";
 import { firstNonEmptyString as firstString, noStoreJsonResponse as jsonResponse } from "@/lib/utils";
 import { getPlatformMetaSecretsServerInternal } from "@/services/master.functions";
 import { dispatchWhatsAppInboundFlows, resolveWhatsAppIdentity } from "@/services/whatsapp-automation-runtime.server";
@@ -14,15 +14,6 @@ import {
 } from "@/services/omnichannel-contact-enrichment.server";
 
 const MAX_MESSENGER_WEBHOOK_BYTES = 1_572_864;
-
-function decryptJson(enc: string | null | undefined): Record<string, unknown> {
-  if (!enc) return {};
-  try {
-    return JSON.parse(decryptSecret(enc)) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
 
 async function fetchMessengerUserProfile(
   psid: string,

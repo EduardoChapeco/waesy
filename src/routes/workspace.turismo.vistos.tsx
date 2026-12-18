@@ -251,7 +251,7 @@ function WorkspaceVisasPage() {
             { id: "in_progress", label: "Em Andamento", count: kpis.inProgress },
             { id: "interview", label: "Entrevistas", count: kpis.interviews },
             { id: "approved", label: "Aprovados", count: kpis.approved },
-            { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+            { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           ]}
           activeTab={activeView === "dashboard" ? "dashboard" : selectedStatus}
           onTabChange={(tabId) => {
@@ -349,10 +349,10 @@ function WorkspaceVisasPage() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
                   <div className="space-y-1">
                     <Badge variant="outline" className="text-xs font-bold">
-                      Motor Consular Federal • INA Section 214(b) & ICAO Doc 9303
+                      Análise Consular e Documentos
                     </Badge>
                     <h2 className="text-base sm:text-lg font-bold text-foreground">
-                      Auditoria DS-160 e Validador MRZ
+                      Pré-Análise DS-160 e Passaporte
                     </h2>
                   </div>
                   <Button
@@ -361,7 +361,7 @@ function WorkspaceVisasPage() {
                     onClick={handleRunConsularEvaluation}
                     className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Executar Simulação Consular & Checksum MRZ
+                    Validar Documentos e Visto
                   </Button>
                 </div>
 

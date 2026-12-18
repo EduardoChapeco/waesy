@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState, useMemo, useEffect, useRef } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Compass,
@@ -53,11 +54,13 @@ import {
   Square,
   Share2,
   Link2,
+  List,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
@@ -124,6 +127,7 @@ import {
 } from "@/components/workspace/kanban/kanban-stage-navigator";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
 import { TourismProposalsManager } from "@/components/tourism/proposals/TourismProposalsManager";
+import { isProposalPendingClientReview } from "@/components/tourism/proposals/proposal-ui-helpers";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
 import { DestinationTagsPicker } from "@/components/tourism/shared/destination-tags-picker";
 import { TravelPeriodTagsPicker } from "@/components/tourism/shared/travel-period-tags-picker";
@@ -199,7 +203,15 @@ export const Route = createFileRoute("/workspace/turismo/")({
       };
     }
   },
-  component: WorkspaceTurismoCockpitPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Cockpit de Turismo"
+      toolDescription="O cockpit operacional de turismo, cotações e viagens é exclusivo para agências de turismo e operadoras."
+    >
+      <WorkspaceTurismoCockpitPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type TourismLeadStage = string;
@@ -351,6 +363,22 @@ export default function WorkspaceTurismoCockpitPage() {
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
   const [leadToDeleteId, setLeadToDeleteId] = useState<string | null>(null);
   const [isDeletingLead, setIsDeletingLead] = useState(false);
+  const [proposalsPresetStatus, setProposalsPresetStatus] = useState<
+    "todos" | "approved" | undefined
+  >(undefined);
+  const [crmViewMode, setCrmViewMode] = useState<"kanban" | "list">(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("waesy.turismo.crmViewMode");
+      if (saved === "list" || saved === "kanban") return saved;
+    }
+    return "kanban";
+  });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("waesy.turismo.crmViewMode", crmViewMode);
+    }
+  }, [crmViewMode]);
 
   // Reunião
   const [meetingTitle, setMeetingTitle] = useState("");
@@ -1258,19 +1286,19 @@ export default function WorkspaceTurismoCockpitPage() {
           : "space-y-3 pb-16 lg:pb-2"
       )}
     >
-      {/* ── ALERTA DE PROPOSTAS ACEITAS AGUARDANDO CONVERSÃO ── */}
+      {/* ── ALERTA DE PROPOSTAS COM ACEITE REAL DO CLIENTE AGUARDANDO CONVERSÃO ── */}
       {(() => {
-        const acceptedProposals = proposals.filter(
-          (p: any) => !p.is_hidden && (p.status === "approved" || p.acceptance_status === "accepted"),
+        const clientAcceptedPendingProposals = proposals.filter((p: any) =>
+          isProposalPendingClientReview(p),
         );
-        if (acceptedProposals.length === 0) return null;
+        if (clientAcceptedPendingProposals.length === 0) return null;
         return (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
               <span className="inline-flex size-2 rounded-full bg-emerald-500" />
               <span>
-                <strong>{acceptedProposals.length}</strong>{" "}
-                {acceptedProposals.length === 1
+                <strong>{clientAcceptedPendingProposals.length}</strong>{" "}
+                {clientAcceptedPendingProposals.length === 1
                   ? "proposta aceita pelo cliente aguardando revisão ou conversão em viagem."
                   : "propostas aceitas pelos clientes aguardando revisão ou conversão em viagem."}
               </span>
@@ -1279,7 +1307,10 @@ export default function WorkspaceTurismoCockpitPage() {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setActiveViewTab("propostas")}
+              onClick={() => {
+                setProposalsPresetStatus("approved");
+                setActiveViewTab("propostas");
+              }}
               className="h-11 min-h-11 text-xs font-semibold rounded-lg border-emerald-500/40 hover:bg-emerald-500/10"
             >
               Ver Propostas Aceitas
@@ -1298,10 +1329,35 @@ export default function WorkspaceTurismoCockpitPage() {
           { id: "viagens", label: "Viagens", icon: Plane, count: trips.length },
         ]}
         activeTab={activeViewTab}
-        onTabChange={(tabId) => setActiveViewTab(tabId as any)}
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder={TOURISM_TAXONOMY_TERMINOLOGY.searchPlaceholder}
+        onTabChange={(tabId) => {
+          if (tabId !== "propostas") setProposalsPresetStatus(undefined);
+          setActiveViewTab(tabId as any);
+        }}
+        viewModes={
+          activeViewTab === "kanban"
+            ? [
+                { id: "list", label: "Lista", icon: List },
+                { id: "kanban", label: "Kanban", icon: Kanban },
+              ]
+            : undefined
+        }
+        activeViewMode={activeViewTab === "kanban" ? crmViewMode : undefined}
+        onViewModeChange={
+          activeViewTab === "kanban"
+            ? (mode) => setCrmViewMode(mode === "list" ? "list" : "kanban")
+            : undefined
+        }
+        searchValue={
+          activeViewTab === "kanban" || activeViewTab === "viagens" ? search : undefined
+        }
+        onSearchChange={
+          activeViewTab === "kanban" || activeViewTab === "viagens" ? setSearch : undefined
+        }
+        searchPlaceholder={
+          activeViewTab === "viagens"
+            ? "Buscar viagem por destino ou cliente..."
+            : TOURISM_TAXONOMY_TERMINOLOGY.searchPlaceholder
+        }
         filters={
           activeViewTab === "kanban"
             ? [
@@ -1343,60 +1399,74 @@ export default function WorkspaceTurismoCockpitPage() {
               ]
             : undefined
         }
-        onMetricsClick={() => setIsDashboardOpen(true)}
+        onMetricsClick={activeViewTab === "propostas" ? undefined : () => setIsDashboardOpen(true)}
         onColumnsClick={activeViewTab === "kanban" ? () => setIsCustomizerOpen(true) : undefined}
-        secondaryActions={[
-          {
-            label: "Minhas Vendas & Ranking",
-            icon: TrendingUp,
-            onClick: () => router.navigate({ to: "/workspace/turismo/minhas-vendas" }),
-            variant: "outline",
-          },
-          {
-            label: "Comissões & Operadoras",
-            icon: Receipt,
-            onClick: () => router.navigate({ to: "/workspace/turismo/comissoes" }),
-            variant: "outline",
-          },
-          {
-            label: "Metas & IA",
-            icon: Compass,
-            onClick: () => router.navigate({ to: "/workspace/relatorios/metas" }),
-            variant: "outline",
-          },
-          {
-            label: "Nova Proposta",
-            icon: FileText,
-            onClick: () =>
-              setProposalLead({
-                id: "",
-                fullName: "",
-                destination: "",
-                passenger_count: 2,
-              }),
-            variant: "outline",
-          },
-          {
-            label: "Importar Leads",
-            icon: Upload,
-            onClick: () => setIsImportModalOpen(true),
-            variant: "outline",
-          },
-          {
-            label: "Ignorados & Equipe",
-            icon: EyeOff,
-            onClick: () => setIsIgnoredDrawerOpen(true),
-            variant: "outline",
-          },
-        ]}
-        primaryAction={{
-          label: "Nova Oportunidade",
-          icon: Plus,
-          onClick: () => {
-            setNewLeadTargetStage("new");
-            setIsNewLeadOpen(true);
-          },
-        }}
+        secondaryActions={
+          activeViewTab === "kanban"
+            ? [
+                {
+                  label: "Minhas Vendas & Ranking",
+                  icon: TrendingUp,
+                  onClick: () => router.navigate({ to: "/workspace/turismo/minhas-vendas" }),
+                  variant: "outline",
+                },
+                {
+                  label: "Comissões & Operadoras",
+                  icon: Receipt,
+                  onClick: () => router.navigate({ to: "/workspace/turismo/comissoes" }),
+                  variant: "outline",
+                },
+                {
+                  label: "Metas & IA",
+                  icon: Compass,
+                  onClick: () => router.navigate({ to: "/workspace/relatorios/metas" }),
+                  variant: "outline",
+                },
+                {
+                  label: "Nova Proposta",
+                  icon: FileText,
+                  onClick: () =>
+                    setProposalLead({
+                      id: "",
+                      fullName: "",
+                      destination: "",
+                      passenger_count: 2,
+                    }),
+                  variant: "outline",
+                },
+                {
+                  label: "Importar Leads",
+                  icon: Upload,
+                  onClick: () => setIsImportModalOpen(true),
+                  variant: "outline",
+                },
+                {
+                  label: "Ignorados & Equipe",
+                  icon: EyeOff,
+                  onClick: () => setIsIgnoredDrawerOpen(true),
+                  variant: "outline",
+                },
+              ]
+            : undefined
+        }
+        primaryAction={
+          activeViewTab === "kanban"
+            ? {
+                label: "Nova Oportunidade",
+                icon: Plus,
+                onClick: () => {
+                  setNewLeadTargetStage("new");
+                  setIsNewLeadOpen(true);
+                },
+              }
+            : activeViewTab === "viagens"
+              ? {
+                  label: "Gerenciar Viagens",
+                  icon: Plane,
+                  onClick: () => router.navigate({ to: "/workspace/turismo/viagens" }),
+                }
+              : undefined
+        }
       />
 
       {/* ── CONTEÚDO DA VISÃO ATIVA ── */}
@@ -1506,12 +1576,12 @@ export default function WorkspaceTurismoCockpitPage() {
 
             <div className="p-4 rounded-2xl border border-border bg-card flex flex-col justify-between gap-3">
               <div className="space-y-1">
-                <Badge variant="outline" className="text-xs">Estatística P10/P50/P90 & IA</Badge>
+                <Badge variant="outline" className="text-xs">Metas & Previsão</Badge>
                 <h3 className="text-sm font-bold text-foreground">
-                  Metas Comerciais, Sazonalidade & Previsão por IA
+                  Metas e Previsão de Vendas
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Projeção real de fechamento baseada em velocidade EWMA, índice sazonal empírico e pipeline ponderado.
+                  Acompanhe o ritmo de vendas, metas da equipe e a previsão de fechamento do mês.
                 </p>
               </div>
               <Button
@@ -1520,7 +1590,7 @@ export default function WorkspaceTurismoCockpitPage() {
                 className="h-11 min-h-11 w-full justify-between focus-visible:ring-2"
               >
                 <Link to="/workspace/relatorios/metas">
-                  <span>Abrir Metas & Projeção IA</span>
+                  <span>Abrir Metas</span>
                   <ArrowRight className="size-4" />
                 </Link>
               </Button>
@@ -1833,8 +1903,130 @@ export default function WorkspaceTurismoCockpitPage() {
         </div>
       )}
 
-      {/* 1. FUNIL DE VENDAS (FULL-CANVAS KANBAN WIDESCREEN) */}
-      {activeViewTab === "kanban" && (
+      {/* 1. FUNIL DE VENDAS (MODO LISTA OU KANBAN WIDESCREEN) */}
+      {activeViewTab === "kanban" && crmViewMode === "list" && (
+        <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+          {filteredLeads.length === 0 ? (
+            <div className="py-12 text-center text-xs text-muted-foreground">
+              Nenhuma oportunidade encontrada para os filtros ativos.
+            </div>
+          ) : (
+            <div className="overflow-x-auto scroll-area-carousel native-scroll">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Destino</TableHead>
+                    <TableHead>Etapa</TableHead>
+                    <TableHead>Temperatura</TableHead>
+                    <TableHead>Valor</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredLeads.map((lead: any) => {
+                    const cf = (lead.custom_fields || {}) as Record<string, any>;
+                    const destinationLabel =
+                      lead.destination ||
+                      cf.destination ||
+                      cf.destino ||
+                      lead.title ||
+                      "Destino a definir";
+                    const temp = String(lead.temperature || cf.temperature || "warm").toLowerCase();
+                    const tempLabel = temp === "hot" ? "Quente" : temp === "cold" ? "Frio" : "Morno";
+                    const stageId = String(lead.pipeline_stage || lead.status || visibleStages[0]?.id || "new");
+                    const estimatedCents = Number(
+                      lead.estimated_value_cents ?? cf.estimated_value_cents ?? 0,
+                    );
+                    return (
+                      <TableRow key={lead.id} className="hover:bg-muted/30 transition-colors">
+                        <TableCell className="align-middle py-3">
+                          <div className="space-y-1">
+                            <div className="font-semibold text-sm text-foreground">
+                              {lead.full_name || lead.name || lead.title || "Oportunidade"}
+                            </div>
+                            {(lead.phone || lead.email) && (
+                              <div className="text-xs text-muted-foreground font-mono">
+                                {lead.phone || lead.email}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <div className="space-y-1">
+                            <div className="text-sm font-medium text-foreground">
+                              {destinationLabel}
+                            </div>
+                            {cf.interest_period && (
+                              <div className="text-xs text-muted-foreground">
+                                {cf.interest_period}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <Select
+                            value={
+                              visibleStages.some((s: any) => s.id === stageId)
+                                ? stageId
+                                : visibleStages[0]?.id || "new"
+                            }
+                            onValueChange={(nextStage) => handleMoveStage(lead.id, nextStage)}
+                          >
+                            <SelectTrigger
+                              aria-label={`Alterar etapa de ${lead.full_name || lead.title}`}
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-44 text-xs rounded-lg bg-background"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {visibleStages.map((s: any) => (
+                                <SelectItem key={s.id} value={s.id} className="text-xs">
+                                  {s.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <Badge variant="outline" className="text-xs font-medium">
+                            {tempLabel}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="align-middle font-mono tabular-nums text-sm font-bold text-foreground">
+                          {estimatedCents > 0 ? formatMoney(estimatedCents) : "A definir"}
+                        </TableCell>
+                        <TableCell className="align-middle text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setProposalLead(buildProposalPayloadFromLead(lead))}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Proposta
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => openLeadDetails(lead)}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Abrir Ficha
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeViewTab === "kanban" && crmViewMode === "kanban" && (
         <div className="flex-1 flex flex-col min-h-0 gap-3">
           {/* Barra Canônica de Navegação Rápida de Etapas (Desktop + Mobile) */}
           <KanbanStageNavigatorBar
@@ -1997,18 +2189,39 @@ export default function WorkspaceTurismoCockpitPage() {
       )}
 
       {/* 2. VIAGENS CONFIRMADAS */}
-      {activeViewTab === "viagens" && (
+      {activeViewTab === "viagens" && (() => {
+        const q = search.trim().toLowerCase();
+        const filteredTrips = q
+          ? trips.filter(
+              (trip: any) =>
+                String(trip.destination_city || "").toLowerCase().includes(q) ||
+                String(trip.customer_name || trip.client_name || "").toLowerCase().includes(q) ||
+                String(trip.trip_number || "").toLowerCase().includes(q),
+            )
+          : trips;
+
+        return (
         <div className="space-y-3">
-          {trips.length === 0 ? (
+          {filteredTrips.length === 0 ? (
             <EmptyState
-              title="Nenhuma viagem confirmada cadastrada"
-              description="Quando uma proposta for aprovada no funil, ela é convertida automaticamente em uma viagem confirmada."
-              actionLabel="Cadastrar Viagem Avulsa"
-              onAction={() => router.navigate({ to: "/workspace/turismo/viagens" })}
+              title={
+                q
+                  ? "Nenhuma viagem encontrada para esta busca"
+                  : "Nenhuma viagem confirmada cadastrada"
+              }
+              description={
+                q
+                  ? "Tente buscar por outro destino, passageiro ou código."
+                  : "Quando uma proposta for aprovada no funil, ela é convertida em uma viagem confirmada."
+              }
+              actionLabel={q ? "Limpar Busca" : "Cadastrar Viagem Avulsa"}
+              onAction={() =>
+                q ? setSearch("") : router.navigate({ to: "/workspace/turismo/viagens" })
+              }
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {trips.map((trip: any) => (
+              {filteredTrips.map((trip: any) => (
                 <Link
                   key={trip.id}
                   to="/workspace/turismo/viagens/$id"
@@ -2040,13 +2253,15 @@ export default function WorkspaceTurismoCockpitPage() {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 3. PROPOSTAS EMITIDAS (Sheet & Grid Canônicos Propagados) */}
       {activeViewTab === "propostas" && (
         <TourismProposalsManager
           embedded
           initialProposals={proposals}
+          initialStatusFilter={proposalsPresetStatus}
           store={store}
           onOpenCreateModal={() =>
             setProposalLead({

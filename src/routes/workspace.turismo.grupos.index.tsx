@@ -18,6 +18,7 @@ import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { NewGroupTourWizard } from "@/components/tourism/group-tours/NewGroupTourWizard";
+import { GROUP_TOUR_STATUS_META } from "@/components/tourism/groups/detail/GroupTourDetailHeader";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/")({
@@ -307,34 +308,16 @@ export default function WorkspaceGroupToursIndexPage() {
           tabs={TABS}
           activeTab={selectedStatus}
           onTabChange={(id) => setSelectedStatus(id)}
+          viewModes={[
+            { id: "table", label: "Lista", icon: List },
+            { id: "cards", label: "Grade", icon: LayoutGrid },
+          ]}
+          activeViewMode={viewMode}
+          onViewModeChange={(mode) => setViewMode(mode === "cards" ? "cards" : "table")}
           searchPlaceholder="Buscar por título, destino ou cidade de partida..."
           searchValue={search}
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
-          viewSwitcher={
-            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg">
-              <Button
-                size="sm"
-                variant={viewMode === "table" ? "default" : "ghost"}
-                onClick={() => setViewMode("table")}
-                aria-pressed={viewMode === "table"}
-                className="h-11 min-h-11 sm:h-9 px-3 rounded-md text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <List className="size-3.5" />
-                <span className="hidden sm:inline">Lista</span>
-              </Button>
-              <Button
-                size="sm"
-                variant={viewMode === "cards" ? "default" : "ghost"}
-                onClick={() => setViewMode("cards")}
-                aria-pressed={viewMode === "cards"}
-                className="h-11 min-h-11 sm:h-9 px-3 rounded-md text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <LayoutGrid className="size-3.5" />
-                <span className="hidden sm:inline">Grade</span>
-              </Button>
-            </div>
-          }
           dashboardLabel="Métricas da Frota"
           primaryAction={{
             label: "Nova Excursão (Studio)",
@@ -393,7 +376,7 @@ export default function WorkspaceGroupToursIndexPage() {
               return (
                 <Card
                   key={t.id}
-                  className="rounded-lg border border-border/70 bg-card overflow-hidden hover:border-foreground/20 transition-colors flex flex-col justify-between"
+                  className="rounded-2xl border border-border/70 bg-card overflow-hidden hover:border-foreground/20 transition-colors flex flex-col justify-between"
                 >
                   {/* Foto de Capa ou Banner de Destino */}
                   {t.cover_image_url ? (
@@ -404,25 +387,28 @@ export default function WorkspaceGroupToursIndexPage() {
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute top-3 left-3">
-                        <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold">
+                        <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold rounded-full">
                           {t.destination}
                         </Badge>
                       </div>
                       <div className="absolute top-3 right-3">
                         <Badge
-                          variant="secondary"
-                          className="text-xs font-semibold uppercase"
+                          variant="outline"
+                          className={`text-xs font-semibold rounded-full ${GROUP_TOUR_STATUS_META[t.status]?.toneClass || "bg-background/95 text-foreground border-border"}`}
                         >
                           {getGroupStatusLabel(t.status)}
                         </Badge>
                       </div>
                     </div>
                   ) : (
-                    <div className="p-4 pb-0 flex items-center justify-between">
-                      <span className="text-xs font-mono font-bold px-3 py-1 rounded-lg bg-primary/10 text-primary">
+                    <div className="p-5 pb-0 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold px-3 py-1 rounded-full bg-primary/10 text-primary">
                         {t.destination}
                       </span>
-                      <Badge variant="outline" className="text-xs font-mono uppercase font-bold">
+                      <Badge
+                        variant="outline"
+                        className={`text-xs font-semibold rounded-full ${GROUP_TOUR_STATUS_META[t.status]?.toneClass || "bg-muted text-foreground border-border"}`}
+                      >
                         {getGroupStatusLabel(t.status)}
                       </Badge>
                     </div>
@@ -431,23 +417,26 @@ export default function WorkspaceGroupToursIndexPage() {
                   <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-foreground line-clamp-1">{t.title}</h3>
+                        <h3 className="text-sm font-semibold text-foreground break-words leading-tight">
+                          {t.title}
+                        </h3>
                       </div>
 
                       {t.vehicle_layout_name && (
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           <Bus className="size-3.5 text-primary shrink-0" />
-                          <span className="font-bold text-foreground truncate">
+                          <span className="font-medium text-foreground break-words">
                             {t.vehicle_layout_name}
                           </span>
                         </div>
                       )}
 
                       <div className="space-y-1 text-xs text-muted-foreground">
-                        <p className="flex items-center gap-2">
+                        <p className="flex items-center gap-2 tabular-nums">
                           <Calendar className="size-3.5 text-foreground shrink-0" />
                           <span>
-                            {t.departure_date} às {t.departure_time} até {t.return_date}
+                            {formatIsoDatePtBr(t.departure_date)} às {t.departure_time} até{" "}
+                            {formatIsoDatePtBr(t.return_date)}
                           </span>
                         </p>
                         <p className="flex items-center gap-2">
@@ -458,9 +447,9 @@ export default function WorkspaceGroupToursIndexPage() {
 
                       {/* Barra de Ocupação de Poltronas */}
                       <div className="space-y-2 pt-2 border-t border-border/50">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-muted-foreground text-xs">Ocupação:</span>
-                          <span className="font-mono text-foreground text-xs">
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span className="text-muted-foreground text-xs">Ocupação</span>
+                          <span className="font-mono text-foreground text-xs tabular-nums">
                             {occupiedSeats}/{t.total_seats} ({occupancyPct}%)
                           </span>
                         </div>
@@ -468,7 +457,7 @@ export default function WorkspaceGroupToursIndexPage() {
                           <div
                             className={`h-full waesy-progress-fill ${
                               occupancyPct >= 80
-                                ? "bg-emerald-500"
+                                ? "bg-success"
                                 : occupancyPct >= 50
                                 ? "bg-primary"
                                 : "bg-warning"
@@ -480,8 +469,8 @@ export default function WorkspaceGroupToursIndexPage() {
 
                       {/* Preço por Pessoa */}
                       <div className="pt-2 flex items-center justify-between">
-                        <span className="text-xs text-muted-foreground">Valor por pessoa:</span>
-                        <span className="text-base font-black text-foreground font-mono">
+                        <span className="text-xs text-muted-foreground">Valor por pessoa</span>
+                        <span className="text-base font-semibold text-primary font-mono tabular-nums">
                           {formatMoney(t.price_cents)}
                         </span>
                       </div>
@@ -492,11 +481,11 @@ export default function WorkspaceGroupToursIndexPage() {
                       <Button
                         asChild
                         variant="default"
-                        className="rounded-lg text-xs font-bold gap-2 h-11 px-4 flex-1 cursor-pointer"
+                        className="rounded-xl text-xs font-semibold gap-2 h-11 min-h-11 px-4 flex-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Link to={`/workspace/turismo/grupos/${t.id}` as any}>
-                          <UserCheck className="size-4 sm:size-3.5" />
-                          <span>Gestão e Poltronas</span>
+                          <UserCheck className="size-4" />
+                          <span>Gerenciar Excursão</span>
                         </Link>
                       </Button>
 

@@ -58,7 +58,6 @@ export function FullViewportKanban<T = any>({
       )}
     >
       <KanbanStageNavigatorBar
-        showOnDesktop
         stages={columns.map((col) => ({
           id: col.id,
           label: col.title,

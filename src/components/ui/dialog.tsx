@@ -5,6 +5,8 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
+import { getOverlayHeaderClearanceClasses } from "@/components/ui/overlay-header-clearance";
+import { useAppThemeScope } from "@/features/branded-app/theme/AppThemeScope";
 
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = DialogPrimitive.Trigger;
@@ -32,13 +34,15 @@ export interface DialogContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   size?: "default" | "sm" | "lg" | "xl" | "full" | "screen";
   windowVariant?: DialogWindowVariant;
+  hideCloseButton?: boolean;
 }
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, size = "default", windowVariant = "auto", ...props }, ref) => {
+>(({ className, children, size = "default", windowVariant = "auto", hideCloseButton = false, ...props }, ref) => {
   const { isCompact } = useWindowSizeClass();
+  const appThemeScope = useAppThemeScope();
 
   const isScreen = size === "screen";
   const isForceCompact = !isScreen && (windowVariant === "compact" || (windowVariant === "auto" && isCompact));
@@ -53,7 +57,7 @@ const DialogContent = React.forwardRef<
   }[size];
 
   return (
-    <DialogPortal>
+    <DialogPortal container={appThemeScope?.portalContainer ?? undefined}>
       <DialogOverlay />
       <DialogPrimitive.Content
         ref={ref}
@@ -70,10 +74,12 @@ const DialogContent = React.forwardRef<
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 top-safe flex size-11 min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation">
-          <X className="size-4" />
-          <span className="sr-only">Fechar</span>
-        </DialogPrimitive.Close>
+        {!hideCloseButton && (
+          <DialogPrimitive.Close className="absolute right-4 top-4 top-safe flex size-11 min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation">
+            <X className="size-4" />
+            <span className="sr-only">Fechar</span>
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPortal>
   );
@@ -81,13 +87,23 @@ const DialogContent = React.forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-1 text-left pb-3 mb-2", className)} {...props} />
+  <div
+    className={cn(
+      "flex flex-col space-y-1 text-left pb-3 mb-2",
+      className,
+      ...getOverlayHeaderClearanceClasses(className, { skipCentered: true }),
+    )}
+    {...props}
+  />
 );
 DialogHeader.displayName = "DialogHeader";
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2 pt-3 mt-auto gap-2", className)}
+    className={cn(
+      "flex flex-col-reverse sm:flex-row sm:flex-wrap sm:justify-end pt-3 mt-auto gap-2",
+      className,
+    )}
     {...props}
   />
 );

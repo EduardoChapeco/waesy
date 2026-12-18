@@ -106,7 +106,7 @@ export function ClassifiedAnalyticsSheet({
         <div className="flex flex-col items-center justify-center py-16 px-4 text-center space-y-4">
           <AlertCircle className="size-10 text-destructive" />
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-foreground">Falha ao Carregar Telemetria</h3>
+            <h3 className="text-sm font-bold text-foreground">Falha ao Carregar Métricas</h3>
             <p className="text-xs text-muted-foreground max-w-sm">
               Não foi possível sincronizar o histórico analítico deste anúncio no momento.
             </p>
@@ -625,7 +625,7 @@ export function ClassifiedAnalyticsSheet({
               Performance Comercial
             </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
-              Telemetria de visitas, funil comercial e eficiência de anúncios
+              Visitas, contatos e desempenho dos anúncios
             </SheetDescription>
           </SheetHeader>
           {renderContent()}

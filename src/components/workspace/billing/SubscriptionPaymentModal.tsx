@@ -41,26 +41,14 @@ export function SubscriptionPaymentModal({
   return (
     <Dialog open={modal.open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md pt-safe-modal">
-        <DialogHeader className="flex flex-row items-start justify-between gap-2">
-          <div className="space-y-1 text-left">
-            <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <QrCode className="size-4 text-primary" />
-              <span>{modal.title}</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Valor: {formatMoney(modal.amountCents)} — liberação automática após confirmação do pagamento.
-            </DialogDescription>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Fechar"
-            onClick={() => onOpenChange(false)}
-            className="h-11 w-11 min-h-11 min-w-11 shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <X className="size-4" />
-          </Button>
+        <DialogHeader className="space-y-1 text-left">
+          <DialogTitle className="text-base font-bold flex items-center gap-2">
+            <QrCode className="size-4 text-primary" />
+            <span>{modal.title}</span>
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Valor: {formatMoney(modal.amountCents)} — liberação automática após confirmação do pagamento.
+          </DialogDescription>
         </DialogHeader>
 
         {modal.status === "paid" ? (

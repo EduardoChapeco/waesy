@@ -23,19 +23,37 @@ import {
   filterPublicSupportMessages,
 } from "@/services/support-tickets.functions";
 import { NativeMobileHeader } from "@/components/navigation/native-mobile-header";
+import { ErrorState } from "@/components/state/states";
 
 export const Route = createFileRoute("/_store/conta/suporte")({
   head: () => ({ meta: [{ title: "Atendimento e Suporte | Waesy" }] }),
   loader: async () => {
     try {
-      const [tickets, contextOptions] = await Promise.all([
-        listCustomerTickets().catch(() => []),
-        listCustomerSupportContextOptions().catch(() => ({ orders: [], stores: [] })),
+      const [ticketsRes, contextRes] = await Promise.allSettled([
+        listCustomerTickets(),
+        listCustomerSupportContextOptions(),
       ]);
-      return { tickets: tickets || [], contextOptions: contextOptions || { orders: [], stores: [] } };
+      const loadError =
+        ticketsRes.status === "rejected"
+          ? ticketsRes.reason instanceof Error
+            ? ticketsRes.reason.message
+            : "Não foi possível carregar seus chamados."
+          : null;
+      return {
+        tickets: ticketsRes.status === "fulfilled" ? ticketsRes.value || [] : [],
+        contextOptions:
+          contextRes.status === "fulfilled" && contextRes.value
+            ? contextRes.value
+            : { orders: [], stores: [] },
+        loadError,
+      };
     } catch (err) {
       console.error("[loader:_store.conta.suporte] Unhandled loader error:", err);
-      return { tickets: [] as any[], contextOptions: { orders: [] as any[], stores: [] as any[] } };
+      return {
+        tickets: [] as any[],
+        contextOptions: { orders: [] as any[], stores: [] as any[] },
+        loadError: err instanceof Error ? err.message : "Erro inesperado ao carregar atendimentos.",
+      };
     }
   },
   component: CustomerSupportPage,
@@ -44,6 +62,7 @@ export const Route = createFileRoute("/_store/conta/suporte")({
 function CustomerSupportPage() {
   const loaderData = Route.useLoaderData() as any;
   const tickets = Array.isArray(loaderData) ? loaderData : (loaderData?.tickets || []);
+  const loadError: string | null = !Array.isArray(loaderData) ? loaderData?.loadError || null : null;
   const supportContextOptions = (!Array.isArray(loaderData) && loaderData?.contextOptions) || { orders: [], stores: [] };
   const router = useRouter();
 
@@ -257,7 +276,15 @@ function CustomerSupportPage() {
             Chamados Abertos
           </div>
           <div className="flex-1 overflow-y-auto no-scrollbar">
-            {tickets.length === 0 ? (
+            {loadError ? (
+              <div className="p-4">
+                <ErrorState
+                  title="Falha ao carregar chamados"
+                  description={loadError}
+                  onRetry={() => void router.invalidate()}
+                />
+              </div>
+            ) : tickets.length === 0 ? (
               <div className="text-sm text-muted-foreground text-center mt-10 p-4 space-y-3">
                 <p>Você ainda não possui nenhum atendimento aberto.</p>
                 <Button

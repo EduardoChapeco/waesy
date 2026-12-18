@@ -1,6 +1,6 @@
 /**
- * BrandedAppStudioRail.tsx — Trilho lateral esquerdo nativo do App Studio.
- * Zero acoplamento com Omni Builder.
+ * BrandedAppStudioRail.tsx — Trilho lateral esquerdo nativo e enxuto do App Studio.
+ * Zero botões duplicados, zero acoplamento com Omni Builder.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -14,7 +14,6 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Search as SearchIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,8 +31,6 @@ export type StudioRailToolId =
 export interface BrandedAppStudioRailProps {
   activeTool: StudioRailToolId;
   drawerCollapsed: boolean;
-  showSectionPicker: boolean;
-  onOpenSectionPicker: () => void;
   onSelectTool: (tool: StudioRailToolId) => void;
   onToggleCollapse: () => void;
 }
@@ -44,15 +41,13 @@ const STUDIO_TOOLS = [
   { id: "tabs", label: "Abas", shortLabel: "Abas", icon: LayoutGrid },
   { id: "media", label: "Banco de Mídias", shortLabel: "Mídias", icon: ImageIcon },
   { id: "seo", label: "SEO & Buscas", shortLabel: "SEO", icon: SearchIcon },
-  { id: "ai", label: "Compositor", shortLabel: "Atalhos", icon: Bot },
+  { id: "ai", label: "Arquiteto IA", shortLabel: "IA", icon: Bot },
   { id: "domain", label: "Domínio & Config", shortLabel: "Domínio", icon: Globe },
 ] as const;
 
 export function BrandedAppStudioRail({
   activeTool,
   drawerCollapsed,
-  showSectionPicker,
-  onOpenSectionPicker,
   onSelectTool,
   onToggleCollapse,
 }: BrandedAppStudioRailProps) {
@@ -62,26 +57,6 @@ export function BrandedAppStudioRail({
       className="waesy-app-studio-rail bg-rail border-b lg:border-b-0 lg:border-r border-sidebar-border px-2 py-2 lg:px-1 lg:py-3 items-center lg:justify-between shrink-0 select-none z-20"
     >
       <div className="flex flex-row lg:flex-col items-center gap-1 lg:w-full">
-        <Button
-          type="button"
-          variant={showSectionPicker && activeTool === "sections" ? "secondary" : "ghost"}
-          aria-label="Adicionar Seções do App"
-          title="Catálogo Nativo de Seções do App"
-          onClick={onOpenSectionPicker}
-          className={cn(
-            "h-auto min-h-12 px-3 py-2 lg:w-full lg:px-1 rounded-xl flex flex-row lg:flex-col items-center justify-center gap-2 lg:gap-1 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            showSectionPicker && activeTool === "sections"
-              ? "bg-primary/10 text-primary border border-primary/40 hover:bg-primary/15"
-              : "text-primary hover:bg-rail-hover",
-          )}
-        >
-          <Plus className="size-5 shrink-0" />
-          <span className="text-xs font-bold leading-tight text-center">
-            <span className="lg:hidden">Adicionar</span>
-            <span className="hidden lg:inline">Seções</span>
-          </span>
-        </Button>
-
         {STUDIO_TOOLS.map((tool) => {
           const Icon = tool.icon;
           const isSelected = activeTool === tool.id && !drawerCollapsed;

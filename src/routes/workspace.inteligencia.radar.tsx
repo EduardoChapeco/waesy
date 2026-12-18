@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { MarketCompetitorDTO, CompetitorSnapshotDTO, BrandDnaProfileDTO } from "@/types/squads-and-onboarding";
 
 export const Route = createFileRoute("/workspace/inteligencia/radar")({
-  head: () => ({ meta: [{ title: "Radar de Mercado e Brand DNA | Waesy" }] }),
+  head: () => ({ meta: [{ title: "Radar de Mercado | Waesy" }] }),
   loader: async () => {
     try {
       const [session, store] = await Promise.all([
@@ -181,7 +181,7 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
       });
       setFeedback({
         type: "success",
-        message: "Análise forense e extração de DNA atualizadas com sucesso!",
+        message: "Análise de mercado e posicionamento atualizadas com sucesso!",
       });
       await loadData();
     } catch (err: any) {
@@ -211,10 +211,10 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
                 </span>
               </div>
               <h1 className="text-2xl font-semibold tracking-tight mt-1 text-foreground">
-                Radar de Concorrentes e Brand DNA
+                Radar de Concorrentes e Posicionamento
               </h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Monitoramento de mercado, arquétipos e posicionamento estratégico.
+                Monitoramento de concorrentes, preços e posicionamento estratégico.
               </p>
             </div>
 
@@ -224,7 +224,7 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
                 className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <MapPin className="w-4 h-4" />
-                <span>Abrir Mapa Geomarketing & Cortex 360</span>
+                <span>Abrir Mapa de Viabilidade</span>
               </Link>
 
               <button
@@ -270,7 +270,7 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
                   : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              DNA da Sua Marca (Arquétipos e Tom)
+              Perfil da Sua Marca (Estilo e Tom)
             </button>
             <button
               type="button"
@@ -587,7 +587,7 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
                             className="h-11 px-5 inline-flex items-center gap-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             <RefreshCw className="w-4 h-4" />
-                            Iniciar Análise Forense
+                            Iniciar Análise de Mercado
                           </button>
                         </div>
                       )}
@@ -607,7 +607,7 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
                 <div className="bg-card border border-border/50 rounded-lg p-6 shadow-xs space-y-6">
                   <div>
                     <h2 className="text-xl font-bold tracking-tight text-foreground">
-                      Identidade Canônica da Sua Loja
+                      Identidade da Sua Empresa
                     </h2>
                     <p className="text-xs text-muted-foreground mt-1">
                       Diretrizes semióticas, arquétipo de Jung e escala estética utilizadas por todos os squads de IA.
@@ -807,7 +807,7 @@ function MarketRadarAuthorizedView({ store }: { store?: any }) {
                 Cadastrar Novo Concorrente
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
-                O robô executará uma análise forense instantânea de DNA, preços e posicionamento.
+                O assistente fará uma análise completa de preços, diferenciais e posicionamento.
               </p>
             </div>
 

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireRole } from "@/lib/auth-guards.server";
@@ -355,7 +356,7 @@ export const listAvailableCrmCustomersForPortfolioFn = createServerFn({ method: 
       .order("full_name", { ascending: true })
       .limit(60);
 
-    const q = data?.query?.trim();
+    const q = sanitizePostgrestFilterValue(data?.query);
     if (q) {
       qb = qb.or(`full_name.ilike.%${q}%,phone.ilike.%${q}%,city.ilike.%${q}%`);
     }

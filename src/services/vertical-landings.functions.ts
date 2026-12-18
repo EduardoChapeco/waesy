@@ -360,7 +360,7 @@ export const adminSaveVerticalLandingFn = createServerFn({ method: "POST" })
         action: "save_vertical_landing",
         payload_snapshot: { slug: payload.slug, is_published: payload.is_published },
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-landings.functions] non-blocking operation failed:", err); }
 
     return await getPublicVerticalLandingFn({
       data: { slug: payload.slug, includeInactiveSections: true },

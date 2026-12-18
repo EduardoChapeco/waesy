@@ -644,7 +644,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
             .from("store_promotional_flyers")
             .select("*")
             .eq("store_id", storeId)
-            .eq("is_active", true)
+            .eq("status", "active")
             .order("created_at", { ascending: false })
             .limit(16),
         )
@@ -803,7 +803,7 @@ export const getExperienceDocument = createServerFn({ method: "GET" })
           ? Promise.resolve(
               db
                 .from("stores")
-                .select("id, name, slug, description, niche, segment, category, address, city, state, phone, email, cnpj, verified_badge_url, settings")
+                .select("id, name, slug, description, primary_niche_id, vertical_sku, address, city, state, phone, email, cnpj, verified_badge_url, settings")
                 .eq("id", storeId)
                 .maybeSingle(),
             ).then(
@@ -3061,7 +3061,7 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
         input.version_id,
         { document_id: version.document_id, version_number: version.version_number, nodes_count: input.nodes.length },
         {
-          description: `Publicou versão v${version.version_number} no OmniBuilder (${input.nodes.length} blocos)`,
+          description: `Publicou versão v${version.version_number} no Construtor de Páginas (${input.nodes.length} blocos)`,
           route: "builder.publishBuilderVersion",
         },
       ).catch(() => {});

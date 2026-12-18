@@ -40,6 +40,7 @@ let mockIdentity: any = {
 
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: vi.fn(async () => mockIdentity),
+  requireStoreVerticalAccess: vi.fn(async () => undefined),
   assertStoreAccess: vi.fn((identity, roles) => {
     if (!identity || !roles.includes(identity.role)) {
       throw new Error("Acesso negado");

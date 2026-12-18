@@ -24,6 +24,7 @@ import { resolveCityNewsCover } from "@/lib/news/city-editorial-images";
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireAdmin, requirePlatformAdmin, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
@@ -2244,7 +2245,10 @@ export const getIndexedBusinessesFn = createServerFn({ method: "GET" })
       .range(data.offset, data.offset + data.limit - 1);
 
     if (data.search) {
-      query = query.or(`business_name.ilike.%${data.search}%,description.ilike.%${data.search}%`);
+      const safeSearch = sanitizePostgrestFilterValue(data.search);
+      if (safeSearch) {
+        query = query.or(`business_name.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%`);
+      }
     }
 
     if (data.city) {

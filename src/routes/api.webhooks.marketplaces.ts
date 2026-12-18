@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { handleInboundWebhook, type InboundWebhookPayload } from "@/services/marketplace-webhooks.functions";
-import { getServerClient } from "@/lib/supabase";
-import { safeDecryptVaultValue as safeDecryptSecret } from "@/lib/marketplace-vault.server";
+import { loadMarketplaceWebhookSecrets } from "@/services/auth-callbacks.server";
 import {
   safeCompareHexOrString,
   verifyBlingWebhookSignature,
@@ -204,7 +203,6 @@ export const Route = createFileRoute("/api/webhooks/marketplaces")({
           const meta = extractProviderWebhookMeta(platformParam, rawBody, url, request.headers);
 
           // Resolve secrets e store_id multi-tenant pelo external_account_id quando omitido na URL
-          const supabase = getServerClient();
           const candidateSecrets: string[] = [];
           if (process.env.MARKETPLACE_WEBHOOK_SECRET) candidateSecrets.push(process.env.MARKETPLACE_WEBHOOK_SECRET);
           if (platformParam === "mercadolivre" && process.env.MERCADOLIVRE_CLIENT_SECRET) {
@@ -223,57 +221,13 @@ export const Route = createFileRoute("/api/webhooks/marketplaces")({
             candidateSecrets.push(process.env.MAGALU_CLIENT_SECRET);
           }
 
-          let connectorQuery = supabase
-            .from("marketplace_connectors")
-            .select("store_id, credentials, settings, metadata")
-            .eq("platform", platformParam);
-
-          if (storeIdParam) {
-            connectorQuery = connectorQuery.eq("store_id", storeIdParam);
-          } else if (meta.externalAccountId) {
-            connectorQuery = connectorQuery.eq("external_account_id", meta.externalAccountId);
-          }
-
-          if (storeIdParam || meta.externalAccountId) {
-            const { data: conn } = await connectorQuery.limit(1).maybeSingle();
-            if (conn) {
-              if (!storeIdParam) storeIdParam = conn.store_id;
-              const topCreds = ((conn.credentials || {}) as Record<string, any>);
-              const creds = ((conn.settings as any)?.credentials || {}) as Record<string, any>;
-              const connMeta = ((conn.metadata || {}) as Record<string, any>);
-              const foundSecrets = [
-                connMeta.webhook_secret,
-                topCreds.webhook_secret,
-                safeDecryptSecret(topCreds.webhook_secret),
-                safeDecryptSecret(creds.webhook_secret),
-                safeDecryptSecret(creds.client_secret),
-                safeDecryptSecret(creds.api_secret),
-                safeDecryptSecret(creds.api_key),
-                safeDecryptSecret(creds.partner_key),
-              ].filter((s): s is string => typeof s === "string" && s.trim().length > 0);
-              candidateSecrets.push(...foundSecrets);
-            }
-          }
-
-          const { data: masterStore } = await supabase
-            .from("stores")
-            .select("settings")
-            .or("slug.eq.waesy-matriz,is_platform_root.eq.true")
-            .limit(1)
-            .maybeSingle();
-
-          const masterInt = ((masterStore?.settings as any)?.integrations || {}) as Record<string, any>;
-          if (platformParam === "mercadolivre" && masterInt.mercadolivre_client_secret) {
-            candidateSecrets.push(safeDecryptSecret(masterInt.mercadolivre_client_secret));
-          } else if (platformParam === "ifood" && masterInt.ifood_client_secret) {
-            candidateSecrets.push(safeDecryptSecret(masterInt.ifood_client_secret));
-          } else if (platformParam === "shopee" && masterInt.shopee_partner_key) {
-            candidateSecrets.push(safeDecryptSecret(masterInt.shopee_partner_key));
-          } else if (platformParam === "bling" && masterInt.bling_client_secret) {
-            candidateSecrets.push(safeDecryptSecret(masterInt.bling_client_secret));
-          } else if (platformParam === "magalu" && masterInt.magalu_client_secret) {
-            candidateSecrets.push(safeDecryptSecret(masterInt.magalu_client_secret));
-          }
+          const { resolvedStoreId, candidateSecrets: dbSecrets } = await loadMarketplaceWebhookSecrets({
+            platform: platformParam,
+            storeId: storeIdParam ?? null,
+            externalAccountId: meta.externalAccountId,
+          });
+          storeIdParam = resolvedStoreId ?? undefined;
+          candidateSecrets.push(...dbSecrets);
 
           const verification = verifyHmacSignature({
             platform: platformParam,

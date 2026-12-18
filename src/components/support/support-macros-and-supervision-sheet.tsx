@@ -147,7 +147,7 @@ export function SupportMacrosAndSupervisionSheet({
   const handleEscalateSla = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTicket?.id || escalationReason.trim().length < 3) {
-      toast.error("Informe o motivo do escalonamento de SLA.");
+      toast.error("Informe o motivo do aumento de prioridade.");
       return;
     }
     setIsEscalating(true);
@@ -162,7 +162,7 @@ export function SupportMacrosAndSupervisionSheet({
       toast.success("Prioridade do chamado elevada para Urgente.");
       await onTicketUpdated?.();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Erro ao escalar SLA.");
+      toast.error(err instanceof Error ? err.message : "Erro ao alterar prioridade.");
     } finally {
       setIsEscalating(false);
     }
@@ -179,7 +179,7 @@ export function SupportMacrosAndSupervisionSheet({
             <span>Macros e Supervisão</span>
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
-            Respostas padronizadas, transferência de operador e escalonamento de SLA.
+            Respostas rápidas, transferência de atendente e aumento de prioridade.
           </SheetDescription>
         </SheetHeader>
 
@@ -243,12 +243,12 @@ export function SupportMacrosAndSupervisionSheet({
             <form onSubmit={handleEscalateSla} className="space-y-3 pt-3 border-t border-border/50">
               <Label className="text-xs font-semibold text-destructive flex items-center gap-1">
                 <AlertTriangle className="size-3.5" />
-                <span>Escalar SLA para Urgente</span>
+                <span>Elevar para Urgente</span>
               </Label>
               <Input
                 value={escalationReason}
                 onChange={(e) => setEscalationReason(e.target.value)}
-                placeholder="Justificativa do escalonamento..."
+                placeholder="Motivo da urgência..."
                 className="h-11 min-h-11 text-xs rounded-lg"
               />
               <Button
@@ -258,7 +258,7 @@ export function SupportMacrosAndSupervisionSheet({
                 className="w-full h-11 min-h-11 text-xs font-semibold rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {isEscalating ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" /> : null}
-                Escalar SLA
+                Elevar Prioridade
               </Button>
             </form>
           </section>

@@ -182,7 +182,7 @@ function ShiftsPage() {
           { id: "open", label: "Abertos", count: shifts.filter((s) => s.status === "open").length },
           { id: "closed", label: "Fechados", count: shifts.filter((s) => s.status === "closed").length },
           { id: "discrepancy", label: "Com Diferença", count: shifts.filter((s) => s.status === "discrepancy").length },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
         onTabChange={(tabId) => {

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getAnonServerClient, getServerClient } from "@/lib/supabase";
 import { requirePlatformAdmin } from "@/lib/server-access";
@@ -193,7 +194,7 @@ export const submitFounderLead = createServerFn({ method: "POST" })
         city: resolvedCity || null,
         attribution: (data.attribution as Record<string, any>) || null,
       });
-    } catch {}
+    } catch (err) { console.warn("[launch.functions] non-blocking operation failed:", err); }
 
     return {
       success: true,
@@ -367,7 +368,7 @@ export const lookupFounderTicket = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const supabase = getAnonServerClient();
-    const raw = data.query.trim();
+    const raw = sanitizePostgrestFilterValue(data.query);
     const cleanDigits = raw.replace(/\D/g, "");
 
     let dbQuery = supabase.from("launch_leads").select("*");

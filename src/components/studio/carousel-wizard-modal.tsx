@@ -194,7 +194,7 @@ export function CarouselWizardModal({
  <div className="max-w-2xl mx-auto space-y-6">
  <div>
  <h3 className="text-xl font-extrabold text-foreground">
- Escolha o Motor de Construção Visual
+ Escolha o Estilo de Criação Visual
  </h3>
  <p className="text-xs text-muted-foreground mt-1">
  Selecione o modelo arquitetural para a geração das artes publicitárias.

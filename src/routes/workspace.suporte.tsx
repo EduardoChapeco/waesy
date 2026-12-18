@@ -268,7 +268,7 @@ function WorkspaceSupportPage() {
         },
       });
 
-      toast.success("Chamado aberto com protocolo e SLA");
+      toast.success("Chamado aberto com protocolo e prazo de atendimento");
       setNewModalOpen(false);
       setSubject("");
       setMessage("");
@@ -317,10 +317,10 @@ function WorkspaceSupportPage() {
         },
       });
       setActiveTicket(updated);
-      toast.success(shouldPause ? "SLA pausado" : "SLA retomado");
+      toast.success(shouldPause ? "Prazo pausado" : "Prazo retomado");
       void reloadTickets();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao alterar SLA");
+      toast.error(err?.message || "Erro ao alterar prazo de atendimento");
     } finally {
       setTogglingSla(false);
     }
@@ -462,7 +462,7 @@ function WorkspaceSupportPage() {
             className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
           >
             <ShieldCheck className="size-4 text-primary" />
-            <span>Métricas SLA</span>
+            <span>Métricas de Prazo</span>
             {metricsSummary.criticalSlaCount > 0 && (
               <span className="px-1 rounded bg-destructive/15 text-destructive font-mono text-2xs">
                 {metricsSummary.criticalSlaCount}
@@ -671,7 +671,7 @@ function WorkspaceSupportPage() {
         open={isDashboardOpen}
         onOpenChange={setIsDashboardOpen}
         title="Métricas de Suporte"
-        description="Filas, SLA dual (1ª resposta e resolução) e satisfação CSAT."
+        description="Filas, prazos de resposta e resolução e avaliação de atendimento."
         metrics={[
           {
             id: "open",
@@ -687,13 +687,13 @@ function WorkspaceSupportPage() {
           },
           {
             id: "waiting",
-            label: "Aguardando Cliente (SLA Pausado)",
+            label: "Aguardando Cliente (Prazo Pausado)",
             value: metricsSummary.waitingCount,
             icon: Pause,
           },
           {
             id: "critical",
-            label: "SLA Crítico / Estourado",
+            label: "Prazo Crítico / Vencido",
             value: metricsSummary.criticalSlaCount,
             icon: AlertTriangle,
           },
@@ -750,7 +750,7 @@ function WorkspaceSupportPage() {
 
                 <div className="space-y-1">
                   <label htmlFor="new-tk-prio" className="text-xs font-semibold text-foreground">
-                    Prioridade & SLA
+                    Prioridade e Prazo
                   </label>
                   <select
                     id="new-tk-prio"
@@ -853,13 +853,13 @@ function WorkspaceSupportPage() {
                   {linkType !== "none" && (
                     <div className="space-y-1">
                       <label htmlFor="new-tk-link-ref" className="text-xs text-muted-foreground">
-                        UUID / Referência
+                        Código / Referência
                       </label>
                       <Input
                         id="new-tk-link-ref"
                         value={linkRef}
                         onChange={(e) => setLinkRef(e.target.value)}
-                        placeholder="UUID da entidade"
+                        placeholder="Código do registro"
                         className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs rounded-lg font-mono"
                       />
                     </div>

@@ -66,7 +66,7 @@ export interface VoucherSidebarEditorProps {
 }
 
 const PDF_TEMPLATES: Array<{ id: VoucherPdfTemplateId; label: string; desc: string }> = [
-  { id: "a4-boarding", label: "Guia A4 Clássico", desc: "Cartão de embarque estruturado com QR" },
+  { id: "a4-boarding", label: "Guia A4 Clássico", desc: "Voucher estruturado para impressão e PDF" },
   { id: "editorial-clean", label: "Editorial Boutique", desc: "Capa panorâmica e blocos limpos" },
   { id: "executive-dark", label: "Executivo Noturno", desc: "Alto contraste escuro com acento" },
   { id: "story-916", label: "Story 9:16 (WhatsApp)", desc: "Formato vertical rápido para celular" },
@@ -1690,8 +1690,8 @@ export function VoucherSidebarEditor({
 
             <div className="flex items-center justify-between p-3 rounded-xl border border-border/80 bg-muted/20">
               <div>
-                <p className="text-xs font-bold">Exibir QR Code Oficial</p>
-                <p className="text-xs text-muted-foreground">Autenticidade digital e embarque</p>
+                <p className="text-xs font-bold">QR Code da Versão Digital (PDF)</p>
+                <p className="text-xs text-muted-foreground">Abre o voucher no celular ao escanear o PDF impresso</p>
               </div>
               <Switch
                 checked={voucher.studio_config?.show_qr_code !== false}

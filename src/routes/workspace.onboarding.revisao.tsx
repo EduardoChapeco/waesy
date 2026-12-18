@@ -19,7 +19,7 @@ export const Route = createFileRoute("/workspace/onboarding/revisao")({
   head: () => ({
     meta: [
       {
-        title: "Revisão de Onboarding Multimodal e Master Catalog | Waesy",
+        title: "Revisão de Cadastro Inicial | Waesy",
       },
     ],
   }),
@@ -240,7 +240,7 @@ export function OnboardingReviewPage() {
           { id: "multimodal", label: "Revisão por Foto", icon: Camera, count: items.length },
           { id: "master_catalog", label: "Master Catalog", icon: Barcode, count: catalogItems.length || undefined },
           { id: "traditional", label: "Cadastro Manual", icon: Table },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={(val) => setActiveTab(val as any)}

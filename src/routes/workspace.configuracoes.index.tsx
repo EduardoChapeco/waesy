@@ -1125,7 +1125,7 @@ function WorkspaceConfiguracoesContent({
      { id: "politicas", label: "Políticas" },
      { id: "checkout", label: "Checkout" },
      { id: "sistema", label: "Sistema" },
-     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}
    activeTab={activeTab}
    onTabChange={handleTabChange}
@@ -1205,7 +1205,7 @@ function WorkspaceConfiguracoesContent({
  {/* Identidade Visual: Logotipo e Ícone */}
  <div className="space-y-4 pb-4 border-b border-border/40">
  <div className="space-y-1">
- <Label className="text-sm font-bold text-foreground">Identidade do Perfil (1:1 Squircle)</Label>
+ <Label className="text-sm font-bold text-foreground">Logo da Empresa (1:1)</Label>
  <p className="text-xs text-muted-foreground">
  Logotipo oficial que representa sua empresa na vitrine e nas sacolas de compras.
  </p>

@@ -20,6 +20,7 @@ import type {
   ReaccommodationPriority,
   ReaccommodationWorkflowStatus,
 } from '@/types/travel-reaccommodation';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 export const Route = createFileRoute('/workspace/turismo/reacomodacao')({
   head: () => ({ meta: [{ title: 'Reacomodação ANAC | Workspace Waesy' }] }),
@@ -32,7 +33,15 @@ export const Route = createFileRoute('/workspace/turismo/reacomodacao')({
       return { store: null };
     }
   },
-  component: ReaccommodationPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Reacomodação ANAC"
+      toolDescription="O módulo de contingência e reacomodação aérea ANAC 400 é exclusivo para agências de turismo."
+    >
+      <ReaccommodationPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 export default function ReaccommodationPage() {

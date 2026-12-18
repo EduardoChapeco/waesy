@@ -1,8 +1,8 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { Zap, GitBranch, MessageSquare, Mail, Tag, Plus, Play, Trash2, ToggleLeft, ToggleRight, CheckCircle2, ArrowRight, Settings2, Clock, ShoppingCart, UserPlus, TrendingUp, Package, Calendar } from "lucide-react";
-import { PageHeader } from "@/components/commerce/page-header";
+import { Zap, GitBranch, MessageSquare, Mail, Tag, Plus, Play, Trash2, ToggleLeft, ToggleRight, CheckCircle2, ArrowRight, Settings2, Clock, ShoppingCart, UserPlus, TrendingUp, Package, Calendar, BarChart3, List } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { listWorkflows, createWorkflow, toggleWorkflowStatus, deleteWorkflow, triggerWorkflowExecution, seedCanonicalAutomationWorkflows } from "@/services/automation.functions";
 
 export const Route = createFileRoute("/workspace/automacoes")({
@@ -19,10 +19,10 @@ export const Route = createFileRoute("/workspace/automacoes")({
   loader: async () => {
     try {
       const workflows = await listWorkflows();
-      return { workflows };
-    } catch (err) {
+      return { workflows: workflows || [], loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.automacoes] Unhandled loader error:", err);
-      return { workflows: [] };
+      return { workflows: [], loadError: err?.message || "Erro ao carregar workflows." };
     }
   },
   component: AutomacoesWorkflowsPage,
@@ -78,7 +78,7 @@ const TRIGGER_META: Record<string, { label: string; icon: any; color: string; de
     defaultTemplate: "Olá {nome}, seu roteiro em {destino} está disponível: {link_dossie}",
   },
   post_return_nps: {
-    label: "Pesquisa de Satisfação (NPS)",
+    label: "Pesquisa de Satisfação",
     icon: MessageSquare,
     color: "text-foreground bg-muted border-border",
     defaultTemplate: "Olá {nome}, avalie de 0 a 10 sua experiência conosco: {link_dossie}",
@@ -168,10 +168,13 @@ const WORKFLOW_PREVIEW_NODES = [
 ];
 
 function AutomacoesWorkflowsPage() {
-  const { workflows: initialWorkflows } = ((Route.useLoaderData?.() as any) || {});
+  const { workflows: initialWorkflows, loadError } = ((Route.useLoaderData?.() as any) || {});
   const router = useRouter();
 
   const [workflows, setWorkflows] = useState<any[]>(initialWorkflows || []);
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft">("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [isSeeding, setIsSeeding] = useState(false);
@@ -210,7 +213,7 @@ function AutomacoesWorkflowsPage() {
           : "Todos os 6 gatilhos canônicos já estão configurados."
       );
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao instalar gatilhos canônicos.");
+      toast.error(err?.message || "Erro ao instalar gatilhos padrão.");
     } finally {
       setIsSeeding(false);
     }
@@ -253,7 +256,7 @@ function AutomacoesWorkflowsPage() {
           messageTemplate: messageTemplate.trim() || null,
         },
       });
-      toast.success("Workflow criado com sucesso.");
+      toast.success("Fluxo automático criado com sucesso.");
       setWorkflows((prev) => [created, ...prev]);
       setIsCreateOpen(false);
       setTitle("");
@@ -276,7 +279,7 @@ function AutomacoesWorkflowsPage() {
       setWorkflows((prev) =>
         prev.map((w) => w.id === wf.id ? { ...w, status: !isActive ? "active" : "inactive" } : w)
       );
-      toast.success(isActive ? "Workflow desativado." : "Workflow ativado.");
+      toast.success(isActive ? "Fluxo desativado." : "Fluxo ativado.");
     } catch {
       toast.error("Erro ao alterar status.");
     } finally {
@@ -289,7 +292,7 @@ function AutomacoesWorkflowsPage() {
     try {
       await deleteWorkflow({ data: { id } });
       setWorkflows((prev) => prev.filter((w) => w.id !== id));
-      toast.success("Workflow removido.");
+      toast.success("Fluxo removido.");
     } catch {
       toast.error("Erro ao deletar workflow.");
     } finally {
@@ -298,126 +301,166 @@ function AutomacoesWorkflowsPage() {
   };
 
   const activeCount = workflows.filter((w) => w.status === "active").length;
+  const draftCount = workflows.filter((w) => w.status === "draft").length;
+
+  const filteredWorkflows = useMemo(() => {
+    return workflows.filter((w) => {
+      if (statusFilter === "active" && w.status !== "active") return false;
+      if (statusFilter === "draft" && w.status !== "draft") return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const meta = TRIGGER_META[w.trigger_type] || TRIGGER_META.manual;
+        const matchesTitle = (w.title || "").toLowerCase().includes(q);
+        const matchesDesc = (w.description || "").toLowerCase().includes(q);
+        const matchesTrigger = meta.label.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesDesc && !matchesTrigger) return false;
+      }
+      return true;
+    });
+  }, [workflows, statusFilter, searchQuery]);
 
   return (
     <div className="w-full px-0 sm:px-4 md:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── Header ── */}
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+      {/* ── Toolbar Canônica ── */}
+      <WorkspaceCanonicalToolbar
         title="Automações Visuais"
-        description="Réguas de relacionamento, disparos e integrações automáticas."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSeeding}
-              onClick={handleSeedCanonical}
-              className="rounded-lg min-h-11 font-bold gap-2"
-            >
-              <Zap className="h-4 w-4" />
-              {isSeeding ? "Instalando..." : "Gatilhos Canônicos"}
-            </Button>
-            <Button asChild variant="outline" className="rounded-lg min-h-11 font-bold gap-2">
-              <Link to="/workspace/whatsapp/automacoes">
-                <MessageSquare className="h-4 w-4" />
-                WhatsApp
-              </Link>
-            </Button>
-            <Button
-              onClick={() => setIsCreateOpen(true)}
-              className="rounded-lg min-h-11 font-bold gap-2"
-            >
-              <Plus className="h-4 w-4" />
-              Novo Workflow
-            </Button>
-          </div>
-        }
+        tabs={[
+          { id: "all", label: "Todos", icon: List, count: workflows.length },
+          { id: "active", label: "Ativos", icon: CheckCircle2, count: activeCount },
+          { id: "draft", label: "Rascunhos", icon: Clock, count: draftCount },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setStatusFilter(tabId as "all" | "active" | "draft");
+          }
+        }}
+        searchPlaceholder="Buscar workflow por título ou gatilho..."
+        searchValue={activeView === "operacao" ? searchQuery : undefined}
+        onSearchChange={activeView === "operacao" ? setSearchQuery : undefined}
+        secondaryActions={[
+          {
+            label: isSeeding ? "Instalando..." : "Gatilhos Canônicos",
+            icon: Zap,
+            onClick: handleSeedCanonical,
+            disabled: isSeeding,
+            variant: "outline",
+          },
+          {
+            label: "WhatsApp",
+            icon: MessageSquare,
+            onClick: () => router.navigate({ to: "/workspace/whatsapp/automacoes" }),
+            variant: "outline",
+          },
+        ]}
+        primaryAction={{
+          label: "Novo Fluxo",
+          icon: Plus,
+          onClick: () => setIsCreateOpen(true),
+        }}
       />
 
-      {/* ── KPIs ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Total de Workflows
-          </span>
-          <div className="text-2xl font-black text-foreground">{workflows.length}</div>
-        </div>
-        <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Ativos</span>
-          <div className="text-2xl font-black text-success">{activeCount}</div>
-        </div>
-        <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Rascunhos</span>
-          <div className="text-2xl font-black text-warning-strong">
-            {workflows.filter((w) => w.status === "draft").length}
-          </div>
-        </div>
-        <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Execuções</span>
-          <div className="text-2xl font-black text-foreground">
-            {workflows.reduce((sum, w) => sum + (w.execution_count || 0), 0)}
-          </div>
-        </div>
-      </div>
+      {loadError && (
+        <ErrorState
+          title="Erro ao carregar automações"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      )}
 
-      {/* ── Preview Visual do Motor de Automação ── */}
-      <div className="bg-card border border-border/50 p-8 rounded-lg space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-bold text-base text-foreground">Motor de Automação Visual em Nós</h3>
-            <p className="text-xs text-muted-foreground mt-1">
-              Arraste triggers, condições e ações para criar fluxos inteligentes.
-            </p>
-          </div>
-          <Badge variant="outline" className="text-xs font-bold uppercase px-3 py-1 gap-1 border-success/30 text-success bg-success/10">
-            <Zap className="size-3 text-success" />
-            Motor de Disparo Ativo
-          </Badge>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-center gap-4 justify-center py-4">
-          {WORKFLOW_PREVIEW_NODES.map((node, idx) => {
-            const Icon = node.icon;
-            const colors = [
-              "text-warning-strong bg-warning/10 border-warning/30",
-              "text-primary bg-primary/10 border-primary/30",
-              "text-success bg-success/10 border-success/30",
-              "text-primary bg-primary/10 border-primary/30",
-            ];
-            return (
-              <div key={node.id} className="flex flex-col sm:flex-row items-center gap-4">
-                <div
-                  className={`p-4 rounded-lg border w-52 text-center space-y-2 ${colors[idx]} transition-transform duration-200 hover:scale-105 cursor-default`}
-                >
-                  <div className="flex items-center justify-center">
-                    <Icon className="h-6 w-6" />
-                  </div>
-                  <h4 className="font-bold text-sm text-foreground">{node.label}</h4>
-                  <Badge variant="outline" className="text-xs uppercase font-bold py-1 px-2">
-                    {node.type}
-                  </Badge>
-                </div>
-                {idx < WORKFLOW_PREVIEW_NODES.length - 1 && (
-                  <ArrowRight className="h-5 w-5 text-muted-foreground rotate-90 sm:rotate-0 shrink-0" />
-                )}
+      {activeView === "dashboard" ? (
+        <>
+          {/* ── KPIs ── */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Total de Workflows
+              </span>
+              <div className="text-2xl font-black text-foreground">{workflows.length}</div>
+            </div>
+            <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Ativos</span>
+              <div className="text-2xl font-black text-success">{activeCount}</div>
+            </div>
+            <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Rascunhos</span>
+              <div className="text-2xl font-black text-warning-strong">{draftCount}</div>
+            </div>
+            <div className="bg-card rounded-lg border border-border/60 p-4 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Execuções</span>
+              <div className="text-2xl font-black text-foreground">
+                {workflows.reduce((sum, w) => sum + (w.execution_count || 0), 0)}
               </div>
-            );
-          })}
-        </div>
-      </div>
+            </div>
+          </div>
 
-      {/* ── Lista de Workflows Reais ── */}
-      <div className="space-y-3">
-        <h3 className="font-bold text-sm text-foreground px-1">Seus Workflows</h3>
+          {/* ── Preview Visual do Motor de Automação ── */}
+          <div className="bg-card border border-border/50 p-8 rounded-lg space-y-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-base text-foreground">Construtor Visual de Automações</h3>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Combine gatilhos, condições e ações para criar fluxos automáticos.
+                </p>
+              </div>
+              <Badge variant="outline" className="text-xs font-bold uppercase px-3 py-1 gap-1 border-success/30 text-success bg-success/10">
+                <Zap className="size-3 text-success" />
+                Automação Ativa
+              </Badge>
+            </div>
 
-        {workflows.length === 0 ? (
-          <EmptyState
-            title="Nenhum workflow criado ainda"
-            description="Crie seu primeiro workflow para automatizar réguas de CRM, disparo de mensagens e integrações."
-          />
-        ) : (
-          <div className="space-y-3">
-            {workflows.map((wf: any) => {
+            <div className="flex flex-col sm:flex-row items-center gap-4 justify-center py-4">
+              {WORKFLOW_PREVIEW_NODES.map((node, idx) => {
+                const Icon = node.icon;
+                const colors = [
+                  "text-warning-strong bg-warning/10 border-warning/30",
+                  "text-primary bg-primary/10 border-primary/30",
+                  "text-success bg-success/10 border-success/30",
+                  "text-primary bg-primary/10 border-primary/30",
+                ];
+                return (
+                  <div key={node.id} className="flex flex-col sm:flex-row items-center gap-4">
+                    <div
+                      className={`p-4 rounded-lg border w-52 text-center space-y-2 ${colors[idx]} transition-transform duration-200 hover:scale-105 cursor-default`}
+                    >
+                      <div className="flex items-center justify-center">
+                        <Icon className="h-6 w-6" />
+                      </div>
+                      <h4 className="font-bold text-sm text-foreground">{node.label}</h4>
+                      <Badge variant="outline" className="text-xs uppercase font-bold py-1 px-2">
+                        {node.type}
+                      </Badge>
+                    </div>
+                    {idx < WORKFLOW_PREVIEW_NODES.length - 1 && (
+                      <ArrowRight className="h-5 w-5 text-muted-foreground rotate-90 sm:rotate-0 shrink-0" />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      ) : (
+        /* ── Lista de Workflows Reais ── */
+        <div className="space-y-3">
+          <h3 className="font-bold text-sm text-foreground px-1">Seus Workflows</h3>
+
+          {filteredWorkflows.length === 0 ? (
+            <EmptyState
+              title="Nenhum workflow encontrado"
+              description={
+                workflows.length === 0
+                  ? "Crie seu primeiro workflow para automatizar réguas de CRM, disparo de mensagens e integrações."
+                  : "Nenhum workflow corresponde aos filtros selecionados."
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {filteredWorkflows.map((wf: any) => {
               const meta = TRIGGER_META[wf.trigger_type] || TRIGGER_META.manual;
               const Icon = meta.icon;
               const isActive = wf.status === "active";
@@ -485,7 +528,7 @@ function AutomacoesWorkflowsPage() {
                       disabled={isLoading || executingId === wf.id}
                       onClick={() => handleRunTest(wf)}
                       className="size-11 sm:size-9 rounded-lg text-primary hover:bg-primary/10 cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                      title="Disparar Teste Manual do Workflow"
+                      title="Testar Fluxo Manualmente"
                     >
                       {executingId === wf.id ? (
                         <Clock className="size-4 animate-spin motion-reduce:animate-none text-primary" />
@@ -527,20 +570,21 @@ function AutomacoesWorkflowsPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* ── Sheet: Criar Novo Workflow ── */}
       <Sheet open={isCreateOpen} onOpenChange={setIsCreateOpen}>
         <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl flex flex-col justify-between overflow-y-auto overscroll-contain">
           <div>
             <SheetHeader className="pb-4">
-              <SheetTitle>Novo Workflow</SheetTitle>
+              <SheetTitle>Novo Fluxo Automático</SheetTitle>
               <SheetDescription>
                 Configure o gatilho, horário de envio, delay e template com variáveis dinâmicas.
               </SheetDescription>
             </SheetHeader>
             <form id="create-workflow-form" onSubmit={handleCreate} className="space-y-4 py-2">
               <div className="space-y-2">
-                <Label className="text-xs">Nome do Workflow</Label>
+                <Label className="text-xs">Nome do Fluxo</Label>
                 <Input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}

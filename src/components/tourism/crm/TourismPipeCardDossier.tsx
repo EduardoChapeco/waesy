@@ -3,6 +3,10 @@ import { CustomerEmailHistoryPanel } from "@/components/email/CustomerEmailHisto
 import { SendExistingPackageModal } from "@/components/tourism/crm/SendExistingPackageModal";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
 import { sanitizeRichTextToPlain } from "@/lib/tourism/proposal-normalization";
+import {
+  getProposalApprovalProvenance,
+  getProposalStatusMeta,
+} from "@/components/tourism/proposals/proposal-ui-helpers";
 import { computeCustomerTouchpointJourney } from "@/lib/attribution-journey";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1372,7 +1376,7 @@ export function TourismPipeCardDossier({
           ...prev.filter((c) => c.policy_type !== physicalPolicyType),
         ]);
       }
-      toast.success("Consentimento presencial registrado com telemetria probatória.");
+      toast.success("Consentimento presencial registrado com sucesso.");
       setIsPhysicalConsentModalOpen(false);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao registrar termo presencial.");
@@ -4911,14 +4915,8 @@ export function TourismPipeCardDossier({
                 {effectiveProposals.length > 0 ? (
                   <div className="space-y-3">
                     {effectiveProposals.map((prop: any) => {
-                      const statusLabel =
-                        prop.status === "approved"
-                          ? "Aprovada"
-                          : prop.status === "sent"
-                            ? "Publicada"
-                            : prop.status === "expired"
-                              ? "Arquivada"
-                              : "Rascunho";
+                      const statusMeta = getProposalStatusMeta(prop);
+                      const approvalProvenance = getProposalApprovalProvenance(prop);
                       const totalCents =
                         prop.pricing?.total_price_cents ||
                         prop.pricing?.total_cents ||
@@ -4937,14 +4935,22 @@ export function TourismPipeCardDossier({
                                 <span className="font-bold text-foreground text-sm truncate">
                                   {prop.title || prop.destination_city || "Proposta de Viagem"}
                                 </span>
-                                <Badge variant={prop.status === "sent" || prop.status === "approved" ? "secondary" : "outline"} className="text-3xs font-semibold">
-                                  {statusLabel}
+                                <Badge variant={statusMeta.badgeVariant} className={cn("text-3xs font-semibold", statusMeta.badgeClassName)}>
+                                  {statusMeta.label}
                                 </Badge>
                               </div>
                               <span className="text-2xs text-muted-foreground font-mono block">
                                 {formatMoney(totalCents)}
                                 {prop.destination_city ? ` · ${prop.destination_city}` : ""}
                               </span>
+                              {approvalProvenance.isApproved && approvalProvenance.summaryLine && (
+                                <span className="text-2xs text-foreground/80 block">
+                                  {approvalProvenance.summaryLine}
+                                  {!approvalProvenance.isClientVerified && approvalProvenance.reasonLabel
+                                    ? ` · ${approvalProvenance.reasonLabel}`
+                                    : ""}
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -5097,21 +5103,28 @@ export function TourismPipeCardDossier({
                   </div>
                 </div>
 
-                {/* Banner de Auto-Preenchimento a partir de Proposta Aceita */}
-                {acceptedProposal && (
+                {/* Banner de Auto-Preenchimento a partir de Proposta Aprovada/Autorizada */}
+                {acceptedProposal && (() => {
+                  const acceptedProv = getProposalApprovalProvenance(acceptedProposal);
+                  return (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-primary/30 bg-primary/5">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <FileCheck2 className="size-4 text-primary" />
                         <span className="text-xs font-bold text-foreground">
-                          Proposta Aceita Detectada
+                          {acceptedProv.isClientVerified
+                            ? "Proposta Aceita pelo Cliente"
+                            : "Proposta Autorizada pela Agência"}
                         </span>
                         <Badge variant="outline" className="text-2xs bg-background text-primary font-semibold border-primary/40">
-                          {acceptedProposal.title || "Proposta Aprovada"}
+                          {acceptedProposal.title || "Proposta"}
                         </Badge>
                       </div>
                       <p className="text-2xs text-muted-foreground">
-                        Sincronize automaticamente os serviços contratados, valores econômicos e condições de parcelamento desta proposta.
+                        {acceptedProv.summaryLine
+                          ? `${acceptedProv.summaryLine}. `
+                          : ""}
+                        Sincronize automaticamente os serviços, valores e condições desta proposta.
                       </p>
                     </div>
                     <Button
@@ -5123,7 +5136,8 @@ export function TourismPipeCardDossier({
                       <span>Preencher com Proposta</span>
                     </Button>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Presets Rápidos de Modelos de Contrato */}
                 <div className="space-y-2">
@@ -5208,10 +5222,13 @@ export function TourismPipeCardDossier({
                           prop.pricing?.total_cents ||
                           prop.total_value_cents ||
                           0;
-                        const isPropAccepted =
-                          prop.status === "approved" ||
-                          prop.status === "accepted" ||
-                          prop.acceptance_status === "accepted";
+                        const propProv = getProposalApprovalProvenance(prop);
+                        const isPropAccepted = propProv.isApproved;
+                        const propTag = propProv.isApproved
+                          ? propProv.isClientVerified
+                            ? " [ACEITA CLIENTE]"
+                            : " [AUTORIZADA AGÊNCIA]"
+                          : "";
                         return (
                           <Button
                             key={prop.id}
@@ -5229,7 +5246,7 @@ export function TourismPipeCardDossier({
                             <FileCheck2 className="size-3.5 shrink-0" />
                             <span>
                               {prop.title || prop.destination_city || "Proposta"} ({formatMoney(price)})
-                              {isPropAccepted ? " [ACEITA]" : ""}
+                              {propTag}
                             </span>
                           </Button>
                         );
@@ -5464,7 +5481,7 @@ export function TourismPipeCardDossier({
                                 { step: 2, label: "Disparado" },
                                 { step: 3, label: "Visualizado" },
                                 { step: 4, label: "Validação KYC" },
-                                { step: 5, label: "Selado SHA-256" },
+                                { step: 5, label: "Assinado Digitalmente" },
                               ].map((st) => {
                                 const isDone = currentStep >= st.step;
                                 const isCurrent = currentStep === st.step;
@@ -6435,7 +6452,7 @@ export function TourismPipeCardDossier({
                       </span>
                     </div>
                     <p className="text-2xs text-muted-foreground">
-                      Marco Civil da Internet (Lei 12.965/2014) e LGPD (Lei 13.709/2018). Rastreabilidade forense incontestável.
+                      Marco Civil da Internet (Lei 12.965/2014) e LGPD (Lei 13.709/2018). Rastreabilidade completa de consentimento.
                     </p>
                   </div>
 
@@ -6483,7 +6500,7 @@ export function TourismPipeCardDossier({
                       Vincular Modelo de Termo
                     </span>
                     <p className="text-3xs text-muted-foreground">
-                      Selecione um modelo padronizado configurado para vincular e coletar aceite com telemetria militar.
+                      Selecione um modelo configurado para vincular e coletar o aceite digital com registro completo.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap min-w-0">
@@ -6672,7 +6689,7 @@ export function TourismPipeCardDossier({
                               </div>
 
                               <div>
-                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora Forense</span>
+                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora do Registro</span>
                                 <span className="text-foreground">
                                   {new Date(record.proof.accepted_at).toLocaleString("pt-BR")}
                                 </span>
@@ -6690,7 +6707,7 @@ export function TourismPipeCardDossier({
                               </div>
 
                               <div>
-                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Telemetria de Rede (IP)</span>
+                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Registro de Acesso (IP)</span>
                                 <span className="text-foreground">
                                   {record.proof.ip_address}
                                   {record.proof.geolocation?.city ? ` (${record.proof.geolocation.city}/${record.proof.geolocation.state || "BR"})` : ""}
@@ -6700,7 +6717,7 @@ export function TourismPipeCardDossier({
 
                             <div className="pt-1 border-t border-border/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-3xs text-muted-foreground">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-semibold text-foreground shrink-0">Hash SHA-256:</span>
+                                <span className="font-semibold text-foreground shrink-0">Código de Validação:</span>
                                 <span className="truncate select-all text-muted-foreground max-w-xs sm:max-w-md font-mono">
                                   {record.proof.sha256_hash}
                                 </span>
@@ -6709,7 +6726,7 @@ export function TourismPipeCardDossier({
                                   onClick={() => {
                                     if (record?.proof?.sha256_hash) {
                                       navigator.clipboard.writeText(record.proof.sha256_hash);
-                                      toast.success("Hash SHA-256 copiado!");
+                                      toast.success("Código de validação copiado!");
                                     }
                                   }}
                                   className="text-muted-foreground hover:text-foreground cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
@@ -7426,7 +7443,7 @@ export function TourismPipeCardDossier({
                   </div>
                   <div className="space-y-2 pt-1 border-t border-border/30">
                     <div className="flex justify-between">
-                      <span>Score de Crédito:</span>
+                      <span>Pontuação de Crédito:</span>
                       <strong className="text-foreground font-mono">
                         {typeof crmCustomer.score === "number" ? `${crmCustomer.score} pts` : "Não avaliado"}
                       </strong>
@@ -7515,7 +7532,7 @@ export function TourismPipeCardDossier({
                   </h4>
                 </div>
                 <Badge variant="outline" className="text-2xs shrink-0">
-                  Brand Kit + PDF
+                  Identidade Visual + PDF
                 </Badge>
               </div>
               <p className="text-2xs text-muted-foreground leading-relaxed">
@@ -7638,7 +7655,7 @@ export function TourismPipeCardDossier({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="size-5 text-emerald-600" />
                 <DialogTitle className="text-base font-bold text-foreground">
-                  Certidão Forense de Assinatura & Telemetria LGPD
+                  Comprovante de Assinatura e Privacidade (LGPD)
                 </DialogTitle>
               </div>
               <DialogDescription className="text-2xs text-muted-foreground">
@@ -7664,7 +7681,7 @@ export function TourismPipeCardDossier({
               <div className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-3 font-mono text-2xs">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora Forense (UTC)</span>
+                    <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora do Registro (UTC)</span>
                     <span className="text-foreground">{new Date(selectedCertificate.accepted_at).toLocaleString("pt-BR")}</span>
                   </div>
                   <div>
@@ -7684,7 +7701,7 @@ export function TourismPipeCardDossier({
                 </div>
 
                 <div className="pt-2 border-t border-border/40">
-                  <span className="text-3xs uppercase font-bold text-muted-foreground block">Hash Criptográfico SHA-256</span>
+                  <span className="text-3xs uppercase font-bold text-muted-foreground block">Código de Verificação Digital</span>
                   <span className="text-3xs text-foreground font-mono select-all break-all">
                     {selectedCertificate.sha256_hash}
                   </span>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Plus, Trash2, Edit2, Check, Layers, Sliders, DollarSign, AlertCircle } from 'lucide-react';
 import { listStoreComplementGroups, saveStoreComplementGroup, deleteStoreComplementGroup } from "@/services/admin-catalog.functions";
 import { formatMoney } from "@/lib/money";
@@ -268,9 +269,9 @@ export function CatalogComplementsTab({ store }: { store?: any } = {}) {
  size="sm"
  variant="ghost"
  onClick={() => {
- if (confirm(`Deseja excluir o grupo "${grp.title}"?`)) {
+ confirmActionToast(`Deseja excluir o grupo "${grp.title}"?`, () => {
  deleteMutation.mutate(grp.id);
- }
+ });
  }}
  className="rounded-lg text-xs font-semibold h-8 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 gap-1 min-h-11 sm:min-h-0"
  >

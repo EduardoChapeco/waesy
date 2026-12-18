@@ -1494,14 +1494,24 @@ export const getMyCourierEarnings = createServerFn({ method: "GET" }).handler(
       payouts = (invs || []) as LogisticsInvoiceDTO[];
     }
 
-    // 3. Busca corridas concluídas
+    // 3. Busca corridas concluídas com valores reais (proibido inventar breakdown sintético 85%/5%/10%)
     let requests: any[] = [];
     if (courierProfileId) {
       const { data: reqs } = await db
         .from("mobility_requests")
-        .select("final_price_cents, estimated_price_cents, created_at, status")
+        .select("final_price_cents, estimated_price_cents, tip_cents, surge_bonus_cents, created_at, status")
         .eq("courier_profile_id", courierProfileId)
-        .eq("status", "completed");
+        .eq("status", "completed")
+        .then(async (res) => {
+          if (res.error && /tip_cents|surge_bonus_cents/i.test(res.error.message)) {
+            return db
+              .from("mobility_requests")
+              .select("final_price_cents, estimated_price_cents, created_at, status")
+              .eq("courier_profile_id", courierProfileId)
+              .eq("status", "completed");
+          }
+          return res;
+        });
       requests = reqs || [];
     }
 
@@ -1514,11 +1524,17 @@ export const getMyCourierEarnings = createServerFn({ method: "GET" }).handler(
     let weekCents = 0;
     let monthCents = 0;
     let totalCents = 0;
+    let tipsCents = 0;
+    let surgeBonusesCents = 0;
 
     for (const r of requests) {
-      const price = r.final_price_cents || r.estimated_price_cents || 0;
+      const price = Math.max(0, Number(r.final_price_cents || r.estimated_price_cents || 0));
+      const tip = Math.max(0, Number(r.tip_cents || 0));
+      const surge = Math.max(0, Number(r.surge_bonus_cents || 0));
       const created = new Date(r.created_at);
       totalCents += price;
+      tipsCents += tip;
+      surgeBonusesCents += surge;
 
       if (r.created_at.startsWith(todayStr)) {
         todayCents += price;
@@ -1531,6 +1547,7 @@ export const getMyCourierEarnings = createServerFn({ method: "GET" }).handler(
       }
     }
 
+    const deliveryFeesCents = Math.max(0, totalCents - tipsCents - surgeBonusesCents);
     const pendingCents = payouts
       .filter((p) => p.status === "pending")
       .reduce((acc, curr) => acc + (curr.net_payable_cents || 0), 0);
@@ -1544,9 +1561,9 @@ export const getMyCourierEarnings = createServerFn({ method: "GET" }).handler(
         total_rides: requests.length,
       },
       breakdown: {
-        delivery_fees_cents: Math.round(totalCents * 0.85),
-        tips_cents: Math.round(totalCents * 0.05),
-        surge_bonuses_cents: Math.round(totalCents * 0.1),
+        delivery_fees_cents: deliveryFeesCents,
+        tips_cents: tipsCents,
+        surge_bonuses_cents: surgeBonusesCents,
       },
       payouts,
     };

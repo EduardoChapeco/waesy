@@ -5,10 +5,11 @@
 
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useState, useTransition, useMemo } from "react";
-import { Scale, Search, Plus, Radio, SlidersHorizontal, Building2, Calendar, DollarSign, Users, ShieldCheck, ShieldAlert, Clock, Layers, Paperclip, CheckCircle2, FileText, Trash2, Share2, Star, RefreshCw, Eye, Send, Filter, AlertTriangle, FileCheck } from 'lucide-react';
+import { Scale, Search, Plus, Radio, SlidersHorizontal, Building2, Calendar, DollarSign, Users, ShieldCheck, ShieldAlert, Clock, Layers, Paperclip, CheckCircle2, FileText, Trash2, Share2, Star, RefreshCw, Eye, Send, Filter, AlertTriangle, FileCheck, BarChart3 } from 'lucide-react';
 import { listMarketplaceDemands, sendJusProposal, listMyLawsuits, listLawsuitMonitors, deleteLawsuitMonitor, searchProcessByCNJ, getLawsuitAnalytics, toggleLawsuitMonitoring, toggleLawsuitFavorite, listLawsuitDeadlines, deleteLawsuitDeadline, getLawsuitDeadlinesDigest } from "@/services/jus.functions";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import { CompleteDeadlineDialog } from "@/components/jus/complete-deadline-dialo
 import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/advocacia/")({
   head: () => ({ meta: [{ title: "Painel Jurídico | Workspace Waesy" }] }),
@@ -54,8 +56,9 @@ export const Route = createFileRoute("/workspace/advocacia/")({
  analytics: analyticsRes,
  deadlines: deadlinesRes || [],
  deadlinesDigest: digestRes,
+ loadError: null as string | null,
  };
- } catch {
+ } catch (err: any) {
  return {
  demands: [],
  lawsuits: [],
@@ -74,17 +77,26 @@ export const Route = createFileRoute("/workspace/advocacia/")({
  attentionCount: 0,
  completedCount: 0,
  },
+ loadError: err?.message || "Não foi possível carregar o painel jurídico.",
  };
  }
  },
- component: WorkspaceAdvocaciaPage,
+ component: () => (
+   <NicheOperationalGuard
+     requiredNiches={["legal", "law_firm"]}
+     toolTitle="Painel Jurídico (JUS 360°)"
+     toolDescription="O módulo de processos CNJ, prazos judiciais e monitoramento contínuo é exclusivo para escritórios de advocacia."
+   >
+     <WorkspaceAdvocaciaPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 function WorkspaceAdvocaciaPage() {
  const router = useRouter();
- const { demands, lawsuits, monitors, analytics, deadlines, deadlinesDigest } = ((Route.useLoaderData?.() as any) || {});
+ const { demands, lawsuits, monitors, analytics, deadlines, deadlinesDigest, loadError } = ((Route.useLoaderData?.() as any) || {});
  const [activeMainTab, setActiveMainTab] = useState<
- "prazos" | "acervo" | "monitoramentos" | "demandas"
+ "prazos" | "acervo" | "monitoramentos" | "demandas" | "dashboard"
  >("prazos");
  const [isPending, startTransition] = useTransition();
 
@@ -327,48 +339,89 @@ function WorkspaceAdvocaciaPage() {
  };
 
  return (
- <div className="space-y-6">
- {/* ── CABEÇALHO DO WORKSPACE JUS ── */}
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="Jurídico"
- title="Processos"
- actions={
- <div className="flex items-center gap-3">
- <Button
- onClick={() => setIsDeadlineSheetOpen(true)}
- className="h-11 min-h-11 sm:h-9 px-4 rounded-lg bg-primary text-primary-foreground font-bold text-xs gap-2"
- >
- <Plus className="size-4" />
- <span>Novo Prazo Fatal</span>
- </Button>
-          <Button
-            asChild
-            variant="outline"
-            className="h-11 min-h-11 sm:h-9 px-4 rounded-lg font-bold text-xs gap-2"
-          >
-            <Link to="/workspace/contratos/novo">
-              <FileText className="size-3.5 text-primary" />
-              <span>Procuração e Honorários</span>
-            </Link>
-          </Button>
- <Button
- variant="outline"
- onClick={() => setIsMonitorSheetOpen(true)}
- className="h-11 min-h-11 sm:h-9 px-4 rounded-lg font-bold text-xs gap-2"
- >
- <Radio className="size-3.5 text-primary" />
- <span>Consulta Histórica</span>
- </Button>
- <Badge
- variant="outline"
- className="border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 gap-2 rounded-lg hidden sm:flex"
- >
- <ShieldCheck className="size-3.5" />
- <span>OAB Verificada</span>
- </Badge>
- </div>
- }
+ <div className="space-y-6 w-full px-0 sm:px-4">
+ {/* ── TOOLBAR CANÔNICA DO WORKSPACE JUS ── */}
+ <WorkspaceCanonicalToolbar
+   title="Processos Jurídicos"
+   tabs={[
+     {
+       id: "prazos",
+       label: "Prazos & Agenda",
+       icon: Calendar,
+       count: deadlines.filter((d: any) => d.status !== "completed").length,
+     },
+     {
+       id: "acervo",
+       label: "Acervo",
+       icon: Scale,
+       count: filteredLawsuits.length,
+     },
+     {
+       id: "monitoramentos",
+       label: "Consultas em Lote",
+       icon: Radio,
+       count: monitors.length,
+     },
+     {
+       id: "demandas",
+       label: "Mural de Demandas",
+       icon: FileText,
+       count: demands.length,
+     },
+     {
+       id: "dashboard",
+       label: "Visão Geral",
+       icon: BarChart3,
+     },
+   ]}
+   activeTab={activeMainTab}
+   onTabChange={(tabId) => setActiveMainTab(tabId as any)}
+   searchValue={searchQuery}
+   onSearchChange={setSearchQuery}
+   searchPlaceholder="Buscar no acervo por CNJ, tribunal ou assunto..."
+   filterSlot={
+     <div className="flex items-center gap-2 flex-wrap">
+       <Button
+         asChild
+         variant="outline"
+         className="h-11 min-h-11 px-4 rounded-lg font-bold text-xs gap-2"
+       >
+         <Link to="/workspace/contratos/novo">
+           <FileText className="size-4 text-primary" />
+           <span>Procuração e Honorários</span>
+         </Link>
+       </Button>
+       <Button
+         variant="outline"
+         onClick={() => setIsMonitorSheetOpen(true)}
+         className="h-11 min-h-11 px-4 rounded-lg font-bold text-xs gap-2"
+       >
+         <Radio className="size-4 text-primary" />
+         <span>Consulta Histórica</span>
+       </Button>
+       <Badge
+         variant="outline"
+         className="border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 gap-2 rounded-lg hidden sm:flex"
+       >
+         <ShieldCheck className="size-4" />
+         <span>OAB Verificada</span>
+       </Badge>
+     </div>
+   }
+   primaryAction={{
+     label: "Novo Prazo Fatal",
+     icon: Plus,
+     onClick: () => setIsDeadlineSheetOpen(true),
+   }}
  />
+
+ {loadError && (
+   <ErrorState
+     title="Falha ao carregar painel jurídico"
+     description={loadError}
+     onRetry={() => router.invalidate()}
+   />
+ )}
 
  {/* ── TERMINAL DE CONSULTA CNJ & FLAGS DE COMPLIANCE (PADRÃO JUDIT) ── */}
  <div className="rounded-2xl bg-card p-5 sm:p-6 space-y-4">
@@ -432,83 +485,64 @@ function WorkspaceAdvocaciaPage() {
  </div>
  </div>
 
- {/* ── CARDS DE KPIS DO ACERVO & PRECLUSÃO ── */}
- <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
- <div className="p-4 rounded-2xl bg-card space-y-1">
- <div className="flex items-center justify-between">
- <span className="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 font-mono">
- Fatais (&lt; 48h)
- </span>
- <AlertTriangle className="size-3.5 text-rose-500" />
- </div>
- <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 font-mono">
- {deadlinesDigest?.urgentCount || 0}
- </p>
- </div>
-
- <div className="p-4 rounded-2xl bg-card space-y-1">
- <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
- Prazos Pendentes
- </span>
- <p className="text-xl sm:text-2xl font-black text-foreground font-mono">
- {deadlinesDigest?.pendingCount || 0}
- </p>
- </div>
-
- <div className="p-4 rounded-2xl bg-card space-y-1">
- <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
- Processos no Acervo
- </span>
- <p className="text-xl sm:text-2xl font-black text-foreground font-mono">
- {lawsuits.length}
- </p>
- </div>
-
- <div className="p-4 rounded-2xl bg-card space-y-1">
- <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
- Monitoramento Ativo
- </span>
- <p className="text-xl sm:text-2xl font-black text-primary font-mono">
- {analytics?.totalMonitored || 0}
- </p>
- </div>
-
- <div className="p-4 rounded-2xl bg-card space-y-1 col-span-2 sm:col-span-1">
- <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
- Demandas Abertas
- </span>
- <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
- {demands.length}
- </p>
- </div>
- </div>
-
  {/* ── ABAS PRINCIPAIS ── */}
  <Tabs
  value={activeMainTab}
  onValueChange={(v) => setActiveMainTab(v as any)}
  className="space-y-6"
  >
- <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar justify-start w-full h-auto min-h-11 bg-muted p-1 rounded-lg gap-1">
- <TabsTrigger value="prazos" className="text-xs font-bold rounded-lg gap-2">
- <Calendar className="size-3.5" />
- <span>
- Prazos & Agenda ({deadlines.filter((d: any) => d.status !== "completed").length})
- </span>
- </TabsTrigger>
- <TabsTrigger value="acervo" className="text-xs font-bold rounded-lg gap-2">
- <Scale className="size-3.5" />
- <span>Acervo ({filteredLawsuits.length})</span>
- </TabsTrigger>
- <TabsTrigger value="monitoramentos" className="text-xs font-bold rounded-lg gap-2">
- <Radio className="size-3.5" />
- <span>Consultas em Lote ({monitors.length})</span>
- </TabsTrigger>
- <TabsTrigger value="demandas" className="text-xs font-bold rounded-lg gap-2">
- <FileText className="size-3.5" />
- <span>Mural de Demandas ({demands.length})</span>
- </TabsTrigger>
- </TabsList>
+ <TabsContent value="dashboard" className="space-y-6">
+   {/* ── CARDS DE KPIS DO ACERVO & PRECLUSÃO ── */}
+   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+     <div className="p-4 rounded-2xl bg-card space-y-1">
+       <div className="flex items-center justify-between">
+         <span className="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 font-mono">
+           Fatais (&lt; 48h)
+         </span>
+         <AlertTriangle className="size-4 text-rose-500" />
+       </div>
+       <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 font-mono">
+         {deadlinesDigest?.urgentCount || 0}
+       </p>
+     </div>
+
+     <div className="p-4 rounded-2xl bg-card space-y-1">
+       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
+         Prazos Pendentes
+       </span>
+       <p className="text-xl sm:text-2xl font-black text-foreground font-mono">
+         {deadlinesDigest?.pendingCount || 0}
+       </p>
+     </div>
+
+     <div className="p-4 rounded-2xl bg-card space-y-1">
+       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
+         Processos no Acervo
+       </span>
+       <p className="text-xl sm:text-2xl font-black text-foreground font-mono">
+         {lawsuits.length}
+       </p>
+     </div>
+
+     <div className="p-4 rounded-2xl bg-card space-y-1">
+       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
+         Monitoramento Ativo
+       </span>
+       <p className="text-xl sm:text-2xl font-black text-primary font-mono">
+         {analytics?.totalMonitored || 0}
+       </p>
+     </div>
+
+     <div className="p-4 rounded-2xl bg-card space-y-1 col-span-2 sm:col-span-1">
+       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
+         Demandas Abertas
+       </span>
+       <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+         {demands.length}
+       </p>
+     </div>
+   </div>
+ </TabsContent>
 
  {/* ════════ ABA 0: PRAZOS PROCESSUAIS & AGENDA JURÍDICA ════════ */}
  <TabsContent value="prazos" className="space-y-6">

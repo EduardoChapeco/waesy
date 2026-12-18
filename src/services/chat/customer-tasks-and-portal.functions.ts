@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { assertStoreAccess, getSSRClient, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
@@ -162,7 +163,10 @@ export const searchChatContacts = createServerFn({ method: "GET" })
       let storesQuery = db.from("stores").select("id, name, slug, settings, city").eq("is_active", true).limit(data.limit);
 
       if (q.length > 0) {
-        storesQuery = storesQuery.or(`name.ilike.%${q}%,city.ilike.%${q}%`);
+        const safeQ = sanitizePostgrestFilterValue(q);
+        if (safeQ) {
+          storesQuery = storesQuery.or(`name.ilike.%${safeQ}%,city.ilike.%${safeQ}%`);
+        }
       }
 
       const [profilesRes, storesRes] = await Promise.all([profilesQuery, storesQuery]);
@@ -810,7 +814,7 @@ export const createLinkedCustomerTask = createServerFn({ method: "POST" })
           message: `${title.trim()} (${customerName})`,
           link_url: `/workspace/tarefas?taskId=${created.id}`,
         });
-      } catch {}
+      } catch (err) { console.warn("[customer-tasks-and-portal.functions] non-blocking operation failed:", err); }
     }
 
     return created;

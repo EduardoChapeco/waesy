@@ -1,5 +1,6 @@
 import { checkRateLimit } from "@/lib/rate-limiter";
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getDefaultCity, getDefaultState } from "@/lib/brand.config";
@@ -1629,7 +1630,7 @@ export const getPublicMemberProfile = createServerFn({ method: "GET" })
  let decodedId = profileId;
  try {
  decodedId = decodeURIComponent(profileId);
- } catch {}
+ } catch (err) { console.warn("[social.functions] non-blocking operation failed:", err); }
  decodedId = decodedId.replace(/^%40/i, "").replace(/^@/, "").trim().toLowerCase();
 
  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decodedId);
@@ -2152,8 +2153,8 @@ export const getPublicMemberProfile = createServerFn({ method: "GET" })
 
     // 3.3 Eventos da Marca / Artista
     try {
-      const cleanHandle = (creatorProfile.handle || "").toLowerCase().trim();
-      const stageName = creatorProfile.name || (creatorProfile as any).stage_name || cleanHandle;
+      const cleanHandle = sanitizePostgrestFilterValue((creatorProfile.handle || "").toLowerCase());
+      const stageName = sanitizePostgrestFilterValue(creatorProfile.name || (creatorProfile as any).stage_name || cleanHandle);
       const { data: evts } = await db
         .from("events")
         .select("id, title, description, event_date, end_date, location, city, state, cover_image, price_min_cents, is_free, is_external_ticket, external_ticket_url, category")
@@ -2353,7 +2354,7 @@ export const listPostComments = createServerFn({ method: "GET" })
  try {
  const identity = await getCurrentIdentity();
  currentProfileId = identity.customer_id || null;
- } catch {}
+ } catch (err) { console.warn("[social.functions] non-blocking operation failed:", err); }
 
  let query = db
  .from("post_comments")
@@ -2385,7 +2386,7 @@ export const listPostComments = createServerFn({ method: "GET" })
  .in("comment_id", commentIds)
  .eq("profile_id", currentProfileId);
  (userLikes || []).forEach((l: any) => likedCommentIds.add(l.comment_id));
- } catch {}
+ } catch (err) { console.warn("[social.functions] non-blocking operation failed:", err); }
  }
 
  const formatted: PostCommentDTO[] = rows.map((r: any) => {
@@ -2556,7 +2557,7 @@ export const getPostMediaStats = createServerFn({ method: "GET" })
  try {
  const identity = await getCurrentIdentity();
  currentProfileId = identity.customer_id || null;
- } catch {}
+ } catch (err) { console.warn("[social.functions] non-blocking operation failed:", err); }
 
  const [likesRes, commentsRes] = await Promise.all([
  db.from("post_media_likes").select("media_url, profile_id").eq("post_id", postId),

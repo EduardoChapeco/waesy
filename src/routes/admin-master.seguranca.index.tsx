@@ -38,7 +38,7 @@ function AdminSecurityOverviewPage() {
  setRecentEvents(fresh.recentEvents);
  setHighRiskEvents(fresh.highRiskEvents);
  setStats(fresh.stats);
- toast.success("Telemetria de segurança atualizada.");
+ toast.success("Monitor de segurança atualizado.");
  } catch (e: any) {
  toast.error("Erro ao atualizar: " + (e?.message || "Falha"));
  } finally {
@@ -74,7 +74,7 @@ function AdminSecurityOverviewPage() {
           to="/admin-master/seguranca/telemetria"
           className="px-4 py-2 rounded-lg font-semibold transition-colors hover:bg-muted/60 text-muted-foreground hover:text-foreground"
         >
-          Telemetria de Ataques e Invasões
+          Monitor de Ataques e Invasões
         </Link>
         <Link
           to="/admin-master/seguranca/certificados"
@@ -92,7 +92,7 @@ function AdminSecurityOverviewPage() {
             Centro de Segurança Global e Autenticação
           </h1>
           <p className="text-xs text-muted-foreground">
-            Auditoria forense de sessões, integridade multi-tenant e monitoramento de conexões Cloudflare.
+            Auditoria de sessões, isolamento de empresas e monitoramento de acessos.
           </p>
         </div>
 
@@ -187,7 +187,7 @@ function AdminSecurityOverviewPage() {
  <div>
  <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
  <Activity className="size-5 text-primary" />
- Feed Forense de Autenticação
+ Histórico de Autenticação
  </h2>
  <p className="text-xs text-muted-foreground">
  Registro auditável de cada chamada ao BFF de autenticação com dados de telemetria da Cloudflare.

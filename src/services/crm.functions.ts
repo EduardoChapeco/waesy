@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, assertManagerAccess } from "@/lib/server-access";
@@ -160,8 +161,10 @@ export const listCustomers = createServerFn({ method: "GET" })
  }
 
  if (filter?.query && filter.query.trim()) {
- const q = filter.query.trim();
+ const q = sanitizePostgrestFilterValue(filter.query);
+ if (q) {
  qb = qb.or(`full_name.ilike.%${q}%,email.ilike.%${q}%,phone.ilike.%${q}%,document.ilike.%${q}%,legal_name.ilike.%${q}%`);
+ }
  }
 
  const { data: customers, error } = await qb;
@@ -1488,7 +1491,10 @@ async function syncLeadToCustomerRecord(
       .eq("store_id", storeId);
     if (updRes?.error && /canonical_phone_e164|42703/i.test(String(updRes.error.message || updRes.error.code || ""))) {
       const { canonical_phone_e164: _cp, ...strippedPatch } = customerPatch;
-      await supabase.from("customers_crm").update(strippedPatch).eq("id", customerId).eq("store_id", storeId);
+      const { error: fallbackUpdErr } = await supabase.from("customers_crm").update(strippedPatch).eq("id", customerId).eq("store_id", storeId);
+      if (fallbackUpdErr) {
+        console.warn("[crm.functions] Falha ao atualizar customers_crm (fallback):", fallbackUpdErr.message);
+      }
     }
   } else {
     const insertPayload: Record<string, any> = {
@@ -5311,7 +5317,10 @@ export const issueLeadContract = createServerFn({ method: "POST" })
       .single();
 
     if (verErr || !createdVersion?.id) {
-      await supabase.from("contracts").delete().eq("id", contract.id);
+      const { error: rollbackErr } = await supabase.from("contracts").delete().eq("id", contract.id).eq("store_id", identity.store_id);
+      if (rollbackErr) {
+        console.warn("[crm.functions] Falha no rollback do contrato órfão:", rollbackErr.message);
+      }
       throw new Error(`Erro ao gerar versão do contrato: ${verErr?.message || "falha desconhecida"}`);
     }
 

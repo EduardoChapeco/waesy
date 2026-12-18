@@ -81,7 +81,7 @@ export function SquadArchitectSheet({
 
   const handleSave = async () => {
     if (!squadName.trim()) {
-      toast.error("Informe um nome para o Squad.");
+      toast.error("Informe um nome para a equipe de IA.");
       return;
     }
     if (pipeline.length === 0) {
@@ -104,14 +104,14 @@ export function SquadArchitectSheet({
         },
       });
 
-      toast.success(`Squad "${squadName}" arquitetado e ativo!`);
+      toast.success(`Equipe "${squadName}" criada e ativa!`);
       setSquadName("");
       setDescription("");
       setPipeline([]);
       onOpenChange(false);
       onSquadCreated?.();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erro ao salvar Squad.";
+      const msg = err instanceof Error ? err.message : "Erro ao salvar equipe.";
       toast.error(msg);
     } finally {
       setIsSaving(false);
@@ -132,7 +132,7 @@ export function SquadArchitectSheet({
               </span>
             </div>
             <SheetTitle className="text-lg font-bold">
-              Projetar Novo Squad Autônomo
+              Criar Nova Equipe de IA
             </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
               Configure agentes especializados em sequência para executar rotinas
@@ -144,10 +144,10 @@ export function SquadArchitectSheet({
           <div className="space-y-3">
             <div className="space-y-2">
               <label className="text-xs font-semibold text-foreground">
-                Nome do Squad
+                Nome da Equipe de IA
               </label>
               <Input
-                placeholder="Ex: Squad de Lançamentos & Tráfego Pago"
+                placeholder="Ex: Equipe de Lançamentos e Tráfego Pago"
                 value={squadName}
                 onChange={(e) => setSquadName(e.target.value)}
                 className="h-11 min-h-11 rounded-lg bg-background text-base sm:text-xs"
@@ -279,12 +279,12 @@ export function SquadArchitectSheet({
             {isSaving ? (
               <>
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                Criando Squad...
+                Criando Equipe...
               </>
             ) : (
               <>
                 <Zap className="size-4" />
-                Instanciar Squad
+                Criar Equipe IA
               </>
             )}
           </Button>

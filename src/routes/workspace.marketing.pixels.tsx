@@ -121,7 +121,7 @@ export default function WorkspaceMarketingPixelsPage() {
     }
     const hasTokenConfigured = Boolean(metaCapiToken.trim() || config?.meta_capi_configured);
     if (metaPixelId.trim().length === 0 || hasTokenConfigured === false) {
-      toast.error("Preencha e salve o ID do Meta Pixel e o Token CAPI antes de testar.");
+      toast.error("Preencha e salve o ID do Pixel e o Token da API de Conversões antes de testar.");
       return;
     }
 
@@ -139,10 +139,10 @@ export default function WorkspaceMarketingPixelsPage() {
         toast.success("Evento de teste enviado com sucesso para a Meta Conversions API!");
       } else {
         const reason = res.meta?.reason || "Falha no disparo CAPI";
-        toast.error(`Falha no envio do teste Meta CAPI: ${reason}`);
+        toast.error(`Falha no envio de teste para a Meta: ${reason}`);
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao testar envio CAPI.");
+      toast.error(err?.message || "Erro ao testar envio de eventos.");
     } finally {
       setIsTestingCapi(false);
     }
@@ -202,7 +202,7 @@ export default function WorkspaceMarketingPixelsPage() {
               Pixels e Metatags
             </h1>
             <p className="text-xs text-muted-foreground">
-              Meta CAPI, Google Ads, GA4, Tag Manager, TikTok e verificação de domínio conectados ao CRM.
+              Meta Ads, Google Ads, Google Analytics 4, Tag Manager, TikTok e verificação de domínio conectados ao CRM.
             </p>
           </div>
         </div>
@@ -266,14 +266,14 @@ export default function WorkspaceMarketingPixelsPage() {
               <div>
                 <h2 className="text-sm font-bold text-foreground">Meta Ads (Facebook e Instagram)</h2>
                 <p className="text-xs text-muted-foreground">
-                  Pixel de navegador, Conversions API (CAPI) pelo servidor e verificação de domínio.
+                  Pixel do navegador, envio de eventos pelo servidor (API de Conversões) e verificação de domínio.
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               {config?.meta_capi_configured && (
                 <Badge variant="outline" className="text-xs font-mono text-primary border-primary/30">
-                  CAPI protegida no cofre
+                  Chave protegida no cofre
                 </Badge>
               )}
               {metaPixelId && (
@@ -299,7 +299,7 @@ export default function WorkspaceMarketingPixelsPage() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-bold">Token de Acesso da Conversions API (CAPI)</Label>
+              <Label className="text-xs font-bold">Token da API de Conversões (Meta)</Label>
               <Input
                 type="password"
                 value={metaCapiToken}
@@ -355,7 +355,7 @@ export default function WorkspaceMarketingPixelsPage() {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className="p-3 rounded-lg bg-muted/30 border border-border/40 flex items-center justify-between">
-                <span className="text-muted-foreground">E-mail (SHA-256)</span>
+                <span className="text-muted-foreground">E-mail (protegido)</span>
                 <span className="text-emerald-600 font-bold">Ativo</span>
               </div>
               <div className="p-3 rounded-lg bg-muted/30 border border-border/40 flex items-center justify-between">
@@ -721,7 +721,7 @@ export default function WorkspaceMarketingPixelsPage() {
                 <Globe className="size-5" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-foreground">Feeds de Catálogo e WebMCP</h2>
+                <h2 className="text-sm font-bold text-foreground">Feeds de Catálogo e IA</h2>
                 <p className="text-xs text-muted-foreground">
                   URLs padronizadas para sincronização automática com Meta Commerce Manager, Google Merchant Center e agentes de IA.
                 </p>
@@ -800,7 +800,7 @@ export default function WorkspaceMarketingPixelsPage() {
             {/* WebMCP Manifest */}
             <div className="space-y-2">
               <Label className="text-xs font-bold flex items-center justify-between">
-                <span>Manifesto WebMCP para Agentes de IA (JSON)</span>
+                <span>Arquivo de Integração para Buscadores de IA</span>
                 <span className="text-xs font-normal text-muted-foreground">Indexação Gemini, Claude e Perplexity</span>
               </Label>
               <div className="flex items-center gap-2">
@@ -821,7 +821,7 @@ export default function WorkspaceMarketingPixelsPage() {
                   onClick={() => {
                     const mcpUrl = `${window.location.origin}/api/webmcp.json`;
                     navigator.clipboard.writeText(mcpUrl);
-                    toast.success("URL do Manifesto WebMCP copiada!");
+                    toast.success("Endereço de integração para IA copiado!");
                   }}
                 >
                   <Copy className="size-3.5 mr-2" /> Copiar
@@ -855,7 +855,7 @@ export default function WorkspaceMarketingPixelsPage() {
               <thead className="bg-muted/40 text-muted-foreground font-semibold border-b border-border/40">
                 <tr>
                   <th className="py-3 px-3">Estágio do Funil CRM</th>
-                  <th className="py-3 px-3">Evento Meta CAPI</th>
+                  <th className="py-3 px-3">Evento Enviado (Meta)</th>
                   <th className="py-3 px-3">Evento Google Ads / GA4</th>
                   <th className="py-3 px-3">Parâmetros Enviados</th>
                   <th className="py-3 px-3 text-right">Status do Disparo</th>
@@ -866,7 +866,7 @@ export default function WorkspaceMarketingPixelsPage() {
                   <td className="py-3 px-3 font-semibold text-foreground">Novo Lead (WhatsApp / Form)</td>
                   <td className="py-3 px-3 font-mono text-primary">Lead</td>
                   <td className="py-3 px-3 font-mono">generate_lead</td>
-                  <td className="py-3 px-3 text-muted-foreground">Nome, Tel, Email (SHA-256), IP, UA</td>
+                  <td className="py-3 px-3 text-muted-foreground">Nome, Telefone, E-mail (criptografados) e IP</td>
                   <td className="py-3 px-3 text-right">
                     <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
                       <Check className="size-3" /> Automático
@@ -914,7 +914,7 @@ export default function WorkspaceMarketingPixelsPage() {
             <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
               <span className="text-xs font-bold text-foreground">Qualidade de Correspondência (EMQ)</span>
               <p className="text-xs text-muted-foreground">
-                Dados pessoais são encriptados com SHA-256 no backend, garantindo índice máximo no Events Manager.
+                Dados pessoais são criptografados com segurança no servidor, garantindo alta qualidade de correspondência no Gerenciador de Eventos.
               </p>
             </div>
             <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
@@ -926,7 +926,7 @@ export default function WorkspaceMarketingPixelsPage() {
             <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
               <span className="text-xs font-bold text-foreground">Janela de Atribuição de 28 Dias</span>
               <p className="text-xs text-muted-foreground">
-                Eventos CAPI enviados respeitam a janela de otimização de leilão dos formulários e WhatsApp Ads.
+                Eventos enviados respeitam a janela de otimização dos formulários e anúncios de WhatsApp.
               </p>
             </div>
           </div>
@@ -961,7 +961,7 @@ export default function WorkspaceMarketingPixelsPage() {
                 Atribuição Conectada (Últimos 30 dias)
               </h2>
               <p className="text-xs text-muted-foreground">
-                Rastreamento unificado de anúncios, cliques WhatsApp, formulários e disparos CAPI.
+                Rastreamento unificado de anúncios, cliques no WhatsApp, formulários e eventos enviados.
               </p>
             </div>
             <Badge variant="outline" className="text-xs font-mono">
@@ -971,7 +971,7 @@ export default function WorkspaceMarketingPixelsPage() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-lg bg-muted/20 border border-border/40">
-              <span className="text-xs text-muted-foreground block">Meta Ads / CTWA</span>
+              <span className="text-xs text-muted-foreground block">Anúncios WhatsApp</span>
               <span className="text-lg font-bold font-mono text-foreground">
                 {attributionOverview.summary?.metaAdsCount || 0}
               </span>
@@ -989,7 +989,7 @@ export default function WorkspaceMarketingPixelsPage() {
               </span>
             </div>
             <div className="p-3 rounded-lg bg-muted/20 border border-border/40">
-              <span className="text-xs text-muted-foreground block">CAPI Enviados</span>
+              <span className="text-xs text-muted-foreground block">Eventos Enviados</span>
               <span className="text-lg font-bold font-mono text-emerald-600">
                 {attributionOverview.summary?.capiSuccessCount || 0}
               </span>
@@ -1032,7 +1032,7 @@ export default function WorkspaceMarketingPixelsPage() {
           {Array.isArray(attributionOverview.telemetryLogs) && attributionOverview.telemetryLogs.length > 0 && (
             <div className="space-y-2 pt-2">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
-                Disparos CAPI / GA4 Recentes por Pixel
+                Eventos Recentes Enviados por Pixel
               </span>
               <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background">
                 {attributionOverview.telemetryLogs.slice(0, 8).map((log: any) => (

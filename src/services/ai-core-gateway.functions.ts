@@ -1541,6 +1541,9 @@ export const callAiCoreGateway = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity().catch(() => null);
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para acessar o gateway de IA.");
+    }
 
     return executeAiCoreGateway({
       task: input.task,

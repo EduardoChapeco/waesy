@@ -57,10 +57,19 @@ import {
   type ServiceEditorFormState,
   type ServiceMaterialDraft,
 } from "@/components/workspace/agenda/service-editor-sheet";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/agenda/servicos/")({
   head: () => ({ meta: [{ title: "Serviços | Workspace Waesy" }] }),
-  component: ServicesIndexPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "pet", "education", "law_firm", "legal", "accounting", "automotive", "real_estate", "rental", "events"]}
+      toolTitle="Catálogo de Serviços Agendáveis"
+      toolDescription="O catálogo de serviços e duração é exclusivo para negócios de serviços, clínicas, beleza e consultoria."
+    >
+      <ServicesIndexPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 const MODALITY_LABELS: Record<string, string> = {
@@ -506,7 +515,7 @@ function ServicesIndexPage() {
           { id: "all", label: "Todos", count: counts.total },
           { id: "active", label: "Ativos", count: counts.active },
           { id: "archived", label: "Arquivados", count: counts.archived },
-          { id: "dashboard", label: "Dashboard" },
+          { id: "dashboard", label: "Visão Geral" },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
         onTabChange={(tabId) => {

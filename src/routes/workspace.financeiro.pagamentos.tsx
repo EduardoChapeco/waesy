@@ -240,7 +240,7 @@ function AdminPaymentsPage() {
       <WorkspaceCanonicalToolbar
         title="Pagamentos"
         tabs={[
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           { id: "ledger", label: "Conciliação & Baixas", icon: CheckCircle2, count: payments.length },
           { id: "policy", label: "Política Global", icon: Percent },
           { id: "cofres", label: "Cofres CDI & Giro", icon: Banknote },

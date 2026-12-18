@@ -15,6 +15,7 @@ import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listTravelVouchers, createTravelVoucher, createDraftVoucherForStudio, duplicateTravelVoucher, deleteTravelVoucher } from "@/services/travel-vouchers.functions";
 import { VOUCHER_TYPE_LABELS, type VoucherType } from "@/types/travel-vouchers";
 import { MultimodalOcrUploader } from "@/components/documents/multimodal-ocr-uploader";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/vouchers/")({
   head: () => ({
@@ -29,7 +30,15 @@ export const Route = createFileRoute("/workspace/turismo/vouchers/")({
       return { store: null };
     }
   },
-  component: WorkspaceVouchersPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Vouchers de Viagem"
+      toolDescription="A emissão e gestão de vouchers turísticos é exclusiva para agências de turismo."
+    >
+      <WorkspaceVouchersPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 export default function WorkspaceVouchersPage() {

@@ -22,7 +22,7 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/licitacoes")({
   head: () => ({
-    meta: [{ title: "Licitações Públicas (Gov Harvester) | Workspace Waesy" }],
+    meta: [{ title: "Licitações Públicas | Workspace Waesy" }],
   }),
   loader: async () => {
     try {
@@ -179,7 +179,7 @@ export default function WorkspaceTendersPage() {
         tabs={[
           { id: "oportunidades", label: "Oportunidades", icon: FileText, count: tenders.length },
           { id: "alertas", label: "Radar de Alertas", icon: Bell, count: alertKeywords.length },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -301,7 +301,7 @@ export default function WorkspaceTendersPage() {
                 <FileText className="size-8 text-muted-foreground mx-auto mb-2 opacity-50" />
                 <h3 className="text-sm font-semibold">Nenhuma licitação encontrada</h3>
                 <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                  Ajuste os filtros ou aguarde a próxima varredura automática do Gov Harvester.
+                  Ajuste os filtros ou aguarde a próxima busca automática de licitações.
                 </p>
               </div>
             ) : (
@@ -397,7 +397,7 @@ export default function WorkspaceTendersPage() {
             <div>
               <h2 className="text-base font-bold text-foreground">Radar de Alertas Proativo</h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Defina palavras-chave do seu nicho. Quando o Gov Harvester minerar uma licitação correspondente no PNCP, você será notificado imediatamente.
+                Defina palavras-chave do seu ramo. Quando uma nova licitação correspondente for publicada no PNCP, você será notificado imediatamente.
               </p>
             </div>
 

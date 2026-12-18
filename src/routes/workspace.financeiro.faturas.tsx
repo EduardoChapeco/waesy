@@ -23,6 +23,7 @@ import { getStoreInvoicesList, submitStoreInvoicePaymentProof, initiateStoreInvo
 import { getStoreBillingStatement } from "@/services/billing-ledger.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
 import { SubscriptionModuleNav } from "@/components/workspace/billing/SubscriptionModuleNav";
+import { ErrorState } from "@/components/state/states";
 
 export const Route = createFileRoute("/workspace/financeiro/faturas")({
   head: () => ({
@@ -54,7 +55,7 @@ function WorkspaceFaturasPage() {
     "<h2>Demonstrativo de Faturamento</h2><p>Prezado(a) <strong>{{cliente_nome}}</strong>, segue o detalhamento da fatura <strong>{{fatura_numero}}</strong> com vencimento em <strong>{{fatura_vencimento}}</strong> no valor total de <strong>{{fatura_valor}}</strong>.</p><table><thead><tr><th>Descrição</th><th>Referência</th><th>Valor</th></tr></thead><tbody><tr><td>Serviços contratados</td><td>{{fatura_numero}}</td><td>{{fatura_valor}}</td></tr></tbody></table><p>Pagamento instantâneo via Pix: {{chave_pix}}</p>",
   );
 
-  const { data: ledgerStatementData, isLoading: loadingLedger, refetch: refetchLedger } = useQuery({
+  const { data: ledgerStatementData, isLoading: loadingLedger, isError: isLedgerError, error: ledgerError, refetch: refetchLedger } = useQuery({
     queryKey: ["store-billing-statement"],
     queryFn: () => getStoreBillingStatement(),
   });
@@ -248,6 +249,14 @@ function WorkspaceFaturasPage() {
           </Button>
         </div>
       </header>
+
+      {viewMode === "ledger" && isLedgerError && (
+        <ErrorState
+          title="Falha ao carregar extrato de microtaxas"
+          description={ledgerError instanceof Error ? ledgerError.message : "Não foi possível carregar o razão financeiro."}
+          onRetry={() => void refetchLedger()}
+        />
+      )}
 
       {viewMode === "studio" ? (
         <WaesyStudioShell

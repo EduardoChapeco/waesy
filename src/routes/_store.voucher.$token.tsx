@@ -16,8 +16,8 @@ export const Route = createFileRoute("/_store/voucher/$token")({
     meta: [
       {
         title: loaderData?.data?.voucher
-          ? `Voucher de Embarque: ${loaderData.data.voucher.destination || "Viagem"} — Waesy`
-          : "Voucher de Embarque — Waesy",
+          ? `Voucher de Viagem: ${loaderData.data.voucher.destination || "Viagem"} — Waesy`
+          : "Voucher de Viagem — Waesy",
       },
     ],
   }),
@@ -82,7 +82,7 @@ function PublicTravelVoucherPage() {
       }
       await exportElementAsPdf(
         "voucher-canvas",
-        `Voucher_${voucher.voucher_code || "Embarque"}.pdf`,
+        `Voucher_${voucher.voucher_code || "Viagem"}.pdf`,
       );
       toast.success("Voucher PDF gerado com sucesso!");
     } catch (err: any) {
@@ -121,8 +121,8 @@ function PublicTravelVoucherPage() {
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-xs font-bold text-foreground truncate">
-                {voucher.destination || trip?.destination_city || "Voucher de Embarque"}
+              <p className="text-xs font-bold text-foreground break-words">
+                {voucher.destination || trip?.destination_city || "Voucher de Viagem"}
               </p>
               <p className="text-xs text-muted-foreground truncate">
                 {store.name} · <span className="font-mono font-semibold">{voucher.voucher_code}</span>
@@ -226,6 +226,7 @@ function PublicTravelVoucherPage() {
             trip={trip}
             store={store}
             publicUrl={typeof window !== "undefined" ? window.location.href : undefined}
+            isStandalonePublicView
           />
         </main>
       ) : (

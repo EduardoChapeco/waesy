@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getPublicBrandedAppBySlugFn } from "@/services/branded-app.functions";
 import { BrandedAppShell } from "@/components/branded-app/branded-app-shell";
@@ -11,10 +11,21 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/app/$slug")({
   loader: async ({ params }) => {
+    const isPlatformSlug = params.slug === "waesy" || params.slug === "waesy-matriz";
     try {
-      return await getPublicBrandedAppBySlugFn({ data: { slug: params.slug } });
-    } catch (err) {
+      const bundle = await getPublicBrandedAppBySlugFn({ data: { slug: params.slug } });
+      if (!bundle && isPlatformSlug) {
+        throw redirect({ to: "/" });
+      }
+      return bundle;
+    } catch (err: any) {
+      if (err && typeof err === "object" && ("to" in err || err?.isRedirect)) {
+        throw err;
+      }
       console.error("[loader:app.$slug] Falha ao carregar app:", err);
+      if (isPlatformSlug) {
+        throw redirect({ to: "/" });
+      }
       return null;
     }
   },
@@ -122,14 +133,23 @@ function BrandedAppRoutePage() {
             title="Aplicativo não encontrado"
             description="Verifique o link informado ou retorne à página inicial."
           />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => window.location.reload()}
-            className="h-11 min-h-11 rounded-lg"
-          >
-            Tentar Novamente
-          </Button>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.location.reload()}
+              className="h-11 min-h-11 rounded-lg w-full sm:w-auto"
+            >
+              Tentar Novamente
+            </Button>
+            <Button
+              asChild
+              variant="default"
+              className="h-11 min-h-11 rounded-lg w-full sm:w-auto"
+            >
+              <a href="/">Ir para o Início</a>
+            </Button>
+          </div>
         </div>
       </div>
     );

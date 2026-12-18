@@ -160,13 +160,13 @@ function WorkspacePatrocinadoresPage() {
             <span className="px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/20">
               Marketing e Monetização
             </span>
-            <span className="text-xs text-muted-foreground font-mono">Rede Display e Telemetria</span>
+            <span className="text-xs text-muted-foreground font-mono">Anúncios e Desempenho</span>
           </div>
           <h1 className="text-2xl font-black tracking-tight text-foreground mt-1">
             Patrocinadores e Anunciantes
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-            Cadastre anunciantes locais. As mídias e vídeos aparecem randomicamente nas suas notícias e feed com telemetria e links mágicos de auditoria.
+            Cadastre anunciantes locais com relatório de exibições e cliques em tempo real.
           </p>
         </div>
 
@@ -275,7 +275,7 @@ function WorkspacePatrocinadoresPage() {
                     <div className="p-2 rounded-lg bg-muted/40">
                       <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground">
                         <TrendingUp className="size-3 text-emerald-500" />
-                        <span>CTR</span>
+                        <span>Taxa de Cliques</span>
                       </div>
                       <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-1">{ctr}%</p>
                     </div>
@@ -458,7 +458,7 @@ function WorkspacePatrocinadoresPage() {
                 <Label className="text-xs font-bold">ID da Empresa Parceira no App (Opcional)</Label>
               </div>
               <Input
-                placeholder="UUID da loja parceira cadastrada"
+                placeholder="Código da empresa parceira cadastrada"
                 value={sponsorStoreId}
                 onChange={(e) => setSponsorStoreId(e.target.value)}
                 className="rounded-lg h-11 font-mono text-xs"

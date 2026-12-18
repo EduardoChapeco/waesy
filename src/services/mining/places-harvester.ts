@@ -393,7 +393,7 @@ export async function harvestAndPersistPlaces(params: {
       if (place.websiteUrl) {
         try {
           domain = new URL(place.websiteUrl).hostname.replace(/^www\./, "");
-        } catch {}
+        } catch (err) { console.warn("[places-harvester] non-blocking operation failed:", err); }
       }
       const derivedAvatar = domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=128` : null;
       const catLabel = categoryLabels[place.category] || categoryLabels.geral;

@@ -5,6 +5,7 @@ import { microCache } from "@/lib/cache/micro-cache";
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getCurrentIdentity } from "@/services/cart-helpers";
@@ -71,15 +72,18 @@ export const getPublicDirectory = createServerFn({ method: "GET" })
 
     if (data?.city && data.city !== "todos" && data.city !== "Todas" && data.city !== "Global" && data.city !== "all" && data.city !== "Todas as Cidades") {
       const c = data.city.trim();
-      const baseCity = c.split(/[-,\/]/)[0].trim();
+      const baseCity = sanitizePostgrestFilterValue(c.split(/[-,\/]/)[0]);
       if (baseCity) {
         query = query.or(`city.ilike.%${baseCity}%,address.ilike.%${baseCity}%`);
       }
     }
 
     if (data?.search && data.search.trim()) {
-      const q = `%${data.search.trim()}%`;
-      query = query.or(`business_name.ilike.${q},description.ilike.${q},address.ilike.${q}`);
+      const safeSearch = sanitizePostgrestFilterValue(data.search);
+      if (safeSearch) {
+        const q = `%${safeSearch}%`;
+        query = query.or(`business_name.ilike.${q},description.ilike.${q},address.ilike.${q}`);
+      }
     }
 
     let { data: rows, error } = await query;

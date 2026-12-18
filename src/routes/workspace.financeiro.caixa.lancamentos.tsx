@@ -278,7 +278,7 @@ function CaixaLancamentosPage() {
           { id: "all", label: "Todos", count: register.recentEntries?.length || 0 },
           { id: "in", label: "Entradas (+)" },
           { id: "out", label: "Saídas (-)" },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeView === "dashboard" ? "dashboard" : typeFilter}
         onTabChange={(tabId) => {

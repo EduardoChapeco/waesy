@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { openOrCreateWhatsAppThreadForLead } from "@/services/chat-quick-actions.functions";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Kanban, Bus, MessageSquare, Pencil, Users, Plus, Search, DollarSign, Phone, Mail, UserCheck, CheckCircle2, Clock, MoreVertical, Plane, Edit3, Calendar, MapPin, Tag, CheckSquare, Square, AlertTriangle, ChevronRight, ChevronLeft, X, Trash2, Layers, Upload, Calculator, FileText, ExternalLink, BarChart3, Settings2, Brain, FileSignature, History, Copy, Check, Star, EyeOff } from "lucide-react";
+import { Kanban, Bus, MessageSquare, Pencil, Users, Plus, Search, DollarSign, Phone, Mail, UserCheck, CheckCircle2, Clock, MoreVertical, Plane, Edit3, Calendar, MapPin, Tag, CheckSquare, Square, AlertTriangle, ChevronRight, ChevronLeft, X, Trash2, Layers, Upload, Calculator, FileText, ExternalLink, BarChart3, Settings2, Brain, FileSignature, History, Copy, Check, Star, EyeOff, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { listLeads, updateLeadStatus, updateLeadDetails, promoteLeadToCustomer, createLead, toggleLeadChecklist, deleteLead, persistLeadMove, ignoreLeadInCommercialFunnel, restoreLead, getCustomer360Profile, calculateStoreLtvAndAdSpend, type StoreLtvAndAdSpendDTO, issueLeadContract, addLeadMeeting } from "@/services/crm.functions";
@@ -83,7 +84,7 @@ export const Route = createFileRoute("/workspace/comercial")({
     dealId: typeof search.dealId === "string" && search.dealId.trim() ? search.dealId.trim() : undefined,
     leadId: typeof search.leadId === "string" && search.leadId.trim() ? search.leadId.trim() : undefined,
   }),
-  head: () => ({ meta: [{ title: "Pipeline Comercial e Funil de Oportunidades | Workspace" }] }),
+  head: () => ({ meta: [{ title: "Funil de Vendas | Workspace" }] }),
   loader: async ({ context }) => {
     try {
     const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
@@ -198,7 +199,7 @@ export const LEAD_SOURCES = [
   { value: "instagram", label: "Instagram" },
   { value: "google_ads", label: "Google Ads" },
   { value: "indicacao", label: "Indicação" },
-  { value: "site", label: "Site / Biolink" },
+  { value: "site", label: "Site / Link na Bio" },
   { value: "outros", label: "Outros" },
 ] as const;
 
@@ -273,7 +274,7 @@ function getStalenessInfo(lead: any) {
 
 const COMERCIAL_TOUR_SLIDES: TourSlide[] = [
   {
-    title: "Pipeline Visual de Oportunidades (Kanban)",
+    title: "Funil Visual de Oportunidades",
     description: "Acompanhe cada negociação desde o primeiro contato até o fechamento com estágios visuais e somatório financeiro em tempo real.",
     icon: Kanban,
     highlightBadge: "Kanban Visual",
@@ -355,6 +356,18 @@ function WorkspaceComercialPage() {
   const [isSchedulingMeeting, setIsSchedulingMeeting] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [viewMode, setViewMode] = useState<"list" | "kanban">(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("waesy.comercial.viewMode");
+      if (saved === "list" || saved === "kanban") return saved;
+    }
+    return "kanban";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("waesy.comercial.viewMode", viewMode);
+    }
+  }, [viewMode]);
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
   const [isNewLeadOpen, setIsNewLeadOpen] = useState(false);
   const [newLeadTargetStage, setNewLeadTargetStage] = useState<LeadStage>("new");
@@ -1117,20 +1130,28 @@ function WorkspaceComercialPage() {
   };
 
   return (
-    <div className="w-full flex-1 flex flex-col gap-3 sm:gap-4 min-h-0 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden overflow-x-hidden">
+    <div
+      className={cn(
+        "w-full flex-1 flex flex-col gap-3 sm:gap-4 min-h-0 overflow-x-hidden",
+        viewMode === "kanban" ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden" : "pb-20 sm:pb-8",
+      )}
+    >
       {loadError && <div role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">{loadError}</div>}
-      <div className="flex items-center justify-between px-1 shrink-0">
-        <p className="text-xs font-medium text-muted-foreground">{nicheBlueprint.kanbanTitle}</p>
-      </div>
 
-      {/* ── BARRA OPERACIONAL CANÔNICA (SILENCIOSA & ALTA DENSIDADE) ── */}
+      {/* ── BARRA OPERACIONAL CANÔNICA (1 LINHA UNIFICADA) ── */}
       <WorkspaceCanonicalToolbar
         className="shrink-0"
+        viewModes={[
+          { id: "list", label: "Lista", icon: List },
+          { id: "kanban", label: "Kanban", icon: Kanban },
+        ]}
+        activeViewMode={viewMode}
+        onViewModeChange={(mode) => setViewMode(mode === "list" ? "list" : "kanban")}
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={nicheTerminology.searchPlaceholder}
         onMetricsClick={() => setIsDashboardOpen(true)}
-        onColumnsClick={() => setIsCustomizerOpen(true)}
+        onColumnsClick={viewMode === "kanban" ? () => setIsCustomizerOpen(true) : undefined}
         secondaryActions={[
           {
             label: "Importar Leads",
@@ -1155,7 +1176,98 @@ function WorkspaceComercialPage() {
         }}
       />
 
-      {/* ── BARRA DE NAVEGAÇÃO RÁPIDA DE ETAPAS (DESKTOP + MOBILE) ── */}
+      {viewMode === "list" ? (
+        <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+          {filteredLeads.length === 0 ? (
+            <div className="py-12 text-center text-xs text-muted-foreground">
+              Nenhuma oportunidade encontrada para a busca atual.
+            </div>
+          ) : (
+            <div className="overflow-x-auto scroll-area-carousel native-scroll">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead>Contato</TableHead>
+                    <TableHead>Oportunidade</TableHead>
+                    <TableHead>Etapa</TableHead>
+                    <TableHead>Valor</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredLeads.map((lead: any) => {
+                    const cf = (lead.custom_fields || {}) as Record<string, any>;
+                    const stageId = String(lead.pipeline_stage || lead.status || visibleStages[0]?.id || "new");
+                    const estimatedCents = Number(
+                      lead.estimated_value_cents ?? cf.estimated_value_cents ?? 0,
+                    );
+                    return (
+                      <TableRow key={lead.id} className="hover:bg-muted/30 transition-colors">
+                        <TableCell className="align-middle py-3">
+                          <div className="space-y-1">
+                            <div className="font-semibold text-sm text-foreground">
+                              {lead.full_name || lead.name || lead.title || "Contato"}
+                            </div>
+                            {(lead.phone || lead.email) && (
+                              <div className="text-xs font-mono text-muted-foreground">
+                                {lead.phone || lead.email}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-middle text-sm text-foreground">
+                          {lead.destination || cf.destination || lead.title || "—"}
+                        </TableCell>
+                        <TableCell className="align-middle">
+                          <Select
+                            value={
+                              visibleStages.some((s: any) => s.id === stageId)
+                                ? stageId
+                                : visibleStages[0]?.id || "new"
+                            }
+                            onValueChange={(nextStage) =>
+                              void handleMoveStage(lead.id, nextStage as any)
+                            }
+                          >
+                            <SelectTrigger
+                              aria-label={`Alterar etapa de ${lead.full_name || lead.title}`}
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-44 text-xs rounded-lg bg-background"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {visibleStages.map((s: any) => (
+                                <SelectItem key={s.id} value={s.id} className="text-xs">
+                                  {s.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+                        <TableCell className="align-middle font-mono tabular-nums text-sm font-bold text-foreground">
+                          {estimatedCents > 0 ? formatMoney(estimatedCents) : "A definir"}
+                        </TableCell>
+                        <TableCell className="align-middle text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => openLeadDetails(lead)}
+                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            Abrir Ficha
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+      {/* ── BARRA DE NAVEGAÇÃO RÁPIDA DE ETAPAS (MOBILE) ── */}
       <KanbanStageNavigatorBar
         stages={renderedStages.map((s: any) => ({
           id: s.id,
@@ -1381,6 +1493,8 @@ function WorkspaceComercialPage() {
         })}
         </div>
       </div>
+        </>
+      )}
 
       {/* ── MODAL / SHEET LATERAL DE NOVA OPORTUNIDADE (PADRÃO ENTERPRISE) ── */}
       <Sheet open={isNewLeadOpen} onOpenChange={setIsNewLeadOpen}>
@@ -1716,12 +1830,12 @@ function WorkspaceComercialPage() {
       <WorkspaceDashboardSheet
         open={isDashboardOpen}
         onOpenChange={setIsDashboardOpen}
-        title="Pipeline Comercial"
+        title="Funil de Vendas"
         description="Indicadores de volume, taxas de conversão e negociações em andamento."
         metrics={[
           {
             id: "pipeline_val",
-            label: "Valor no Pipeline",
+            label: "Em Negociação",
             value: formatMoney(totalPipelineCents),
             icon: DollarSign,
             trend: { value: "Ativo", direction: "up" },

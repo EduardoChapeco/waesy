@@ -1,7 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
-import { encryptSecret, decryptSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
+import { decryptSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
 import { sanitizeReturnToPath } from "@/lib/auth-return-path";
+import {
+  persistGoogleAdsOAuthConnection,
+  persistMetaAdsOAuthConnection,
+} from "@/services/auth-callbacks.server";
 
 import type {} from "@tanstack/react-start";
 
@@ -218,107 +222,21 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
               primaryAccountId = "act_pending_selection";
             }
 
-            const nowIso = new Date().toISOString();
-            const expiresAtIso = new Date(Date.now() + expiresInSec * 1000).toISOString();
-            const encryptedToken = encryptSecret(accessToken);
-            const encryptedPageToken = primaryPageAccessToken ? encryptSecret(primaryPageAccessToken) : null;
-
-            const { data: existing } = await supabase
-              .from("store_ad_accounts")
-              .select("id")
-              .eq("store_id", storeId)
-              .eq("platform", "meta_ads")
-              .maybeSingle();
-
-            const metadataPayload = {
-              oauth_connected_via: "one_click_oauth",
-              discovered_accounts: discoveredAccounts,
-              discovered_pixels: discoveredPixels,
-              discovered_pages: discoveredPages,
-              discovered_instagram_accounts: discoveredInstagramAccounts,
-              primary_page_id: primaryPageId,
-              ...(encryptedPageToken ? { page_access_token_encrypted: encryptedPageToken } : {}),
-              ...(webhookSubscribedAt ? { webhook_subscribed_at: webhookSubscribedAt } : {}),
-              scopes_granted: [
-                "ads_management",
-                "ads_read",
-                "business_management",
-                "pages_show_list",
-                "pages_read_engagement",
-                "pages_manage_ads",
-                "pages_manage_metadata",
-                "leads_retrieval",
-                "instagram_basic",
-                "instagram_content_publish",
-              ],
-              connected_at: nowIso,
-            };
-
-            const metaSaveRow: Record<string, any> = {
-              account_id: primaryAccountId,
-              account_name: primaryAccountName,
-              oauth_access_token: encryptedToken,
-              token_expires_at: expiresAtIso,
-              pixel_id: primaryPixelId,
-              status: "connected",
-              last_api_sync_at: nowIso,
-              metadata: metadataPayload,
-              updated_at: nowIso,
-              ...(primaryPageId ? { page_id: primaryPageId } : {}),
-              ...(encryptedPageToken ? { page_access_token_encrypted: encryptedPageToken } : {}),
-              ...(webhookSubscribedAt ? { webhook_subscribed_at: webhookSubscribedAt } : {}),
-            };
-
-            if (existing?.id) {
-              const upd = await (supabase.from("store_ad_accounts") as any).update(metaSaveRow).eq("id", existing.id);
-              if (upd?.error && /column|schema/i.test(upd.error.message || "")) {
-                delete metaSaveRow.page_id;
-                delete metaSaveRow.page_access_token_encrypted;
-                delete metaSaveRow.webhook_subscribed_at;
-                await supabase.from("store_ad_accounts").update(metaSaveRow).eq("id", existing.id);
-              }
-            } else {
-              const insPayload = { store_id: storeId, platform: "meta_ads", ...metaSaveRow };
-              const ins = await (supabase.from("store_ad_accounts") as any).insert(insPayload);
-              if (ins?.error && /column|schema/i.test(ins.error.message || "")) {
-                delete (insPayload as any).page_id;
-                delete (insPayload as any).page_access_token_encrypted;
-                delete (insPayload as any).webhook_subscribed_at;
-                await supabase.from("store_ad_accounts").insert(insPayload);
-              }
-            }
-
-            // Sincroniza page_id e page_access_token em integration_credentials (meta_ads) para roteamento do webhook Lead Ads
-            if (primaryPageId) {
-              await supabase
-                .from("integration_credentials")
-                .upsert(
-                  {
-                    store_id: storeId,
-                    provider: "meta_ads",
-                    token_payload: {
-                      account_id: primaryAccountId,
-                      page_id: primaryPageId,
-                      ...(primaryPixelId ? { pixel_id: primaryPixelId } : {}),
-                    },
-                    public_metadata: {
-                      account_id: primaryAccountId,
-                      page_id: primaryPageId,
-                      ...(primaryPixelId ? { pixel_id: primaryPixelId } : {}),
-                    },
-                    secret_payload_encrypted: encryptSecret(
-                      JSON.stringify({
-                        access_token: accessToken,
-                        ...(primaryPageAccessToken ? { page_access_token: primaryPageAccessToken } : {}),
-                      }),
-                    ),
-                    is_active: true,
-                    updated_at: nowIso,
-                  },
-                  { onConflict: "store_id, provider" },
-                )
-                .then(() => null, () => null);
-            }
+            await persistMetaAdsOAuthConnection({
+              storeId,
+              primaryAccountId,
+              primaryAccountName,
+              primaryPixelId,
+              primaryPageId,
+              primaryPageAccessToken,
+              accessToken,
+              expiresInSec,
+              webhookSubscribedAt,
+              discoveredAccounts,
+              discoveredPixels,
+              discoveredPages,
+              discoveredInstagramAccounts,
+            });
 
             return buildRedirect({
               ads_oauth: "connected",
@@ -403,54 +321,15 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
           const primaryCustomerName =
             discoveredCustomers[0]?.descriptiveName || "Google Ads Account";
 
-          const nowIso = new Date().toISOString();
-          const expiresAtIso = new Date(Date.now() + expiresInSec * 1000).toISOString();
-          const encryptedAccess = encryptSecret(accessToken);
-          const encryptedRefresh = refreshToken ? encryptSecret(refreshToken) : null;
-
-          const { data: existing } = await supabase
-            .from("store_ad_accounts")
-            .select("id, oauth_refresh_token")
-            .eq("store_id", storeId)
-            .eq("platform", "google_ads")
-            .maybeSingle();
-
-          const metadataPayload = {
-            oauth_connected_via: "one_click_oauth",
-            discovered_customers: discoveredCustomers,
-            scopes_granted: ["https://www.googleapis.com/auth/adwords"],
-            connected_at: nowIso,
-          };
-
-          if (existing?.id) {
-            await supabase
-              .from("store_ad_accounts")
-              .update({
-                account_id: primaryCustomerId,
-                account_name: primaryCustomerName,
-                oauth_access_token: encryptedAccess,
-                oauth_refresh_token: encryptedRefresh || existing.oauth_refresh_token || null,
-                token_expires_at: expiresAtIso,
-                status: "connected",
-                last_api_sync_at: nowIso,
-                metadata: metadataPayload,
-                updated_at: nowIso,
-              })
-              .eq("id", existing.id);
-          } else {
-            await supabase.from("store_ad_accounts").insert({
-              store_id: storeId,
-              platform: "google_ads",
-              account_id: primaryCustomerId,
-              account_name: primaryCustomerName,
-              oauth_access_token: encryptedAccess,
-              oauth_refresh_token: encryptedRefresh,
-              token_expires_at: expiresAtIso,
-              status: "connected",
-              last_api_sync_at: nowIso,
-              metadata: metadataPayload,
-            });
-          }
+          await persistGoogleAdsOAuthConnection({
+            storeId,
+            primaryCustomerId,
+            primaryCustomerName,
+            accessToken,
+            refreshToken: refreshToken || null,
+            expiresInSec,
+            discoveredCustomers,
+          });
 
           return buildRedirect({
             ads_oauth: "connected",

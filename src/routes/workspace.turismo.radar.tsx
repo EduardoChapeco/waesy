@@ -22,6 +22,7 @@ import type {
   SafetyLevel,
   DestinationTrend,
 } from '@/types/destination-intelligence';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 export const Route = createFileRoute('/workspace/turismo/radar')({
   head: () => ({ meta: [{ title: 'Radar de Destinos | Workspace Waesy' }] }),
@@ -39,7 +40,15 @@ export const Route = createFileRoute('/workspace/turismo/radar')({
       return { store: null, initialDestinations: [], initialAlerts: [], loadError: err?.message || 'Erro ao carregar radar.' };
     }
   },
-  component: TurismoRadarPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Radar de Destinos"
+      toolDescription="A inteligência de destinos, alertas e sazonalidade é exclusiva para agências de turismo."
+    >
+      <TurismoRadarPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function getTrendConfig(trend: DestinationTrend) {

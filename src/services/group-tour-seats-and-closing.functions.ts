@@ -741,10 +741,24 @@ export const cancelGroupTourSeatReservationFn = createServerFn({ method: "POST" 
         .update({
           booking_status: "cancelada",
           receivable_status: "cancelado",
+          agent_commission_status: "cancelled",
+          agent_commission_total_cents: 0,
           updated_at: new Date().toISOString(),
         })
         .eq("store_id", identity.store_id)
-        .eq("locator_code", existing.voucher_code);
+        .eq("locator_code", existing.voucher_code)
+        .neq("agent_commission_status", "paid");
+
+      await db
+        .from("travel_sale_financial_sheets")
+        .update({
+          booking_status: "cancelada",
+          receivable_status: "cancelado",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("store_id", identity.store_id)
+        .eq("locator_code", existing.voucher_code)
+        .eq("agent_commission_status", "paid");
     }
 
     // Usa sempre existing.seat_number do banco (nunca data.seatNumber do payload)
@@ -897,7 +911,7 @@ export const confirmGroupTourCheckoutPaymentFn = createServerFn({ method: "POST"
       if (confErr) throw new Error(`Erro ao confirmar poltrona ${pax.seatNumber}: ${confErr.message}`);
 
       if (seatPaidCents > 0 || seatTotalCents > 0) {
-        await db.from("group_tour_reservation_payments").insert({
+        const { error: paymentInsertErr } = await db.from("group_tour_reservation_payments").insert({
           store_id: tour.store_id,
           tour_id: data.tourId,
           reservation_id: hold.id,
@@ -909,6 +923,9 @@ export const confirmGroupTourCheckoutPaymentFn = createServerFn({ method: "POST"
           external_ref: data.paymentTransactionId || null,
           updated_at: nowIso,
         });
+        if (paymentInsertErr) {
+          throw new Error(`Erro ao registrar pagamento da poltrona ${pax.seatNumber}: ${paymentInsertErr.message}`);
+        }
       }
 
       if (voucherCode) {

@@ -9,6 +9,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requirePlatformAdmin } from "@/lib/server-access";
@@ -539,7 +540,10 @@ export const searchMasterCatalogProducts = createServerFn({ method: "GET" })
           dbQuery = dbQuery.eq("category", category);
         }
         if (cleanQuery) {
-          dbQuery = dbQuery.or(`name.ilike.%${cleanQuery}%,brand_name.ilike.%${cleanQuery}%,ncm_code.ilike.%${cleanQuery}%`);
+          const safeQ = sanitizePostgrestFilterValue(cleanQuery);
+          if (safeQ) {
+            dbQuery = dbQuery.or(`name.ilike.%${safeQ}%,brand_name.ilike.%${safeQ}%,ncm_code.ilike.%${safeQ}%`);
+          }
         }
       }
 

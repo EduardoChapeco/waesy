@@ -3,7 +3,8 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { getRealtimeChannel } from "@/services/realtime-channel";
 import { toast } from "sonner";
 import { Loader2, Settings2, Users } from "lucide-react";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { AtendimentoSubmoduleHeader } from "@/components/atendimento/AtendimentoSubmoduleHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -136,6 +137,8 @@ function WorkspaceAtendimentoAtendentesPage() {
   }, [loaderData.bi]);
 
   const [editingMember, setEditingMember] = useState<any | null>(null);
+  const [presenceFilter, setPresenceFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
   const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const [editDepartmentId, setEditDepartmentId] = useState<string>("none");
   const [editWhatsappId, setEditWhatsappId] = useState<string>("none");
@@ -263,6 +266,20 @@ function WorkspaceAtendimentoAtendentesPage() {
     }
   };
 
+  const filteredMembers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return members.filter((m) => {
+      const presence = m.attendance_presence || "online";
+      const matchesPresence = presenceFilter === "all" || presence === presenceFilter;
+      const matchesQuery =
+        !q ||
+        String(m.full_name || "").toLowerCase().includes(q) ||
+        String(m.email || "").toLowerCase().includes(q) ||
+        String(m.department?.name || m.default_department_slug || "").toLowerCase().includes(q);
+      return matchesPresence && matchesQuery;
+    });
+  }, [members, presenceFilter, search]);
+
   return (
     <div className="w-full px-0 sm:px-4 space-y-6">
       <AtendimentoSubmoduleHeader
@@ -280,23 +297,51 @@ function WorkspaceAtendimentoAtendentesPage() {
         }
       />
 
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "all", label: "Todos", count: members.length },
+          {
+            id: "online",
+            label: "Online",
+            count: members.filter((m) => (m.attendance_presence || "online") === "online").length,
+          },
+          {
+            id: "busy",
+            label: "Ocupados",
+            count: members.filter((m) => m.attendance_presence === "busy").length,
+          },
+          {
+            id: "offline",
+            label: "Offline",
+            count: members.filter((m) => m.attendance_presence === "offline").length,
+          },
+        ]}
+        activeTab={presenceFilter}
+        onTabChange={setPresenceFilter}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Buscar atendente por nome, e-mail ou setor..."
+      />
+
       {loadError ? (
         <ErrorState
           title="Falha ao carregar atendentes"
           description={loadError}
           onRetry={() => router.invalidate()}
         />
-      ) : members.length === 0 ? (
-        <section className="rounded-xl border border-border/60 bg-card p-8 text-center space-y-3">
-          <Users className="size-8 text-muted-foreground mx-auto" />
-          <p className="text-sm font-semibold text-foreground">Nenhum colaborador na equipe</p>
-          <p className="text-xs text-muted-foreground">
-            Convide operadores na página de Equipe para atribuir filas e números WhatsApp.
-          </p>
-        </section>
+      ) : filteredMembers.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title={members.length === 0 ? "Nenhum colaborador na equipe" : "Nenhum atendente encontrado"}
+          description={
+            members.length === 0
+              ? "Convide operadores na página de Equipe para atribuir filas e números WhatsApp."
+              : "Tente ajustar a busca ou o filtro de presença."
+          }
+        />
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {members.map((m) => {
+          {filteredMembers.map((m) => {
             const biStats = biAgentsMap.get(m.id);
             const openCount = Number(biStats?.openThreads || 0);
             const maxConcurrent = normalizeConcurrencyLimit(m.max_concurrent_chats);

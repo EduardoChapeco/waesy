@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff, requireStoreVerticalAccess } from "@/lib/server-access";
@@ -462,13 +463,37 @@ export interface TravelProposalDTO {
   last_viewed_at?: string | null;
   converted_trip_id?: string | null;
   status: ProposalStatus;
+  approved_at?: string | null;
   snapshot_hash?: string | null;
   acceptance_status?: string | null;
   canonical_status?: string | null;
   accepted_option_id?: string | null;
+  acceptance_source?: TravelProposalAcceptanceSource | null;
+  acceptance_summary?: TravelProposalAcceptanceSummaryDTO | null;
   valid_until?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type TravelProposalAcceptanceSource =
+  | "public_link"
+  | "staff_admin_direct"
+  | "legacy_unknown";
+
+export interface TravelProposalAcceptanceSummaryDTO {
+  id?: string | null;
+  source: TravelProposalAcceptanceSource;
+  is_client_verified: boolean;
+  actor_name: string | null;
+  actor_email?: string | null;
+  actor_profile_id?: string | null;
+  accepted_at: string | null;
+  reason?: string | null;
+  payment_preference?: string | null;
+  payment_installments?: number | null;
+  selected_option_id?: string | null;
+  acceptance_fingerprint?: string | null;
+  passengers_count?: number;
 }
 
 export interface TravelProposalOptionDTO {
@@ -884,10 +909,13 @@ function rowToProposalDTO(
           : row.status === "sent"
             ? "sent"
             : "draft") as ProposalStatus,
+    approved_at: typeof row.approved_at === "string" ? row.approved_at : null,
     snapshot_hash: typeof row.snapshot_hash === "string" ? row.snapshot_hash : null,
     acceptance_status: typeof row.acceptance_status === "string" ? row.acceptance_status : null,
     canonical_status: typeof row.canonical_status === "string" ? row.canonical_status : null,
     accepted_option_id: typeof row.accepted_option_id === "string" ? row.accepted_option_id : null,
+    acceptance_source: null,
+    acceptance_summary: null,
     valid_until: row.valid_until || null,
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || new Date().toISOString(),
@@ -1911,6 +1939,8 @@ function toPublicTravelProposalDTO(dto: TravelProposalDTO): TravelProposalDTO {
     lock_reason: null,
     views_count: undefined,
     last_viewed_at: null,
+    acceptance_source: null,
+    acceptance_summary: null,
   };
 }
 
@@ -2921,7 +2951,9 @@ export const getTravelProposalById = createServerFn({ method: "GET" })
         identity: fullIdentity || identity,
         allowClientLookup: true,
       });
-      return rowToProposalDTO(propRow, enrichment.storeRow, enrichment);
+      const dto = rowToProposalDTO(propRow, enrichment.storeRow, enrichment);
+      await hydrateTravelProposalsAcceptanceMetadata(supabase, identity.store_id, [dto]);
+      return dto;
     }
 
     if (!isUuid) return null;
@@ -4399,7 +4431,10 @@ export const listAgencyTravelProposals = createServerFn({ method: "GET" })
     }
 
     if (searchTerm) {
-      query = query.or(`guest_name.ilike.%${searchTerm}%,internal_notes.ilike.%${searchTerm}%`);
+      const safeTerm = sanitizePostgrestFilterValue(searchTerm);
+      if (safeTerm) {
+        query = query.or(`guest_name.ilike.%${safeTerm}%,internal_notes.ilike.%${safeTerm}%`);
+      }
     }
 
     const { data: quoteRows, error: quoteListError } = await query;
@@ -4427,7 +4462,302 @@ export const listAgencyTravelProposals = createServerFn({ method: "GET" })
       }
     }
 
+    if (results.length > 0) {
+      await hydrateTravelProposalsAcceptanceMetadata(supabase, effectiveStoreId, results);
+    }
+
     return results;
+  });
+
+/**
+ * Hidrata proveniência real do aceite (`public_link` vs `staff_admin_direct` vs `legacy_unknown`),
+ * nome do ator (cliente ou colaborador da agência) e reconciliação de `converted_trip_id`
+ * a partir de `travel_proposal_acceptances`, `profiles` e `tourism_trips`.
+ */
+export async function hydrateTravelProposalsAcceptanceMetadata(
+  supabase: any,
+  storeId: string | null | undefined,
+  proposals: TravelProposalDTO[],
+): Promise<void> {
+  if (!storeId || !Array.isArray(proposals) || proposals.length === 0) return;
+
+  const approvedProposals = proposals.filter(
+    (p) => p.status === "approved" || p.acceptance_status === "accepted",
+  );
+  if (approvedProposals.length === 0) return;
+
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const approvedIds = approvedProposals.map((p) => p.id).filter((id) => uuidRegex.test(id));
+  if (approvedIds.length === 0) return;
+
+  const acceptanceByProposalId = new Map<string, any>();
+  try {
+    const { data: acceptanceRows } = await supabase
+      .from("travel_proposal_acceptances")
+      .select(
+        "id, proposal_id, status, accepted_by_name, accepted_by_email, accepted_at, created_at, selected_option_id, payment_preference, payment_installments, acceptance_fingerprint, passenger_manifest, evidence",
+      )
+      .eq("store_id", storeId)
+      .in("proposal_id", approvedIds)
+      .eq("status", "accepted")
+      .order("created_at", { ascending: false });
+
+    if (Array.isArray(acceptanceRows)) {
+      for (const row of acceptanceRows) {
+        if (row?.proposal_id && !acceptanceByProposalId.has(row.proposal_id)) {
+          acceptanceByProposalId.set(row.proposal_id, row);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[travel-proposal] Falha não-bloqueante ao hidratar aceites:", err);
+  }
+
+  // Reconcilia converted_trip_id contra tourism_trips caso ainda não esteja gravado na coluna
+  const missingTripIds = approvedProposals
+    .filter((p) => !p.converted_trip_id && uuidRegex.test(p.id))
+    .map((p) => p.id);
+  const tripIdByProposalId = new Map<string, string>();
+  if (missingTripIds.length > 0) {
+    try {
+      const { data: tripRows } = await supabase
+        .from("tourism_trips")
+        .select("id, proposal_id")
+        .eq("store_id", storeId)
+        .in("proposal_id", missingTripIds);
+
+      if (Array.isArray(tripRows)) {
+        for (const row of tripRows) {
+          if (row?.proposal_id && row?.id && !tripIdByProposalId.has(row.proposal_id)) {
+            tripIdByProposalId.set(row.proposal_id, row.id);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("[travel-proposal] Falha não-bloqueante ao reconciliar tourism_trips:", err);
+    }
+  }
+
+  // Resolve nomes de colaboradores para aceites internos (`staff_admin_direct`)
+  const actorProfileIds = new Set<string>();
+  for (const acc of acceptanceByProposalId.values()) {
+    const ev = acc?.evidence && typeof acc.evidence === "object" ? acc.evidence : null;
+    if (
+      ev?.source === "staff_admin_direct" &&
+      typeof ev.actor_profile_id === "string" &&
+      uuidRegex.test(ev.actor_profile_id) &&
+      !(typeof ev.actor_name === "string" && ev.actor_name.trim())
+    ) {
+      actorProfileIds.add(ev.actor_profile_id);
+    }
+  }
+
+  const profileNameById = new Map<string, string>();
+  if (actorProfileIds.size > 0) {
+    try {
+      const { data: profileRows } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", Array.from(actorProfileIds));
+      if (Array.isArray(profileRows)) {
+        for (const prof of profileRows) {
+          if (prof?.id && typeof prof?.full_name === "string" && prof.full_name.trim()) {
+            profileNameById.set(prof.id, prof.full_name.trim());
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("[travel-proposal] Falha não-bloqueante ao resolver nomes de staff:", err);
+    }
+  }
+
+  for (const proposal of approvedProposals) {
+    if (!proposal.converted_trip_id && tripIdByProposalId.has(proposal.id)) {
+      proposal.converted_trip_id = tripIdByProposalId.get(proposal.id) || null;
+    }
+
+    const acc = acceptanceByProposalId.get(proposal.id);
+    if (!acc) {
+      proposal.acceptance_source = "legacy_unknown";
+      proposal.acceptance_summary = {
+        id: null,
+        source: "legacy_unknown",
+        is_client_verified: false,
+        actor_name: null,
+        actor_email: null,
+        actor_profile_id: null,
+        accepted_at: proposal.approved_at || proposal.updated_at || null,
+        reason: "Sem registro de aceite digital verificável",
+        payment_preference: null,
+        payment_installments: null,
+        selected_option_id: proposal.accepted_option_id || null,
+        acceptance_fingerprint: null,
+        passengers_count: 0,
+      };
+      continue;
+    }
+
+    const evidence = acc.evidence && typeof acc.evidence === "object" ? acc.evidence : {};
+    const rawSource = typeof evidence.source === "string" ? evidence.source : "";
+    const resolvedSource: TravelProposalAcceptanceSource =
+      rawSource === "public_link"
+        ? "public_link"
+        : rawSource === "staff_admin_direct"
+          ? "staff_admin_direct"
+          : "legacy_unknown";
+
+    const actorProfileId =
+      typeof evidence.actor_profile_id === "string" ? evidence.actor_profile_id : null;
+    const resolvedActorName =
+      resolvedSource === "staff_admin_direct"
+        ? (typeof evidence.actor_name === "string" && evidence.actor_name.trim()) ||
+          (actorProfileId ? profileNameById.get(actorProfileId) : null) ||
+          "Equipe da Agência"
+        : (typeof acc.accepted_by_name === "string" && acc.accepted_by_name.trim()) ||
+          proposal.client_name ||
+          null;
+
+    const passengersCount = Array.isArray(acc.passenger_manifest)
+      ? acc.passenger_manifest.length
+      : 0;
+
+    proposal.acceptance_source = resolvedSource;
+    proposal.acceptance_summary = {
+      id: typeof acc.id === "string" ? acc.id : null,
+      source: resolvedSource,
+      is_client_verified: resolvedSource === "public_link",
+      actor_name: resolvedActorName,
+      actor_email:
+        resolvedSource === "public_link"
+          ? (typeof acc.accepted_by_email === "string" ? acc.accepted_by_email : null)
+          : null,
+      actor_profile_id: actorProfileId,
+      accepted_at: acc.accepted_at || acc.created_at || proposal.approved_at || null,
+      reason: typeof evidence.reason === "string" ? evidence.reason : null,
+      payment_preference: typeof acc.payment_preference === "string" ? acc.payment_preference : null,
+      payment_installments:
+        typeof acc.payment_installments === "number" ? acc.payment_installments : null,
+      selected_option_id:
+        typeof acc.selected_option_id === "string"
+          ? acc.selected_option_id
+          : proposal.accepted_option_id || null,
+      acceptance_fingerprint:
+        typeof acc.acceptance_fingerprint === "string" ? acc.acceptance_fingerprint : null,
+      passengers_count: passengersCount,
+    };
+  }
+}
+
+// ─── 6B. Revogar / Reabrir Aprovação de Proposta (Staff Auditado) ──────────────
+
+export const revokeTravelProposalApproval = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      proposalId: z.string().uuid(),
+      reason: z.string().trim().max(300).optional(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ success: boolean; status: ProposalStatus }> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+    const storeId = identity.store_id;
+    if (!storeId) throw new Error("Loja autenticada obrigatória.");
+
+    const { data: proposal, error: propErr } = await supabase
+      .from("travel_proposals")
+      .select("id, store_id, status, acceptance_status, converted_trip_id")
+      .eq("id", data.proposalId)
+      .eq("store_id", storeId)
+      .maybeSingle();
+
+    if (propErr) throw new Error(`Falha ao carregar proposta: ${propErr.message}`);
+    if (!proposal) throw new Error("Proposta não encontrada nesta loja.");
+
+    // Bloqueia revogação se já existir viagem ativa vinculada
+    if (proposal.converted_trip_id) {
+      throw new Error(
+        "Esta proposta já foi convertida em viagem ativa e não pode ter a aprovação revogada.",
+      );
+    }
+
+    const { data: linkedTrip } = await supabase
+      .from("tourism_trips")
+      .select("id")
+      .eq("store_id", storeId)
+      .eq("proposal_id", data.proposalId)
+      .limit(1)
+      .maybeSingle();
+
+    if (linkedTrip?.id) {
+      throw new Error(
+        "Existe uma viagem vinculada a esta proposta; cancele ou gerencie pela viagem.",
+      );
+    }
+
+    // Bloqueia revogação se houver contrato já assinado pelo cliente
+    const { data: signedContract } = await supabase
+      .from("travel_contracts")
+      .select("id, status")
+      .eq("store_id", storeId)
+      .eq("proposal_id", data.proposalId)
+      .eq("status", "signed")
+      .limit(1)
+      .maybeSingle();
+
+    if (signedContract?.id) {
+      throw new Error(
+        "Existe um contrato digital já assinado pelo cliente para esta proposta.",
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const revokeReason = data.reason?.trim() || "reopened_by_agency_staff";
+
+    // Marca aceites ativos como revogados preservando trilha de auditoria
+    const { data: activeAcceptances } = await supabase
+      .from("travel_proposal_acceptances")
+      .select("id, evidence")
+      .eq("store_id", storeId)
+      .eq("proposal_id", data.proposalId)
+      .eq("status", "accepted");
+
+    if (Array.isArray(activeAcceptances) && activeAcceptances.length > 0) {
+      for (const acc of activeAcceptances) {
+        const prevEvidence =
+          acc?.evidence && typeof acc.evidence === "object" ? acc.evidence : {};
+        await supabase
+          .from("travel_proposal_acceptances")
+          .update({
+            status: "revoked",
+            evidence: {
+              ...prevEvidence,
+              revoked_at: nowIso,
+              revoked_by_profile_id: identity.id,
+              revoke_reason: revokeReason,
+            },
+          })
+          .eq("id", acc.id)
+          .eq("store_id", storeId);
+      }
+    }
+
+    const { error: updateErr } = await supabase
+      .from("travel_proposals")
+      .update({
+        status: "sent",
+        acceptance_status: "pending",
+        canonical_status: "sent",
+        approved_at: null,
+        updated_at: nowIso,
+      })
+      .eq("id", data.proposalId)
+      .eq("store_id", storeId);
+
+    if (updateErr) {
+      throw new Error(`Não foi possível reabrir a proposta: ${updateErr.message}`);
+    }
+
+    return { success: true, status: "sent" };
   });
 
 // ─── 7. Duplicar Proposta de Viagem ───────────────────────────────────────────

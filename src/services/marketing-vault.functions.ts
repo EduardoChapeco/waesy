@@ -38,7 +38,7 @@ export const getStoreMarketingVaultSummary = createServerFn({ method: "GET" })
       webhookSubscribedAt =
         acc?.webhook_subscribed_at ||
         ((acc?.metadata as Record<string, any>)?.webhook_subscribed_at ?? null);
-    } catch {}
+    } catch (err) { console.warn("[marketing-vault.functions] non-blocking operation failed:", err); }
 
     return buildPublicMarketingVaultSummary(storeId, resolved, webhookSubscribedAt);
   });

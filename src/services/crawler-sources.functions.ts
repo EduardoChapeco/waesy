@@ -6,6 +6,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
@@ -82,7 +83,10 @@ export const listCrawlerSources = createServerFn({ method: "GET" })
       query = query.ilike("region", `%${data.region.trim()}%`);
     }
     if (data?.search && data.search.trim()) {
-      query = query.or(`name.ilike.%${data.search.trim()}%,url.ilike.%${data.search.trim()}%`);
+      const safeSearch = sanitizePostgrestFilterValue(data.search);
+      if (safeSearch) {
+        query = query.or(`name.ilike.%${safeSearch}%,url.ilike.%${safeSearch}%`);
+      }
     }
 
     const { data: rows, count, error } = await query;

@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
 import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator, Smartphone, UserPlus, ScanLine } from "lucide-react";
@@ -15,6 +16,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, promoteTripPassengerToCustomer, getOrGenerateTripPortalLinkFn, rotateTripPortalTokenFn, syncTripRegulatoryAndVisasFn, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
 import { updateTravelVisaStatus } from "@/services/travel-visas.functions";
 import { FileAttachmentUpload } from "@/components/ui/file-attachment-upload";
@@ -69,7 +71,15 @@ export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
       };
     }
   },
-  component: WorkspaceTripDetailPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Dossiê da Viagem"
+      toolDescription="O dossiê operacional de viagem, passageiros e localizadores é exclusivo para agências de turismo."
+    >
+      <WorkspaceTripDetailPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type ActiveTab = "overview" | "passengers" | "services" | "locators" | "policies" | "contract" | "vouchers" | "financial" | "portal";
@@ -890,9 +900,9 @@ function WorkspaceTripDetailPage() {
                             variant="ghost"
                             disabled={deletePassengerMut.isPending}
                             onClick={() => { /* focus-visible:ring-2 */
-                              if (confirm(`Tem certeza que deseja excluir o passageiro ${pax.full_name}?`)) {
+                              confirmActionToast(`Tem certeza que deseja excluir o passageiro ${pax.full_name}?`, () => {
                                 deletePassengerMut.mutate(pax.id);
-                              }
+                              });
                             }}
                             className="size-11 p-0 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
                           >

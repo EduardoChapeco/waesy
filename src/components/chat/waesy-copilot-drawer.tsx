@@ -249,7 +249,11 @@ export function WaesyCopilotDrawer(_props: {
         className={`fixed z-30 flex items-center justify-center gap-2 h-11 min-h-11 min-w-11 sm:h-9 sm:min-h-9 sm:min-w-0 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none cursor-pointer ${
           isCompact ? "bottom-20 right-4" : "bottom-6 right-6"
         }`}
-        title="Abrir Assessor Local Waesy"
+        title={
+          location.pathname.startsWith("/workspace")
+            ? "Abrir Assessor de Negócios"
+            : "Abrir Assessor Local Waesy"
+        }
       >
         <ChatCircleDots className="size-4" weight="fill" />
         <span className="hidden sm:inline">Assessor</span>
@@ -271,7 +275,9 @@ export function WaesyCopilotDrawer(_props: {
               </div>
               <div className="flex flex-col text-left">
                 <SheetTitle className="text-sm font-bold text-foreground">
-                  Assessor Local
+                  {location.pathname.startsWith("/workspace")
+                    ? "Assessor de Negócios"
+                    : "Assessor Local"}
                 </SheetTitle>
                 <SheetDescription className="text-xs text-muted-foreground">
                   Assistente Executivo

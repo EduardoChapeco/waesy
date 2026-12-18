@@ -124,7 +124,7 @@ export function ObservedExperimentPanel({
     setErrorMessage(null);
     setResult(null);
     if (!experimentId || !storeId) {
-      setErrorMessage("Crie primeiro um experimento SimLab vinculado a este workspace.");
+      setErrorMessage("Crie primeiro uma simulação vinculada a este workspace.");
       return;
     }
     if (!assignmentMethod) {
@@ -360,7 +360,7 @@ export function ObservedExperimentPanel({
       )}
 
       <details className="rounded-lg border border-border/70 p-3">
-        <summary className="cursor-pointer text-xs font-semibold text-foreground">Planejar tamanho amostral antes do próximo A/B</summary>
+        <summary className="cursor-pointer text-xs font-semibold text-foreground">Calcular público mínimo antes do próximo teste</summary>
         <div className="mt-3 grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
           <div className="space-y-1"><Label htmlFor="baseline-conv" className="text-2xs">Baseline observado (%)</Label><Input id="baseline-conv" type="number" min="0.01" max="99.99" step="0.01" value={baselinePercent} onChange={(event) => setBaselinePercent(event.target.value)} placeholder="Ex.: 5" /></div>
           <div className="space-y-1"><Label htmlFor="target-conv" className="text-2xs">Taxa-alvo/MDE (%)</Label><Input id="target-conv" type="number" min="0.01" max="99.99" step="0.01" value={targetPercent} onChange={(event) => setTargetPercent(event.target.value)} placeholder="Ex.: 6" /></div>
@@ -369,7 +369,7 @@ export function ObservedExperimentPanel({
         {samplePlan && <p className="mt-3 text-xs text-foreground">Com α=5%, poder=80% e alocação 1:1: aproximadamente {samplePlan.requiredPerArm.toLocaleString("pt-BR")} unidades por braço ({samplePlan.totalRequired.toLocaleString("pt-BR")} no total). Use baseline de dados observados; o método não considera clusters nem perdas.</p>}
         {errorMessage && !isSaving && <p className="mt-2 text-2xs text-destructive">{errorMessage}</p>}
       </details>
-      <p className="flex gap-2 text-2xs text-muted-foreground"><AlertTriangle className="size-3 shrink-0" /> A resposta qualitativa de personas sintéticas não alimenta as taxas nem a curva de preço acima.</p>
+      <p className="flex gap-2 text-2xs text-muted-foreground"><AlertTriangle className="size-3 shrink-0" /> A resposta qualitativa de perfis simulados não alimenta as taxas nem a curva de preço acima.</p>
     </section>
   );
 }

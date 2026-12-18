@@ -479,7 +479,7 @@ Assinatura da Loja (Consignante)`;
       <WorkspaceCanonicalToolbar
         title="Recebíveis"
         tabs={[
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           { id: "carnes", label: "Carnês", icon: Receipt, count: carnes.length },
           { id: "operadoras", label: "Operadoras & Borderôs", icon: Building2 },
           { id: "condicionais", label: "Condicionais", icon: Shirt, count: activeCondicionaisCount },

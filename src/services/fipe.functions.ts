@@ -5,6 +5,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
@@ -134,8 +135,10 @@ export const searchFipeCachedVehicles = createServerFn({ method: "GET" })
       .limit(data.limit);
 
     if (data.query?.trim()) {
-      const term = data.query.trim();
-      q = q.or(`model.ilike.%${term}%,brand.ilike.%${term}%,fipe_code.ilike.%${term}%`);
+      const term = sanitizePostgrestFilterValue(data.query);
+      if (term) {
+        q = q.or(`model.ilike.%${term}%,brand.ilike.%${term}%,fipe_code.ilike.%${term}%`);
+      }
     }
 
     const { data: rows, error } = await q;

@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLoaderData } from "@tanstack/react-router";
 import { ShieldAlert, ArrowRight, Plane, Users, Bus, Calendar, Layers, Store, ClipboardList, ShoppingBag, ExternalLink, ChevronRight, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { getNicheSemantics, isServicesLikeNiche } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
 
 interface NicheOperationalGuardProps {
   targetNiche?: string;
@@ -27,8 +28,24 @@ export function NicheOperationalGuard({
   children,
 }: NicheOperationalGuardProps) {
   const [dismissed, setDismissed] = useState(false);
-  const semantics = getNicheSemantics(store);
-  const unifiedNicheId = resolveUnifiedNicheId(store);
+  const workspaceContextStore = useWorkspaceStore();
+  const workspaceLoaderData = useLoaderData({ strict: false }) as
+    | {
+        store?: any;
+        session?: { store?: any; onboardingData?: { store?: any } };
+        onboardingData?: { store?: any };
+      }
+    | undefined;
+  const resolvedStore =
+    store ??
+    workspaceLoaderData?.store ??
+    workspaceLoaderData?.session?.store ??
+    workspaceLoaderData?.onboardingData?.store ??
+    workspaceLoaderData?.session?.onboardingData?.store ??
+    workspaceContextStore ??
+    null;
+  const semantics = getNicheSemantics(resolvedStore);
+  const unifiedNicheId = resolveUnifiedNicheId(resolvedStore);
 
   const effectiveNiches = requiredNiches && requiredNiches.length > 0
     ? requiredNiches
@@ -228,7 +245,7 @@ export function NicheOperationalGuard({
  {toolTitle}
  </h2>
  <p className="text-xs text-muted-foreground leading-relaxed">
- {toolDescription} Sua empresa (<strong>{store?.name || "sua conta"}</strong>) está
+ {toolDescription} Sua empresa (<strong>{resolvedStore?.name || "sua conta"}</strong>) está
  operando no segmento de <strong>{semantics.name}</strong>.{allowedNichesLabel ? ` Este módulo é exclusivo para ${allowedNichesLabel}.` : ""}
  </p>
  </div>

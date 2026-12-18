@@ -1,11 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Lock, ArrowLeft, ShieldCheck, Calendar, Mail, User, Building, Globe, FileCheck, Download } from "lucide-react";
+import { Lock, ArrowLeft, ShieldCheck, Calendar, Mail, User, Building, Globe, FileCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Badge } from "@/components/ui/badge";
-import { PageHeader } from "@/components/commerce/page-header";
-import { ErrorState } from "@/components/state/states";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { listStoreAllNdaSignatures } from "@/services/classifieds.functions";
 
 export const Route = createFileRoute("/workspace/captacao/ndas")({
@@ -24,35 +24,62 @@ export const Route = createFileRoute("/workspace/captacao/ndas")({
 
 function WorkspaceCaptacaoNdasPage() {
   const loaderData = Route.useLoaderData();
+  const router = useRouter();
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const { data: ndas = loaderData.ndas, isLoading, isError } = useQuery({
+  const { data: ndas = loaderData.ndas, isLoading, isError, refetch } = useQuery({
     queryKey: ["workspace", "nda-signatures-all"],
     queryFn: () => listStoreAllNdaSignatures(),
     initialData: loaderData.ndas,
   });
 
+  const filteredNdas = useMemo(() => {
+    if (!searchQuery.trim()) return ndas;
+    const q = searchQuery.toLowerCase();
+    return ndas.filter(
+      (sig: any) =>
+        (sig.signerName || "").toLowerCase().includes(q) ||
+        (sig.signerEmail || "").toLowerCase().includes(q) ||
+        (sig.classifiedTitle || "").toLowerCase().includes(q),
+    );
+  }, [ndas, searchQuery]);
+
   if (isError && ndas.length === 0) {
-    return <ErrorState title="Não foi possível carregar os NDAs" description="O registro de assinaturas está temporariamente indisponível." />;
+    return (
+      <ErrorState
+        title="Não foi possível carregar os NDAs"
+        description="O registro de assinaturas está temporariamente indisponível."
+        onRetry={() => refetch()}
+      />
+    );
   }
   return (
     <div className="w-full space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── CABEÇALHO & VOLTAR ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <NativeBackButton fallbackHref="/workspace/captacao" />
-          <div className="space-y-1">
-            <PageHeader title="Confidencialidade" />
-            <p className="text-xs sm:text-sm text-muted-foreground">
-              Auditoria jurídica de investidores e compradores qualificados que assinaram termo digital de sigilo para ver métricas e DREs restritos.
-            </p>
-          </div>
-        </div>
-
-        <Badge variant="outline" className="text-xs font-mono px-3 py-1 gap-2 self-start sm:self-auto border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-          <ShieldCheck className="size-3.5" />
-          <span>{ndas.length} Termos Válidos (LGPD Compliant)</span>
-        </Badge>
-      </div>
+      {/* ── TOOLBAR CANÔNICA ── */}
+      <WorkspaceCanonicalToolbar
+        title="Confidencialidade"
+        tabs={[
+          { id: "all", label: "Assinaturas", icon: FileCheck, count: ndas.length },
+        ]}
+        activeTab="all"
+        searchPlaceholder="Buscar por investidor, e-mail ou empresa..."
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        secondaryActions={[
+          {
+            label: "Voltar para Captações",
+            icon: ArrowLeft,
+            onClick: () => router.navigate({ to: "/workspace/captacao" }),
+            variant: "outline",
+          },
+        ]}
+        filterSlot={
+          <Badge variant="outline" className="text-xs font-mono px-3 py-1 gap-2 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+            <ShieldCheck className="size-3.5" />
+            <span>{ndas.length} Termos Válidos (LGPD Compliant)</span>
+          </Badge>
+        }
+      />
 
       {/* ── LISTAGEM DE ASSINATURAS ── */}
       <div className="bg-card rounded-lg border border-border/70 overflow-hidden shadow-2xs">
@@ -64,30 +91,38 @@ function WorkspaceCaptacaoNdasPage() {
             </h2>
           </div>
           <span className="text-xs text-muted-foreground font-mono">
-            {ndas.length} assinante{ndas.length === 1 ? "" : "s"}
+            {filteredNdas.length} assinante{filteredNdas.length === 1 ? "" : "s"}
           </span>
         </div>
 
-        {ndas.length === 0 ? (
-          <div className="p-12 text-center space-y-3">
-            <Lock className="size-10 text-muted-foreground/30 mx-auto" />
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-foreground">Nenhuma assinatura de NDA registrada ainda</h3>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                Assim que investidores acessarem seus anúncios confidenciais e assinarem o termo digital de sigilo, seus registros auditáveis aparecerão aqui.
-              </p>
-            </div>
-            <Button asChild variant="outline" size="sm" className="h-9 px-4 rounded-lg text-xs font-semibold min-h-11 sm:min-h-0">
-              <Link to="/workspace/captacao">
-                <span>Ver Captações e Anúncios</span>
-              </Link>
-            </Button>
-          </div>
+        {filteredNdas.length === 0 ? (
+          <EmptyState
+            icon={Lock}
+            title={
+              ndas.length === 0
+                ? "Nenhuma assinatura de NDA registrada ainda"
+                : "Nenhuma assinatura encontrada"
+            }
+            description={
+              ndas.length === 0
+                ? "Assim que investidores acessarem seus anúncios confidenciais e assinarem o termo digital de sigilo, seus registros auditáveis aparecerão aqui."
+                : "Nenhuma assinatura corresponde à busca informada."
+            }
+            action={
+              ndas.length === 0 ? (
+                <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-0 px-4 rounded-lg text-xs font-semibold">
+                  <Link to="/workspace/captacao">
+                    <span>Ver Captações e Anúncios</span>
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           <>
             {/* ── BIFURCAÇÃO MOBILE: WhatsApp List Edge-to-Edge (<640px) ── */}
             <div className="block sm:hidden divide-y divide-border/40">
-              {ndas.map((sig: any) => {
+              {filteredNdas.map((sig: any) => {
                 const dateStr = sig.signedAt
                   ? new Date(sig.signedAt).toLocaleString("pt-BR", {
                       day: "2-digit",
@@ -145,12 +180,12 @@ function WorkspaceCaptacaoNdasPage() {
                     <th className="py-3 px-4 sm:px-5">Documento (LGPD)</th>
                     <th className="py-3 px-4 sm:px-5">Empresa / Ponto Alvo</th>
                     <th className="py-3 px-4 sm:px-5">Data e Hora</th>
-                    <th className="py-3 px-4 sm:px-5">Telemetria IP</th>
+                    <th className="py-3 px-4 sm:px-5">Registro de Acesso (IP)</th>
                     <th className="py-3 px-4 sm:px-5 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/40">
-                  {ndas.map((sig: any) => {
+                  {filteredNdas.map((sig: any) => {
                     const dateStr = sig.signedAt
                       ? new Date(sig.signedAt).toLocaleString("pt-BR", {
                           day: "2-digit",

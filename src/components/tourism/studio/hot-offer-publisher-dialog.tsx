@@ -329,7 +329,7 @@ export function HotOfferPublisherDialog({
               </Badge>
               <Badge variant="outline" className="gap-2 px-3 py-1 text-xs font-medium text-foreground">
                 <ShieldCheck className="size-3.5 text-primary" />
-                Zero-PII Ativo
+                Dados Protegidos
               </Badge>
               {savingsPct && savingsPct >= 5 ? (
                 <Badge variant="secondary" className="gap-2 px-3 py-1 text-xs font-semibold">

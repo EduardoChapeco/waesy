@@ -29,6 +29,7 @@ import {
   saveProjectTimelineItem,
 } from "@/services/corporate-travel.functions";
 import { toast } from "sonner";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/projetos/$id")({
   head: () => ({ meta: [{ title: "Projeto de Viagem · Timeline & Logística | Workspace" }] }),
@@ -41,7 +42,15 @@ export const Route = createFileRoute("/workspace/turismo/projetos/$id")({
       return { projectData: null };
     }
   },
-  component: TravelProjectDetailPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Projeto de Viagem"
+      toolDescription="A timeline e logística de projetos de viagem é exclusiva para agências de turismo."
+    >
+      <TravelProjectDetailPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 export default function TravelProjectDetailPage() {

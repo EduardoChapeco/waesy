@@ -78,8 +78,8 @@ export function WorkspaceDashboardSheet({
         side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background border-l border-border/70 overflow-hidden overscroll-contain select-none"
       >
         {/* ── 1. Topo do Painel de Métricas ── */}
-        <div className="p-5 border-b border-border/60 bg-muted/20 shrink-0 space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="p-5 pr-20 border-b border-border/60 bg-muted/20 shrink-0 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
                 <BarChart3 className="size-4" />

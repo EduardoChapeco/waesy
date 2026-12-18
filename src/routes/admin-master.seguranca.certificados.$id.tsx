@@ -63,7 +63,7 @@ function RiskGauge({ score }: { score: number }) {
  return (
  <div className="space-y-2">
  <div className="flex items-center justify-between text-xs">
- <span className="text-muted-foreground">Score de Risco</span>
+ <span className="text-muted-foreground">Índice de Risco</span>
  <span className="font-bold font-mono">{score}/100 — {label}</span>
  </div>
  <div className="h-2 bg-muted rounded-full overflow-hidden">
@@ -150,11 +150,11 @@ function CertificateDetailPage() {
 
  <div className="grid md:grid-cols-2 gap-4">
  {/* Criptografia */}
- <Section title="Criptografia SHA-256" icon={Lock}>
+ <Section title="Assinatura Digital" icon={Lock}>
  <div className="space-y-0">
  <Row label="Hash principal" value={cryptography.certificate_hash} mono className="text-primary" />
  <Row label="Hash anterior" value={cryptography.prev_certificate_hash || "GENESIS (1ª tx)"} mono className="text-muted-foreground" />
- <Row label="Payload hash" value={cryptography.payload_hash} mono />
+ <Row label="Assinatura dos dados" value={cryptography.payload_hash} mono />
  <Row
  label="Integridade"
  value={
@@ -181,7 +181,7 @@ function CertificateDetailPage() {
  </Section>
 
  {/* Telemetria */}
- <Section title="Telemetria de Dispositivo" icon={Globe}>
+ <Section title="Dados do Dispositivo" icon={Globe}>
  <div className="space-y-0">
  <Row
  label="Endereço IP"
@@ -203,10 +203,10 @@ function CertificateDetailPage() {
  {/* Timestamps */}
  <Section title="Sincronismo de Relógio" icon={Clock}>
  <div className="space-y-0">
- <Row label="Timestamp cliente" value={timestamps.client_timestamp ? new Date(timestamps.client_timestamp).toLocaleString("pt-BR") : "—"} />
- <Row label="Timestamp servidor" value={timestamps.server_timestamp ? new Date(timestamps.server_timestamp).toLocaleString("pt-BR") : "—"} />
+ <Row label="Data/hora no dispositivo" value={timestamps.client_timestamp ? new Date(timestamps.client_timestamp).toLocaleString("pt-BR") : "—"} />
+ <Row label="Data/hora no servidor" value={timestamps.server_timestamp ? new Date(timestamps.server_timestamp).toLocaleString("pt-BR") : "—"} />
  <Row
- label="Clock drift"
+ label="Diferença de relógio"
  value={
  <span className={cn(
  "font-mono font-semibold",
@@ -224,7 +224,7 @@ function CertificateDetailPage() {
  </div>
 
  {/* Payload Snapshot */}
- <Section title="Snapshot do Payload (Imutável)" icon={Eye}>
+ <Section title="Registro Original (Imutável)" icon={Eye}>
  <pre className="text-2xs font-mono bg-muted/50 rounded-lg p-4 overflow-x-auto scroll-area-carousel no-scrollbar whitespace-pre-wrap text-muted-foreground max-h-72">
  {JSON.stringify(cert.payload_snapshot, null, 2)}
  </pre>
@@ -271,7 +271,7 @@ function CertificateDetailPage() {
 
  <div className="flex items-center justify-center gap-2 text-2xs text-muted-foreground py-2">
  <Lock className="size-3.5" />
- Este certificado é imutável. Gerado por SHA-256 server-side. Nenhum UPDATE ou DELETE é possível.
+ Este certificado é imutável e protegido no servidor contra alterações ou exclusões.
  </div>
  </div>
  </div>

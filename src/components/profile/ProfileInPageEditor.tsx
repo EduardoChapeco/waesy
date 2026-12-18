@@ -733,7 +733,7 @@ export function ProfileInPageEditor({
                       className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2"
                     >
                       <Link to="/workspace/marketing/brand-kit">
-                        <span>Acessar Brand Kit</span>
+                        <span>Acessar Identidade Visual</span>
                         <ArrowRight className="size-4" />
                       </Link>
                     </Button>

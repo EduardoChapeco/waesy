@@ -124,7 +124,7 @@ async function persistOmniSnapshotAuthoritatively(
           })
           .eq("id", documentId)
           .eq("store_id", storeId);
-      } catch {}
+      } catch (err) { console.warn("[omni-builder.functions] non-blocking operation failed:", err); }
     }
     return {
       version_id: String(rpcRes.version_id),
@@ -251,7 +251,7 @@ async function persistOmniSnapshotAuthoritatively(
         })
         .eq("id", documentId)
         .eq("store_id", storeId);
-    } catch {}
+    } catch (err) { console.warn("[omni-builder.functions] non-blocking operation failed:", err); }
   }
 
   return {

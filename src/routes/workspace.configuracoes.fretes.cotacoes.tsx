@@ -19,9 +19,10 @@ import {
   ArrowRight,
   ShieldCheck,
   Navigation,
+  BarChart3,
 } from "lucide-react";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import {
   Dialog,
   DialogContent,
@@ -83,10 +84,16 @@ export const Route = createFileRoute("/workspace/configuracoes/fretes/cotacoes")
         storeId,
         zones: Array.isArray(zonesRes) ? zonesRes : [],
         pendingOrders: Array.isArray(pendingRes) ? pendingRes : [],
+        loadError: null as string | null,
       };
     } catch (err) {
       console.warn("[loader:workspace.configuracoes.fretes.cotacoes] Handled loader error:", err);
-      return { storeId: null, zones: [], pendingOrders: [] };
+      return {
+        storeId: null,
+        zones: [],
+        pendingOrders: [],
+        loadError: err instanceof Error ? err.message : "Erro ao carregar cotações de frete.",
+      };
     }
   },
   component: FretesCotacoesPage,
@@ -99,7 +106,11 @@ function FretesCotacoesPage() {
   const pendingOrders: any[] = Array.isArray(loaderData?.pendingOrders)
     ? loaderData.pendingOrders
     : [];
+  const loadError: string | null = loaderData?.loadError || null;
   const router = useRouter();
+
+  const [activeTab, setActiveTab] = useState<"operacao" | "dashboard">("operacao");
+  const [search, setSearch] = useState("");
 
   // Simulating states
   const [zipcode, setZipcode] = useState("");
@@ -312,11 +323,55 @@ function FretesCotacoesPage() {
     }
   };
 
-  return (
-    <div className="space-y-8">
-      <PageHeader title="Cotações de Frete" />
+  const q = search.trim().toLowerCase();
+  const filteredPendingOrders = q
+    ? pendingOrders.filter((order: any) => {
+        const client = order.customer_snapshot || {};
+        const addr = order.shipping_address || {};
+        return [order.public_token, client.name, client.phone, addr.city, addr.neighborhood, addr.zipcode].some((v) =>
+          String(v || "").toLowerCase().includes(q),
+        );
+      })
+    : pendingOrders;
 
-      {/* Hub de Despacho & Modalidades Ativas */}
+  const filteredZones = q
+    ? zones.filter((z: any) =>
+        [z.name, ...(Array.isArray(z.regions) ? z.regions : [])].some((v) =>
+          String(v || "").toLowerCase().includes(q),
+        ),
+      )
+    : zones;
+
+  return (
+    <div className="space-y-6 pb-20">
+      <WorkspaceCanonicalToolbar
+        title="Cotações de Frete"
+        tabs={[
+          { id: "operacao", label: "Cotações & Zonas", icon: Package, count: pendingOrders.length },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tabId) => setActiveTab(tabId as "operacao" | "dashboard")}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Buscar pedido, cliente, CEP ou zona..."
+        primaryAction={{
+          label: "Nova Zona",
+          icon: Plus,
+          onClick: () => setIsCreateZoneOpen(true),
+        }}
+      />
+
+      {loadError && (
+        <ErrorState
+          title="Não foi possível carregar as cotações de frete"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      )}
+
+      {/* Hub de Despacho & Modalidades Ativas (Dashboard) */}
+      {activeTab === "dashboard" && (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="rounded-lg border bg-card p-5 space-y-3">
           <div className="flex items-center justify-between">
@@ -395,24 +450,27 @@ function FretesCotacoesPage() {
           </div>
         </div>
       </div>
+      )}
 
+      {activeTab === "operacao" && (
+      <div className="space-y-8">
       {/* Solicitações Pendentes */}
       <div className="bg-surface-paper rounded-lg p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-lg flex items-center gap-2">
             Solicitações Pendentes
             <Badge variant="destructive" className="ml-1 text-xs">
-              {pendingOrders.length}
+              {filteredPendingOrders.length}
             </Badge>
           </h3>
         </div>
 
-        {pendingOrders.length === 0 ? (
-          <div className="py-8 text-center border border-dashed bg-muted/10">
-            <p className="text-sm text-muted-foreground">
-              Nenhum pedido aguardando cotação de frete no momento.
-            </p>
-          </div>
+        {filteredPendingOrders.length === 0 ? (
+          <EmptyState
+            icon={Package}
+            title="Nenhum pedido aguardando cotação"
+            description="Nenhum pedido aguardando cotação de frete no momento."
+          />
         ) : (
           <div className="rounded-lg bg-surface-paper overflow-hidden">
             <Table>
@@ -427,7 +485,7 @@ function FretesCotacoesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pendingOrders.map((order: any) => {
+                {filteredPendingOrders.map((order: any) => {
                   const client = order.customer_snapshot || {};
                   const addr = order.shipping_address || {};
                   const quoteState = quickQuotes[order.id];
@@ -692,14 +750,16 @@ function FretesCotacoesPage() {
           </Button>
         </div>
 
-        {zones.length === 0 ? (
+        {filteredZones.length === 0 ? (
           <EmptyState
             title="Nenhuma zona configurada"
             description="Cadastre zonas de entrega para oferecer frete fixo ou personalizado por bairro ou CEP."
+            actionLabel={!q ? "Nova Zona" : undefined}
+            onAction={!q ? () => setIsCreateZoneOpen(true) : undefined}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {zones.map((z: any) => (
+            {filteredZones.map((z: any) => (
               <div
                 key={z.id}
                 className="flex items-start justify-between rounded-lg border p-4 bg-muted/10 space-y-2"
@@ -753,6 +813,8 @@ function FretesCotacoesPage() {
       </div>
 
       {/* Modal para Criação de Zona */}
+      </div>
+      )}
       <Dialog open={isCreateZoneOpen} onOpenChange={setIsCreateZoneOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>

@@ -2238,7 +2238,7 @@ export const getMarketingRoiClosedLoopMetrics = createServerFn({ method: "GET" }
     attributionRule: "Somente pedidos com status paid e attributed_campaign_id igual ao ID da campanha (ou, sem esse ID, utm_campaign exatamente igual); created_at deve estar no período da campanha. Associação não comprova causalidade.",
     periodLabel: periodLabels.length ? `Períodos individuais: ${periodLabels.join("; ")}` : "Sem campanhas no período.",
     spendLabel: totalSpendCents != null
-      ? `Gasto real sincronizado via API oficial (Meta Insights / Google Ads GAQL): R$ ${(totalSpendCents / 100).toFixed(2).replace(".", ",")}.`
+      ? `Gasto real sincronizado via API oficial (Meta Ads / Google Ads): R$ ${(totalSpendCents / 100).toFixed(2).replace(".", ",")}.`
       : "Gasto real não observado; não há ROI calculado. Orçamentos exibidos são planejados.",
     campaigns: campaignRoiBreakdown,
     invoiceLedgerEntries: ledgerRows || [],
@@ -2302,7 +2302,7 @@ export const getExternalAdsOAuthUrl = createServerFn({ method: "POST" })
           configured: false,
           platform: "meta_ads" as const,
           authUrl: null,
-          message: "META_APP_ID ainda não configurado no ambiente global ou BYOK da loja. Configure o App ID em Integrações ou insira o System User Token abaixo.",
+          message: "META_APP_ID ainda não configurado no ambiente global ou na chave própria da loja. Configure o App ID em Integrações ou insira o token abaixo.",
         };
       }
 
@@ -2342,7 +2342,7 @@ export const getExternalAdsOAuthUrl = createServerFn({ method: "POST" })
         configured: false,
         platform: "google_ads" as const,
         authUrl: null,
-        message: "GOOGLE_ADS_CLIENT_ID ainda não configurado no ambiente global ou BYOK da loja. Configure o Client ID em Integrações.",
+        message: "GOOGLE_ADS_CLIENT_ID ainda não configurado no ambiente global ou na chave própria da loja. Configure o Client ID em Integrações.",
       };
     }
 
@@ -2806,7 +2806,7 @@ export async function executeSyncExternalAdCampaignMetrics(
           const errMsg = Array.isArray(gaqlJson)
             ? gaqlJson[0]?.error?.message
             : (gaqlJson as any)?.error?.message;
-          errors.push(`Google Ads GAQL (${gaqlRes.status}): ${errMsg || "Erro na consulta searchStream."}`);
+          errors.push(`Google Ads (${gaqlRes.status}): ${errMsg || "Erro na consulta de métricas."}`);
           continue;
         }
 
@@ -2978,7 +2978,7 @@ export async function executeDiagnoseAdAccountsHealthMcp(
       platform: "google_ads",
       title: "Conta Google Ads não conectada",
       diagnosis: "A loja ainda não conectou um Customer ID do Google Ads para busca e Shopping.",
-      recommendedAction: "Conectar Google Ads via Login Rápido OAuth para habilitar diagnósticos GAQL.",
+      recommendedAction: "Conectar Google Ads via Login Rápido para habilitar diagnósticos automáticos.",
     });
   } else if (!googleAcc.conversion_id) {
     findings.push({
@@ -3064,7 +3064,7 @@ export async function executeDiagnoseAdAccountsHealthMcp(
       platform: "waesy_ads",
       title: "Contas e campanhas operando dentro dos parâmetros saudáveis",
       diagnosis: "Nenhum gargalo crítico de aprovação, fadiga criativa ou perda severa de impressão detectado.",
-      recommendedAction: "Manter monitoramento contínuo de ROAS e atribuição.",
+      recommendedAction: "Manter monitoramento contínuo de retorno sobre anúncios e atribuição.",
     });
   }
 
@@ -3149,6 +3149,19 @@ export async function executeIngestAdConversionEventMcp(
 
   const results: Array<{ platform: string; status: string; details?: any }> = [];
 
+  const { loadStoreCommercialPolicyServer } = await import("@/services/commercial-policies.functions");
+  const commercialPolicy = await loadStoreCommercialPolicyServer(supabase, storeId).catch(() => null);
+  const metaSyncAllowed =
+    !commercialPolicy ||
+    (commercialPolicy.conflict_resolution_mode !== "manual_only" &&
+      commercialPolicy.sync_policies.meta_ads.enabled &&
+      commercialPolicy.sync_policies.meta_ads.mode !== "manual");
+  const googleSyncAllowed =
+    !commercialPolicy ||
+    (commercialPolicy.conflict_resolution_mode !== "manual_only" &&
+      commercialPolicy.sync_policies.google_ads.enabled &&
+      commercialPolicy.sync_policies.google_ads.mode !== "manual");
+
   if (!eventId) {
     return {
       eventName: data.eventName,
@@ -3160,7 +3173,13 @@ export async function executeIngestAdConversionEventMcp(
   }
 
   // 1. Meta Conversions API (CAPI v22.0)
-  try {
+  if (!metaSyncAllowed) {
+    results.push({
+      platform: "meta_capi",
+      status: "skipped",
+      details: "Sincronização Meta Ads desativada nas políticas comerciais da loja.",
+    });
+  } else try {
     const { META_GRAPH_API_VERSION } = await import("@/services/marketing-credentials.server");
     const metaAuth = await resolveValidStoreAdToken(supabase, storeId, "meta_ads");
     if (metaAuth.pixelId) {
@@ -3203,7 +3222,13 @@ export async function executeIngestAdConversionEventMcp(
   }
 
   // 2. Google Ads Data Manager API Event Ingestion (Consent Mode v2 + MCC)
-  try {
+  if (!googleSyncAllowed) {
+    results.push({
+      platform: "google_data_manager",
+      status: "skipped",
+      details: "Sincronização Google Ads desativada nas políticas comerciais da loja.",
+    });
+  } else try {
     const googleAuth = await resolveValidStoreAdToken(supabase, storeId, "google_ads");
     if (googleAuth.conversionId) {
       const cleanLoginCustomer = googleAuth.loginCustomerId

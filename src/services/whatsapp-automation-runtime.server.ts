@@ -1769,7 +1769,7 @@ export async function evaluateControlledAiInboundRuntime(input: {
           message: `${thread?.guest_name || input.phone}: ${handoffReason}`,
           link_url: `/workspace/atendimento/chat?threadId=${input.threadId}`,
         });
-      } catch {}
+      } catch (err) { console.warn("[whatsapp-automation-runtime.server] non-blocking operation failed:", err); }
     }
 
     return {

@@ -403,11 +403,11 @@ export function BrandKitManagerPanel({
         edited_by_human: true,
       }));
       setLastSaved(new Date());
-      toast.success("Brand Kit e Voz da Marca salvos!", {
+      toast.success("Identidade Visual e Tom de Voz salvos!", {
         description: "Identidade visual, tom de voz e regras sincronizados com todos os agentes.",
       });
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar o Brand Kit.");
+      toast.error(err?.message || "Erro ao salvar a identidade visual.");
     } finally {
       setIsSaving(false);
     }
@@ -458,11 +458,11 @@ export function BrandKitManagerPanel({
             : form.content_pillars_text,
         });
         toast.success("DNA visual e voz extraídos com sucesso!", {
-          description: `Arquétipo sugerido: ${extracted.archetype}`,
+          description: `Personalidade sugerida: ${extracted.archetype}`,
         });
         setShowExtractInput(false);
       } else {
-        throw new Error("A extração não retornou um Brand Kit válido.");
+        throw new Error("A extração não retornou uma Identidade Visual válida.");
       }
     } catch (err: any) {
       toast.error(err?.message || "Falha ao extrair identidade da URL.");
@@ -497,7 +497,7 @@ export function BrandKitManagerPanel({
         toast.success("Rascunho visual gerado! Revise e salve para aplicar.");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Falha ao gerar o Brand Kit com IA.");
+      toast.error(err?.message || "Falha ao gerar a identidade visual com IA.");
     } finally {
       setIsGenerating(false);
     }
@@ -535,7 +535,7 @@ export function BrandKitManagerPanel({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
-                  Brand Kit & Voz da Marca
+                  Identidade Visual e Voz da Marca
                 </h2>
                 {lastSaved && (
                   <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -545,7 +545,7 @@ export function BrandKitManagerPanel({
                 )}
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                Paleta visual, tipografia, logos oficiais, arquétipo e tom de voz compartilhado com a IA.
+                Paleta de cores, tipografia, logotipos oficiais, personalidade e tom de voz compartilhados com a IA.
               </p>
               {brandEvidence?.analysis_status === "ai_generated_draft" && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -611,7 +611,7 @@ export function BrandKitManagerPanel({
                 ) : (
                   <Save className="size-4" />
                 )}
-                {isSaving ? "Salvando..." : "Salvar Brand Kit"}
+                {isSaving ? "Salvando..." : "Salvar Identidade Visual"}
               </Button>
             </div>
           </div>
@@ -943,16 +943,16 @@ export function BrandKitManagerPanel({
 
         {activeTab === "voz" && (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <SectionCard title="Arquétipo & Persona de Atendimento" icon={MessageSquareQuote}>
+            <SectionCard title="Personalidade e Estilo de Atendimento" icon={MessageSquareQuote}>
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Arquétipo da Marca</Label>
+                  <Label className="text-xs font-semibold">Personalidade da Marca</Label>
                   <Select
                     value={form.archetype || undefined}
                     onValueChange={(v) => update({ archetype: v })}
                   >
                     <SelectTrigger className="h-11 min-h-11 rounded-lg text-xs">
-                      <SelectValue placeholder="Selecione o arquétipo..." />
+                      <SelectValue placeholder="Selecione a personalidade..." />
                     </SelectTrigger>
                     <SelectContent>
                       {JUNG_ARCHETYPES.map((arch) => (

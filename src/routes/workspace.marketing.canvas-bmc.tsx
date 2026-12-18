@@ -40,7 +40,7 @@ import {
 } from "@/services/canvas-bmc.functions";
 
 export const Route = createFileRoute("/workspace/marketing/canvas-bmc")({
-  head: () => ({ meta: [{ title: "Business Model Canvas | Waesy" }] }),
+  head: () => ({ meta: [{ title: "Plano de Negócio | Waesy" }] }),
   loader: async () => {
     try {
       const store = await getStoreSettings();

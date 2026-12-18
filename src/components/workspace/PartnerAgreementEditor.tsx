@@ -409,7 +409,7 @@ export function PartnerAgreementEditor({ members }: PartnerAgreementEditorProps)
                     <span>Termo de Parceria & Assinatura Digital</span>
                   </h4>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Assinatura eletrônica com validade jurídica e carimbo forense (IP/Timestamp).
+                    Assinatura eletrônica com validade jurídica e registro de IP, data e hora.
                   </p>
                 </div>
 

@@ -103,7 +103,7 @@ export function OperatorVoucherImportSheet({
         ? Math.max(0, gross - taxes - opNet) + rav
         : commPct !== null
           ? Math.round((Math.max(0, gross - taxes) * commPct) / 100) + rav
-          : (fin.suggested_commission_cents ?? Math.round(gross * 0.1) + rav);
+          : (fin.suggested_commission_cents ?? rav);
     return computeOperatorSettlement({
       grossSaleCents: gross,
       agencyRevenueCents: suggestedComm,
@@ -354,7 +354,7 @@ export function OperatorVoucherImportSheet({
         className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col justify-between bg-background text-foreground overflow-hidden overscroll-contain border-l border-border"
       >
         {/* ── HEADER ── */}
-        <div className="p-5 pr-12 border-b border-border bg-muted/20">
+        <div className="p-5 pr-16 border-b border-border bg-muted/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">

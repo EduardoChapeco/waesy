@@ -216,7 +216,7 @@ function PublicConsentAuthorizationPage() {
                   Consentimento Confirmado
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Certidão digital emitida e vinculada com telemetria probatória.
+                  Comprovante digital emitido e vinculado ao seu registro.
                 </p>
               </div>
             </div>
@@ -350,7 +350,7 @@ function PublicConsentAuthorizationPage() {
               {isSubmitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                  <span>Registrando com Telemetria...</span>
+                  <span>Registrando confirmação...</span>
                 </>
               ) : (
                 <>

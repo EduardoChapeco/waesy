@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, Mic2, Clock, MapPin, Layers, Music } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { listEventLineup, upsertEventLineup, deleteEventLineup } from "@/services/events.functions";
 
 interface EventoLineupProps {
@@ -70,15 +71,16 @@ export function EventoLineup({ eventId }: EventoLineupProps) {
     });
   };
 
-  const handleDelete = async (lineupId: string) => {
-    if (!confirm("Excluir esta atração do lineup?")) return;
-    try {
-      await deleteEventLineup({ data: { lineupId } });
-      toast.success("Atração excluída.");
-      loadLineup();
-    } catch (err: any) {
-      toast.error("Erro: " + err.message);
-    }
+  const handleDelete = (lineupId: string) => {
+    confirmActionToast("Excluir esta atração do lineup?", async () => {
+      try {
+        await deleteEventLineup({ data: { lineupId } });
+        toast.success("Atração excluída.");
+        loadLineup();
+      } catch (err: any) {
+        toast.error("Erro: " + err.message);
+      }
+    });
   };
 
   if (loading) {

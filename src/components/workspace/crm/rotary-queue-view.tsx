@@ -105,7 +105,7 @@ function getSlaMeta(status: RotarySlaStatus) {
       };
     case "churn_loss":
       return {
-        label: "Risco Churn",
+        label: "Risco de Perda",
         badgeVariant: "destructive" as const,
         dotClass: "bg-destructive",
         textClass: "text-destructive",
@@ -564,7 +564,7 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
                 },
                 {
                   id: "churn_loss" as RotarySlaStatus,
-                  label: "Risco Churn",
+                  label: "Risco de Perda",
                   count: churnCount,
                   icon: TrendingDown,
                   iconClass: "text-destructive",

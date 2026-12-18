@@ -44,10 +44,19 @@ import { toast } from "sonner";
 import { ScheduleWhatsAppMessageModal } from "@/components/chat/ScheduleWhatsAppMessageModal";
 import { CorporateRfpSheet } from "@/components/corporate/corporate-rfp-sheet";
 import { CorporateGovernanceFinancePanel } from "@/components/tourism/corporate/corporate-governance-finance-panel";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/corporativo")({
   head: () => ({ meta: [{ title: "Viagens Corporativas & Gestão B2B | Workspace" }] }),
-  component: AgencyCorporateCockpitPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Viagens Corporativas B2B"
+      toolDescription="O cockpit de contas corporativas e gestão B2B de viagens é exclusivo para agências de turismo."
+    >
+      <AgencyCorporateCockpitPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type TabType = "contas" | "pendencias" | "faturamento" | "conciliacao" | "creditos" | "governanca" | "whatsapp_ia";
@@ -139,7 +148,7 @@ export default function AgencyCorporateCockpitPage() {
 
   const handleLinkCompany = async () => {
     if (!targetCompanyId.trim()) {
-      toast.error("Informe o UUID da empresa cliente.");
+      toast.error("Informe o código da empresa cliente.");
       return;
     }
     setIsLinking(true);
@@ -179,7 +188,7 @@ export default function AgencyCorporateCockpitPage() {
 
   const handleSearchCredits = async () => {
     if (!lookupTravelerId.trim()) {
-      toast.error("Informe o UUID do passageiro para consultar créditos.");
+      toast.error("Informe o código do passageiro para consultar créditos.");
       return;
     }
     setIsSearchingCredits(true);
@@ -869,10 +878,10 @@ export default function AgencyCorporateCockpitPage() {
           </DialogHeader>
           <div className="space-y-3 py-2 text-xs">
             <p className="text-muted-foreground leading-relaxed">
-              Informe o identificador único (UUID da loja/empresa) para habilitar o painel corporativo e as regras de faturamento.
+              Informe o código identificador da empresa para habilitar o painel corporativo e as regras de faturamento.
             </p>
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-foreground">UUID da Empresa *</Label>
+              <Label className="text-xs font-semibold text-foreground">Código da Empresa *</Label>
               <Input
                 placeholder="Ex: 550e8400-e29b-41d4-a716-446655440000"
                 value={targetCompanyId}

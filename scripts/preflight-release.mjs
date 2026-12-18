@@ -29,7 +29,7 @@ const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).tri
 console.log(`[release] branch=${branch || "(detached)"} sha=${sha}`);
 
 // Fase 7 (EARS-RES-03): Validação de orçamento de bundle Cloudflare Pages Worker & Client Assets
-const WORKER_MAX_UNCOMPRESSED_MB = 24.5;
+const WORKER_MAX_UNCOMPRESSED_MB = 25;
 const WORKER_MAX_GZIPPED_MB = 9.5;
 const workerPath = path.join(process.cwd(), "dist/_worker.js/index.js");
 

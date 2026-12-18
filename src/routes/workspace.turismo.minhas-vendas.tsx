@@ -1,5 +1,6 @@
 import { createFileRoute, isRedirect, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import {
   CheckCircle2,
   Loader2,
@@ -18,6 +19,8 @@ import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
 import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 import {
   Dialog,
   DialogContent,
@@ -67,7 +70,15 @@ export const Route = createFileRoute("/workspace/turismo/minhas-vendas")({
       };
     }
   },
-  component: MySalesAndAgencyDashboardPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Minhas Vendas & Premiações"
+      toolDescription="O painel comercial de vendas de turismo e comissões é exclusivo para agências de turismo."
+    >
+      <MySalesAndAgencyDashboardPage />
+    </NicheOperationalGuard>
+  ),
   errorComponent: MySalesErrorState,
 });
 
@@ -119,8 +130,13 @@ function MySalesAndAgencyDashboardPage() {
     profileId: "",
     employeeId: "" as string | null,
     agentName: "",
-    baseCommissionPct: 20,
-    defaultOverCommissionPct: 30,
+    isCommissionEnabled: true,
+    baseCommissionEnabled: true,
+    overCommissionEnabled: true,
+    tiersEnabled: true,
+    includeInTeamGoals: true,
+    baseCommissionPct: 0,
+    defaultOverCommissionPct: 0,
     commissionCalculationBasis: "agency_commission_share" as "net_sale_plus_over" | "agency_commission_share",
     goalEvaluationBasis: "gross_sale" as "gross_sale" | "net_sale" | "agency_revenue",
     releaseTrigger: "no_recebimento_operadora" as
@@ -148,8 +164,13 @@ function MySalesAndAgencyDashboardPage() {
         profileId: pid,
         employeeId: ag?.employeeId || matched?.employeeId || null,
         agentName: ag?.agentName || matched?.name || "Consultor",
-        baseCommissionPct: Number(existingRule?.baseCommissionPct ?? 20),
-        defaultOverCommissionPct: Number(existingRule?.defaultOverCommissionPct ?? 30),
+        isCommissionEnabled: existingRule?.isCommissionEnabled !== false,
+        baseCommissionEnabled: existingRule?.baseCommissionEnabled !== false,
+        overCommissionEnabled: existingRule?.overCommissionEnabled !== false,
+        tiersEnabled: existingRule?.tiersEnabled !== false,
+        includeInTeamGoals: existingRule?.includeInTeamGoals !== false,
+        baseCommissionPct: Number(existingRule?.baseCommissionPct ?? 0),
+        defaultOverCommissionPct: Number(existingRule?.defaultOverCommissionPct ?? 0),
         commissionCalculationBasis: existingRule?.commissionCalculationBasis || "agency_commission_share",
         goalEvaluationBasis: existingRule?.goalEvaluationBasis || "gross_sale",
         releaseTrigger: existingRule?.releaseTrigger || "no_recebimento_operadora",
@@ -173,6 +194,11 @@ function MySalesAndAgencyDashboardPage() {
           profileId: ruleForm.profileId,
           employeeId: ruleForm.employeeId || null,
           agentName: ruleForm.agentName,
+          isCommissionEnabled: ruleForm.isCommissionEnabled,
+          baseCommissionEnabled: ruleForm.baseCommissionEnabled,
+          overCommissionEnabled: ruleForm.overCommissionEnabled,
+          tiersEnabled: ruleForm.tiersEnabled,
+          includeInTeamGoals: ruleForm.includeInTeamGoals,
           baseCommissionPct: Number(ruleForm.baseCommissionPct) || 0,
           defaultOverCommissionPct: Number(ruleForm.defaultOverCommissionPct) || 0,
           commissionCalculationBasis: ruleForm.commissionCalculationBasis,
@@ -344,7 +370,8 @@ function MySalesAndAgencyDashboardPage() {
             label: "Recibos",
             count: receipts.length > 0 ? receipts.length : undefined,
           },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+          ...(personal?.canEditRules ? [{ id: "regras", label: "Políticas e Regras" }] : []),
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
         ]}
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -831,6 +858,20 @@ function MySalesAndAgencyDashboardPage() {
             )}
           </section>
         </TabsContent>
+
+        {personal?.canEditRules && (
+          <TabsContent value="regras" className="space-y-6">
+            <CommercialPoliciesPanel
+              title="Políticas de Comissão e Sincronização"
+              description="Controle chaves gerais de comissão, faixas, over e sincronizações de APIs desta agência."
+              sections={["comissoes", "sincronizacao"]}
+              defaultTab="comissoes"
+              onSaved={() => {
+                void reloadData(competenceMonth, selectedAgentId);
+              }}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       <Dialog open={Boolean(reassignTarget)} onOpenChange={(open) => !open && setReassignTarget(null)}>
@@ -892,6 +933,74 @@ function MySalesAndAgencyDashboardPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            <div className="divide-y divide-border/60 border-y border-border/60">
+              <div className="py-2 flex items-center justify-between gap-3">
+                <Label htmlFor="agent-comm-master" className="text-xs font-semibold">
+                  Comissão Ativa para {ruleForm.agentName}
+                </Label>
+                <Switch
+                  id="agent-comm-master"
+                  checked={ruleForm.isCommissionEnabled}
+                  onCheckedChange={(checked) =>
+                    setRuleForm((prev) => ({ ...prev, isCommissionEnabled: checked }))
+                  }
+                />
+              </div>
+              <div className="py-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="agent-base-on" className="text-2xs text-muted-foreground">
+                    Base
+                  </Label>
+                  <Switch
+                    id="agent-base-on"
+                    disabled={!ruleForm.isCommissionEnabled}
+                    checked={ruleForm.isCommissionEnabled && ruleForm.baseCommissionEnabled}
+                    onCheckedChange={(checked) =>
+                      setRuleForm((prev) => ({ ...prev, baseCommissionEnabled: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="agent-over-on" className="text-2xs text-muted-foreground">
+                    Over
+                  </Label>
+                  <Switch
+                    id="agent-over-on"
+                    disabled={!ruleForm.isCommissionEnabled}
+                    checked={ruleForm.isCommissionEnabled && ruleForm.overCommissionEnabled}
+                    onCheckedChange={(checked) =>
+                      setRuleForm((prev) => ({ ...prev, overCommissionEnabled: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="agent-tiers-on" className="text-2xs text-muted-foreground">
+                    Faixas
+                  </Label>
+                  <Switch
+                    id="agent-tiers-on"
+                    disabled={!ruleForm.isCommissionEnabled}
+                    checked={ruleForm.isCommissionEnabled && ruleForm.tiersEnabled}
+                    onCheckedChange={(checked) =>
+                      setRuleForm((prev) => ({ ...prev, tiersEnabled: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="agent-goals-on" className="text-2xs text-muted-foreground">
+                    Metas
+                  </Label>
+                  <Switch
+                    id="agent-goals-on"
+                    checked={ruleForm.includeInTeamGoals}
+                    onCheckedChange={(checked) =>
+                      setRuleForm((prev) => ({ ...prev, includeInTeamGoals: checked }))
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Base de Cálculo da Comissão</Label>
@@ -905,7 +1014,7 @@ function MySalesAndAgencyDashboardPage() {
                   }
                   className="w-full h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <option value="agency_commission_share">% sobre Receita da Agência (Take Rate)</option>
+                  <option value="agency_commission_share">% sobre Receita da Agência</option>
                   <option value="net_sale_plus_over">% sobre Base Vendida + % sobre Over</option>
                 </select>
               </div>
@@ -1052,6 +1161,17 @@ function MySalesAndAgencyDashboardPage() {
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                   {ruleForm.tiers.map((tier, idx) => (
                     <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-md border border-border bg-muted/20">
+                      <div className="sm:col-span-1 flex items-center justify-center">
+                        <Switch
+                          aria-label={`Ativar faixa ${tier.tierName}`}
+                          checked={tier.isActive !== false}
+                          onCheckedChange={(checked) => {
+                            const next = [...ruleForm.tiers];
+                            next[idx] = { ...tier, isActive: checked };
+                            setRuleForm((prev) => ({ ...prev, tiers: next }));
+                          }}
+                        />
+                      </div>
                       <Input
                         value={tier.tierName}
                         onChange={(e) => {
@@ -1060,7 +1180,7 @@ function MySalesAndAgencyDashboardPage() {
                           setRuleForm((prev) => ({ ...prev, tiers: next }));
                         }}
                         placeholder="Nome"
-                        className="sm:col-span-4 h-11 text-xs"
+                        className="sm:col-span-3 h-11 text-xs"
                       />
                       <CurrencyField
                         entryMode="free"

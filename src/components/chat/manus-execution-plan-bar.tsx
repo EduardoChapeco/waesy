@@ -51,7 +51,7 @@ export function ManusExecutionPlanBar({
         </button>
 
         <div className="flex items-center gap-2">
-          {isRunning && onPause && (
+          {isRunning && percent < 100 && onPause && (
             <Button
               type="button"
               variant="outline"
@@ -62,6 +62,12 @@ export function ManusExecutionPlanBar({
               <Pause className="size-3.5" />
               <span>Pausar</span>
             </Button>
+          )}
+          {isRunning && percent >= 100 && (
+            <span className="inline-flex items-center gap-2 text-2xs font-medium text-muted-foreground px-2">
+              <Loader2 className="size-3 animate-spin motion-reduce:animate-none text-primary" />
+              <span>Consolidando resposta</span>
+            </span>
           )}
           {isPaused && onResume && (
             <Button

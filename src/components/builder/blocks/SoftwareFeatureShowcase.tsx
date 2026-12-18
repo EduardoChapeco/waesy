@@ -260,13 +260,13 @@ export const SoftwareFeatureShowcase: React.FC<SoftwareFeatureShowcaseProps> = (
                       </div>
                       <div className="p-3 rounded-lg bg-muted/30 border border-border/40">
                         <div className="text-2xs text-muted-foreground uppercase font-semibold">Segurança</div>
-                        <div className="text-lg font-black text-foreground">100% Zero-Trust</div>
+                        <div className="text-lg font-black text-foreground">Proteção Total</div>
                         <div className="text-2xs text-muted-foreground mt-1">Auditado e em nuvem</div>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between text-2xs text-muted-foreground pt-2 border-t border-border/40">
-                      <span>Waesy Core Engine</span>
+                      <span>Plataforma Waesy</span>
                       <span>Latência &lt; 20ms</span>
                     </div>
                   </div>

@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, Award, ExternalLink, Globe, Layers, Handshake } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { listEventPartners, upsertEventPartner, deleteEventPartner } from "@/services/events.functions";
 
 interface EventoParceirosProps {
@@ -80,15 +81,16 @@ export function EventoParceiros({ eventId }: EventoParceirosProps) {
     });
   };
 
-  const handleDelete = async (partnerId: string) => {
-    if (!confirm("Excluir este parceiro do evento?")) return;
-    try {
-      await deleteEventPartner({ data: { partnerId } });
-      toast.success("Parceiro removido.");
-      loadPartners();
-    } catch (err: any) {
-      toast.error("Erro: " + err.message);
-    }
+  const handleDelete = (partnerId: string) => {
+    confirmActionToast("Excluir este parceiro do evento?", async () => {
+      try {
+        await deleteEventPartner({ data: { partnerId } });
+        toast.success("Parceiro removido.");
+        loadPartners();
+      } catch (err: any) {
+        toast.error("Erro: " + err.message);
+      }
+    });
   };
 
   if (loading) {

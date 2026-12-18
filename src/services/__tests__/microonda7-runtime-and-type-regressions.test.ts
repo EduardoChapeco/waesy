@@ -866,20 +866,20 @@ describe("Micro-Onda 7.2 — Regressões de Runtime, Type-Safety BFF e Auditoria
       });
       expect(chatPro.allowed).toBe(true);
 
-      // 4. /workspace/pdv
+      // 4. /workspace/estoque (exclusivo retail/gastronomy)
       const pdvTourism = checkStoreVerticalAccess(tourismStore, {
-        pathname: "/workspace/pdv",
+        pathname: "/workspace/estoque",
       });
       expect(pdvTourism.allowed).toBe(false);
       expect(pdvTourism.targetVertical).toBe("retail");
 
       const pdvRetail = checkStoreVerticalAccess(retailStore, {
-        pathname: "/workspace/pdv",
+        pathname: "/workspace/estoque",
       });
       expect(pdvRetail.allowed).toBe(true);
 
       const pdvGastro = checkStoreVerticalAccess(gastronomyStore, {
-        pathname: "/workspace/pdv",
+        pathname: "/workspace/estoque",
       });
       expect(pdvGastro.allowed).toBe(true);
     });
@@ -916,7 +916,7 @@ describe("Micro-Onda 7.2 — Regressões de Runtime, Type-Safety BFF e Auditoria
 
       const pdvOnTurisHost = checkStoreVerticalAccess(tourismStore, {
         host: "turis.waesy.com.br",
-        pathname: "/workspace/pdv",
+        pathname: "/workspace/estoque",
         isPlatformAdmin: false,
       });
       expect(pdvOnTurisHost.allowed).toBe(false);

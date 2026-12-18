@@ -48,7 +48,7 @@ export const Route = createFileRoute("/workspace/simulacao")({
   head: () => ({
     meta: [
       {
-        title: "SimLabs 4.0 — Enxame Econométrico | Workspace Waesy",
+        title: "Simulador de Mercado | Workspace Waesy",
       },
     ],
   }),
@@ -223,7 +223,7 @@ function SimulacaoAuthorizedView({
         setSynthesis(simRes.synthesis);
         setEvaluations(simRes.responses || []);
         toast.success(
-          `Enxame SimLabs 4.0 concluído (${municipalityFilter}) · Aprovação: ${simRes.synthesis.overall_approval_rate ?? 0}%`,
+          `Simulação concluída (${municipalityFilter}) · Aprovação: ${simRes.synthesis.overall_approval_rate ?? 0}%`,
         );
       }
     } catch (err: unknown) {
@@ -237,32 +237,32 @@ function SimulacaoAuthorizedView({
   const metricsItems: MetricCardItem[] = useMemo(
     () => [
       {
-        label: "Média Ponderada / Moda",
+        label: "Aceitação Média",
         value: synthesis
-          ? `${synthesis.mean_intent_percent ?? synthesis.overall_approval_rate ?? 0}% (Moda: ${synthesis.mode_intent_percent ?? 0}%)`
+          ? `${synthesis.mean_intent_percent ?? synthesis.overall_approval_rate ?? 0}% (Mais comum: ${synthesis.mode_intent_percent ?? 0}%)`
           : "Aguardando",
-        description: synthesis?.methodology || "Equação Logit de McFadden + Solvência POF/IBGE.",
+        description: "Estimativa baseada no perfil de renda e consumo da região.",
       },
       {
-        label: "Preço Ótimo (P*) & WTP",
+        label: "Preço Ideal Sugerido",
         value: synthesis?.optimal_price_point_brl
           ? `R$ ${Number(synthesis.optimal_price_point_brl).toFixed(2)}`
           : "Aguardando",
         description: synthesis?.mode_reservation_price_brl
-          ? `Moda de Reserva (WTP): R$ ${Number(synthesis.mode_reservation_price_brl).toFixed(2)} · Elasticidade: ${synthesis.price_elasticity_score ?? 0}`
-          : "Curva de demanda calculada em 5 níveis de preço.",
+          ? `Preço mais aceito: R$ ${Number(synthesis.mode_reservation_price_brl).toFixed(2)} · Sensibilidade: ${synthesis.price_elasticity_score ?? 0}`
+          : "Curva de demanda estimada em 5 faixas de preço.",
       },
       {
-        label: "NPS & Viralidade Social",
-        value: synthesis ? `NPS ${synthesis.synthetic_nps ?? 0}` : "Aguardando",
+        label: "Satisfação e Indicação",
+        value: synthesis ? `Nota ${synthesis.synthetic_nps ?? 0}` : "Aguardando",
         description: synthesis
-          ? `Índice de Viralidade no Feed: ${synthesis.social_virality_index ?? 0}/10 · Fechamento PIX P2P: R$ ${Number(synthesis.p2p_clearing_price_brl || 0).toFixed(2)}`
-          : "Simulação de comentários e barganha P2P.",
+          ? `Potencial de indicação: ${synthesis.social_virality_index ?? 0}/10 · Valor à vista (PIX): R$ ${Number(synthesis.p2p_clearing_price_brl || 0).toFixed(2)}`
+          : "Simulação de comentários e negociação de preço.",
       },
       {
-        label: "Coorte Estratificada",
-        value: `${evaluations.length || sampleSize} personas`,
-        description: `Estratificação ativa: ${municipalityFilter} · IC Wilson 95%: ${synthesis?.estimated_conversion_range?.[0] ?? 0}% a ${synthesis?.estimated_conversion_range?.[1] ?? 0}%`,
+        label: "Público Simulado",
+        value: `${evaluations.length || sampleSize} perfis`,
+        description: `Região: ${municipalityFilter} · Faixa de conversão: ${synthesis?.estimated_conversion_range?.[0] ?? 0}% a ${synthesis?.estimated_conversion_range?.[1] ?? 0}%`,
       },
     ],
     [synthesis, evaluations.length, sampleSize, municipalityFilter],
@@ -271,7 +271,7 @@ function SimulacaoAuthorizedView({
   return (
     <div className="flex flex-col flex-1 min-h-0 w-full">
       <WorkspaceCanonicalToolbar
-        placeholder="Buscar perfis sintéticos por nome, classe, município ou região..."
+        placeholder="Buscar perfis por nome, classe ou cidade..."
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
         filterChips={NICHES.map((n) => ({
@@ -281,13 +281,13 @@ function SimulacaoAuthorizedView({
         }))}
         onFilterChange={(id) => setSelectedNiche(id)}
         primaryAction={{
-          label: isRunning ? "Simulando enxame..." : "Executar SimLabs 4.0",
+          label: isRunning ? "Simulando..." : "Simular Oferta",
           icon: isRunning ? Loader2 : Play,
           onClick: () => void handleSimulate(),
           disabled: isRunning,
         }}
         secondaryAction={{
-          label: "Focus Group",
+          label: "Grupo Focal",
           icon: MessageSquare,
           onClick: () => void navigate({ to: "/workspace/simlab/focus-group" }),
         }}
@@ -305,7 +305,7 @@ function SimulacaoAuthorizedView({
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                   <Layers className="size-4 text-primary" />
-                  Configuração da Oferta & Coorte IBGE
+                  Configuração da Oferta e Público
                 </span>
                 <Badge variant="outline" className="text-xs font-mono">
                   {selectedNiche}
@@ -314,7 +314,7 @@ function SimulacaoAuthorizedView({
 
               <div className="space-y-2">
                 <Label htmlFor="sim-municipality" className="text-xs font-semibold text-foreground">
-                  Município / Estratificação Demográfica (IBGE/POF)
+                  Cidade / Região do Público
                 </Label>
                 <select
                   id="sim-municipality"
@@ -375,7 +375,7 @@ function SimulacaoAuthorizedView({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="sim-sample" className="text-xs font-semibold text-foreground">
-                    Coorte (N)
+                    Tamanho do Público
                   </Label>
                   <select
                     id="sim-sample"
@@ -383,19 +383,19 @@ function SimulacaoAuthorizedView({
                     onChange={(e) => setSampleSize(Number(e.target.value))}
                     className="w-full h-11 min-h-11 rounded-lg border border-input bg-background px-2 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <option value={8}>8 personas</option>
-                    <option value={12}>12 personas</option>
-                    <option value={16}>16 personas</option>
-                    <option value={24}>24 personas</option>
-                    <option value={36}>36 personas</option>
-                    <option value={50}>50 personas</option>
+                    <option value={8}>8 perfis</option>
+                    <option value={12}>12 perfis</option>
+                    <option value={16}>16 perfis</option>
+                    <option value={24}>24 perfis</option>
+                    <option value={36}>36 perfis</option>
+                    <option value={50}>50 perfis</option>
                   </select>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="sim-desc" className="text-xs font-semibold text-foreground">
-                  Pitch Completo, Condições, Garantias e Entregáveis
+                  Descrição da Oferta, Condições e Benefícios
                 </Label>
                 <textarea
                   id="sim-desc"
@@ -416,26 +416,26 @@ function SimulacaoAuthorizedView({
                 {isRunning ? (
                   <>
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                    Calculando Enxame & Econometria McFadden...
+                    Simulando reações do mercado...
                   </>
                 ) : (
                   <>
                     <Play className="size-4 fill-current" />
-                    Executar Enxame SimLabs 4.0
+                    Simular Oferta
                   </>
                 )}
               </Button>
             </form>
 
-            {/* Catálogo de Arquétipos Base + Expansão Procedural */}
+            {/* Catálogo de Perfis */}
             <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <span className="text-xs font-bold text-foreground flex items-center gap-2">
                   <Users className="size-4 text-primary" />
-                  Catálogo Base de Arquétipos POF/IBGE
+                  Perfis de Consumidores da Região
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {filteredPersonas.length} matrizes + expansão procedural
+                  {filteredPersonas.length} perfis disponíveis
                 </span>
               </div>
 
@@ -473,12 +473,11 @@ function SimulacaoAuthorizedView({
                   <BrainCircuit className="size-8" />
                 </div>
                 <h3 className="text-sm font-bold text-foreground">
-                  SimLabs 4.0 Pronto para Simulação de Enxame
+                  Simulador de Mercado Pronto
                 </h3>
                 <p className="text-xs text-muted-foreground max-w-md leading-relaxed">
-                  Selecione o município (ex: São Miguel do Oeste - SC, Chapecó - SC ou Nacional),
-                  informe o preço pretendido e dispare o enxame para obter Média Ponderada, Moda de
-                  Reserva (WTP), Curva de Elasticidade-Preço, Feed Social e Barganha P2P.
+                  Escolha a cidade, informe o preço pretendido e inicie a simulação para estimar
+                  aceitação, preço ideal, comentários e negociação à vista.
                 </p>
               </div>
             )}
@@ -488,11 +487,10 @@ function SimulacaoAuthorizedView({
                 <Loader2 className="size-10 text-primary animate-spin motion-reduce:animate-none" />
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold text-foreground">
-                    Simulando Coorte Estratificada ({municipalityFilter})...
+                    Simulando Público ({municipalityFilter})...
                   </h3>
                   <p className="text-xs text-muted-foreground max-w-md">
-                    Combinando cognição multiagente no Pool IA com Solvência POF, Utilidade de
-                    McFadden, Curva de Demanda em 5 níveis e Cascata Temporal Chronos.
+                    Estimando aceitação da oferta, faixa de preço ideal, comentários e projeção de vendas em 30 dias.
                   </p>
                 </div>
               </div>
@@ -500,38 +498,38 @@ function SimulacaoAuthorizedView({
 
             {synthesis && !isRunning && (
               <div className="space-y-5 animate-in fade-in duration-200">
-                {/* Grade de Indicadores Econométricos */}
+                {/* Grade de Indicadores */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="rounded-lg border border-border/80 bg-card p-4 space-y-1">
-                    <span className="text-xs text-muted-foreground">Média Ponderada / Mediana</span>
+                    <span className="text-xs text-muted-foreground">Aceitação Média</span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       {synthesis.mean_intent_percent ?? synthesis.overall_approval_rate ?? 0}%
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Mediana: {synthesis.median_intent_percent ?? 0}% · Moda:{" "}
+                      Centro: {synthesis.median_intent_percent ?? 0}% · Mais comum:{" "}
                       {synthesis.mode_intent_percent ?? 0}%
                     </span>
                   </div>
                   <div className="rounded-lg border border-primary/40 bg-primary/5 p-4 space-y-1">
                     <span className="text-xs font-semibold text-primary">
-                      Preço Ótimo (P*) & Moda WTP
+                      Preço Ideal Sugerido
                     </span>
                     <p className="text-lg font-bold font-mono text-foreground">
                       R$ {Number(synthesis.optimal_price_point_brl || 0).toFixed(2)}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Moda WTP: R$ {Number(synthesis.mode_reservation_price_brl || 0).toFixed(2)}
+                      Preço mais aceito: R$ {Number(synthesis.mode_reservation_price_brl || 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="rounded-lg border border-border/80 bg-card p-4 space-y-1">
                     <span className="text-xs text-muted-foreground">
-                      NPS Sintético & Fechamento PIX
+                      Satisfação e Fechamento PIX
                     </span>
                     <p className="text-lg font-bold font-mono text-foreground">
-                      NPS {synthesis.synthetic_nps ?? 0}
+                      Nota {synthesis.synthetic_nps ?? 0}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Clearing PIX: R$ {Number(synthesis.p2p_clearing_price_brl || 0).toFixed(2)}
+                      Valor estimado no PIX: R$ {Number(synthesis.p2p_clearing_price_brl || 0).toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -548,7 +546,7 @@ function SimulacaoAuthorizedView({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Enxame & POF ({evaluations.length})
+                    Reações ({evaluations.length})
                   </button>
                   <button
                     type="button"
@@ -560,7 +558,7 @@ function SimulacaoAuthorizedView({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Curva de Demanda & Squad
+                    Faixas de Preço
                   </button>
                   <button
                     type="button"
@@ -572,7 +570,7 @@ function SimulacaoAuthorizedView({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Feed Social ({synthesis.social_virality_index ?? 0}/10)
+                    Comentários ({synthesis.social_virality_index ?? 0}/10)
                   </button>
                   <button
                     type="button"
@@ -584,7 +582,7 @@ function SimulacaoAuthorizedView({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Barganha P2P & Cascata 30d
+                    Negociação e 30 Dias
                   </button>
                 </div>
 
@@ -626,7 +624,7 @@ function SimulacaoAuthorizedView({
                       <div className="flex items-center justify-between border-b border-border/60 pb-3">
                         <span className="text-xs font-bold text-foreground flex items-center gap-2">
                           <MessageSquare className="size-4 text-primary" />
-                          Microdados Individuais do Enxame
+                          Respostas Individuais da Simulação
                         </span>
                         <span className="text-xs text-muted-foreground">
                           {evaluations.length} avaliações completas
@@ -642,7 +640,7 @@ function SimulacaoAuthorizedView({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-bold text-foreground">
-                                  {ev.archetype?.display_name || "Perfil sintético"}
+                                  {ev.archetype?.display_name || "Perfil simulado"}
                                 </span>
                                 <span className="text-xs text-muted-foreground font-mono">
                                   Classe {ev.archetype?.abep_social_class || "C"} •{" "}
@@ -800,7 +798,7 @@ function SimulacaoAuthorizedView({
       </div>
 
       <WorkspaceDashboardSheet
-        title="Indicadores Econométricos SimLabs 4.0"
+        title="Indicadores da Simulação"
         open={isMetricsOpen}
         onOpenChange={setIsMetricsOpen}
         items={metricsItems}

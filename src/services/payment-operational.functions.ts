@@ -233,7 +233,7 @@ export const listUserPaymentHistory = createServerFn({ method: "GET" }).handler(
       const { data: receivables } = await db
         .from("receivables")
         .select("id, title, store:stores(name), installments:receivable_installments(id, installment_number, amount_cents, status, due_date, paid_at)")
-        .eq("customer_id", user.id)
+        .eq("debtor_id", user.id)
         .order("created_at", { ascending: false })
         .limit(20);
 

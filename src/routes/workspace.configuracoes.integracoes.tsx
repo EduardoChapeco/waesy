@@ -1,5 +1,6 @@
-import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { createFileRoute, useRouter, Link, useLoaderData } from "@tanstack/react-router";
+import { useState, useEffect, useMemo } from "react";
+import { getNicheSemantics, isPhysicalLogisticsNiche, isTourismNiche } from "@/lib/niches/niche-semantics";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Save, CheckCircle2, Trash2, Key, BarChart, BarChart3, Calendar, MessageCircle, MapPin, Layers, ShieldCheck, Store, FileText, Truck, RefreshCw, ExternalLink, AlertCircle, Check, Zap, CreditCard, Globe2, Terminal, Bot, Cpu, Plane, Mail, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -41,6 +42,7 @@ import {
 } from "@/services/travel-gds-workbench.functions";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
 import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
+import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
   head: () => ({ meta: [{ title: "Integrações | Workspace Waesy" }] }),
@@ -573,6 +575,19 @@ const EMAIL_SECTORS_CATALOG = [
 ];
 
 function CorporateEmailHostingPanel() {
+  const workspaceLoaderData = useLoaderData({ strict: false }) as
+    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | undefined;
+  const activeStore =
+    workspaceLoaderData?.session?.store ??
+    workspaceLoaderData?.onboardingData?.store ??
+    workspaceLoaderData?.session?.onboardingData?.store ??
+    null;
+  const isTourism = isTourismNiche(getNicheSemantics(activeStore));
+  const filteredEmailSectors = useMemo(
+    () => EMAIL_SECTORS_CATALOG.filter((s) => isTourism || (s.id !== "operadora" && s.id !== "logistica")),
+    [isTourism],
+  );
   const queryClient = useQueryClient();
   const { data: overview, isLoading } = useQuery({
     queryKey: ["corporate-email-hosting-overview"],
@@ -1430,31 +1445,49 @@ function UnifiedIntegrationsHubPage() {
     );
   }
 
+  const workspaceLoaderData = useLoaderData({ strict: false }) as
+    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | undefined;
+  const activeStore =
+    workspaceLoaderData?.session?.store ??
+    workspaceLoaderData?.onboardingData?.store ??
+    workspaceLoaderData?.session?.onboardingData?.store ??
+    null;
+  const semantics = getNicheSemantics(activeStore);
+  const showTourismGds = isTourismNiche(semantics);
+  const showCommerceMarketplaces = isPhysicalLogisticsNiche(semantics);
+
+  const visibleTabs = [
+    { id: "payments_gateways", label: "Pagamentos", icon: CreditCard },
+    ...(showTourismGds ? [{ id: "travel_gds", label: "GDS Turismo", icon: Plane }] : []),
+    { id: "ai_vault", label: "Cofre IA", icon: Bot },
+    ...(showCommerceMarketplaces ? [{ id: "marketplaces", label: "Marketplaces", icon: Store }] : []),
+    { id: "erp_fiscal", label: "Fiscal", icon: FileText },
+    ...(showCommerceMarketplaces ? [{ id: "logistics", label: "Logística", icon: Truck }] : []),
+    { id: "messaging", label: "Mensageria & WhatsApp", icon: MessageCircle },
+    { id: "email_hosting", label: "E-mail & Cloudwebly", icon: Mail },
+    { id: "growth_pixels", label: "Pixels", icon: BarChart },
+    { id: "maps", label: "Mapas", icon: MapPin },
+    { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+  ];
+
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
       <WorkspaceCanonicalToolbar
         title="Integrações"
-        tabs={[
-          { id: "payments_gateways", label: "Pagamentos", icon: CreditCard },
-          { id: "travel_gds", label: "GDS Turismo", icon: Plane },
-          { id: "ai_vault", label: "Cofre IA", icon: Bot },
-          { id: "marketplaces", label: "Marketplaces", icon: Store },
-          { id: "erp_fiscal", label: "Fiscal", icon: FileText },
-          { id: "logistics", label: "Logística", icon: Truck },
-          { id: "messaging", label: "Mensageria & WhatsApp", icon: MessageCircle },
-          { id: "email_hosting", label: "E-mail & Cloudwebly", icon: Mail },
-          { id: "growth_pixels", label: "Pixels", icon: BarChart },
-          { id: "maps", label: "Mapas", icon: MapPin },
-          { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-        ]}
+        tabs={visibleTabs}
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        primaryAction={{
-          label: "Marketplaces",
-          icon: Store,
-          variant: "outline",
-          onClick: () => router.navigate({ to: "/workspace/integracoes/marketplaces" }),
-        }}
+        primaryAction={
+          showCommerceMarketplaces
+            ? {
+                label: "Marketplaces",
+                icon: Store,
+                variant: "outline",
+                onClick: () => router.navigate({ to: "/workspace/integracoes/marketplaces" }),
+              }
+            : undefined
+        }
       />
 
       {/* TABS NAVEGAÇÃO DO HUB */}
@@ -1485,6 +1518,13 @@ function UnifiedIntegrationsHubPage() {
               <p className="text-xs text-muted-foreground">Provedores de turismo</p>
             </Card>
           </div>
+
+          <CommercialPoliciesPanel
+            title="Controle de Sincronizações de API"
+            description="Ative ou desative cada sincronização automática e defina se edições manuais são preservadas contra sobrescritas."
+            sections={["sincronizacao"]}
+            defaultTab="sincronizacao"
+          />
         </TabsContent>
 
         {/* GDS InfoTravel & Wooba: credenciais cifradas AES-256-GCM */}
@@ -1646,7 +1686,7 @@ function UnifiedIntegrationsHubPage() {
             <IntegrationCard
               provider="pagar_me"
               title="Pagar.me (Stone Co.)"
-              description="Motor transacional de alta conversão para e-commerce com split de pagamento e antifraude nativo."
+              description="Gateway de pagamento de alta conversão para vendas online com divisão automática e antifraude integrado."
               icon={CreditCard}
               existingSetting={settings.find((s: any) => s.provider === "pagar_me")}
               onSave={handleSaveIntegration}
@@ -1747,7 +1787,7 @@ function UnifiedIntegrationsHubPage() {
               <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
                 <Link to="/workspace/configuracoes/ai">
                   <Key className="size-4 text-primary" />
-                  Cofre BYOK & Roteador
+                  Chaves de IA
                   <ExternalLink className="size-3 text-muted-foreground" />
                 </Link>
               </Button>
@@ -1825,7 +1865,7 @@ function UnifiedIntegrationsHubPage() {
             <SecretVaultCard
               provider="firecrawl"
               title="Firecrawl (Deep Web Scraping)"
-              description="Motor inteligente de extração de markdown e produtos via URL. Usado pelo importador e radar de mercado."
+              description="Importador inteligente de páginas e produtos por link. Usado no importador de catálogo e radar de mercado."
               icon={Globe2}
               modelsLabel="Scrape API, Crawl v1, Clean Markdown"
               existingSecret={secrets.find((s: any) => s.provider === "firecrawl" && s.is_active)}
@@ -2155,7 +2195,7 @@ function UnifiedIntegrationsHubPage() {
 
             <IntegrationCard
               provider="google_calendar_sync"
-              title="Google Calendar Sync"
+              title="Sincronização com Google Agenda"
               description="Sincronização bidirecional de agendamentos de serviços, consultas e eventos comunitários."
               icon={Calendar}
               existingSetting={settings.find((s: any) => s.provider === "google_calendar_sync")}
@@ -2367,7 +2407,7 @@ function UnifiedIntegrationsHubPage() {
                 { key: "pixel_id", label: "ID do Pixel da Meta", placeholder: "Ex: 123456789012345" },
                 {
                   key: "access_token",
-                  label: "API de Conversões (CAPI Access Token)",
+                  label: "API de Conversões (Token de Acesso)",
                   type: "password",
                   placeholder: "EAAB...",
                 },
