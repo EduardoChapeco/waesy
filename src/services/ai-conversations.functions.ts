@@ -39,6 +39,8 @@ import type {
   ChatArtifactType,
   ChatSourceItem,
   CopilotQuickToolMode,
+  ExecutionPlanStep,
+  WorkspaceVfsFileEntry,
 } from "@/types/chat";
 import {
   assembleLongTermContext,
@@ -1962,6 +1964,7 @@ export const getAiConversationThread = createServerFn({ method: "GET" })
           clientMessageId: m.client_message_id || undefined,
           executionId: m.run_id || m.structured_payload?.executionId,
           senderId: m.sender_id,
+          senderName: m.role === "assistant" ? "Waesy Copilot" : "Você",
           isStaffOrAI: m.role === "assistant",
           text: m.content,
           createdAt: m.created_at,
@@ -2029,6 +2032,7 @@ export const getAiConversationThread = createServerFn({ method: "GET" })
         clientMessageId: m.client_message_id || undefined,
         executionId: m.payload?.executionId,
         senderId: m.sender_id,
+        senderName: Boolean(m.is_staff_reply) ? "Waesy Copilot" : "Você",
         isStaffOrAI: Boolean(m.is_staff_reply),
         text: m.message,
         createdAt: m.created_at,
@@ -2072,6 +2076,14 @@ export interface CopilotExchangeExecutionResult {
     fsmPhase?: CopilotFsmPhase;
     fsmState?: CopilotFsmExecutionState;
     toolCalls?: AiToolExecutionRecord[];
+    plan?: ExecutionPlanStep[];
+    vfsFiles?: WorkspaceVfsFileEntry[];
+    executionMetadata?: {
+      provider?: string;
+      model?: string;
+      totalTokens?: number;
+      durationMs?: number;
+    };
   };
   updatedWorkingMemory: Record<string, any>;
 }
