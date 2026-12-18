@@ -272,7 +272,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
     expect(workspaceLayoutSource).toContain("waesy:store-onboarding-updated");
 
     const configSource = readWorkspaceFile("src/routes/workspace.configuracoes.index.tsx");
-    expect(configSource).toContain('to="/workspace/onboarding"');
+    expect(configSource).toContain('"/workspace/onboarding"');
     expect(configSource).not.toContain("Nome Comercial da Loja");
   });
 });

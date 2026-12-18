@@ -43,7 +43,7 @@ export const TOKEN_COST_TABLE = {
   },
   site_generation_full: {
     tokens: 250_000,
-    label: "Geração de Site Completo no Omni-Builder",
+    label: "Geração de Site Completo no Construtor",
     isFree: false,
   },
   site_section_ai_refine: {

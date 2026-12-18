@@ -590,7 +590,7 @@ function EventSubpanelPortalPage() {
 
       {/* ── 3. Footer Silencioso ── */}
       <footer className="border-t border-border/40 py-3 px-4 text-center text-xs text-muted-foreground">
-        Terminal Operacional Seguro • Waesy Enterprise Events Engine
+        Terminal Operacional Seguro • Waesy Eventos
       </footer>
     </div>
   );

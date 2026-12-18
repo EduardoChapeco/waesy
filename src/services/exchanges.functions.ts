@@ -78,7 +78,7 @@ export const listExchanges = createServerFn({ method: "GET" }).handler(async () 
       supabase
         .from("rma_requests")
         .select(
-          "id, status, type, notes, created_at, order_id, orders:order_id(id, public_token, total_cents, customer_snapshot), profiles:customer_id(full_name), rma_items(id, qty, qty_received, reason, destination, order_items(product_title))",
+          "id, status, type, notes, created_at, order_id, customer_id, orders:order_id(id, public_token, total_cents, customer_snapshot), rma_items(id, qty, qty_received, reason, destination, order_items(product_title))",
         )
         .eq("store_id", identity.store_id)
         .order("created_at", { ascending: false }),

@@ -44,7 +44,7 @@ export function BusTicketResultsRail({
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [passengerName, setPassengerName] = useState("");
   const [passengerDoc, setPassengerDoc] = useState("");
-  const [selectedSeat, setSelectedSeat] = useState<number>(12);
+  const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
   const [isBooking, setIsBooking] = useState(false);
 
   const [clientToday, setClientToday] = useState<string>("");
@@ -74,7 +74,7 @@ export function BusTicketResultsRail({
 
   const handleOpenBooking = (sched: IntercityBusScheduleDTO) => {
     setSelectedSchedule(sched);
-    setSelectedSeat(Math.floor(Math.random() * 20) + 1);
+    setSelectedSeat(null);
     setIsBookingModalOpen(true);
     if (onSelectSchedule) {
       onSelectSchedule(sched);
@@ -90,6 +90,16 @@ export function BusTicketResultsRail({
       return;
     }
 
+    if (selectedSeat === null) {
+      toast.error("Selecione a poltrona.");
+      return;
+    }
+    const unitPrice = Number(selectedSchedule.matched_price_cents || selectedSchedule.price_cents || 0);
+    if (!(unitPrice > 0)) {
+      toast.error("Horário sem tarifa cadastrada.");
+      return;
+    }
+
     setIsBooking(true);
     try {
       await bookIntercityBusTicket({
@@ -101,7 +111,7 @@ export function BusTicketResultsRail({
           travelDate: effectiveDate,
           boardingCity: selectedSchedule.matched_boarding_city || selectedSchedule.origin_city,
           alightingCity: selectedSchedule.matched_alighting_city || selectedSchedule.destination_city,
-          pricePaidCents: Number(selectedSchedule.matched_price_cents || selectedSchedule.price_cents || 5000),
+          pricePaidCents: unitPrice,
         },
       });
 
@@ -291,24 +301,29 @@ export function BusTicketResultsRail({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">Poltrona Selecionada</Label>
-                  <span className="text-xs font-mono font-bold text-primary">Assento #{selectedSeat}</span>
+                  <span className="text-xs font-mono font-bold text-primary">{selectedSeat ? `Assento #${selectedSeat}` : "Nenhuma"}</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[12, 14, 15, 18].map((seat) => (
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2">
+                  {Array.from({ length: Number(selectedSchedule?.total_seats || 0) }, (_, i) => i + 1).map((seat) => {
+                    const taken = (selectedSchedule?.occupied_seats || []).includes(seat);
+                    return (
                     <button
                       key={seat}
                       type="button"
+                      disabled={taken}
+                      aria-label={taken ? `Poltrona ${seat} ocupada` : `Poltrona ${seat}`}
                       onClick={() => setSelectedSeat(seat)}
                       className={cn(
-                        "h-11 min-h-11 rounded-lg border text-xs font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "h-11 min-h-11 rounded-lg border text-xs font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
                         selectedSeat === seat
-                          ? "bg-foreground text-background border-foreground shadow-xs"
+                          ? "bg-foreground text-background border-foreground"
                           : "bg-card text-muted-foreground border-border/70 hover:bg-muted/60"
                       )}
                     >
-                      #{seat}
+                      {seat}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

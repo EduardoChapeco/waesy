@@ -197,3 +197,21 @@ export function noStoreJsonResponse(payload: Record<string, unknown>, status = 2
     },
   });
 }
+
+/**
+ * Formata um número de telefone/WhatsApp bruto em link canônico `https://wa.me/...`.
+ */
+export function formatWhatsappUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 8) return null;
+  const full = digits.startsWith("55") ? digits : `55${digits}`;
+  return `https://wa.me/${full}`;
+}
+
+/**
+ * Formata uma instância Date em chave local `YYYY-MM-DD`.
+ */
+export function formatDateKeyLocal(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}

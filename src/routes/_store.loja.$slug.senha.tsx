@@ -7,7 +7,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useTransition } from "react";
 import { LockKey, ArrowRight, ShieldCheck, ArrowLeft } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { verifyStoreAccessPassword } from "@/services/private-store.functions";
 import { toast } from "sonner";
@@ -81,9 +81,9 @@ function StorePasswordGatePage() {
             <Label htmlFor="storePassword" className="text-xs font-semibold text-foreground">
               Senha de Acesso
             </Label>
-            <Input
+            <PasswordField
               id="storePassword"
-              type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Digite a senha da loja"

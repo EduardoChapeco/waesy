@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 
 export const Route = createFileRoute("/workspace/configuracoes/conformidade")({
   head: () => ({ meta: [{ title: "Conformidade Fiscal & Dados Jurídicos | Workspace Waesy" }] }),
@@ -20,7 +22,7 @@ export const Route = createFileRoute("/workspace/configuracoes/conformidade")({
 export function WorkspaceConformidadePage() {
   const queryClient = useQueryClient();
 
-  const { data: complianceData, isLoading } = useQuery({
+  const { data: complianceData, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["store-marketplace-compliance"],
     queryFn: () => getStoreMarketplaceCompliance(),
   });
@@ -131,39 +133,44 @@ export function WorkspaceConformidadePage() {
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-4">
-        <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
-          Conformidade Fiscal
-        </h1>
-
-        {compliance && (
-          <div>
-            {isApproved && (
-              <Badge variant="outline" className="text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-2 text-xs py-1 px-3">
-                <CheckCircle2 className="size-3.5" />
-                Verificada
-              </Badge>
-            )}
-            {isPending && (
-              <Badge variant="secondary" className="gap-2 text-xs py-1 px-3">
-                <Clock className="size-3.5" />
-                Em Análise
-              </Badge>
-            )}
-            {isSuspended && (
-              <Badge variant="destructive" className="gap-2 text-xs py-1 px-3">
-                <AlertTriangle className="size-3.5" />
-                Suspensa
-              </Badge>
-            )}
-          </div>
-        )}
-      </header>
+      <WorkspaceCanonicalToolbar
+        title="Conformidade Fiscal"
+        filterSlot={
+          compliance ? (
+            <div className="flex items-center">
+              {isApproved && (
+                <Badge variant="outline" className="text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-2 text-xs py-1 px-3">
+                  <CheckCircle2 className="size-3.5" />
+                  Verificada
+                </Badge>
+              )}
+              {isPending && (
+                <Badge variant="secondary" className="gap-2 text-xs py-1 px-3">
+                  <Clock className="size-3.5" />
+                  Em Análise
+                </Badge>
+              )}
+              {isSuspended && (
+                <Badge variant="destructive" className="gap-2 text-xs py-1 px-3">
+                  <AlertTriangle className="size-3.5" />
+                  Suspensa
+                </Badge>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
 
       {isLoading ? (
         <div className="p-12 text-center text-xs text-muted-foreground animate-pulse motion-reduce:animate-none rounded-lg border border-border/60 bg-card">
           Carregando status cadastral e dados fiscais da loja...
         </div>
+      ) : isError ? (
+        <ErrorState
+          title="Não foi possível carregar a conformidade fiscal"
+          description={(error as any)?.message || "Verifique sua conexão e tente novamente."}
+          onRetry={() => void refetch()}
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Informações Regulatórias */}
@@ -233,7 +240,7 @@ export function WorkspaceConformidadePage() {
                       type="button"
                       onClick={handleLookupCnpj}
                       disabled={isSearchingCnpj}
-                      className="text-2xs font-semibold text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      className="text-2xs font-semibold text-primary hover:underline flex items-center gap-1 min-h-11 sm:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                     >
                       {isSearchingCnpj ? <Loader2 className="size-3 animate-spin" /> : <Search className="size-3" />}
                       <span>Consultar Receita</span>

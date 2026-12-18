@@ -16,7 +16,7 @@ export const Route = createFileRoute("/admin-master/auditoria-forense")({
   head: () => ({
     meta: [
       {
-        title: "Auditoria Forense e Ledger Criptográfico (Padrão Bacen) | Waesy Master",
+        title: "Auditoria e Registro Financeiro | Waesy Master",
       },
       {
         name: "description",
@@ -138,7 +138,7 @@ function AdminMasterAuditoriaForensePage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
-              Auditoria Forense e Ledger Criptográfico
+              Auditoria e Registro Financeiro
             </h1>
             <Badge variant="outline" className="text-2xs font-mono font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
               <Lock className="size-3" />
@@ -146,7 +146,7 @@ function AdminMasterAuditoriaForensePage() {
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Monitor de integridade de hashes encadeados (SHA-256), telemetria com IP Cloudflare e Zero-Trust RLS.
+            Monitor de integridade de transações, acessos e segurança de dados.
           </p>
         </div>
 
@@ -185,7 +185,7 @@ function AdminMasterAuditoriaForensePage() {
         {/* Total de Blocos / Transações */}
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-2 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">Blocos no Ledger</span>
+            <span className="text-xs font-semibold text-muted-foreground">Registros Auditados</span>
             <Layers className="size-5 text-primary" />
           </div>
           <div className="flex items-baseline gap-2">
@@ -219,7 +219,7 @@ function AdminMasterAuditoriaForensePage() {
         {/* Rastreabilidade IP & Telemetria */}
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-2 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">Telemetria de Origem</span>
+            <span className="text-xs font-semibold text-muted-foreground">Origem do Acesso</span>
             <Globe className="size-5 text-warning-strong " />
           </div>
           <div className="flex items-baseline gap-2">
@@ -382,7 +382,7 @@ function AdminMasterAuditoriaForensePage() {
           {filteredEvents.length === 0 ? (
             <div className="p-8 sm:p-12 text-center rounded-lg bg-card border border-border/70 space-y-2">
               <FileCheck2 className="size-8 text-muted-foreground mx-auto" />
-              <p className="text-sm font-semibold text-foreground">Nenhum evento forense encontrado</p>
+              <p className="text-sm font-semibold text-foreground">Nenhum registro de auditoria encontrado</p>
             </div>
           ) : (
             <div className="border border-border/70 rounded-lg overflow-hidden bg-card shadow-2xs">
@@ -437,7 +437,7 @@ function AdminMasterAuditoriaForensePage() {
           <div className="p-5 rounded-lg bg-card border border-border/70 space-y-3 shadow-2xs">
             <div className="flex items-center gap-2 text-primary font-bold text-sm">
               <ShieldCheck className="size-5" />
-              <span>Diretrizes de Segurança de Nível Militar (Bacen / Zero-Trust)</span>
+              <span>Diretrizes de Segurança e Auditoria Financeira</span>
             </div>
             <ul className="space-y-2 text-xs text-foreground/90 leading-relaxed list-disc list-inside">
               <li>
@@ -450,7 +450,7 @@ function AdminMasterAuditoriaForensePage() {
                 <strong>Autenticidade de Sessão:</strong> Mutações exigem derivação segura via JWT do Supabase através de `getServerIdentity()`.
               </li>
               <li>
-                <strong>Telemetria Inviolável:</strong> Todo evento financeiro armazena IP real, geolocalização e hash SHA-256 encadeado.
+                <strong>Registro Inviolável:</strong> Todo evento financeiro armazena IP, localização e assinatura digital encadeada.
               </li>
             </ul>
           </div>

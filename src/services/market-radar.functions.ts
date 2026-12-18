@@ -435,7 +435,7 @@ export async function getStoreBrandDnaLogic(data?: {
   const identity = await getServerIdentity();
   const storeId = data?.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
   if (!storeId) {
-    throw new Error("Loja não especificada para buscar Brand DNA.");
+    throw new Error("Loja não especificada para buscar o Perfil da Marca.");
   }
   assertStoreAccess(identity, undefined, storeId);
 
@@ -444,7 +444,7 @@ export async function getStoreBrandDnaLogic(data?: {
     .select("*")
     .eq("store_id", storeId)
     .maybeSingle();
-  if (error) throw new Error(`Falha ao carregar Brand DNA: ${error.message}`);
+  if (error) throw new Error(`Falha ao carregar Perfil da Marca: ${error.message}`);
 
   if (existing) {
     return {
@@ -508,13 +508,13 @@ export async function updateStoreBrandDnaLogic(data: {
   const identity = await getServerIdentity();
   const storeId = data.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
   if (!storeId) {
-    throw new Error("Loja não identificada para atualizar Brand DNA.");
+    throw new Error("Loja não identificada para atualizar o Perfil da Marca.");
   }
   assertStoreAccess(identity, undefined, storeId);
 
   const payload = data.profile || data;
   if (!payload || typeof payload !== "object" || Object.keys(payload).length === 0) {
-    throw new Error("Informe ao menos um campo para atualizar o Brand DNA.");
+    throw new Error("Informe ao menos um campo para atualizar o Perfil da Marca.");
   }
   const analysisStatus = provenance.analysisStatus || "human_edited";
 
@@ -547,7 +547,7 @@ export async function updateStoreBrandDnaLogic(data: {
     .single();
 
   if (error || !updated) {
-    throw new Error(`Erro ao atualizar Brand DNA: ${error?.message || "Desconhecido"}`);
+    throw new Error(`Erro ao atualizar Perfil da Marca: ${error?.message || "Desconhecido"}`);
   }
 
   return {
@@ -587,7 +587,7 @@ export async function extractBrandDnaWithAiLogic(data: {
   const identity = await getServerIdentity();
   const storeId = data.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
   if (!storeId) {
-    throw new Error("Loja não identificada para geração de Brand DNA com IA.");
+    throw new Error("Loja não identificada para geração do Perfil da Marca com IA.");
   }
   assertStoreAccess(identity, undefined, storeId);
 
@@ -631,11 +631,11 @@ Inclua ` +
     storeId,
   });
   if (!aiRes.parsedJson) {
-    throw new Error("A IA não retornou JSON estruturado para Brand DNA; nenhum fallback foi aplicado.");
+    throw new Error("A IA não retornou dados estruturados para o Perfil da Marca; nenhum fallback foi aplicado.");
   }
   const parsed = BrandDnaAiDraftSchema.safeParse(aiRes.parsedJson);
   if (!parsed.success) {
-    throw new Error(`A resposta da IA não passou na validação Brand DNA: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);
+    throw new Error(`A resposta da IA não passou na validação do Perfil da Marca: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);
   }
 
   const result = aiRes as typeof aiRes & { provider?: string; model?: string };

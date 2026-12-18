@@ -350,11 +350,17 @@ describe("W01–W03 Security, IDOR, Column PII & RLS Hardening", () => {
     expect(uploadSrc).not.toContain("image/svg+xml");
 
     const cronDir = path.resolve(process.cwd(), "src/routes");
+    const cronWorkersSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/services/cron-workers.server.ts"),
+      "utf-8",
+    );
     const cronFiles = fs.readdirSync(cronDir).filter((f) => f.startsWith("api.cron."));
     expect(cronFiles.length).toBeGreaterThanOrEqual(7);
     for (const file of cronFiles) {
       const src = fs.readFileSync(path.join(cronDir, file), "utf-8");
-      const hasTokenGate = src.includes("hasValidWorkerToken") || src.includes("timingSafeCompare");
+      const delegatesToCronWorkers = src.includes("@/services/cron-workers.server");
+      const targetSrc = delegatesToCronWorkers ? cronWorkersSrc : src;
+      const hasTokenGate = targetSrc.includes("hasValidWorkerToken") || targetSrc.includes("timingSafeCompare");
       expect(hasTokenGate).toBe(true);
     }
   });

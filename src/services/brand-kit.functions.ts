@@ -202,7 +202,7 @@ export const getStoreBrandKit = createServerFn({ method: "GET" })
     const storeId = data?.storeId || identity?.store_id;
 
     if (!storeId) {
-      throw new Error("Loja não informada para carregar o Brand Kit.");
+      throw new Error("Loja não informada para carregar a Identidade Visual.");
     }
     assertStoreAccess(identity, undefined, storeId);
 
@@ -229,7 +229,7 @@ export const getStoreBrandKit = createServerFn({ method: "GET" })
     ]);
 
     const { data: profile, error: profileError } = profileRes;
-    if (profileError) throw new Error(`Falha ao carregar Brand Kit: ${profileError.message}`);
+    if (profileError) throw new Error(`Falha ao carregar Identidade Visual: ${profileError.message}`);
     const voiceSettings = (voiceSettingsRes as any)?.data || null;
     const legacyKit = (legacyKitRes as any)?.data || null;
 
@@ -512,7 +512,7 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
       );
 
         if (error) {
-      throw new Error(`Erro ao salvar Brand Kit: ${error.message}`);
+      throw new Error(`Erro ao salvar Identidade Visual: ${error.message}`);
     }
 
     // Sincronização automática com a tabela stores (capa e logo para feeds e vitrines)
@@ -605,7 +605,7 @@ export const extractBrandDnaFromUrl = createServerFn({ method: "POST" })
     const storeId = data.storeId || identity?.store_id;
 
     if (!storeId) {
-      throw new Error("Loja não informada para associar o Brand DNA extraído.");
+      throw new Error("Loja não informada para associar o Perfil da Marca extraído.");
     }
     assertStoreAccess(identity, undefined, storeId);
 
@@ -634,9 +634,9 @@ export const extractBrandDnaFromUrl = createServerFn({ method: "POST" })
       if (declaredLength > 1_500_000) throw new Error("A página excede o limite de 1.500.000 bytes para extração.");
       html = await readResponseTextLimited(res, 1_500_000);
     } catch (err: any) {
-      throw new Error(`Não foi possível ler a URL para extração do Brand Kit: ${err instanceof Error ? err.message : "falha de rede"}`);
+      throw new Error(`Não foi possível ler a URL para extração da Identidade Visual: ${err instanceof Error ? err.message : "falha de rede"}`);
     }
-    if (!html.trim()) throw new Error("A URL não retornou HTML legível; nenhum Brand Kit foi gerado.");
+    if (!html.trim()) throw new Error("A URL não retornou HTML legível; nenhuma Identidade Visual foi gerada.");
 
     // 2. Extração de Cores do HTML
     const colorMatches = Array.from(html.matchAll(/#([0-9a-fA-F]{3,6})\b/g));
@@ -752,7 +752,7 @@ Gere a estrutura completa em JSON:
         aiResult = JSON.parse(cleanJson);
       }
     } catch (err: any) {
-      throw new Error(`A IA não conseguiu gerar o Brand Kit; nenhum conteúdo substituto foi criado. ${err instanceof Error ? err.message : "Erro desconhecido."}`);
+      throw new Error(`A IA não conseguiu gerar a Identidade Visual; nenhum conteúdo substituto foi criado. ${err instanceof Error ? err.message : "Erro desconhecido."}`);
     }
 
     const validatedAiResult = BrandDnaExtractionSchema.parse(aiResult);
@@ -832,8 +832,8 @@ Gere a estrutura completa em JSON:
       .select()
       .single();
 
-    if (saveError) throw new Error(`Falha ao salvar o rascunho Brand Kit: ${saveError.message}`);
-    if (!updated) throw new Error("A extração terminou, mas nenhum Brand Kit foi persistido.");
+    if (saveError) throw new Error(`Falha ao salvar o rascunho de Identidade Visual: ${saveError.message}`);
+    if (!updated) throw new Error("A extração terminou, mas nenhuma Identidade Visual foi persistida.");
 
     return {
       id: updated.id,

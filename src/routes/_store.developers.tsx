@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { evaluateAgenticReadiness } from '@/lib/agentic/agentic-readiness-engine'
+import { computeOpenApiCoverageStats, WAESY_REST_ROUTE_CATALOG } from '@/lib/agentic/openapi-catalog'
 
 export const Route = createFileRoute('/_store/developers')({
   head: () => ({
@@ -38,6 +39,21 @@ function DevelopersPortalPage() {
     'Waesy Local Marketplace, Comercio, Servicos e Portal da Cidade',
   )
 
+  const openapiStats = useMemo(() => computeOpenApiCoverageStats(), [])
+  const functionCallingCompatibilityPct = useMemo(() => {
+    const allOps = WAESY_REST_ROUTE_CATALOG.flatMap((route) =>
+      Object.values(route.operations).filter((op): op is NonNullable<typeof op> => Boolean(op)),
+    )
+    if (allOps.length === 0) return 0
+    const compatible = allOps.filter(
+      (op) =>
+        Boolean(op.operationId) &&
+        Boolean(op.summary) &&
+        Object.keys(op.responses || {}).length > 0,
+    ).length
+    return Math.round((compatible / allOps.length) * 100)
+  }, [])
+
   const readinessReport = useMemo(() => {
     return evaluateAgenticReadiness({
       url: 'https://waesy.com.br/',
@@ -64,15 +80,15 @@ function DevelopersPortalPage() {
       hasCliTool: true,
       hasTrustAnchors: true,
       hasRateLimitHeaders: true,
-      restSchemaCoveragePct: 100,
+      restSchemaCoveragePct: openapiStats.restSchemaCoveragePct,
       hasPredictableDevUrls: true,
       hasMcpServerHandshake: true,
-      functionCallingCompatibilityPct: 100,
+      functionCallingCompatibilityPct,
       hasVersioningAndDeprecationPolicy: true,
       hasGeoMeta: true,
       hasBacklinkGraph: true,
     })
-  }, [sampleTitle, sampleDescription, sampleH1])
+  }, [sampleTitle, sampleDescription, sampleH1, openapiStats.restSchemaCoveragePct, functionCallingCompatibilityPct])
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -247,7 +263,7 @@ curl -sS -L -i -H "Accept: text/markdown" https://waesy.com.br/caminho-inexisten
             <h3 className="text-base font-semibold">Versionamento Semantico e Cabecalhos</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
               Todas as rotas sob <code>/api/v1/*</code> e <code>/api/mcp/v1/*</code> emitem os
-              cabecalhos <code>X-API-Version: 2026-10-29.v1</code>, <code>Deprecation: false</code> e
+              cabecalhos <code>X-API-Version: 2.2.0</code>, <code>Deprecation: false</code> e
               limites de taxa RFC (<code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code>,
               <code>RateLimit-Reset</code>, <code>RateLimit-Policy</code>).
             </p>

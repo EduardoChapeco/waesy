@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getGroupTourById } from "@/services/group-tours.functions";
 import { getTourBoardingOverview, togglePassengerCheckin, createTourBoardingPoint, deleteTourBoardingPoint } from "@/services/group-tour-boarding.functions";
+import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/$id/embarque")({
  staleTime: 60_000,
@@ -42,7 +45,15 @@ export const Route = createFileRoute("/workspace/turismo/grupos/$id/embarque")({
      return { store: null, tour: null, initialOverview: null };
    }
  },
- component: GroupTourBoardingPage,
+ component: () => (
+   <NicheOperationalGuard
+     targetNiche="tourism"
+     toolTitle="Embarque de Excursão"
+     toolDescription="O controle de embarque de passageiros e pontos de coleta é exclusivo para agências de turismo."
+   >
+     <GroupTourBoardingPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 function GroupTourBoardingPage() {
@@ -228,90 +239,126 @@ function GroupTourBoardingPage() {
   }
 
   return (
-    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── 1. Top Bar & Ações ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
-        <div className="flex items-center gap-3">
-          <NativeBackButton fallbackHref={`/workspace/turismo/grupos/${tour.id}`} />
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200 motion-reduce:transition-none">
+      {/* ── 1. Cabeçalho Canônico de Embarque + Faixa Plana de Métricas ── */}
+      <header className="rounded-2xl bg-card border border-border/70 overflow-hidden">
+        <div className="p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <NativeBackButton fallbackHref={`/workspace/turismo/grupos/${tour.id}`} />
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-base sm:text-lg font-bold text-foreground tracking-tight truncate">
-                Embarque: {tour.title}
-              </h1>
-              <Badge variant="outline" className="text-xs font-mono font-bold">
-                {tour.destination}
-              </Badge>
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg sm:text-xl font-semibold text-foreground tracking-tight break-words leading-tight">
+                  Embarque · {tour.title}
+                </h1>
+                <Badge variant="outline" className="text-xs font-semibold rounded-full">
+                  {tour.destination}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Saída: {formatIsoDatePtBr(tour.departure_date)} às {tour.departure_time} · Controle em tempo real na porta do ônibus
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Saída: {tour.departure_date} às {tour.departure_time} • Controle em tempo real na porta do ônibus.
-            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const seats = overview?.reservedSeats || [];
+                const missingDoc = seats.filter((s: any) => !s.passenger_document || s.document_status === "missing" || s.document_status === "expired");
+                const msg = `Aviso de Embarque — ${tour.title} (${tour.destination})\nSaída: ${formatIsoDatePtBr(tour.departure_date)} às ${tour.departure_time}.\nLembre-se de levar documento oficial original com foto (RG ou CNH) e seu voucher digital para o check-in no ônibus.`;
+                const firstPhone = seats.find((s: any) => s.passenger_phone)?.passenger_phone;
+                if (missingDoc.length > 0 && missingDoc[0]?.passenger_phone) {
+                  trackAndOpenWhatsApp({
+                    phone: String(missingDoc[0].passenger_phone).replace(/\D+/g, ""),
+                    message: msg,
+                    entityType: "tourism",
+                    entityId: tour.id,
+                    entityTitle: tour.title,
+                    storeId: tour.store_id || "",
+                  });
+                } else if (firstPhone && typeof navigator !== "undefined" && navigator.clipboard) {
+                  navigator.clipboard.writeText(msg);
+                  toast.success("Aviso de documentação e embarque copiado para enviar ao grupo no WhatsApp!");
+                } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+                  navigator.clipboard.writeText(msg);
+                  toast.success("Aviso de documentação copiado!");
+                }
+              }}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <AlertTriangle className="size-4 text-warning-strong" />
+              <span>Avisar Documentação</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExportCsv}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Download className="size-4" />
+              <span>Planilha CSV</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.print()}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer hidden sm:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Printer className="size-4" />
+              <span>Imprimir</span>
+            </Button>
+
+            <Button
+              type="button"
+              onClick={() => setPointModalOpen(true)}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-4" />
+              <span>Pontos de Parada</span>
+            </Button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleExportCsv}
-            className="h-11 sm:h-10 px-4 sm:px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer"
-          >
-            <Download className="size-4 sm:size-3.5" /> Planilha CSV
-          </Button>
+        {/* Faixa de Métricas de Embarque (plana, sem Containeritis) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/60 border-t border-border/60 bg-muted/20">
+          <div className="px-4 sm:px-6 py-3 space-y-1">
+            <span className="text-xs text-muted-foreground block">Total de Vagas</span>
+            <p className="text-lg font-semibold text-foreground font-mono tabular-nums">
+              {overview?.totalReserved ?? 0}
+            </p>
+            <p className="text-xs text-muted-foreground">Confirmados na lista</p>
+          </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => window.print()}
-            className="h-11 sm:h-10 px-4 sm:px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer hidden sm:inline-flex"
-          >
-            <Printer className="size-4 sm:size-3.5" /> Imprimir
-          </Button>
+          <div className="px-4 sm:px-6 py-3 space-y-1">
+            <span className="text-xs text-muted-foreground block">Embarcados</span>
+            <p className="text-lg font-semibold text-success font-mono tabular-nums">
+              {overview?.checkedInCount ?? 0}
+            </p>
+            <p className="text-xs text-muted-foreground">Dentro do veículo</p>
+          </div>
 
-          <Button
-            type="button"
-            onClick={() => setPointModalOpen(true)}
-            className="h-11 sm:h-10 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
-          >
-            <Plus className="size-4 sm:size-3.5" /> Pontos de Parada
-          </Button>
+          <div className="px-4 sm:px-6 py-3 space-y-1">
+            <span className="text-xs text-muted-foreground block">Aguardando</span>
+            <p className="text-lg font-semibold text-foreground font-mono tabular-nums">
+              {overview?.pendingCount ?? 0}
+            </p>
+            <p className="text-xs text-muted-foreground">Ainda não chegaram</p>
+          </div>
+
+          <div className="px-4 sm:px-6 py-3 space-y-1">
+            <span className="text-xs text-muted-foreground block">Ausentes (No-show)</span>
+            <p className="text-lg font-semibold text-destructive font-mono tabular-nums">
+              {overview?.noShowCount ?? 0}
+            </p>
+            <p className="text-xs text-muted-foreground">Não compareceram</p>
+          </div>
         </div>
-      </div>
-
-      {/* ── 2. Cards de Métricas de Embarque ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 sm:grid-cols-4 gap-3">
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
-          <span className="text-xs font-semibold text-muted-foreground">Total de Vagas</span>
-          <p className="text-xl font-extrabold text-foreground font-mono">
-            {overview?.totalReserved ?? 0}
-          </p>
-          <p className="text-xs text-muted-foreground">Confirmados na lista</p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Embarcados</span>
-          <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-            {overview?.checkedInCount ?? 0}
-          </p>
-          <p className="text-xs text-muted-foreground">Dentro do veículo</p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Aguardando</span>
-          <p className="text-xl font-bold text-foreground font-mono">
-            {overview?.pendingCount ?? 0}
-          </p>
-          <p className="text-xs text-muted-foreground">Ainda não chegaram</p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 col-span-3 sm:col-span-1">
-          <span className="text-xs font-medium text-muted-foreground">Ausentes (No-show)</span>
-          <p className="text-xl font-bold text-destructive font-mono">
-            {overview?.noShowCount ?? 0}
-          </p>
-          <p className="text-xs text-muted-foreground">Não compareceram</p>
-        </div>
-      </div>
+      </header>
 
       {/* ── 3. Barra de Busca & Filtros ── */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3">

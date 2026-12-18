@@ -889,7 +889,7 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
   // ── 6. TURISMO & VIAGENS ──
   createClassicOmniBlock({
     id: "dynamic_booking_hero",
-    name: "Motor de Busca & Reserva de Viagens",
+    name: "Buscador e Reserva de Viagens",
     category: "tourism",
     description: "Hero com abas (Pacotes, Hospedagens, Voos, Carros), busca de origem/destino e micro-cards de benefícios.",
     component: DynamicBookingHero,
@@ -1010,7 +1010,7 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     id: "biolink_profile_header",
     name: "Perfil BioLink com Verificação",
     category: "biolink",
-    description: "Avatar configurável (redondo, squircle ou quadrado), capa, @handle, verificação, bio e ícones sociais.",
+    description: "Foto configurável (redonda, cantos suaves ou quadrada), capa, @usuário, selo, bio e redes sociais.",
     component: BiolinkProfileSection,
     supportsDataBinding: false,
     defaultProps: {
@@ -1226,7 +1226,7 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
           priceMonthlyCents: 12900,
           priceAnnualCents: 9900,
           isPopular: true,
-          description: "Para empresas que demandam omnichannel, controle de caixa e múltiplos atendentes.",
+          description: "Para empresas com múltiplos canais de atendimento, controle de caixa e vários atendentes.",
           features: ["Tudo do plano Iniciante", "Produtos Ilimitados", "PDV Fiscal & Controle de Caixa", "Gestão de Entregadores & Motolink", "Integração Bancária PIX Direta"],
           ctaLabel: "Garantir Plano Pro",
         },

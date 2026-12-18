@@ -10,9 +10,9 @@ import { Label } from "@/components/ui/label";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { listCouriers, updateCourier, type CourierSummaryDTO } from "@/services/fleet.functions";
+import { listCouriers, updateCourier, recordCourierValeFn, type CourierSummaryDTO } from "@/services/fleet.functions";
 import { listDispatches, type DispatchRecord } from "@/services/dispatch.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar, type WorkspaceToolbarTab } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
@@ -71,17 +71,8 @@ function CouriersListPage() {
   const [activeTab, setActiveTab] = useState<string>("all");
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [selectedCourier, setSelectedCourier] = useState<CourierSummaryDTO | null>(null);
+  const [isSavingVale, setIsSavingVale] = useState(false);
 
-  // Vales & Adiantamentos Locais Persistidos
-  const [vales, setVales] = useState<Record<string, { amountCents: number; description: string }>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const stored = localStorage.getItem("waesy_courier_vales");
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
   const [isValeModalOpen, setIsValeModalOpen] = useState(false);
   const [valeCourier, setValeCourier] = useState<CourierSummaryDTO | null>(null);
   const [valeAmount, setValeAmount] = useState("");
@@ -102,6 +93,26 @@ function CouriersListPage() {
   });
 
   const courierList: any[] = couriers || [];
+
+  // Vales & Adiantamentos persistidos no PostgreSQL (couriers.notes) — zero localStorage
+  const vales = useMemo<Record<string, { amountCents: number; description: string }>>(() => {
+    const map: Record<string, { amountCents: number; description: string }> = {};
+    for (const c of courierList) {
+      const match = String(c?.notes || "").match(/\[WAESY_VALE_JSON:([^\]]+)\]/);
+      if (match?.[1]) {
+        try {
+          const parsed = JSON.parse(match[1]);
+          map[c.id] = {
+            amountCents: Number(parsed.amountCents || 0),
+            description: String(parsed.description || "Vale / Adiantamento"),
+          };
+        } catch {
+          // ignora metadado malformado
+        }
+      }
+    }
+    return map;
+  }, [courierList]);
 
   // Contadores para as Tabs Canônicas
   const availableCount = courierList.filter((c: any) => c.status === "available").length;
@@ -150,27 +161,31 @@ function CouriersListPage() {
     setIsValeModalOpen(true);
   };
 
-  const handleSaveVale = (e: React.FormEvent) => {
+  const handleSaveVale = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!valeCourier) return;
+    if (!valeCourier || isSavingVale) return;
 
-    const parsed = Math.round(parseFloat(valeAmount.replace(",", ".")) * 100);
+    const parsed = parseReaisToCents(valeAmount) ?? NaN;
     const amountCents = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+    const description = valeDescription.trim() || "Vale / Adiantamento de combustível";
 
-    const updated = {
-      ...vales,
-      [valeCourier.id]: {
-        amountCents,
-        description: valeDescription.trim() || "Vale / Adiantamento de combustível",
-      },
-    };
-    setVales(updated);
+    setIsSavingVale(true);
     try {
-      localStorage.setItem("waesy_courier_vales", JSON.stringify(updated));
-    } catch {}
-
-    toast.success(`Vale de ${formatMoney(amountCents)} registrado para ${valeCourier.name}!`);
-    setIsValeModalOpen(false);
+      await recordCourierValeFn({
+        data: {
+          courierId: valeCourier.id,
+          amountCents,
+          description,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["couriers"] });
+      toast.success(`Vale de ${formatMoney(amountCents)} registrado no banco para ${valeCourier.name}!`);
+      setIsValeModalOpen(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar vale no banco.");
+    } finally {
+      setIsSavingVale(false);
+    }
   };
 
   const handleCopySettlement = (courier: any, gross: number, vale: number, net: number, count: number) => {
@@ -797,7 +812,7 @@ function CouriersListPage() {
         <WorkspaceDashboardSheet
           open={dashboardOpen}
           onOpenChange={setDashboardOpen}
-          title="Telemetria da Frota"
+          title="Resumo da Frota"
           description="Controle em tempo real de disponibilidade, taxas e entregas ativas."
           metrics={dashboardMetrics}
         />

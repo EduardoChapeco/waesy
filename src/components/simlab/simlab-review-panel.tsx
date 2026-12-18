@@ -49,8 +49,8 @@ export function SimlabReviewPanel({ storeId, onRefresh }: SimlabReviewPanelProps
       });
       setSynthesis(result.synthesis);
       setResponses(result.responses);
-      toast.success("Exploração qualitativa concluída", {
-        description: "Respostas de personagens sintéticos; nenhuma previsão de vendas foi calculada.",
+      toast.success("Simulação qualitativa concluída", {
+        description: "Respostas simuladas por IA; servem apenas como apoio à decisão.",
       });
       onRefresh?.();
     } catch (error) {
@@ -71,10 +71,10 @@ export function SimlabReviewPanel({ storeId, onRefresh }: SimlabReviewPanelProps
     <div className="rounded-lg border border-border/80 bg-card p-5 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
         <div className="space-y-2">
-          <Badge variant="outline" className="text-2xs">SimLab · exploração qualitativa sintética</Badge>
-          <h3 className="text-base font-bold text-foreground">Explorar uma hipótese comercial</h3>
+          <Badge variant="outline" className="text-2xs">Simulação qualitativa com IA</Badge>
+          <h3 className="text-base font-bold text-foreground">Testar uma ideia comercial</h3>
           <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            A IA gera reações hipotéticas de perfis sintéticos curados. Isso não substitui entrevistas, survey ou teste randomizado e não calcula probabilidade de compra.
+            A IA simula reações de perfis de consumidores para ajudar a revisar sua oferta. Não substitui pesquisas com clientes reais.
           </p>
         </div>
         {synthesis && <Button size="sm" variant="outline" onClick={reset}>Nova exploração</Button>}
@@ -132,8 +132,8 @@ export function SimlabReviewPanel({ storeId, onRefresh }: SimlabReviewPanelProps
             {responses.map((response) => (
               <article key={response.id} className="rounded-lg border border-border/70 bg-background p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold">{response.archetype?.display_name || response.archetype_code || "Perfil sintético"}</span>
-                  <Badge variant="outline" className="text-2xs">Sintético · não é respondente real</Badge>
+                  <span className="text-xs font-bold">{response.archetype?.display_name || response.archetype_code || "Perfil simulado"}</span>
+                  <Badge variant="outline" className="text-2xs">Simulado por IA</Badge>
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">{response.verbatim_reaction || "Resposta indisponível."}</p>
                 {response.provenance?.unknowns && Array.isArray(response.provenance.unknowns) && response.provenance.unknowns.length > 0 && <p className="text-2xs text-muted-foreground">Desconhecidos: {(response.provenance.unknowns as string[]).join("; ")}</p>}

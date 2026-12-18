@@ -57,7 +57,7 @@ export const recordUserBehavior = createServerFn({ method: "POST" })
  const sessionId = data.sessionId || (userId ? null : "anon_session");
 
  let req: Request | null = null;
-    try { req = getRequest(); } catch {}
+    try { req = getRequest(); } catch (err) { console.warn("[telemetry-affinity.functions] non-blocking operation failed:", err); }
     const telemetry = req ? captureRequestTelemetry(req) : null;
     const enrichedMetadata = {
       ...(data.metadata || {}),
@@ -171,7 +171,7 @@ export const linkEventInteractionToCrmFn = createServerFn({ method: "POST" })
     const identity = await getCurrentIdentity().catch(() => null);
 
     let req: Request | null = null;
-    try { req = getRequest(); } catch {}
+    try { req = getRequest(); } catch (err) { console.warn("[telemetry-affinity.functions] non-blocking operation failed:", err); }
     const telemetry = req ? captureRequestTelemetry(req) : null;
     const enrichedMetadata = {
       ...(data.metadata || {}),
@@ -196,7 +196,6 @@ export const linkEventInteractionToCrmFn = createServerFn({ method: "POST" })
       p_email: data.email || null,
       p_phone: data.phone || null,
       p_interaction_type: data.interactionType,
-      p_metadata: enrichedMetadata,
     });
 
     if (error) {
@@ -246,7 +245,7 @@ export const ingestTelemetryBatchFn = createServerFn({ method: "POST" })
     const sessionToken = identity?.session_token || null;
 
     let req: Request | null = null;
-    try { req = getRequest(); } catch {}
+    try { req = getRequest(); } catch (err) { console.warn("[telemetry-affinity.functions] non-blocking operation failed:", err); }
     const telemetry = req ? captureRequestTelemetry(req) : null;
 
     const formattedEvents = data.events.map((e) => ({

@@ -336,10 +336,15 @@ function TravelProductReserveView({
         }).catch(() => {});
       }
       try {
+        const selectedOptionsPayload: Record<string, string> = {};
+        if (selectedDeparture?.id) selectedOptionsPayload.departure_id = String(selectedDeparture.id);
+        if (selectedDeparture?.label) selectedOptionsPayload.departure_label = String(selectedDeparture.label);
+        if (selectedDeparture?.departure_date) selectedOptionsPayload.departure_date = String(selectedDeparture.departure_date);
         await addToCart({
           data: {
             variantId: targetVariantId,
             quantity: defaultPaxCount,
+            ...(Object.keys(selectedOptionsPayload).length > 0 ? { options: selectedOptionsPayload } : {}),
           },
         });
         toast.success("Pacote de viagem adicionado ao carrinho!");

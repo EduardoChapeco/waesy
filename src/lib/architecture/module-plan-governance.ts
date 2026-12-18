@@ -212,14 +212,14 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
   ultra_basic: {
     tier: "ultra_basic",
     name: "Ultra Básico",
-    tagline: "Operação ágil com pedidos, despacho local e atendimento integrado.",
+    tagline: "Operação ágil com pedidos, catálogo e atendimento integrado.",
     badgeLabel: "Custo-Benefício",
     monthlyPriceCents: 4990,
     annualMonthlyPriceCents: 3990,
     annualDiscountPercent: 20,
     maxStaffUsers: 3,
     maxWhatsAppInstances: 1,
-    includedModules: ["module_food_delivery"],
+    includedModules: [],
     includedVerticalsCount: 1,
     allowsCustomDomain: false,
     prioritySupport: false,
@@ -253,7 +253,6 @@ export const STORE_PLANS: Record<StorePlanTier, StorePlanDefinition> = {
       "module_omnichannel_whatsapp",
       "module_ai_copilot_voice",
       "module_financial_erp",
-      "module_tourism_studio",
     ],
     includedVerticalsCount: 2,
     allowsCustomDomain: true,
@@ -529,6 +528,21 @@ export function isStoreModuleActive(
   if (isStorePlanExempt(store)) return true;
 
   const currentPlan = resolveStorePlanDefinition(store);
+  const nicheId = resolveUnifiedNicheId(store);
+
+  // Isolamento estrito: módulos exclusivos de vertical nunca são liberados automaticamente para nichos incompatíveis
+  if (moduleId === "module_tourism_studio" && nicheId !== "tourism" && currentPlan.tier !== "enterprise" && currentPlan.tier !== "master_full") {
+    const skuKey = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
+    if (skuKey !== "waesy_tourism_pro" && skuKey !== "waesy_bundle_pro") {
+      return false;
+    }
+  }
+  if (moduleId === "module_food_delivery" && !["gastronomy", "market_perishables"].includes(nicheId) && currentPlan.tier !== "enterprise" && currentPlan.tier !== "master_full") {
+    const skuKey = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
+    if (skuKey !== "waesy_gastro_delivery" && skuKey !== "waesy_bundle_pro") {
+      return false;
+    }
+  }
 
   if (currentPlan.includedModules.includes(moduleId)) {
     return true;
@@ -1113,6 +1127,12 @@ export function getScopedCommercialModulesForStore(
   ]);
 
   return allModules.filter((mod) => {
+    if (mod.id === "module_tourism_studio") {
+      return storeNiches.has("tourism") || activeAddons.includes(mod.id);
+    }
+    if (mod.id === "module_food_delivery") {
+      return storeNiches.has("gastronomy") || storeNiches.has("market_perishables") || activeAddons.includes(mod.id);
+    }
     if (mod.applicableVerticals === "all") return true;
     if (resolved.verticalPlan.includedModules.includes(mod.id)) return true;
     if (activeAddons.includes(mod.id)) return true;

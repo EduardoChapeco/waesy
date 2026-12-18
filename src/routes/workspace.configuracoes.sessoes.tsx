@@ -215,7 +215,7 @@ function WorkspaceSessionsAndAuditPage() {
                 Nenhuma ação operacional registrada ainda.
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                Alterações de catálogo, pedidos, preços e permissões executadas por membros da equipe serão logadas aqui com integridade forense.
+                Alterações de catálogo, pedidos, preços e permissões feitas pela equipe ficam registradas aqui para auditoria.
               </p>
             </div>
           ) : (

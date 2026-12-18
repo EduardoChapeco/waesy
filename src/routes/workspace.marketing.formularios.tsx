@@ -814,7 +814,7 @@ function WorkspaceLeadFormsPage() {
                   >
                     <div className="flex items-center gap-2 font-semibold text-foreground">
                       <Bot className="w-3.5 h-3.5 text-primary" />
-                      <span>SDR IA</span>
+                      <span>Assistente IA</span>
                     </div>
                     <span className="text-xs leading-tight text-muted-foreground">Qualificação & Chat Direto</span>
                   </button>
@@ -852,8 +852,8 @@ function WorkspaceLeadFormsPage() {
 
                 {builderAfterSubmitAction === "start_sdr_chat" && (
                   <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs text-muted-foreground">
-                    <p className="font-medium text-foreground text-xs mb-1">Assistente SDR Autônomo Ativado</p>
-                    Após preencher as perguntas do formulário, o lead será convidado com 1 clique a interagir diretamente com o SDR IA treinado no catálogo e nos dados da empresa para fechar negócio.
+                    <p className="font-medium text-foreground text-xs mb-1">Assistente de Vendas IA Ativado</p>
+                    Após preencher as perguntas do formulário, o cliente será convidado com 1 clique a conversar com o Assistente IA treinado no catálogo e nos dados da empresa para fechar negócio.
                   </div>
                 )}
 

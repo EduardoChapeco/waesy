@@ -1464,7 +1464,7 @@ function AvailabilityEditSheet({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">Objetivos Profissionais</SheetTitle>
  <SheetDescription className="text-xs text-muted-foreground">
  Defina suas pretensões salariais e modelo de trabalho para cruzamento com oportunidades.
@@ -1732,7 +1732,7 @@ export function ExperienceEditSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
-        <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+        <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
           <SheetTitle className="text-base font-bold">
             {item ? "Editar Experiência" : "Nova Experiência"}
           </SheetTitle>
@@ -2106,7 +2106,7 @@ export function ProfessionalLicenseEditSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-md p-0 flex flex-col h-full bg-background border-l border-border">
-        <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+        <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
           <SheetTitle className="text-base font-bold">
             {item ? "Editar Registro" : "Novo Registro de Classe"}
           </SheetTitle>
@@ -2314,7 +2314,7 @@ function EducationEditSheet({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">
  {item ? "Editar Formação" : "Nova Formação"}
  </SheetTitle>
@@ -2471,7 +2471,7 @@ function CertificationEditSheet({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">
  {item ? "Editar Certificação" : "Nova Certificação"}
  </SheetTitle>
@@ -2637,7 +2637,7 @@ function ProjectEditSheet({
  <>
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">
  {item ? "Editar Projeto" : "Novo Projeto"}
  </SheetTitle>
@@ -2803,7 +2803,7 @@ function VolunteeringEditSheet({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">
  {item ? "Editar Voluntariado" : "Novo Voluntariado"}
  </SheetTitle>
@@ -2901,7 +2901,7 @@ function CausesEditSheet({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">Causas que Você Apoia</SheetTitle>
  <SheetDescription className="text-xs text-muted-foreground">
  Selecione as causas que representam seus valores e propósito de vida.
@@ -2989,7 +2989,7 @@ function LanguageEditSheet({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0">
  <SheetTitle className="text-base font-bold">
  {item ? "Editar Idioma" : "Novo Idioma"}
  </SheetTitle>

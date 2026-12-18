@@ -91,7 +91,7 @@ export async function toolSearchCorporateFlightsWooba(
       .from("travel_policy_versions")
       .select("rules_json")
       .eq("company_id", input.companyId)
-      .eq("is_active", true)
+      .eq("status", "active")
       .order("version_number", { ascending: false })
       .limit(1)
       .maybeSingle();

@@ -643,7 +643,7 @@ export function ClassifiedDetailDesktop({
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-2">
                       <Car className="size-4 text-primary" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-foreground">Showroom Automotivo & Telemetria</span>
+                      <span className="text-xs font-bold uppercase tracking-wider text-foreground">Ficha Técnica do Veículo</span>
                     </div>
                     <Badge variant="outline" className="text-xs font-semibold border-primary/30 text-primary">Vistoria & Procedência</Badge>
                   </div>

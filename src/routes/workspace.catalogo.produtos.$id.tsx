@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { ErrorState } from "@/components/state/states";
 import {
@@ -84,6 +86,9 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/$id")({
 function EditProductPage() {
   const { product, categories, productTypes, optionGroupsList, store, brands = [], loadError } = ((Route.useLoaderData?.() as any) || {});
   const router = useRouter();
+  const [travelSectionTab, setTravelSectionTab] = useState<
+    "roteiro" | "hospedagem" | "transporte" | "tarifas" | "inclusoes" | "reserva" | "pagina_web"
+  >("roteiro");
   const semantics = getNicheSemantics(store);
   const nicheCtx = getNicheCatalogContext(store);
 
@@ -234,24 +239,57 @@ function EditProductPage() {
 
           {edit.isTravelPackageMode && (
             <div id="turismo" className="scroll-mt-32 mb-8">
-              <TravelPackageForm
-                value={edit.travelData}
-                onChange={edit.handleTravelDataChange}
-                priceCents={edit.livePriceCents}
-                formValues={{
-                  title: edit.liveTitle,
-                  description: edit.liveDescription,
-                  price_cents: edit.livePriceCents,
-                  compare_at_cents: edit.liveCompareCents,
-                  brand: edit.liveBrand,
-                }}
-                onTitleChange={(e) => edit.setLiveTitle(e.target.value)}
-                onPriceChange={edit.setLivePriceCents}
-                onComparePriceChange={edit.setLiveCompareCents}
-                categoriesList={categories}
-                storeName={store?.name}
-                storePhone={store?.phone || store?.settings?.whatsapp}
-              />
+              <Tabs
+                value={travelSectionTab}
+                onValueChange={(v) => setTravelSectionTab(v as typeof travelSectionTab)}
+                className="w-full space-y-4"
+              >
+                <TabsList className="flex items-center justify-start bg-muted p-1 rounded-lg h-11 min-h-11 gap-1 overflow-x-auto no-scrollbar max-w-full">
+                  <TabsTrigger value="roteiro" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Roteiro & Destino
+                  </TabsTrigger>
+                  <TabsTrigger value="hospedagem" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Hospedagem
+                  </TabsTrigger>
+                  <TabsTrigger value="transporte" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Transporte & Saídas
+                  </TabsTrigger>
+                  <TabsTrigger value="tarifas" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Tarifas & Quartos
+                  </TabsTrigger>
+                  <TabsTrigger value="inclusoes" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Inclusões & Regras
+                  </TabsTrigger>
+                  <TabsTrigger value="reserva" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Reserva & IA
+                  </TabsTrigger>
+                  <TabsTrigger value="pagina_web" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
+                    Página Web & PDF
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value={travelSectionTab} className="m-0">
+                  <TravelPackageForm
+                    value={edit.travelData}
+                    onChange={edit.handleTravelDataChange}
+                    priceCents={edit.livePriceCents}
+                    activeSection={travelSectionTab}
+                    formValues={{
+                      title: edit.liveTitle,
+                      description: edit.liveDescription,
+                      price_cents: edit.livePriceCents,
+                      compare_at_cents: edit.liveCompareCents,
+                      brand: edit.liveBrand,
+                    }}
+                    onTitleChange={(e) => edit.setLiveTitle(e.target.value)}
+                    onPriceChange={edit.handleTravelPriceChange}
+                    onComparePriceChange={edit.handleTravelComparePriceChange}
+                    categoriesList={categories}
+                    storeName={store?.name}
+                    storePhone={store?.phone || store?.settings?.whatsapp}
+                  />
+                </TabsContent>
+              </Tabs>
             </div>
           )}
 

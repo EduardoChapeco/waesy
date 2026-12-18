@@ -52,6 +52,9 @@ BEGIN
 END;
 $$;
 
+ALTER TABLE IF EXISTS public.travel_proposal_acceptances
+  ADD COLUMN IF NOT EXISTS payment_installments INTEGER;
+
 ALTER TABLE public.travel_proposal_acceptances
   DROP CONSTRAINT IF EXISTS travel_proposal_acceptances_payment_installments_check;
 

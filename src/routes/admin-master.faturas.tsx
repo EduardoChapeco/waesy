@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { useState } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale/pt-BR";
@@ -99,46 +100,46 @@ function MasterFaturasPage() {
   const [receiptUrl, setReceiptUrl] = useState("");
   const [notes, setNotes] = useState("");
 
-  const handleUpdateStatus = async (
+  const handleUpdateStatus = (
     invoiceId: string,
     newStatus: "pending" | "paid" | "overdue" | "cancelled",
   ) => {
-    if (!confirm(`Confirmar alteração de status para: ${newStatus.toUpperCase()}?`)) return;
-
-    setLoadingAction(invoiceId);
-    try {
-      await updateInvoiceStatus({ data: { invoiceId, status: newStatus } });
-      toast.success("Status da fatura atualizado.");
-      router.invalidate();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingAction(null);
-    }
+    confirmActionToast(`Confirmar alteração de status para: ${newStatus.toUpperCase()}?`, async () => {
+      setLoadingAction(invoiceId);
+      try {
+        await updateInvoiceStatus({ data: { invoiceId, status: newStatus } });
+        toast.success("Status da fatura atualizado.");
+        router.invalidate();
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingAction(null);
+      }
+    });
   };
 
-  const handleToggleDebtBlock = async (store: any) => {
+  const handleToggleDebtBlock = (store: any) => {
     if (!store?.id) return;
     const isCurrentlyBlocked = Boolean(store?.settings?.blocked_due_to_debt);
     const actionLabel = isCurrentlyBlocked ? "desbloquear" : "bloquear por inadimplência";
-    if (!confirm(`Deseja realmente ${actionLabel} a conta da loja "${store.name}"?`)) return;
-
-    setLoadingAction(`debt-${store.id}`);
-    try {
-      await toggleStoreDebtBlock({
-        data: {
-          storeId: store.id,
-          blocked: !isCurrentlyBlocked,
-          reason: !isCurrentlyBlocked ? "Bloqueio preventivo por atraso de fatura" : "Desbloqueio regular após regularização",
-        },
-      });
-      toast.success(`Conta da loja ${isCurrentlyBlocked ? "desbloqueada com sucesso" : "bloqueada por inadimplência"}.`);
-      router.invalidate();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingAction(null);
-    }
+    confirmActionToast(`Deseja realmente ${actionLabel} a conta da loja "${store.name}"?`, async () => {
+      setLoadingAction(`debt-${store.id}`);
+      try {
+        await toggleStoreDebtBlock({
+          data: {
+            storeId: store.id,
+            blocked: !isCurrentlyBlocked,
+            reason: !isCurrentlyBlocked ? "Bloqueio preventivo por atraso de fatura" : "Desbloqueio regular após regularização",
+          },
+        });
+        toast.success(`Conta da loja ${isCurrentlyBlocked ? "desbloqueada com sucesso" : "bloqueada por inadimplência"}.`);
+        router.invalidate();
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingAction(null);
+      }
+    });
   };
 
   const handleDuplicate = async (invoiceId: string) => {
@@ -154,18 +155,19 @@ function MasterFaturasPage() {
     }
   };
 
-  const handleDelete = async (invoiceId: string) => {
-    if (!confirm("Tem certeza que deseja excluir esta fatura definitivamente?")) return;
-    setLoadingAction(invoiceId);
-    try {
-      await deletePlatformInvoice({ data: { invoiceId } });
-      toast.success("Fatura excluída com sucesso.");
-      router.invalidate();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingAction(null);
-    }
+  const handleDelete = (invoiceId: string) => {
+    confirmActionToast("Tem certeza que deseja excluir esta fatura definitivamente?", async () => {
+      setLoadingAction(invoiceId);
+      try {
+        await deletePlatformInvoice({ data: { invoiceId } });
+        toast.success("Fatura excluída com sucesso.");
+        router.invalidate();
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingAction(null);
+      }
+    });
   };
 
   const handleCreateInvoice = async (e: React.FormEvent) => {

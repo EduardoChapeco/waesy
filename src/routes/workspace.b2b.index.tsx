@@ -1,11 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import {
   Building2,
   Package,
   Truck,
   Percent,
-  Search,
   CheckCircle2,
   Tag,
   ArrowRight,
@@ -17,11 +16,10 @@ import {
   Navigation,
 } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/commerce/page-header";
-import { Input } from "@/components/ui/input";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { formatMoney } from "@/lib/money";
 import { listPriceTables } from "@/services/price-tables.functions";
 import { getModularSurfaceFeed } from "@/services/surface-cms.functions";
@@ -41,17 +39,26 @@ export const Route = createFileRoute("/workspace/b2b/")({
   }),
   loader: async () => {
     try {
+      let loadError: string | null = null;
       const [feed, priceTables] = await Promise.all([
-        getModularSurfaceFeed({ data: { surfaceSlug: "home" } }).catch(() => ({ sections: [], allProducts: [] })),
+        getModularSurfaceFeed({ data: { surfaceSlug: "home" } }).catch((err: any) => {
+          loadError = err?.message || "Erro ao carregar vitrine B2B.";
+          return { sections: [], allProducts: [] };
+        }),
         listPriceTables().catch(() => []),
       ]);
       return {
         feed,
         priceTables: Array.isArray(priceTables) ? priceTables : [],
+        loadError,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error("[loader:workspace.b2b] Erro ao carregar vitrine B2B:", err);
-      return { feed: { sections: [], allProducts: [] }, priceTables: [] };
+      return {
+        feed: { sections: [], allProducts: [] },
+        priceTables: [],
+        loadError: err?.message || "Erro ao carregar vitrine B2B.",
+      };
     }
   },
   component: WorkspaceB2BShowcasePage,
@@ -67,7 +74,8 @@ const B2B_CATEGORIES = [
 ];
 
 function WorkspaceB2BShowcasePage() {
-  const { feed, priceTables } = Route.useLoaderData() as any;
+  const { feed, priceTables, loadError } = Route.useLoaderData() as any;
+  const router = useRouter();
   const [activeHubTab, setActiveHubTab] = useState<"catalog" | "field_routes">("catalog");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("todos");
@@ -122,51 +130,49 @@ function WorkspaceB2BShowcasePage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── 1. Topo Canônico do Hub B2B ── */}
-      <PageHeader
-        eyebrow="Compras Corporativas"
+      {/* ── 1. Toolbar Canônica do Hub B2B ── */}
+      <WorkspaceCanonicalToolbar
         title="Central de Compras B2B & Atacado (CNPJ)"
-        actions={
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs bg-card font-mono flex items-center gap-2 py-1">
-              <Building2 className="size-3.5 text-primary" />
-              <span>Faturamento PJ Exclusivo</span>
-            </Badge>
-          </div>
+        tabs={[
+          { id: "catalog", label: "Compras & Atacado", icon: Package },
+          { id: "field_routes", label: "Rotas GPS de Campo", icon: Navigation },
+        ]}
+        activeTab={activeHubTab}
+        onTabChange={(id) => setActiveHubTab(id as "catalog" | "field_routes")}
+        searchPlaceholder="Buscar insumos, ferramentas, materiais ou produtos por atacado..."
+        searchValue={activeHubTab === "catalog" ? searchQuery : undefined}
+        onSearchChange={activeHubTab === "catalog" ? setSearchQuery : undefined}
+        filters={
+          activeHubTab === "catalog"
+            ? [
+                {
+                  id: "category",
+                  label: "Categoria",
+                  value: selectedCategory,
+                  defaultValue: "todos",
+                  options: B2B_CATEGORIES.map((c) => ({ label: c.label, value: c.id })),
+                  onChange: setSelectedCategory,
+                },
+              ]
+            : undefined
         }
+        secondaryActions={[
+          {
+            label: "Tabelas de Preço",
+            icon: Layers,
+            onClick: () => router.navigate({ to: "/workspace/catalogo/tabelas" }),
+            variant: "outline",
+          },
+        ]}
       />
 
-      {/* ── Sub-Aba Canônica B2B: Catálogo Atacado vs Rotas de Campo ── */}
-      <div className="flex items-center gap-2 border-b border-border/60 pb-2">
-        <Button
-          type="button"
-          variant={activeHubTab === "catalog" ? "outline" : "ghost"}
-          onClick={() => setActiveHubTab("catalog")}
-          className="h-11 min-h-11 px-4 text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Package className="size-4 text-primary" />
-          <span>Compras & Atacado</span>
-        </Button>
-        <Button
-          type="button"
-          variant={activeHubTab === "field_routes" ? "outline" : "ghost"}
-          onClick={() => setActiveHubTab("field_routes")}
-          className="h-11 min-h-11 px-4 text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Navigation className="size-4 text-primary" />
-          <span>Rotas GPS de Campo</span>
-        </Button>
-        <Button
-          asChild
-          variant="ghost"
-          className="h-11 min-h-11 px-4 text-xs font-medium text-muted-foreground hover:text-foreground gap-2 ml-auto hidden sm:inline-flex cursor-pointer"
-        >
-          <Link to="/workspace/catalogo/tabelas">
-            <Layers className="size-4" />
-            <span>Tabelas de Preço</span>
-          </Link>
-        </Button>
-      </div>
+      {loadError && (
+        <ErrorState
+          title="Erro ao carregar vitrine B2B"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      )}
 
       {activeHubTab === "field_routes" ? (
         <FieldRoutesView />
@@ -201,18 +207,8 @@ function WorkspaceB2BShowcasePage() {
         </div>
       </div>
 
-      {/* ── 3. Barra de Busca e Categorias B2B ── */}
+      {/* ── 3. Categorias B2B ── */}
       <div className="space-y-3">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar insumos, ferramentas, materiais ou produtos por atacado..."
-            className="h-11 min-h-11 pl-10 text-xs rounded-xl bg-card border-border/80"
-          />
-        </div>
-
         {/* Chips de Categorias B2B */}
         {/* design-lint-ignore DL-30 reason:"Carrossel horizontal de filtros de categorias B2B para rolagem tátil no mobile" expiry:"2027-10-30" */}
         <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 scrollbar-none">

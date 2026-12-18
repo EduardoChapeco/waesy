@@ -5,6 +5,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { parseReaisToCents } from "@/lib/money";
 import { batchImportLeads } from "@/services/crm.functions";
 
 interface ParsedLead {
@@ -49,8 +50,8 @@ export function LeadImportModal({ isOpen, onClose, onSuccess }: LeadImportModalP
         const phone = parts.length > 1 ? parts[1] : undefined;
         const email = parts.length > 2 && parts[2].includes("@") ? parts[2] : undefined;
         const destination = parts.length > 3 ? parts[3] : undefined;
-        const valStr = parts.length > 4 ? parts[4].replace(/[^0-9.,]/g, "").replace(",", ".") : "0";
-        const estimatedValue = Math.round((parseFloat(valStr) || 0) * 100);
+        const valStr = parts.length > 4 ? parts[4] : "0";
+        const estimatedValue = parseReaisToCents(valStr, true) ?? 0;
         const paxStr = parts.length > 5 ? parts[5] : "1";
         const passengerCount = parseInt(paxStr, 10) || 1;
 

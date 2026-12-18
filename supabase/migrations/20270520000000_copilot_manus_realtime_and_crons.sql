@@ -28,6 +28,11 @@ BEGIN
   END IF;
 END $$;
 
+ALTER TABLE IF EXISTS public.copilot_executions
+  ADD COLUMN IF NOT EXISTS current_phase TEXT,
+  ADD COLUMN IF NOT EXISTS resumable BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
 CREATE INDEX IF NOT EXISTS idx_copilot_executions_paused_resume
   ON public.copilot_executions (status, current_phase, updated_at ASC)
   WHERE status = 'paused' AND current_phase = 'PARTIAL_RESULT';

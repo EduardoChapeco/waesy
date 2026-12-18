@@ -107,4 +107,63 @@ describe("M5 BFF — _saveStoreSettings & _getStoreSettings", () => {
     expect(updatePayload.settings.payment_processing_mode).toBe("direct_store");
     expect(updatePayload.settings.enabled_modules).toBeUndefined();
   });
+
+  it("_updateStoreDetails persiste status e type em settings sem enviar colunas inexistentes para stores", async () => {
+    const capturedUpdates: any[] = [];
+
+    mockDb.from.mockImplementation(() => ({
+      select: () => ({
+        eq: () => ({
+          single: async () => ({
+            data: {
+              settings: {
+                working_hours: { mon: { isOpen: true, intervals: [] } },
+              },
+            },
+            error: null,
+          }),
+          maybeSingle: async () => ({ data: null, error: null }),
+        }),
+      }),
+      update: (payload: any) => {
+        capturedUpdates.push(payload);
+        return {
+          eq: async () => ({ error: null }),
+        };
+      },
+    }));
+
+    const { _updateStoreDetails } = await import("../store.functions");
+
+    const res = await _updateStoreDetails({
+      store_id: "store-1",
+      name: "Excelência Tour",
+      slug: "excelencia-tour",
+      type: "turismo",
+      status: "active",
+      phone: "49991716233",
+      email: "excelenciatour.smo@gmail.com",
+      city: "São Miguel do Oeste",
+      state: "SC",
+      address: "Rua La Salle, 1917",
+      cnpj: "66819671000197",
+      hide_address_completely: false,
+      is_address_public: true,
+    });
+
+    expect(res).toEqual({
+      success: true,
+      store_id: "store-1",
+      name: "Excelência Tour",
+    });
+    expect(capturedUpdates).toHaveLength(1);
+    const updatePayload = capturedUpdates[0];
+    expect(updatePayload).not.toHaveProperty("status");
+    expect(updatePayload).not.toHaveProperty("type");
+    expect(updatePayload.settings.status).toBe("active");
+    expect(updatePayload.settings.type).toBe("turismo");
+    expect(updatePayload.settings.working_hours).toEqual({
+      mon: { isOpen: true, intervals: [] },
+    });
+  });
 });

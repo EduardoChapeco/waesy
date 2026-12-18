@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { formatDateTime } from "@/lib/datetime";
-import { History, ArrowLeft, ArrowDownLeft, ArrowUpRight, Search, Download, Eye, AlertTriangle, CheckCircle2, Clock, DollarSign, TrendingUp, User, Banknote, FileSpreadsheet, Loader2 } from "lucide-react";
+import { History, ArrowLeft, ArrowDownLeft, ArrowUpRight, Search, Download, Eye, AlertTriangle, CheckCircle2, Clock, DollarSign, TrendingUp, User, Banknote, FileSpreadsheet, Loader2, BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,7 @@ function ShiftsPage() {
   const [shifts] = useState<CashRegisterHistoryItem[]>(initialShifts);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "closed" | "discrepancy">("all");
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
 
   // Auditoria do Turno (Drawer State)
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
@@ -173,24 +175,37 @@ function ShiftsPage() {
         </Link>
       </div>
 
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Financeiro"
+      <WorkspaceCanonicalToolbar
         title="Histórico de Turnos"
-        description="Auditoria fiscal de caixas, conciliação cega de gaveta, quebras e conferência de suprimentos e sangrias."
-        actions={
-          <Button
-            onClick={handleExportCSV}
-            variant="outline"
-            size="sm"
-            className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
-          >
-            <FileSpreadsheet className="size-3.5 text-emerald-600" />
-            <span>Exportar CSV</span>
-          </Button>
-        }
+        tabs={[
+          { id: "all", label: "Todos", count: shifts.length },
+          { id: "open", label: "Abertos", count: shifts.filter((s) => s.status === "open").length },
+          { id: "closed", label: "Fechados", count: shifts.filter((s) => s.status === "closed").length },
+          { id: "discrepancy", label: "Com Diferença", count: shifts.filter((s) => s.status === "discrepancy").length },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : statusFilter}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setStatusFilter(tabId as "all" | "open" | "closed" | "discrepancy");
+          }
+        }}
+        searchPlaceholder="Buscar por operador ou notas..."
+        searchValue={activeView === "operacao" ? searchTerm : undefined}
+        onSearchChange={activeView === "operacao" ? setSearchTerm : undefined}
+        secondaryActions={[
+          {
+            label: "Exportar CSV",
+            icon: FileSpreadsheet,
+            onClick: handleExportCSV,
+          },
+        ]}
       />
 
-      {/* ── KPIS FINANCEIROS DE TURNOS ── */}
+      {activeView === "dashboard" ? (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
@@ -251,66 +266,8 @@ function ShiftsPage() {
           </p>
         </div>
       </div>
-
-      {/* ── BARRA DE CONTROLE, FILTROS & BUSCA ── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border/70">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por operador ou notas..."
-            className="pl-10 h-10 rounded-lg text-xs bg-background"
-          />
-        </div>
-
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("all")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              statusFilter === "all"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Todos ({shifts.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("open")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              statusFilter === "open"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Abertos ({shifts.filter((s) => s.status === "open").length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("closed")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              statusFilter === "closed"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Fechados ({shifts.filter((s) => s.status === "closed").length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("discrepancy")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              statusFilter === "discrepancy"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Com Diferença ({shifts.filter((s) => s.status === "discrepancy").length})
-          </button>
-        </div>
-      </div>
+      ) : (
+      <>
 
       {/* ── TABELA DE AUDITORIA DE TURNOS ── */}
       {filteredShifts.length === 0 ? (
@@ -411,6 +368,8 @@ function ShiftsPage() {
             </Table>
           </div>
         </div>
+      )}
+      </>
       )}
 
       {/* ── GAVETA DE AUDITORIA DE TURNO (SHEETPAGE) ── */}

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin-master/seguranca/telemetria")({
-  head: () => ({ meta: [{ title: "Telemetria Avançada de Ataques | Admin Master" }] }),
+  head: () => ({ meta: [{ title: "Monitor de Ataques e Segurança | Admin Master" }] }),
   loader: async () => {
     try {
       const [overview, events, attacksData] = await Promise.all([
@@ -101,7 +101,7 @@ function SecurityTelemetryPage() {
         setAttacks(atks.incidents || []);
         setAttackStats(atks.stats || attackStats);
       }
-      if (!silent) toast.success("Telemetria de ataques sincronizada.");
+      if (!silent) toast.success("Monitor de segurança atualizado.");
     } catch (e: any) {
       if (!silent) toast.error("Falha ao atualizar telemetria: " + e.message);
     } finally {
@@ -215,7 +215,7 @@ function SecurityTelemetryPage() {
           to="/admin-master/seguranca/telemetria"
           className="px-4 py-2 rounded-lg font-bold transition-colors bg-primary text-primary-foreground "
         >
-          Telemetria de Ataques e Invasões
+          Monitor de Ataques e Invasões
         </Link>
         <Link
           to="/admin-master/seguranca/certificados"
@@ -230,7 +230,7 @@ function SecurityTelemetryPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-3">
             <ShieldAlert className="size-6 text-red-500" />
-            Centro Forense e Telemetria de Ataques
+            Central de Monitoramento de Ataques
           </h1>
           <p className="text-xs text-muted-foreground">
             Detecção em tempo real de probes SQLi, bypass de RLS, exploração IDOR e raspadores não autorizados.
@@ -372,7 +372,7 @@ function SecurityTelemetryPage() {
               <ShieldCheck className="size-10 mx-auto text-emerald-500 opacity-60" />
               <p className="text-sm font-bold text-foreground">Nenhuma tentativa de invasão registrada no momento.</p>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                O sistema de blindagem Zero-Trust está ativo com RLS Deny-by-Default em 100% das 396 tabelas.
+                A proteção de acesso está ativa com isolamento completo em todas as tabelas do sistema.
               </p>
               <Button
                 variant="outline"
@@ -395,7 +395,7 @@ function SecurityTelemetryPage() {
                     <th className="p-4">Rota Alvo</th>
                     <th className="p-4">Status</th>
                     <th className="p-4">Data e Hora</th>
-                    <th className="p-4 text-right">Ação Forense</th>
+                    <th className="p-4 text-right">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
@@ -551,7 +551,7 @@ function SecurityTelemetryPage() {
               <div className="space-y-2">
                 <span className="font-bold text-foreground flex items-center gap-2">
                   <FileCode className="size-3.5 text-primary" />
-                  Snapshot do Payload Interceptado:
+                  Dados da Requisição Interceptada:
                 </span>
                 <pre className="p-3 bg-card border border-border/70 rounded-lg font-mono text-2xs text-foreground overflow-x-auto scroll-area-carousel max-h-48 text-left leading-relaxed">
                   {JSON.stringify(selectedIncident.payload_snapshot || {}, null, 2)}

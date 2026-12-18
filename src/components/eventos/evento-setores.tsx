@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, MapPin, Users, Layers } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { listEventSectors, upsertEventSector, deleteEventSector } from "@/services/events.functions";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 
@@ -70,15 +71,16 @@ export function EventoSetores({ eventId }: EventoSetoresProps) {
     });
   };
 
-  const handleDelete = async (sectorId: string) => {
-    if (!confirm("Excluir este setor do evento?")) return;
-    try {
-      await deleteEventSector({ data: { sectorId } });
-      toast.success("Setor excluído.");
-      loadSectors();
-    } catch (err: any) {
-      toast.error("Erro: " + err.message);
-    }
+  const handleDelete = (sectorId: string) => {
+    confirmActionToast("Excluir este setor do evento?", async () => {
+      try {
+        await deleteEventSector({ data: { sectorId } });
+        toast.success("Setor excluído.");
+        loadSectors();
+      } catch (err: any) {
+        toast.error("Erro: " + err.message);
+      }
+    });
   };
 
   if (loading) {

@@ -65,7 +65,7 @@ import { getSignedUploadUrl } from "@/services/storage.functions";
 import { DEFAULT_BRAND_PROFILE } from "@/lib/builder/studio-machine-constants";
 import type { EscamasCarouselProject } from "@/types/studio-machine";
 import { EditorialChannelPreview } from "./editorial-channel-preview";
-import { cn } from "@/lib/utils";
+import { cn, formatDateKeyLocal } from "@/lib/utils";
 
 const LazyTravelPromoFlyerModal = lazy(() =>
   import("@/components/tourism/promotional-flyer/travel-promo-flyer-modal").then((m) => ({
@@ -98,10 +98,6 @@ interface EditorialComposerDialogProps {
 }
 
 type EditorTabId = "content" | "media" | "campaign" | "approval";
-
-function formatDateKeyLocal(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 function parseHashtagsInput(raw: string): string[] {
   return Array.from(
@@ -442,8 +438,8 @@ export function EditorialComposerDialog({
       setBrandDnaApplied(true);
       toast.success(
         res.generationMode === "ai"
-          ? "Copy gerada com Brand DNA."
-          : "Rascunho estruturado com regras do Brand DNA.",
+          ? "Texto gerado com o Perfil da Marca."
+          : "Rascunho estruturado com o Perfil da Marca.",
       );
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar copy.");
@@ -877,7 +873,7 @@ export function EditorialComposerDialog({
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground">
                             <SlidersHorizontal className="size-3.5 text-primary shrink-0" />
-                            <span>Brand DNA</span>
+                            <span>Perfil da Marca</span>
                             {brandDna?.configured && brandDna.archetype && (
                               <Badge variant="secondary" className="text-xs rounded-md">
                                 {brandDna.archetype}
@@ -887,7 +883,7 @@ export function EditorialComposerDialog({
                           <p className="text-xs text-muted-foreground truncate">
                             {brandDna?.configured
                               ? brandDna.toneOfVoice || "Tom de voz configurado"
-                              : "Configure seu Brand Kit para personalizar tom e vocabulário"}
+                              : "Configure sua Identidade Visual para personalizar tom e vocabulário"}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -954,7 +950,7 @@ export function EditorialComposerDialog({
                         value={caption}
                         onChange={(e) => setCaption(e.target.value)}
                         rows={5}
-                        placeholder="Escreva a copy principal ou gere com o Brand DNA"
+                        placeholder="Escreva o texto principal ou gere com o Perfil da Marca"
                         className="text-sm rounded-lg"
                       />
                     </div>

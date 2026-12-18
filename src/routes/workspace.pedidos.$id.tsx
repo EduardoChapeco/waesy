@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatHumanOrderId } from "@/lib/order-id";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
@@ -297,7 +297,7 @@ function AdminOrderDetailPage() {
         ? `${addr.street || ""}, ${addr.number || "S/N"}${addr.complement ? ` - ${addr.complement}` : ""}${addr.neighborhood ? ` (${addr.neighborhood})` : ""}, ${addr.city || ""}`
         : "Endereço cadastrado no pedido";
       const feeCents = motolinkFeeReais
-        ? Math.round(parseFloat(motolinkFeeReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(motolinkFeeReais, true) ?? 0)
         : (order.shipping_cents || 0);
 
       const res = await createDispatch({
@@ -325,7 +325,7 @@ function AdminOrderDetailPage() {
 
  const handleSaveQuote = async (e: React.FormEvent) => {
  e.preventDefault();
- const cents = Math.round(parseFloat(shippingQuoteCents.replace(",", ".")) * 100);
+ const cents = parseReaisToCents(shippingQuoteCents) ?? NaN;
  if (isNaN(cents) || cents < 0) {
  toast.error("Informe um valor válido");
  return;

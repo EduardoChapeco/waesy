@@ -41,7 +41,7 @@ export function calculateOrderFinancialSplit(
     total_cents?: number | null;
     discount_cents?: number | null;
   },
-  commissionPercent: number = 5,
+  commissionPercent: number = 0,
 ): OrderCostBreakdown {
   const subtotal = Math.max(0, order.subtotal_cents ?? 0);
   const shipping = Math.max(0, order.shipping_cents ?? 0);
@@ -131,7 +131,7 @@ export async function _updateOrderStatus(
 
  const { data: order, error: orderError } = await db
  .from("orders")
- .select("id, order_number, customer_id, public_token, total_cents, store_id, customer_snapshot, shipping_address")
+ .select("id, order_number, customer_id, seller_id, public_token, total_cents, subtotal_cents, discount_cents, store_id, customer_snapshot, shipping_address")
  .eq("id", orderId)
  .eq("store_id", store_id)
  .single();
@@ -146,6 +146,30 @@ export async function _updateOrderStatus(
 
  if (rpcError) {
  throw new Error("Erro ao cancelar o pedido: " + rpcError.message);
+ }
+
+ // Garante estorno/clawback idempotente de comissões de vendedor e afiliado
+ try {
+   const [{ reverseTransactionalCommissionsServer }, { syncCommissionOnOrderStatusChange }] = await Promise.all([
+     import("@/services/commission-orchestrator.server"),
+     import("@/services/affiliate-ledger.functions"),
+   ]);
+   await reverseTransactionalCommissionsServer(db, {
+     storeId: store_id,
+     sourceType: "order",
+     sourceId: orderId,
+     orderId,
+     reason: "Pedido cancelado pelo administrador.",
+   });
+   await syncCommissionOnOrderStatusChange({
+     data: {
+       orderId,
+       newStatus: "cancelled",
+       cancellationReason: "Cancelado pelo administrador.",
+     },
+   });
+ } catch (revErr) {
+   console.warn("[order.functions] Falha ao sincronizar estorno de comissões no cancelamento:", revErr);
  }
 
  // Notificar cliente se cadastrado
@@ -177,24 +201,23 @@ export async function _updateOrderStatus(
 
  // 1. Transição Atômica de Estado ("Carimbou PAGO, não paga de novo")
  let isIdempotentReplay = false;
- try {
-  const { data: atomicRes, error: rpcErr } = await db.rpc("transition_order_status_atomic", {
-   p_order_id: orderId,
-   p_store_id: store_id,
-   p_new_status: status,
-   p_reason: null,
-   p_actor_id: null,
-   p_idempotency_key: `order-status-${orderId}-${status}`,
-  });
+ const { data: atomicRes, error: rpcErr } = await db.rpc("transition_order_status_atomic", {
+  p_order_id: orderId,
+  p_store_id: store_id,
+  p_new_status: status,
+  p_reason: null,
+  p_actor_id: null,
+  p_idempotency_key: `order-status-${orderId}-${status}`,
+ });
 
-  if (!rpcErr && atomicRes && typeof atomicRes === "object") {
-   if (!(atomicRes as any).success) {
-    throw new Error((atomicRes as any).message || "Transição de status inválida");
-   }
-   isIdempotentReplay = Boolean((atomicRes as any).is_idempotent_replay);
+ if (rpcErr) {
+  throw new Error(`Falha na transição de status do pedido: ${rpcErr.message}`);
+ }
+ if (atomicRes && typeof atomicRes === "object") {
+  if (!(atomicRes as any).success) {
+   throw new Error((atomicRes as any).message || "Transição de status inválida");
   }
- } catch (rpcEx: any) {
-  console.warn("[order.functions] transition_order_status_atomic fallback:", rpcEx?.message);
+  isIdempotentReplay = Boolean((atomicRes as any).is_idempotent_replay);
  }
 
  if (isIdempotentReplay) {
@@ -211,7 +234,7 @@ export async function _updateOrderStatus(
      console.log(`[fiscal] NF-e #${res.invoice.nfe_number} emitida automaticamente no pagamento do pedido ${orderId}`);
     } else if (!res.success && res.reason) {
      try {
-       await db.from("fiscal_events_queue").insert({
+       const { error: qErr } = await db.from("fiscal_events_queue").insert({
          store_id,
          order_id: orderId,
          event_type: "nfe_emission_warning",
@@ -219,7 +242,9 @@ export async function _updateOrderStatus(
          payload: { order_id: orderId, reason: res.reason },
          created_at: new Date().toISOString(),
        });
-       await db.from("orders").update({ nfe_status: "pending_action" }).eq("id", orderId);
+       if (qErr) console.warn("[fiscal] Falha ao inserir fiscal_events_queue (warning):", qErr.message);
+       const { error: nfeUpdErr } = await db.from("orders").update({ nfe_status: "pending_action" }).eq("id", orderId).eq("store_id", store_id);
+       if (nfeUpdErr) console.warn("[fiscal] Falha ao atualizar orders.nfe_status:", nfeUpdErr.message);
      } catch (queueErr) {
        console.warn("[fiscal] Erro ao registrar fiscal_events_queue:", queueErr);
      }
@@ -228,7 +253,7 @@ export async function _updateOrderStatus(
    .catch(async (err) => {
     console.warn(`[fiscal] Background auto-emit (paid) aviso para o pedido ${orderId}:`, err);
     try {
-      await db.from("fiscal_events_queue").insert({
+      const { error: qErr } = await db.from("fiscal_events_queue").insert({
         store_id,
         order_id: orderId,
         event_type: "nfe_emission_error",
@@ -236,8 +261,12 @@ export async function _updateOrderStatus(
         payload: { order_id: orderId, error: String(err?.message || err) },
         created_at: new Date().toISOString(),
       });
-      await db.from("orders").update({ nfe_status: "failed" }).eq("id", orderId);
-    } catch {}
+      if (qErr) console.warn("[fiscal] Falha ao inserir fiscal_events_queue (error):", qErr.message);
+      const { error: nfeUpdErr } = await db.from("orders").update({ nfe_status: "failed" }).eq("id", orderId).eq("store_id", store_id);
+      if (nfeUpdErr) console.warn("[fiscal] Falha ao atualizar orders.nfe_status (failed):", nfeUpdErr.message);
+    } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
    });
  }
  if (status === "processing") {
@@ -258,13 +287,15 @@ export async function _updateOrderStatus(
          created_at: new Date().toISOString(),
        });
        await db.from("orders").update({ nfe_status: "pending_action" }).eq("id", orderId);
-     } catch {}
+     } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
     }
    })
    .catch(async (err) => {
     console.warn(`[fiscal] Background auto-emit (processing) aviso para o pedido ${orderId}:`, err);
     try {
-      await db.from("fiscal_events_queue").insert({
+      const { error: qErr } = await db.from("fiscal_events_queue").insert({
         store_id,
         order_id: orderId,
         event_type: "nfe_emission_error",
@@ -272,14 +303,22 @@ export async function _updateOrderStatus(
         payload: { order_id: orderId, error: String(err?.message || err) },
         created_at: new Date().toISOString(),
       });
-      await db.from("orders").update({ nfe_status: "failed" }).eq("id", orderId);
-    } catch {}
+      if (qErr) console.warn("[fiscal] Falha ao inserir fiscal_events_queue (error):", qErr.message);
+      const { error: nfeUpdErr } = await db.from("orders").update({ nfe_status: "failed" }).eq("id", orderId).eq("store_id", store_id);
+      if (nfeUpdErr) console.warn("[fiscal] Falha ao atualizar orders.nfe_status (failed):", nfeUpdErr.message);
+    } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
    });
  }
  if (status === "shipped") updatePayload.shipped_at = new Date().toISOString();
  if (status === "delivered") updatePayload.delivered_at = new Date().toISOString();
 
- const { error } = await db.from("orders").update(updatePayload).eq("id", orderId);
+ const { error } = await db
+  .from("orders")
+  .update(updatePayload)
+  .eq("id", orderId)
+  .eq("store_id", store_id);
  if (error) throw error;
 
  void pushOrderUpdateToOriginMarketplace({
@@ -357,6 +396,51 @@ export async function _updateOrderStatus(
      await deductSuppliesForOrder({ data: { orderId } });
    } catch (suppliesErr) {
      console.warn("[order.functions] Falha defensiva na dedução de insumos:", suppliesErr);
+   }
+ }
+
+ // Propagação canônica de comissões (vendedor + afiliado) em pagamento/entrega/estorno
+ if (["paid", "delivered"].includes(status)) {
+   try {
+     const sellerId = (order as any).seller_id as string | null;
+     if (sellerId) {
+       const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+       await recordTransactionalCommissionServer(db, {
+         storeId: store_id,
+         employeeId: sellerId,
+         sourceType: "order",
+         sourceId: orderId,
+         orderId,
+         grossBaseCents: Number((order as any).subtotal_cents ?? order.total_cents ?? 0),
+         discountCents: Number((order as any).discount_cents ?? 0),
+         idempotencyKey: `order:${orderId}:${sellerId}`,
+       });
+     }
+     const { syncCommissionOnOrderStatusChange } = await import("@/services/affiliate-ledger.functions");
+     await syncCommissionOnOrderStatusChange({
+       data: { orderId, newStatus: status },
+     });
+   } catch (commErr) {
+     console.warn("[order.functions] Falha ao propagar comissão do pedido:", commErr);
+   }
+ } else if (["refunded", "returned"].includes(status)) {
+   try {
+     const [{ reverseTransactionalCommissionsServer }, { syncCommissionOnOrderStatusChange }] = await Promise.all([
+       import("@/services/commission-orchestrator.server"),
+       import("@/services/affiliate-ledger.functions"),
+     ]);
+     await reverseTransactionalCommissionsServer(db, {
+       storeId: store_id,
+       sourceType: "order",
+       sourceId: orderId,
+       orderId,
+       reason: `Pedido alterado para ${status}`,
+     });
+     await syncCommissionOnOrderStatusChange({
+       data: { orderId, newStatus: status, cancellationReason: `Pedido ${status}` },
+     });
+   } catch (revErr) {
+     console.warn("[order.functions] Falha ao estornar comissão do pedido:", revErr);
    }
  }
 
@@ -744,7 +828,7 @@ export const requestOrderReturn = createServerFn({ method: "POST" })
  if (updateError) throw updateError;
 
  // 2. Cria solicitação formal de RMA / Devolução
- await db.from("rma_requests").insert({
+ const { error: rmaInsertErr } = await db.from("rma_requests").insert({
  store_id: order.store_id,
  customer_id: user.id,
  order_id: orderId,
@@ -752,6 +836,9 @@ export const requestOrderReturn = createServerFn({ method: "POST" })
  status: "requested",
  notes: "Motivo informado pelo cliente: " + reason,
  });
+ if (rmaInsertErr) {
+ throw new Error(`Falha ao registrar solicitação de devolução (RMA): ${rmaInsertErr.message}`);
+ }
 
  return { status: "success" as const };
  } catch (e: unknown) {
@@ -840,6 +927,32 @@ export const updateOrderShipment = createServerFn({ method: "POST" })
   carrierName: carrierName || "Transportadora",
   trackingUrl: trackingUrl || undefined,
  }).catch((err) => console.warn("[order.functions] Falha push rastreio:", err));
+
+ if (statusToApply === "delivered") {
+   try {
+     if ((data as any)?.seller_id) {
+       const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+       await recordTransactionalCommissionServer(db, {
+         storeId: identity.store_id,
+         employeeId: (data as any).seller_id,
+         sourceType: "order",
+         sourceId: orderId,
+         orderId,
+         grossBaseCents: Number((data as any).subtotal_cents ?? (data as any).total_cents ?? 0),
+         discountCents: Number((data as any).discount_cents ?? 0),
+         actorId: identity.id,
+         actorRole: identity.role ?? "logistics",
+         idempotencyKey: `order:${orderId}:${(data as any).seller_id}`,
+       });
+     }
+     const { syncCommissionOnOrderStatusChange } = await import("@/services/affiliate-ledger.functions");
+     await syncCommissionOnOrderStatusChange({
+       data: { orderId, newStatus: "delivered" },
+     });
+   } catch (commErr) {
+     console.warn("[order.functions] Falha ao propagar comissão na entrega:", commErr);
+   }
+ }
 
  return data;
  } catch (e: unknown) {
@@ -1021,7 +1134,7 @@ export const closePdvComanda = createServerFn({ method: "POST" })
       const { data: order, error: orderError } = await db
         .from("orders")
         .select(`
-          id, total_cents, table_identifier, store_id, customer_id, customer_snapshot,
+          id, total_cents, subtotal_cents, discount_cents, seller_id, table_identifier, store_id, customer_id, customer_snapshot,
           order_items ( id, variant_id, qty, product_title, variant_sku )
         `)
         .eq("id", orderId)
@@ -1112,6 +1225,29 @@ export const closePdvComanda = createServerFn({ method: "POST" })
         console.warn("[closePdvComanda] Erro ao registrar transação financeira:", finErr.message);
       }
 
+      // 5B. Propagar comissão de salão/PDV segundo política SSOT (idempotente)
+      try {
+        const sellerId = (order as any).seller_id || identity.id;
+        if (sellerId) {
+          const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+          await recordTransactionalCommissionServer(db, {
+            storeId: identity.store_id,
+            employeeId: sellerId,
+            sourceType: "pdv",
+            sourceId: orderId,
+            orderId,
+            grossBaseCents: Number((order as any).subtotal_cents ?? order.total_cents ?? 0),
+            discountCents: Number((order as any).discount_cents ?? 0),
+            actorId: identity.id,
+            actorRole: identity.role ?? "seller",
+            idempotencyKey: `pdv:${orderId}:${sellerId}`,
+            metadata: { channel: "pdv_comanda", payment_method: paymentMethod },
+          });
+        }
+      } catch (commErr: any) {
+        console.warn("[closePdvComanda] Erro ao propagar comissão da comanda:", commErr?.message);
+      }
+
       // 6. Baixa física de estoque e movimentações
       const orderItems = (order.order_items as any[]) || [];
       for (const item of orderItems) {
@@ -1130,7 +1266,9 @@ export const closePdvComanda = createServerFn({ method: "POST" })
                 note: `Venda Comanda ${order.table_identifier || orderId.slice(0, 8)}: ${item.product_title}`,
                 actor_id: identity.id,
               });
-          } catch {}
+          } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
 
           // Abater saldo em product_variants
           const { data: currentVar } = await db
@@ -1148,7 +1286,9 @@ export const closePdvComanda = createServerFn({ method: "POST" })
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", item.variant_id);
-            } catch {}
+            } catch (err) {
+      console.warn("[order.functions] non-blocking operation failed:", err);
+    }
           }
         }
       }
@@ -1923,7 +2063,31 @@ export const getOrderTimelineEvents = createServerFn({ method: "GET" })
   .validator(withDataPayload(z.object({ orderId: z.string().min(1) })))
   .handler(async ({ data: { orderId } }) => {
     try {
+      const ssrClient = await getSSRClient();
+      const {
+        data: { user },
+      } = await ssrClient.auth.getUser();
+      if (!user) {
+        throw new Error("Não autenticado.");
+      }
+
       const db = getServerClient();
+      const { data: order, error: orderErr } = await db
+        .from("orders")
+        .select("id, customer_id, store_id")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (orderErr || !order) {
+        throw new Error("Pedido não encontrado.");
+      }
+
+      const isOrderCustomer = Boolean(order.customer_id && order.customer_id === user.id);
+      if (!isOrderCustomer) {
+        const identity = await getServerIdentity();
+        assertStoreAccess(identity, undefined, order.store_id);
+      }
+
       const { data, error } = await db
         .from("order_events")
         .select("id, event_type, from_status, to_status, note, actor_type, metadata, created_at")
@@ -1936,6 +2100,9 @@ export const getOrderTimelineEvents = createServerFn({ method: "GET" })
       }
       return data || [];
     } catch (err: unknown) {
+      if (err instanceof Error && /não autenticado|não encontrado|acesso negado|não autorizado/i.test(err.message)) {
+        throw err;
+      }
       console.warn("[order.functions] getOrderTimelineEvents error:", err);
       return [];
     }
@@ -1971,6 +2138,8 @@ export const generateDeliveryPin = createServerFn({ method: "POST" })
     return data as { success: boolean; pin_code: string; expires_at: string; certificate_id: string };
   });
 
+const deliveryPinAttempts = new Map<string, { count: number; resetAt: number }>();
+
 export const validateDeliveryPin = createServerFn({ method: "POST" })
   .validator(
     withDataPayload(
@@ -1981,12 +2150,27 @@ export const validateDeliveryPin = createServerFn({ method: "POST" })
     ),
   )
   .handler(async ({ data: { orderId, pinCode } }) => {
+    const ssrClient = await getSSRClient();
+    const {
+      data: { user },
+    } = await ssrClient.auth.getUser();
+    if (!user) {
+      throw new Error("Autenticação obrigatória para validar PIN de entrega.");
+    }
+
+    const now = Date.now();
+    const rateKey = `${orderId}:${user.id}`;
+    const entry = deliveryPinAttempts.get(rateKey);
+    if (entry && entry.resetAt > now && entry.count >= 5) {
+      throw new Error("Limite de tentativas excedido para este PIN de entrega. Aguarde 15 minutos.");
+    }
+
     let clientIp = "127.0.0.1";
     try {
       const { getRealClientIP } = await import("@/lib/network-telemetry.server");
       clientIp = getRealClientIP();
-    } catch {
-      // Fallback
+    } catch (ipErr) {
+      console.warn("[order.functions] validateDeliveryPin IP fallback:", ipErr);
     }
 
     const db = getServerClient();
@@ -1996,15 +2180,17 @@ export const validateDeliveryPin = createServerFn({ method: "POST" })
       p_ip_address: clientIp,
     });
 
-    if (error) {
-      console.error("[order.functions] validateDeliveryPin error:", error);
-      throw new Error(error.message || "Erro ao validar PIN de entrega.");
-    }
-
-    if ((data as any)?.success === false) {
+    if (error || (data as any)?.success === false) {
+      const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+      deliveryPinAttempts.set(rateKey, { count: nextCount, resetAt: now + 15 * 60 * 1000 });
+      if (error) {
+        console.error("[order.functions] validateDeliveryPin error:", error);
+        throw new Error(error.message || "Erro ao validar PIN de entrega.");
+      }
       throw new Error((data as any)?.error || "PIN de entrega inválido ou expirado.");
     }
 
+    deliveryPinAttempts.delete(rateKey);
     return data as { success: boolean; order_id: string; delivered_at: string; certificate_id?: string };
   });
 
@@ -2053,6 +2239,7 @@ export const settleOrderPayout = createServerFn({ method: "POST" })
       .from("orders")
       .select("id, order_number, public_token, total_cents, subtotal_cents, shipping_cents, store_id, status, cost_breakdown")
       .eq("id", orderId)
+      .eq("store_id", identity.store_id)
       .single();
 
     if (error || !order) {
@@ -2078,7 +2265,8 @@ export const settleOrderPayout = createServerFn({ method: "POST" })
     const { error: updateErr } = await db
       .from("orders")
       .update({ cost_breakdown: updatedCostBreakdown })
-      .eq("id", orderId);
+      .eq("id", orderId)
+      .eq("store_id", identity.store_id);
 
     if (updateErr) {
       console.error("[order.functions] Erro ao liquidar repasse:", updateErr);
@@ -2128,6 +2316,7 @@ export const getOrderFinancialSplit = createServerFn({ method: "GET" })
       .from("orders")
       .select("id, order_number, total_cents, subtotal_cents, shipping_cents, store_id, status, cost_breakdown")
       .eq("id", orderId)
+      .eq("store_id", identity.store_id)
       .single();
 
     if (error || !order) {
@@ -2182,7 +2371,7 @@ export const cancelCustomerOrder = createServerFn({ method: "POST" })
         );
       }
 
-      // Executa RPC atômico de cancelamento com estorno de estoque e comissão
+      // Executa RPC atômico de cancelamento com estorno de estoque e comissão (sem fallback split-brain)
       const cancelReason = reason ? `Cancelado pelo cliente: ${reason}` : "Cancelado pelo cliente.";
       const { error: rpcError } = await db.rpc("cancel_order", {
         p_order_id: orderId,
@@ -2190,17 +2379,34 @@ export const cancelCustomerOrder = createServerFn({ method: "POST" })
       });
 
       if (rpcError) {
-        // Fallback defensivo caso RPC encontre restrição leve
-        const nowIso = new Date().toISOString();
-        await db
-          .from("orders")
-          .update({
-            status: "cancelled",
-            cancelled_at: nowIso,
-            cancellation_reason: cancelReason,
-            updated_at: nowIso,
-          })
-          .eq("id", orderId);
+        console.error("[order.functions] cancelCustomerOrder atomic RPC failed:", rpcError);
+        throw new Error(
+          `Não foi possível cancelar o pedido de forma atômica: ${rpcError.message || "tente novamente."}`,
+        );
+      }
+
+      // Garante estorno/clawback idempotente de comissões de vendedor e afiliado
+      if (order.store_id) {
+        try {
+          const [{ reverseTransactionalCommissionsServer }, { syncCommissionOnOrderStatusChange }] = await Promise.all([
+            import("@/services/commission-orchestrator.server"),
+            import("@/services/affiliate-ledger.functions"),
+          ]);
+          await reverseTransactionalCommissionsServer(db, {
+            storeId: order.store_id,
+            sourceType: "order",
+            sourceId: orderId,
+            orderId,
+            reason: cancelReason,
+            actorId: user.id,
+            actorRole: "customer",
+          });
+          await syncCommissionOnOrderStatusChange({
+            data: { orderId, newStatus: "cancelled", cancellationReason: cancelReason },
+          });
+        } catch (revErr) {
+          console.warn("[order.functions] Falha ao sincronizar estorno de comissão no cancelCustomerOrder:", revErr);
+        }
       }
 
       // Registra evento de telemetria

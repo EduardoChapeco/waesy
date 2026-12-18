@@ -84,7 +84,7 @@ export function JobApplySheet({
         side="right"
         className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border/80 shadow-overlay"
       >
-        <div className="p-5 pb-4 border-b border-border/40 shrink-0">
+        <div className="p-5 pr-16 pb-4 border-b border-border/40 shrink-0">
           <SheetTitle className="text-lg font-black text-foreground">
             Candidatura — {job.title}
           </SheetTitle>

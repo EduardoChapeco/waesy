@@ -21,7 +21,7 @@ import {
 import { listAdminProducts, updateProduct } from '@/services/admin-catalog.functions';
 
 export const Route = createFileRoute('/workspace/simlab/focus-group')({
-  head: () => ({ meta: [{ title: 'Focus Group Sintético — Exploração Qualitativa | Waesy' }] }),
+  head: () => ({ meta: [{ title: 'Grupo Focal Simulado | Workspace Waesy' }] }),
   loader: async () => {
     try {
       const session = await getUserSession().catch(() => null);
@@ -126,7 +126,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
           price_cents: appliedPriceCents,
         },
       });
-      toast.success('Sugestão do SimLab aplicada ao catálogo com sucesso!');
+      toast.success('Sugestão aplicada ao catálogo com sucesso!');
       setIsApplyModalOpen(false);
     } catch (err: any) {
       toast.error('Erro ao atualizar produto no catálogo: ' + (err?.message || 'Falha de comunicação.'));
@@ -191,10 +191,10 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
             setAppliedPriceCents(prodsList[0].price_cents);
           }
         } catch (catErr: any) {
-          console.warn('Erro ao carregar produtos para SimLab:', catErr?.message);
+          console.warn('Erro ao carregar produtos para o Grupo Focal:', catErr?.message);
         }
       } catch (e: any) {
-        console.warn('Erro ao carregar dados do SimLab Focus Group:', e.message);
+        console.warn('Erro ao carregar dados do Grupo Focal IA:', e.message);
       }
     }
     loadData();
@@ -207,7 +207,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
   function handleTogglePersona(p: SyntheticArchetype) {
     if (selectedPersonas.some(x => x.id === p.id)) {
       if (selectedPersonas.length <= 1) {
-        toast.error('Selecione ao menos um perfil sintético.');
+        toast.error('Selecione ao menos um perfil para consultar.');
         return;
       }
       setSelectedPersonas(selectedPersonas.filter(x => x.id !== p.id));
@@ -233,7 +233,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
         data: {
           provider: keyProvider,
           apiKey: apiKeyInput.trim(),
-          label: `Chave ${keyProvider.toUpperCase()} (SimLab Studio)`
+          label: `Chave ${keyProvider.toUpperCase()} (Grupo Focal IA)`
         }
       });
 
@@ -288,7 +288,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
           const filtered = prev.filter(m => m.id !== tempModMsg.id);
           return [...filtered, ...result.newMessages];
         });
-        toast.success(`Respostas hipotéticas geradas para ${selectedPersonas.length} perfis sintéticos.`);
+        toast.success(`Respostas geradas para ${selectedPersonas.length} perfis simulados.`);
       }
     } catch (err: any) {
       setStatements(prev => prev.filter(m => m.id !== tempModMsg.id));
@@ -309,13 +309,13 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold tracking-tight text-foreground">Focus Group</h1>
+              <h1 className="text-sm font-semibold tracking-tight text-foreground">Grupo Focal IA</h1>
               <Badge variant="secondary" className="text-xs font-medium py-0 px-2 text-primary bg-primary/10 border border-primary/20">
-                Reações sintéticas
+                Respostas simuladas
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Respostas hipotéticas geradas por IA sobre perfis sintéticos; sem probabilidade de compra ou forecast.
+              Respostas simuladas por IA para testar ideias e argumentos antes de lançar ao público.
             </p>
           </div>
         </div>
@@ -370,7 +370,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
           <div className="flex items-center justify-between text-xs text-muted-foreground font-medium px-1">
             <span className="flex items-center gap-2">
               <Users className="size-3" />
-              Bancada Amostral ({selectedPersonas.length}/{availablePersonas.length})
+              Participantes ({selectedPersonas.length}/{availablePersonas.length})
             </span>
             <span className="text-xs">Toque para alternar</span>
           </div>
@@ -403,7 +403,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
           <div className="flex items-center justify-between text-xs text-muted-foreground font-medium pb-2 border-b border-border/40">
             <span className="flex items-center gap-2">
               <Users className="size-3.5" />
-              Bancada Amostral Ativa
+              Participantes Selecionados
             </span>
             <span className="font-semibold text-foreground">{selectedPersonas.length} selecionadas</span>
           </div>
@@ -474,7 +474,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
                 <div className="p-6 text-center space-y-2">
                   <MessageSquare className="mx-auto size-5 text-muted-foreground" />
                   <p className="text-xs font-semibold text-foreground">Nenhuma pergunta ou resposta nesta sessão</p>
-                  <p className="text-2xs text-muted-foreground">Selecione perfis sintéticos e envie uma pergunta. Se a IA falhar, nenhuma resposta será inventada.</p>
+                  <p className="text-2xs text-muted-foreground">Selecione os perfis e envie uma pergunta. Se a IA falhar, nenhuma resposta será inventada.</p>
                 </div>
               )}
               {statements.map((s) => {
@@ -583,7 +583,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
             <>
               <SheetHeader className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <Badge variant="secondary" className="text-xs">Perfil sintético · classe {inspectingPersona.abep_social_class}</Badge>
+                  <Badge variant="secondary" className="text-xs">Perfil simulado · classe {inspectingPersona.abep_social_class}</Badge>
                   <Badge variant="outline" className="text-xs">{inspectingPersona.region} · {inspectingPersona.age} anos</Badge>
                 </div>
                 <SheetTitle className="text-base font-bold">{inspectingPersona.display_name}</SheetTitle>
@@ -615,7 +615,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
 
               <div className="rounded-lg border border-border/70 p-4 space-y-2 bg-muted/20">
                 <h4 className="text-xs font-semibold">Limitação</h4>
-                <p className="text-xs leading-relaxed text-muted-foreground">Traços numéricos ou informações ausentes não devem ser tratados como observações ou parâmetros calibrados. Respostas geradas por LLM são hipóteses qualitativas, não respostas de clientes.</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">As respostas geradas por IA são simulações para apoio à decisão e não substituem entrevistas com clientes reais.</p>
               </div>
             </>
           )}
@@ -629,11 +629,11 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
             <div className="flex items-center gap-2">
               <Key className="size-4 text-primary" />
               <SheetTitle className="text-base font-bold text-foreground">
-                Conectar Provedor de IA Real
+                Conectar Chave de IA
               </SheetTitle>
             </div>
             <SheetDescription className="text-xs text-muted-foreground">
-              Insira sua chave de API para ativar inferência cognitiva viva com LLM no SimLab e Squads.
+              Insira sua chave de IA para ativar as respostas em tempo real.
             </SheetDescription>
           </SheetHeader>
 
@@ -687,7 +687,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
                 className="h-11 rounded-lg text-xs bg-card border-border/80 font-mono"
               />
               <p className="text-xs text-muted-foreground leading-relaxed">
-                A chave é criptografada e armazenada no Supabase (`api_key_pools`), habilitando chamadas seguras server-side.
+                Sua chave é armazenada de forma criptografada e usada com segurança pelo servidor.
               </p>
             </div>
 
@@ -726,7 +726,7 @@ function FocusGroupAuthorizedView({ store }: { store?: any }) {
           <DialogHeader>
             <div className="flex items-center gap-2">
               <Package className="size-5 text-primary" />
-              <DialogTitle className="text-base font-bold">Aplicar Insights do SimLab ao Catálogo</DialogTitle>
+              <DialogTitle className="text-base font-bold">Aplicar Sugestões ao Catálogo</DialogTitle>
             </div>
             <DialogDescription className="text-xs text-muted-foreground">
               Transfira as melhorias qualitativas, argumentos de venda e ajustes de preço diretamente para um produto real da loja.

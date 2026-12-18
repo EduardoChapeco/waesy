@@ -72,6 +72,8 @@ import {
 import { resolveProposalCommercialOffer } from "@/lib/tourism/proposal-payment-calc";
 import { calculateQuoteTotals } from "@/lib/tourism/pricing";
 import { formatMoney } from "@/lib/money";
+import { buildDoorToDoorTimelineEvents } from "@/lib/travel/trip-dates";
+import { formatStandardizedAirPoliciesText } from "@/lib/travel/cancellation-penalty-calculator";
 import { cn } from "@/lib/utils";
 import { buildShowcaseSurfaceTokens } from "./showcase/showcase-surface";
 import {
@@ -191,6 +193,7 @@ export interface ProposalWebShowcaseProps {
   onAskAdvisorClick?: () => void;
   whatsappHref?: string | null;
   compactPreview?: boolean;
+  isStudioPreview?: boolean;
   supplementarySlot?: React.ReactNode;
 }
 
@@ -211,6 +214,7 @@ export function ProposalWebShowcase({
   onAskAdvisorClick,
   whatsappHref,
   compactPreview = false,
+  isStudioPreview = false,
   supplementarySlot,
 }: ProposalWebShowcaseProps) {
   const [heroIdx, setHeroIdx] = useState(0);
@@ -221,6 +225,16 @@ export function ProposalWebShowcase({
     const base = buildDefaultWebPageConfig(proposal);
     const incoming = webPageProp || proposal.web_page;
     if (!incoming) return base;
+    const incomingBlocks =
+      Array.isArray(incoming.blocks) && incoming.blocks.length > 0 ? [...incoming.blocks] : null;
+    const mergedBlocks = incomingBlocks
+      ? [
+          ...incomingBlocks,
+          ...base.blocks.filter(
+            (baseBlk) => !incomingBlocks.some((inc) => inc.type === baseBlk.type),
+          ),
+        ].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      : base.blocks;
     return {
       ...base,
       ...incoming,
@@ -228,10 +242,7 @@ export function ProposalWebShowcase({
         Array.isArray(incoming.hero_media) && incoming.hero_media.length > 0
           ? incoming.hero_media
           : base.hero_media,
-      blocks:
-        Array.isArray(incoming.blocks) && incoming.blocks.length > 0
-          ? [...incoming.blocks].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-          : base.blocks,
+      blocks: mergedBlocks,
     };
   }, [proposal, webPageProp]);
 
@@ -288,7 +299,7 @@ export function ProposalWebShowcase({
   const { data: relatedCatalogOffers = [] } = useQuery({
     queryKey: [
       "related-real-travel-offers",
-      (proposal as any).store_id || null,
+      (proposal as any).store_id || (proposal as any).public_store_id || null,
       proposal.destination_city || null,
       Math.round((quoteTotals.total || 0) * 100),
       proposal.title || null,
@@ -296,7 +307,7 @@ export function ProposalWebShowcase({
     queryFn: () =>
       getRelatedRealTravelOffersFn({
         data: {
-          storeId: (proposal as any).store_id || null,
+          storeId: (proposal as any).store_id || (proposal as any).public_store_id || null,
           destination: proposal.destination_city || null,
           targetPriceCents: quoteTotals.total ? Math.round(quoteTotals.total * 100) : null,
           excludeTitle: proposal.title || null,
@@ -429,6 +440,18 @@ export function ProposalWebShowcase({
     }
   }
 
+  const effectiveWhatsappHref = useMemo(() => {
+    if (whatsappHref) return whatsappHref;
+    if (webConfig.whatsapp_button_enabled === false) return undefined;
+    const rawNum = String(
+      webConfig.whatsapp_phone || proposal.agent_whatsapp || proposal.agency_whatsapp || "",
+    ).replace(/\D/g, "");
+    if (!rawNum) return undefined;
+    const digits = rawNum.startsWith("55") ? rawNum : `55${rawNum}`;
+    const msg = encodeURIComponent(`Olá! Gostaria de tirar dúvidas sobre a proposta: ${proposal.title}`);
+    return `https://wa.me/${digits}?text=${msg}`;
+  }, [whatsappHref, webConfig.whatsapp_button_enabled, webConfig.whatsapp_phone, proposal.agent_whatsapp, proposal.agency_whatsapp, proposal.title]);
+
   const commercialNode = (
     <ProposalCommercialPanel
       offer={commercialOffer}
@@ -453,9 +476,11 @@ export function ProposalWebShowcase({
       onSelectPayment={onSelectPayment}
       onAcceptClick={onAcceptClick}
       onAskAdvisorClick={handleOpenAiDrawer}
-      whatsappHref={whatsappHref}
+      whatsappHref={effectiveWhatsappHref}
       isDarkTheme={isDarkTheme}
       cardSurfaceClassName={surface.cardClassName}
+      agencyName={proposal.agency_name}
+      agencyLogoUrl={proposal.agency_logo_url}
       cardSurfaceStyle={surface.cardStyle}
     />
   );
@@ -638,7 +663,7 @@ export function ProposalWebShowcase({
                           <img
                             src={proposal.agency_logo_url}
                             alt={proposal.agency_name || "Agência"}
-                            className="h-10 w-auto max-w-36 object-contain rounded-lg bg-background/90 p-1"
+                            className="h-14 w-auto max-w-52 object-contain rounded-xl shrink-0"
                           />
                         )}
                         <div>
@@ -733,7 +758,7 @@ export function ProposalWebShowcase({
                         <img
                           src={proposal.agency_logo_url}
                           alt={proposal.agency_name || "Agência"}
-                          className="h-10 w-auto max-w-36 object-contain rounded-lg bg-background p-1 border border-border"
+                          className="h-14 w-auto max-w-52 object-contain rounded-xl shrink-0"
                         />
                       )}
                       <div>
@@ -816,33 +841,15 @@ export function ProposalWebShowcase({
       }
 
       case "summary": {
-        const timelineEvents: Array<{ dateLabel: string; title: string; detail: string }> = [];
-        for (const fl of flights) {
-          const dep = fl.departure_date ? formatBrDate(fl.departure_date) : "";
-          const route = `${fl.origin_iata || fl.origin || ""} → ${fl.destination_iata || fl.destination || ""}`;
-          const conns = Array.isArray((fl as any).connection_airports) && (fl as any).connection_airports.length > 0
-            ? ` (via ${(fl as any).connection_airports.join(", ")})`
-            : "";
-          timelineEvents.push({
-            dateLabel: `${dep} ${fl.departure_time || ""}`.trim(),
-            title: `Voo ${route}${conns}`,
-            detail: [fl.airline_name || fl.airline, fl.flight_number].filter(Boolean).join(" · "),
-          });
-        }
-        for (const h of hotels) {
-          timelineEvents.push({
-            dateLabel: h.checkin_date ? formatBrDate(h.checkin_date) : "Check-in",
-            title: `Hospedagem: ${h.hotel_name}`,
-            detail: [h.room_type, h.board_basis, h.checkout_date ? `até ${formatBrDate(h.checkout_date)}` : null].filter(Boolean).join(" · "),
-          });
-        }
-        for (const tr of transfers) {
-          timelineEvents.push({
-            dateLabel: tr.date ? formatBrDate(tr.date) : "Traslado",
-            title: resolveTransferDisplayTitle(tr, 0),
-            detail: [(tr as any).supplier, tr.is_private ? "Privativo" : "Regular"].filter(Boolean).join(" · "),
-          });
-        }
+        const timelineEvents = buildDoorToDoorTimelineEvents({
+          travelStart: proposal.travel_start_date,
+          travelEnd: proposal.travel_end_date,
+          flights: flights as any[],
+          hotels: hotels as any[],
+          transfers: transfers as any[],
+          tours: tours as any[],
+          resolveTransferTitle: (tr, idx) => resolveTransferDisplayTitle(tr, idx),
+        });
         return (
           <section key={block.id} className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -876,10 +883,14 @@ export function ProposalWebShowcase({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Linha do Tempo da Viagem (Porta a Porta)
                 </h3>
-                <div className="space-y-2 border-l-2 border-primary/30 pl-4">
-                  {timelineEvents.map((ev, idx) => (
-                    <div key={idx} className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 text-xs">
-                      <div>
+                <div className="space-y-3 border-l-2 border-primary/30 pl-4">
+                  {timelineEvents.map((ev) => (
+                    <div key={ev.id} className="relative flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 text-xs">
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-background"
+                      />
+                      <div className="min-w-0">
                         <span className="font-bold text-foreground">{ev.title}</span>
                         {ev.detail && <span className="text-muted-foreground"> · {ev.detail}</span>}
                       </div>
@@ -1213,6 +1224,7 @@ export function ProposalWebShowcase({
                     penaltyTiers: webConfig.policies_config?.penalty_tiers || null,
                     totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
                     departureDate: proposal.travel_start_date || null,
+                    issuedAt: proposal.created_at || null,
                     agencyPenaltyPct: webConfig.policies_config?.agency_penalty_pct ?? 30,
                   })
                 }
@@ -1544,6 +1556,7 @@ export function ProposalWebShowcase({
                     penaltyTiers: webConfig.policies_config?.penalty_tiers || null,
                     totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
                     departureDate: proposal.travel_start_date || null,
+                    issuedAt: proposal.created_at || null,
                     agencyPenaltyPct: webConfig.policies_config?.agency_penalty_pct ?? 30,
                   })
                 }
@@ -1813,34 +1826,44 @@ export function ProposalWebShowcase({
                 {formatMoney(totalCents, currency)}
               </span>
             </div>
-            {(pBase > 0 || pTaxes > 0 || pFees > 0 || pExRate) && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                {pBase > 0 && (
-                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
-                    <p className="text-muted-foreground">Tarifa</p>
-                    <p className="font-bold font-mono text-foreground">{formatMoney(pBase, currency)}</p>
-                  </div>
-                )}
-                {pTaxes > 0 && (
-                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
-                    <p className="text-muted-foreground">Taxas</p>
-                    <p className="font-bold font-mono text-foreground">{formatMoney(pTaxes, currency)}</p>
-                  </div>
-                )}
-                {pFees > 0 && (
-                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
-                    <p className="text-muted-foreground">Impostos</p>
-                    <p className="font-bold font-mono text-foreground">{formatMoney(pFees, currency)}</p>
-                  </div>
-                )}
-                {pExRate && (
-                  <div style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
-                    <p className="text-muted-foreground">Câmbio ref.</p>
-                    <p className="font-bold font-mono text-foreground">R$ {Number(pExRate).toFixed(2).replace(".", ",")}</p>
-                  </div>
-                )}
-              </div>
-            )}
+            {(() => {
+              const pricingChips = [
+                pBase > 0 ? { key: "base", label: "Tarifa Base", value: formatMoney(pBase, currency) } : null,
+                pTaxes > 0
+                  ? { key: "taxes", label: "Taxas de Embarque (Inclusas)", value: formatMoney(pTaxes, currency) }
+                  : null,
+                pFees > 0 ? { key: "fees", label: "Impostos (Inclusos)", value: formatMoney(pFees, currency) } : null,
+                pExRate
+                  ? {
+                      key: "fx",
+                      label: "Câmbio ref.",
+                      value: `R$ ${Number(pExRate).toFixed(2).replace(".", ",")}`,
+                    }
+                  : null,
+              ].filter((c): c is { key: string; label: string; value: string } => Boolean(c));
+
+              if (pricingChips.length === 0) return null;
+
+              const gridColsClass =
+                pricingChips.length === 1
+                  ? "grid-cols-1"
+                  : pricingChips.length === 2
+                    ? "grid-cols-1 sm:grid-cols-2"
+                    : pricingChips.length === 3
+                      ? "grid-cols-1 sm:grid-cols-3"
+                      : "grid-cols-2 sm:grid-cols-4";
+
+              return (
+                <div className={cn("grid gap-3 text-xs", gridColsClass)}>
+                  {pricingChips.map((chip) => (
+                    <div key={chip.key} style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
+                      <p className="text-muted-foreground">{chip.label}</p>
+                      <p className="font-bold font-mono text-foreground">{chip.value}</p>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {hasRooms && (
               <div
                 className={cn(
@@ -2019,11 +2042,24 @@ export function ProposalWebShowcase({
 
       case "policies": {
         const pol = webConfig.policies_config;
+        const agencyPctForAir = pol?.agency_penalty_pct ?? 30;
+        const standardizedAirText =
+          flights.length > 0 ? formatStandardizedAirPoliciesText(agencyPctForAir) : "";
+        const existingAir = pol?.air_policies?.trim() || "";
+        const effectiveAirPolicies =
+          flights.length > 0
+            ? existingAir
+              ? existingAir.includes("Bilhete Nominal e Intransferível")
+                ? existingAir
+                : `${existingAir}\n\n${standardizedAirText}`
+              : standardizedAirText
+            : existingAir;
+
         const hasAny = Boolean(
           pol?.agency_policies ||
             pol?.general_policies ||
             pol?.hotel_policies ||
-            pol?.air_policies ||
+            effectiveAirPolicies ||
             pol?.transfer_tour_policies ||
             (pol as any)?.car_rental_policies ||
             (pol as any)?.local_hotel_fees ||
@@ -2040,7 +2076,7 @@ export function ProposalWebShowcase({
           { id: "gen", label: "Políticas Gerais", text: pol?.general_policies },
           { id: "hotel", label: "Políticas do Hotel", text: pol?.hotel_policies },
           { id: "local_fees", label: "Taxas Locais de Hospedagem", text: (pol as any)?.local_hotel_fees },
-          { id: "air", label: "Regras Tarifárias Aéreas", text: pol?.air_policies },
+          { id: "air", label: "Regras Tarifárias Aéreas (ANAC & Agência)", text: effectiveAirPolicies },
           { id: "trf", label: "Transfers e Passeios", text: pol?.transfer_tour_policies },
           { id: "car", label: "Locação de Veículos", text: (pol as any)?.car_rental_policies },
           { id: "minor", label: "Viagem com Menores", text: (pol as any)?.minor_travel_policy },
@@ -2095,6 +2131,7 @@ export function ProposalWebShowcase({
                     penaltyTiers: pol?.penalty_tiers || null,
                     totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
                     departureDate: proposal.travel_start_date || null,
+                    issuedAt: proposal.created_at || null,
                     agencyPenaltyPct: pol?.agency_penalty_pct ?? 30,
                   })
                 }
@@ -2222,27 +2259,11 @@ export function ProposalWebShowcase({
       }
 
       case "promo_banner": {
-        if (!webConfig.promo_banner_url) return null;
-        return (
-          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "overflow-hidden")}>
-            <a
-              href={webConfig.promo_banner_link || "#"}
-              target={webConfig.promo_banner_link ? "_blank" : undefined}
-              rel="noreferrer"
-              className="block group relative overflow-hidden"
-            >
-              <img
-                src={webConfig.promo_banner_url}
-                alt="Banner promocional da agência"
-                className="w-full h-auto max-h-72 object-cover group-hover:opacity-95 transition-opacity duration-300"
-              />
-            </a>
-          </section>
-        );
+        return renderPromoBannersSection(block.id);
       }
 
       case "cta": {
-        if (!onAcceptClick) return null;
+        if (!onAcceptClick && !isStudioPreview) return null;
         return (
           <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-6 flex flex-col sm:flex-row items-center justify-between gap-4")}>
             <div className="space-y-1 text-center sm:text-left">
@@ -2278,7 +2299,147 @@ export function ProposalWebShowcase({
 
   const nonHeroBlocks = webConfig.blocks.filter((b) => b.type !== "hero" && b.type !== "cta");
   const ctaBlocks = webConfig.blocks.filter((b) => b.type === "cta");
-  const blocksBeforeCta = webConfig.blocks.filter((b) => b.type !== "cta");
+  const hasVisiblePromoBannerBlock = nonHeroBlocks.some((b) => b.type === "promo_banner" && b.visible !== false);
+
+  const activeAgencyBanners = useMemo(() => {
+    if (webConfig.show_agency_promo_banners === false) return [];
+    return (proposal.agency_promo_banners || []).filter((b) => b && b.active !== false && b.image_url);
+  }, [proposal.agency_promo_banners, webConfig.show_agency_promo_banners]);
+
+  const editorialPromoBanners = activeAgencyBanners.filter((b) => b.placement !== "sidebar_ad");
+  const sidebarPromoBanners = activeAgencyBanners.filter((b) => b.placement === "sidebar_ad");
+
+  const renderSingleBannerCard = (
+    item: {
+      id: string;
+      image_url: string;
+      link_url?: string | null;
+      title?: string | null;
+      subtitle?: string | null;
+      cta_label?: string | null;
+      badge_text?: string | null;
+      layout_style?: string | null;
+    },
+  ) => {
+    const layout = item.layout_style || "card_split";
+    const hasText = Boolean(item.title || item.subtitle || item.badge_text || item.cta_label);
+    const Wrapper: React.ElementType = item.link_url ? "a" : "div";
+    const wrapperProps = item.link_url
+      ? { href: item.link_url, target: "_blank", rel: "noopener noreferrer" }
+      : {};
+
+    if (layout === "full_banner" || !hasText) {
+      return (
+        <section key={item.id} style={surface.cardStyle} className={cn(surface.cardClassName, "overflow-hidden")}>
+          <Wrapper {...wrapperProps} className="block group relative overflow-hidden">
+            <img
+              src={item.image_url}
+              alt={item.title || "Banner promocional da agência"}
+              className="w-full h-auto max-h-80 object-cover group-hover:opacity-95 transition-opacity duration-300"
+            />
+          </Wrapper>
+        </section>
+      );
+    }
+
+    if (layout === "minimal_strip") {
+      return (
+        <section key={item.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-3")}>
+          <Wrapper {...wrapperProps} className="flex flex-col sm:flex-row items-center gap-3 group">
+            <img
+              src={item.image_url}
+              alt={item.title || "Campanha"}
+              className="w-full sm:w-32 aspect-video rounded-lg object-cover shrink-0 bg-muted"
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              {item.badge_text && (
+                <Badge variant="outline" className="text-2xs font-semibold">
+                  {item.badge_text}
+                </Badge>
+              )}
+              {item.title && <p className="text-sm font-bold text-foreground break-words">{item.title}</p>}
+              {item.subtitle && <p className="text-xs text-muted-foreground break-words">{item.subtitle}</p>}
+            </div>
+            {item.cta_label && (
+              <span className="inline-flex items-center gap-1 h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold shrink-0">
+                <span>{item.cta_label}</span>
+                <ExternalLink className="size-3.5" />
+              </span>
+            )}
+          </Wrapper>
+        </section>
+      );
+    }
+
+    // card_split / carousel_grid
+    return (
+      <section key={item.id} style={surface.cardStyle} className={cn(surface.cardClassName, "overflow-hidden")}>
+        <Wrapper {...wrapperProps} className="grid grid-cols-1 md:grid-cols-12 items-stretch group">
+          <div className="md:col-span-5 aspect-video md:aspect-auto bg-muted overflow-hidden">
+            <img
+              src={item.image_url}
+              alt={item.title || "Banner promocional"}
+              className="w-full h-full object-cover group-hover:opacity-95 transition-opacity duration-300"
+            />
+          </div>
+          <div className="md:col-span-7 p-4 sm:p-5 flex flex-col justify-between gap-3">
+            <div className="space-y-1">
+              {item.badge_text && (
+                <Badge variant="outline" className="text-2xs font-semibold">
+                  {item.badge_text}
+                </Badge>
+              )}
+              {item.title && <h3 className="text-base font-bold text-foreground break-words">{item.title}</h3>}
+              {item.subtitle && <p className="text-xs text-muted-foreground leading-relaxed break-words">{item.subtitle}</p>}
+            </div>
+            {item.cta_label && (
+              <div>
+                <span className="inline-flex items-center gap-2 h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold">
+                  <span>{item.cta_label}</span>
+                  <ExternalLink className="size-3.5" />
+                </span>
+              </div>
+            )}
+          </div>
+        </Wrapper>
+      </section>
+    );
+  };
+
+  const renderPromoBannersSection = (sectionKey: string) => {
+    const proposalBanner = webConfig.promo_banner_url
+      ? [
+          {
+            id: `${sectionKey}-local`,
+            image_url: webConfig.promo_banner_url,
+            link_url: webConfig.promo_banner_link,
+            title: webConfig.promo_banner_title,
+            subtitle: webConfig.promo_banner_subtitle,
+            cta_label: webConfig.promo_banner_cta_label,
+            badge_text: webConfig.promo_banner_badge,
+            layout_style: webConfig.promo_banner_layout || "card_split",
+          },
+        ]
+      : [];
+    const combined = [...proposalBanner, ...editorialPromoBanners];
+    if (combined.length === 0) return null;
+    const isGrid =
+      combined.length > 1 &&
+      (webConfig.promo_banner_layout === "carousel_grid" ||
+        editorialPromoBanners.some((b) => b.layout_style === "carousel_grid"));
+    if (isGrid) {
+      return (
+        <div key={sectionKey} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {combined.map((item) => renderSingleBannerCard(item))}
+        </div>
+      );
+    }
+    return (
+      <div key={sectionKey} className="space-y-4">
+        {combined.map((item) => renderSingleBannerCard(item))}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6 pb-24 sm:pb-8 relative">
@@ -2288,19 +2449,45 @@ export function ProposalWebShowcase({
         validUntil={proposal.valid_until}
         onCtaClick={onAcceptClick ? () => onAcceptClick() : undefined}
         compactPreview={compactPreview}
+        isStudioPreview={isStudioPreview}
       />
 
       {/* Capa / Hero Full-Width (Conforme padrão canônico ClassifiedDetailDesktop) */}
       {heroBlock && renderBlock(heroBlock)}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start relative">
+      <div
+        className={cn(
+          compactPreview
+            ? "grid grid-cols-1 gap-4 items-start relative"
+            : "grid grid-cols-1 lg:grid-cols-12 gap-8 items-start relative",
+        )}
+      >
         {/* Coluna Esquerda: Conteúdo Editorial e Seções do Roteiro */}
-        <div className="lg:col-span-7 xl:col-span-8 space-y-6 min-w-0">
-          {/* No Mobile (< lg), o Card Comercial aparece no topo do roteiro logo após a capa */}
-          <div className="lg:hidden">
+        <div
+          className={cn(
+            "space-y-6 min-w-0",
+            !compactPreview && "lg:col-span-7 xl:col-span-8",
+          )}
+        >
+          {/* No Mobile (< lg) ou em Preview Compacto, o Card Comercial aparece no topo do roteiro logo após a capa */}
+          <div className={compactPreview ? "block" : "lg:hidden"}>
             {commercialNode}
           </div>
           {nonHeroBlocks.map((block) => renderBlock(block))}
+          {proposal.special_notes && proposal.special_notes.trim().length > 0 && (
+            <section
+              style={surface.cardStyle}
+              className={cn(surface.cardClassName || "rounded-xl border border-border bg-card", "p-5 space-y-2")}
+            >
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <FileText className="size-4 text-primary" />
+                <span>Observações Especiais</span>
+              </h3>
+              <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">
+                {proposal.special_notes}
+              </p>
+            </section>
+          )}
           {!proposal.custom_fields?.hide_regulatory_notices && (
             <ProposalRegulatoryNoticesSection
               destination={
@@ -2330,18 +2517,26 @@ export function ProposalWebShowcase({
             />
           )}
           {supplementarySlot}
+          {!hasVisiblePromoBannerBlock && renderPromoBannersSection("auto-promo-banner")}
           {ctaBlocks.map((block) => renderBlock(block))}
         </div>
 
         {/* Coluna Direita: Card Comercial Fixo / Sticky que Acompanha o Scroll no Desktop */}
-        <aside
-          className={cn(
-            "hidden lg:block lg:col-span-5 xl:col-span-4 self-start space-y-4",
-            isStickyCardEnabled && "lg:sticky lg:top-4 sm:lg:top-6",
-          )}
-        >
-          {commercialNode}
-        </aside>
+        {!compactPreview && (
+          <aside
+            className={cn(
+              "hidden lg:block lg:col-span-5 xl:col-span-4 self-start space-y-4",
+              isStickyCardEnabled && "lg:sticky lg:top-4 sm:lg:top-6",
+            )}
+          >
+            {commercialNode}
+            {sidebarPromoBanners.length > 0 && (
+              <div className="space-y-3">
+                {sidebarPromoBanners.map((ad) => renderSingleBannerCard({ ...ad, layout_style: "full_banner" }))}
+              </div>
+            )}
+          </aside>
+        )}
       </div>
 
       {/* Barra Fixa no Rodapé Mobile (Piso 44px, WCAG 2.2 AA) */}
@@ -2410,7 +2605,7 @@ export function ProposalWebShowcase({
           proposal={proposal}
           currentOptionId={proposal.accepted_option_id || proposal.options?.[0]?.id || undefined}
           customPrompt={webConfig.ai_advisor_prompt}
-          agencyPhone={webConfig.whatsapp_phone || proposal.agency_whatsapp || proposal.client_whatsapp}
+          agencyPhone={webConfig.whatsapp_phone || proposal.agent_whatsapp || proposal.agency_whatsapp || proposal.client_whatsapp}
         />
       )}
 

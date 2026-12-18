@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { DollarSign, Plus, Search, Percent, TrendingDown, TrendingUp, Tag, ExternalLink, Edit2, Trash2, CheckCircle2, Package, Layers, Link as LinkIcon, Copy, Save } from "lucide-react";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
@@ -357,21 +357,21 @@ function WorkspacePriceTablesPage() {
 
  return (
  <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
- {/* Header */}
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="Catálogo"
- title="Tabelas de Preços"
- actions={
- <div className="flex items-center gap-2">
- <Badge variant="outline" className="text-xs font-mono bg-card">
- {tables.length} {tables.length === 1 ? "tabela" : "tabelas"}
- </Badge>
- <Button onClick={handleOpenCreate} size="sm" className="gap-2 font-bold text-xs">
- <Plus className="size-3.5" />
- Nova Tabela
- </Button>
- </div>
- }
+ {/* Toolbar Canônica */}
+ <WorkspaceCanonicalToolbar
+   title="Tabelas de Preços"
+   tabs={[
+     { id: "all", label: "Tabelas", icon: Layers, count: tables.length },
+   ]}
+   activeTab="all"
+   searchPlaceholder="Buscar produto por nome ou SKU..."
+   searchValue={selectedTable ? searchItemQuery : undefined}
+   onSearchChange={selectedTable ? setSearchItemQuery : undefined}
+   primaryAction={{
+     label: "Nova Tabela",
+     icon: Plus,
+     onClick: handleOpenCreate,
+   }}
  />
 
  {/* Grid Principal: Lista Lateral de Tabelas + Edição In-Page de Preços */}
@@ -382,6 +382,15 @@ function WorkspacePriceTablesPage() {
  onRetry={() => router.invalidate()}
  />
  )}
+ {!loadError && tables.length === 0 ? (
+ <EmptyState
+   icon={Layers}
+   title="Nenhuma tabela de preços cadastrada"
+   description="Crie tabelas personalizadas para B2B, atacado ou campanhas promocionais."
+   actionLabel="Nova Tabela"
+   onAction={handleOpenCreate}
+ />
+ ) : (
  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
  {/* Coluna 1: Lista de Tabelas (4 cols) */}
  <div className="lg:col-span-4 space-y-3">
@@ -493,17 +502,6 @@ function WorkspacePriceTablesPage() {
  </div>
  </div>
 
- {/* Busca de Produtos */}
- <div className="relative">
- <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
- <Input
- value={searchItemQuery}
- onChange={(e) => setSearchItemQuery(e.target.value)}
- placeholder="Buscar produto por nome ou SKU..."
- className="pl-9 h-9 text-xs"
- />
- </div>
-
               {isMobile ? (
                 <PriceTableItemsMobileView
                   filteredItems={filteredItems}
@@ -528,6 +526,7 @@ function WorkspacePriceTablesPage() {
  )}
  </div>
  </div>
+ )}
 
  {/* Drawer Lateral no Desktop / Fullscreen no Mobile: Criar Tabela */}
  <Sheet open={isModalOpen} onOpenChange={setIsModalOpen}>

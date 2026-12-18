@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Megaphone, Plus, Trash2, TrendingUp, Eye, DollarSign, Play, Pause, MapPin, Percent, Zap, ExternalLink, MessageCircle, ShoppingBag, Target, Image as ImageIcon, Loader2, Sliders, Globe, Share2, Copy, Check, Table, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -158,7 +159,7 @@ function AnunciosWorkspacePage() {
         if (platform === "meta_ads" && (res?.pixels || []).length > 0 && !metaPixelId) {
           setMetaPixelId(res.pixels[0].id);
         }
-        toast.success(`${res.accounts.length} conta(s) encontrada(s) via MCP!`);
+        toast.success(`${res.accounts.length} conta(s) de anúncios encontrada(s)!`);
       } else {
         toast.info((res as any)?.message || "Nenhuma conta adicional descoberta.");
       }
@@ -178,7 +179,7 @@ function AnunciosWorkspacePage() {
         0,
       );
       toast.success(
-        `Sincronizado via GAQL/Insights: ${res.syncedCount} campanha(s) atualizadas (${formatMoney(totalSpendSynced)} observados).`
+        `Campanhas sincronizadas: ${res.syncedCount} atualizada(s) (${formatMoney(totalSpendSynced)} investidos).`
       );
       await router.invalidate();
     } catch (err: any) {
@@ -198,9 +199,9 @@ function AnunciosWorkspacePage() {
         },
       });
       setMcpDiagnosticsReport(diag);
-      toast.success("Diagnóstico de Saúde de Contas (Google & Meta MCP) concluído!");
+      toast.success("Diagnóstico de contas de anúncios concluído!");
     } catch (err: any) {
-      toast.error(err?.message || "Falha ao executar diagnóstico MCP.");
+      toast.error(err?.message || "Falha ao analisar contas de anúncios.");
     } finally {
       setIsGeneratingMcp(false);
     }
@@ -289,7 +290,7 @@ function AnunciosWorkspacePage() {
         }
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao conectar com assistente MCP.");
+      toast.error(err?.message || "Erro ao conectar com o assistente de anúncios.");
     } finally {
       setIsGeneratingMcp(false);
     }
@@ -385,9 +386,9 @@ function AnunciosWorkspacePage() {
     },
     {
       id: "ctr",
-      label: "CTR Médio",
+      label: "Taxa de Cliques",
       value: `${avgCtr}%`,
-      description: "Cliques registrados divididos por visualizações registradas",
+      description: "Percentual de visualizações que geraram cliques",
       icon: Percent,
       variant: "info",
     },
@@ -502,28 +503,28 @@ function AnunciosWorkspacePage() {
                 </Badge>
               </div>
               <h2 className="text-base font-bold text-foreground">
-                Receita associada por identificador (não causal)
+                Desempenho e Retorno das Campanhas
               </h2>
               <p className="text-xs text-muted-foreground">
-                {roiMetrics?.headline || "Métricas de pedidos pagos indisponíveis."} {roiMetrics?.spendLabel || "Gasto real não observado; ROI não calculado."}
+                {roiMetrics?.headline || "Métricas de vendas vinculadas ainda não disponíveis."} {roiMetrics?.spendLabel || "Investimento ainda não informado."}
               </p>
               {roiMetrics && (
                 <p className="text-xs text-muted-foreground">
-                  Regra: {roiMetrics.attributionRule} Período: {roiMetrics.periodLabel}
+                  Critério: {roiMetrics.attributionRule} · Período: {roiMetrics.periodLabel}
                 </p>
               )}
               {ltvMetrics && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
                   <div className="rounded-lg bg-muted/30 px-3 py-2">
-                    <span className="text-xs text-muted-foreground block">ROAS Real</span>
+                    <span className="text-xs text-muted-foreground block">Retorno sobre Anúncios</span>
                     <strong className="text-sm font-mono text-emerald-600">{Number(ltvMetrics.roas || 0).toFixed(2)}x</strong>
                   </div>
                   <div className="rounded-lg bg-muted/30 px-3 py-2">
-                    <span className="text-xs text-muted-foreground block">LTV Médio</span>
+                    <span className="text-xs text-muted-foreground block">Valor Médio por Cliente</span>
                     <strong className="text-sm font-mono text-foreground">{formatMoney(ltvMetrics.averageLtvCents || 0)}</strong>
                   </div>
                   <div className="rounded-lg bg-muted/30 px-3 py-2">
-                    <span className="text-xs text-muted-foreground block">CAC Atribuído</span>
+                    <span className="text-xs text-muted-foreground block">Custo por Cliente</span>
                     <strong className="text-sm font-mono text-foreground">{formatMoney(ltvMetrics.attributedCacCents ?? ltvMetrics.cacCents ?? 0)}</strong>
                   </div>
                   <div className="rounded-lg bg-muted/30 px-3 py-2">
@@ -538,7 +539,7 @@ function AnunciosWorkspacePage() {
                 initialTitle={formTitle || campaigns[0]?.title || "Campanha Patrocinada Local"}
                 initialDescription={formHeadline || campaigns[0]?.headline || "Oferta com condição especial para clientes da região"}
                 sourceEntityType="ad_campaign"
-                triggerLabel="Simular Campanha no SimLabs 4.0"
+                triggerLabel="Simular Campanha"
               />
               <Button
                 size="sm"
@@ -678,7 +679,7 @@ function AnunciosWorkspacePage() {
                         targetRadiusKm: aiTargetRadiusKm!,
                       },
                     });
-                    toast.success(`Campanha publicada (${pub.externalApiStatus}) e debitada no Invoice Ledger!`);
+                    toast.success("Campanha publicada e registrada no extrato financeiro!");
                     setAiCreativePreview(null);
                     router.invalidate();
                   } catch (err: any) {
@@ -737,7 +738,7 @@ function AnunciosWorkspacePage() {
                 )}
 
                 <div className="md:col-span-2 space-y-2">
-                  <span className="text-xs font-bold uppercase text-muted-foreground">Copy para Campanha</span>
+                  <span className="text-xs font-bold uppercase text-muted-foreground">Texto da Campanha</span>
                   <p className="text-xs text-foreground leading-relaxed whitespace-pre-line bg-muted/20 p-3 rounded-lg border border-border/30">
                     {aiCreativePreview.creative.bodyCopy}
                   </p>
@@ -766,7 +767,7 @@ function AnunciosWorkspacePage() {
             </SheetHeader>
             <div className="space-y-3 text-xs">
               <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
-                <span className="font-medium">Conector Oficial Meta Graph API</span>
+                <span className="font-medium">Conector Oficial Meta Ads</span>
                 <Badge variant="outline" className="text-xs">Incluído</Badge>
               </div>
               <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
@@ -819,7 +820,7 @@ function AnunciosWorkspacePage() {
               <div className="space-y-1 max-w-md">
                 <h3 className="text-base font-bold text-foreground">Meta Ads não conectado</h3>
                 <p className="text-xs text-muted-foreground">
-                  Conecte em 1 clique via OAuth 2.0 (Facebook & Instagram Ads) para autodescobrir seu Ad Account, Pixel CAPI e sincronizar gastos via Graph API.
+                  Conecte sua conta do Facebook e Instagram Ads em 1 clique para importar contas de anúncios, pixel e gastos automaticamente.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3">
@@ -873,7 +874,7 @@ function AnunciosWorkspacePage() {
                     }}
                     className="h-11 min-h-11 rounded-lg text-xs font-semibold focus-visible:ring-2"
                   >
-                    Trocar Conta / Pixel (MCP)
+                    Trocar Conta / Pixel
                   </Button>
                 </div>
               </div>
@@ -921,7 +922,7 @@ function AnunciosWorkspacePage() {
               <div className="space-y-1 max-w-md">
                 <h3 className="text-base font-bold text-foreground">Google Ads não conectado</h3>
                 <p className="text-xs text-muted-foreground">
-                  Conecte em 1 clique via Google OAuth 2.0 para listar seus Customer IDs (`listAccessibleCustomers`) e sincronizar gastos via GAQL (`googleAds:searchStream`).
+                  Conecte sua conta do Google Ads em 1 clique para importar suas contas e acompanhar seus gastos automaticamente.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3">
@@ -975,7 +976,7 @@ function AnunciosWorkspacePage() {
                     }}
                     className="h-11 min-h-11 rounded-lg text-xs font-semibold focus-visible:ring-2"
                   >
-                    Trocar Customer ID (MCP)
+                    Trocar Conta Google Ads
                   </Button>
                 </div>
               </div>
@@ -1082,7 +1083,7 @@ function AnunciosWorkspacePage() {
                   <div className="pt-2 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Label className="text-xs font-semibold text-muted-foreground">
-                        Pixels CAPI Descobertos ({discoveredPixels.length})
+                        Pixels e Rastreamento Descobertos ({discoveredPixels.length})
                       </Label>
                       <Button
                         type="button"
@@ -1277,7 +1278,7 @@ function AnunciosWorkspacePage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cpc">CPC (Anúncio Pago)</SelectItem>
+                    <SelectItem value="cpc">Anúncio Pago (Cliques)</SelectItem>
                     <SelectItem value="stories">Stories</SelectItem>
                     <SelectItem value="feed">Feed</SelectItem>
                     <SelectItem value="search">Search (Busca)</SelectItem>
@@ -1351,10 +1352,10 @@ function AnunciosWorkspacePage() {
                 <Wand2 className="size-3.5" />
               </div>
               <span className="text-xs font-bold text-foreground">
-                Criador e Auditor de Anúncios com IA (Google & Meta MCP)
+                Assistente de Anúncios com IA (Google e Meta)
               </span>
               <Badge variant="outline" className="text-xs h-5 px-2 font-mono text-muted-foreground border-border/60">
-                GAQL + Graph API + Voz
+                Google + Meta + Voz
               </Badge>
             </div>
             {(dynamicBlock || mcpDiagnosticsReport) && (
@@ -1367,7 +1368,7 @@ function AnunciosWorkspacePage() {
                 }}
                 className="h-8 text-xs text-muted-foreground hover:text-foreground px-2 min-h-11 sm:min-h-0"
               >
-                Fechar Painel MCP
+                Fechar Assistente
               </Button>
             )}
           </div>
@@ -1534,14 +1535,14 @@ function AnunciosWorkspacePage() {
                 disabled={isSyncingLiveMetrics}
                 onClick={handleSyncLiveMetrics}
                 className="h-11 px-3 text-xs font-medium gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden cursor-pointer"
-                title="Sincronizar métricas de visualizações, cliques e gastos com Meta Graph API e Google Ads"
+                title="Sincronizar visualizações, cliques e gastos com Meta Ads e Google Ads"
               >
                 <RefreshCw className={cn("size-3.5", isSyncingLiveMetrics && "animate-spin motion-reduce:animate-none")} />
                 <span>{isSyncingLiveMetrics ? "Sincronizando..." : "Sincronizar"}</span>
               </Button>
               <Button asChild variant="outline" size="sm" className="h-11 px-3 text-xs font-medium shrink-0">
                 <Link to="/workspace/marketing/pixels">
-                  Pixels CAPI
+                  Pixels e Rastreamento
                 </Link>
               </Button>
               <Button asChild variant="outline" size="sm" className="h-11 px-3 text-xs font-medium shrink-0">
@@ -1629,9 +1630,9 @@ function AnunciosWorkspacePage() {
                     <th className="py-3 px-4 text-right">Orçamento Diário</th>
                     <th className="py-3 px-4 text-right">Gasto Real</th>
                     <th className="py-3 px-4 text-right">Impressões</th>
-                    <th className="py-3 px-4 text-right">Cliques (CTR)</th>
-                    <th className="py-3 px-4 text-right">CPC Médio</th>
-                    <th className="py-3 px-4 text-right">Leads (CPL)</th>
+                    <th className="py-3 px-4 text-right">Cliques (Taxa)</th>
+                    <th className="py-3 px-4 text-right">Custo / Clique</th>
+                    <th className="py-3 px-4 text-right">Contatos (Custo)</th>
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
@@ -1716,7 +1717,7 @@ function AnunciosWorkspacePage() {
                                       priorityDelta: 50,
                                     },
                                   });
-                                  toast.success("Boost ACID (+R$ 50,00) debitado no Ledger!");
+                                  toast.success("Impulsionamento (+R$ 50,00) confirmado no extrato!");
                                   router.invalidate();
                                 } catch (err: any) {
                                   toast.error(err?.message || "Erro ao impulsionar.");
@@ -1729,25 +1730,26 @@ function AnunciosWorkspacePage() {
                               title="Impulsionar anúncio com prioridade alta"
                             >
                               <Zap className="size-3 text-warning-strong" />
-                              <span>Boost</span>
+                              <span>Impulsionar</span>
                             </Button>
                             <Button
                               variant="ghost"
                               size="sm"
                               className="size-11 p-0 rounded-md text-destructive hover:text-destructive cursor-pointer"
                               title="Excluir campanha"
-                              onClick={async () => {
-                                if (!confirm("Deseja realmente excluir esta campanha?")) return;
-                                setUpdatingId(c.id);
-                                try {
-                                  await deleteAdCampaign({ data: { campaignId: c.id } });
-                                  toast.success("Campanha excluída com sucesso.");
-                                  router.invalidate();
-                                } catch (err: any) {
-                                  toast.error(err?.message || "Erro ao excluir campanha.");
-                                } finally {
-                                  setUpdatingId(null);
-                                }
+                              onClick={() => {
+                                confirmActionToast("Deseja realmente excluir esta campanha?", async () => {
+                                  setUpdatingId(c.id);
+                                  try {
+                                    await deleteAdCampaign({ data: { campaignId: c.id } });
+                                    toast.success("Campanha excluída com sucesso.");
+                                    router.invalidate();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "Erro ao excluir campanha.");
+                                  } finally {
+                                    setUpdatingId(null);
+                                  }
+                                });
                               }}
                             >
                               <Trash2 className="size-3.5" />
@@ -1833,7 +1835,7 @@ function AnunciosWorkspacePage() {
                               priorityDelta: 50,
                             },
                           });
-                          toast.success("Boost ACID (+R$ 50,00) debitado no Ledger e prioridade sincronizada!");
+                          toast.success("Impulsionamento (+R$ 50,00) confirmado e prioridade atualizada!");
                           router.invalidate();
                         } catch (err: any) {
                           toast.error(err?.message || "Erro ao impulsionar campanha.");
@@ -1872,18 +1874,19 @@ function AnunciosWorkspacePage() {
                       variant="ghost"
                       size="icon"
                       title="Excluir campanha"
-                      onClick={async () => {
-                        if (!confirm("Deseja realmente excluir esta campanha?")) return;
-                        setUpdatingId(c.id);
-                        try {
-                          await deleteAdCampaign({ data: { campaignId: c.id } });
-                          toast.success("Campanha excluída com sucesso.");
-                          router.invalidate();
-                        } catch (err: any) {
-                          toast.error(err?.message || "Erro ao excluir campanha.");
-                        } finally {
-                          setUpdatingId(null);
-                        }
+                      onClick={() => {
+                        confirmActionToast("Deseja realmente excluir esta campanha?", async () => {
+                          setUpdatingId(c.id);
+                          try {
+                            await deleteAdCampaign({ data: { campaignId: c.id } });
+                            toast.success("Campanha excluída com sucesso.");
+                            router.invalidate();
+                          } catch (err: any) {
+                            toast.error(err?.message || "Erro ao excluir campanha.");
+                          } finally {
+                            setUpdatingId(null);
+                          }
+                        });
                       }}
                       disabled={updatingId === c.id}
                       className="rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 size-11 min-h-11"

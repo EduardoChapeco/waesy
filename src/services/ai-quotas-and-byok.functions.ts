@@ -167,7 +167,7 @@ export const consumeAiQuotaOrFallback = createServerFn({ method: "POST" })
 
     // Cenário C: Cota esgotada e sem BYOK cadastrado
     throw new Error(
-      `Cota mensal de ${monthlyLimit} chamadas de IA esgotada para o plano ${planTier === "FREE_MVP" ? "Modo Rápido" : "Waesy Max"}. Cadastre sua própria chave de API (BYOK) em Configurações > IA ou migre para o Waesy Max.`
+      `Cota mensal de ${monthlyLimit} chamadas de IA esgotada para o plano ${planTier === "FREE_MVP" ? "Modo Rápido" : "Waesy Max"}. Cadastre sua própria chave de API em Configurações > IA ou migre para o Waesy Max.`
     );
   });
 

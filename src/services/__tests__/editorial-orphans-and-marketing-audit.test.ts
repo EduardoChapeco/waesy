@@ -183,10 +183,11 @@ describe("DEC-578 — Orphan Routes Coverage, Editorial Zero-Fake & Marketing Mu
 
     const calendarioRoute = read("src/routes/workspace.cms.calendario.tsx");
     expect(calendarioRoute).toContain("resolveUnifiedNicheId");
-    expect(calendarioRoute).toContain('setViewMode("month")');
-    expect(calendarioRoute).toContain('setViewMode("week")');
-    expect(calendarioRoute).toContain('setViewMode("kanban")');
-    expect(calendarioRoute).toContain('setViewMode("list")');
+    expect(calendarioRoute).toContain("WorkspaceCanonicalToolbar");
+    expect(calendarioRoute).toContain('viewMode === "month"');
+    expect(calendarioRoute).toContain('viewMode === "week"');
+    expect(calendarioRoute).toContain('viewMode === "kanban"');
+    expect(calendarioRoute).toContain('viewMode === "list"');
     expect(calendarioRoute).toContain('to="/workspace/estudio"');
     expect(calendarioRoute).toContain('to="/workspace/marketing/publicacoes"');
     expect(calendarioRoute).toContain('to="/workspace/whatsapp/automacoes"');

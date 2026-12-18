@@ -169,9 +169,11 @@ describe("Waesy App Próprio & App Studio — 100% Nativo (Zero Omni-Coupling)",
     expect(previewRoute).toContain("data-app-chrome");
 
     const shellSrc = fs.readFileSync(path.join(root, "src/components/branded-app/branded-app-shell.tsx"), "utf8");
+    const chromeHeaderSrc = fs.readFileSync(path.join(root, "src/features/branded-app/runtime/chrome/AppChromeHeader.tsx"), "utf8");
     const bottomNavSrc = fs.readFileSync(path.join(root, "src/components/branded-app/BrandedAppBottomNav.tsx"), "utf8");
     const railSrc = fs.readFileSync(path.join(root, "src/components/branded-app/studio/BrandedAppStudioRail.tsx"), "utf8");
-    expect(shellSrc).toContain('data-app-chrome="header"');
+    expect(shellSrc).toContain("AppChromeHeader");
+    expect(chromeHeaderSrc).toContain('data-app-chrome="header"');
     expect(shellSrc).toContain("BrandedAppBottomNav");
     expect(shellSrc).toContain("pb-32 pb-safe");
     expect(bottomNavSrc).toContain('data-app-chrome="bottom_nav"');

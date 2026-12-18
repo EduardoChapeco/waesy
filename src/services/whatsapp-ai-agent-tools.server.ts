@@ -5,6 +5,7 @@
  */
 
 import { getServerClient } from "@/lib/supabase";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { formatMoney } from "@/lib/money";
 import { generatePixBrCode } from "@/lib/pix-payload";
 
@@ -157,13 +158,14 @@ export async function toolCreatePixCharge(input: PixChargeInput): Promise<PixCha
     description: input.description,
   });
 
-  const { error: txErr } = await db.from("payment_transactions").insert({
-    store_id: input.storeId,
+  const { error: txErr } = await db.from("payments").insert({
     order_id: input.orderId || null,
     amount_cents: input.amountCents,
-    payment_method: "pix",
+    provider: "pix",
     status: "pending",
+    provider_payment_id: chargeId,
     metadata: {
+      store_id: input.storeId,
       charge_id: chargeId,
       customer_phone: input.customerPhone,
       description: input.description,
@@ -342,7 +344,10 @@ export async function toolLookupTourismPackages(input: PackageLookupInput): Prom
     .limit(input.limit || 5);
 
   if (q) {
-    tripsQuery = tripsQuery.or(`title.ilike.%${q}%,destination_city.ilike.%${q}%`);
+    const safeQ = sanitizePostgrestFilterValue(q);
+    if (safeQ) {
+      tripsQuery = tripsQuery.or(`title.ilike.%${safeQ}%,destination_city.ilike.%${safeQ}%`);
+    }
   }
 
   const { data: trips } = await tripsQuery;

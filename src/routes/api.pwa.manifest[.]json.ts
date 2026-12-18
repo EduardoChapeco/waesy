@@ -1,5 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getServerClient } from "@/lib/supabase";
+import {
+  fetchPlatformBrandForManifest,
+  fetchStoreForManifest,
+} from "@/services/pwa-manifest.server";
+import { resolveSubsystemFromHost } from "@/lib/vertical-subsystems";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 
 import type {} from "@tanstack/react-start";
@@ -26,16 +30,117 @@ export const Route = createFileRoute("/api/pwa/manifest.json")({
             reqHostHeader.startsWith("studio.");
           const isWorkspaceMode = rawMode === "workspace" || isWorkspaceSubdomain;
           const workspaceScope = isWorkspaceSubdomain ? "/" : "/workspace";
-          const db = getServerClient();
+          const hostSubsystem = resolveSubsystemFromHost(reqHostHeader);
+          const PLATFORM_ROOT_STORE_ID = "00000000-0000-0000-0000-000000000002";
 
-          // 1. Manifest Canônico Global / Super App Waesy
+          // 1. Manifest Canônico Global / Subsistema Vertical / Super App Waesy
           const buildGlobalManifest = async () => {
-            const { data: brandRow } = await db
-              .from("platform_brand_settings")
-              .select("*")
-              .order("created_at", { ascending: true })
-              .limit(1)
-              .maybeSingle();
+            if (hostSubsystem && hostSubsystem.id !== "waesy") {
+              const subShort =
+                hostSubsystem.shortName.length > 12
+                  ? hostSubsystem.shortName.slice(0, 12).trim()
+                  : hostSubsystem.shortName;
+              const isBrandOrWorkspaceSub =
+                hostSubsystem.category === "saas_brand" ||
+                hostSubsystem.category === "vertical_workspace";
+              const subShortcuts = isBrandOrWorkspaceSub
+                ? [
+                    {
+                      name: `Acessar ${hostSubsystem.shortName}`,
+                      short_name: "Painel",
+                      description: `Abrir painel operacional ${hostSubsystem.shortName}`,
+                      url: hostSubsystem.targetPath || "/painel",
+                      icons: [{ src: "/icons/icon-192x192.png", sizes: "192x192" }],
+                    },
+                    {
+                      name: "Entrar na Conta",
+                      short_name: "Entrar",
+                      description: "Login operacional",
+                      url: "/entrar",
+                      icons: [{ src: "/icons/icon-192x192.png", sizes: "192x192" }],
+                    },
+                  ]
+                : [
+                    {
+                      name: hostSubsystem.name,
+                      short_name: subShort,
+                      description: hostSubsystem.description,
+                      url: "/",
+                      icons: [{ src: "/icons/icon-192x192.png", sizes: "192x192" }],
+                    },
+                  ];
+
+              return {
+                $schema: "https://json.schemastore.org/web-manifest-combined.json",
+                id: "/",
+                name: hostSubsystem.name,
+                short_name: subShort,
+                description: hostSubsystem.description,
+                start_url: "/?source=pwa",
+                scope: "/",
+                display: "standalone",
+                display_override: ["window-controls-overlay", "standalone", "minimal-ui"],
+                orientation: isBrandOrWorkspaceSub ? "any" : "portrait-primary",
+                background_color: TOKEN_HEX.white,
+                theme_color: TOKEN_HEX.neutral950,
+                lang: "pt-BR",
+                dir: "ltr",
+                categories: ["business", "productivity", "shopping"],
+                launch_handler: {
+                  client_mode: "focus-existing",
+                },
+                handle_links: "preferred",
+                theme_color_adaptive: [
+                  {
+                    color: TOKEN_HEX.white,
+                    media: "(prefers-color-scheme: light)",
+                  },
+                  {
+                    color: TOKEN_HEX.neutral950,
+                    media: "(prefers-color-scheme: dark)",
+                  },
+                ],
+                icons: [
+                  {
+                    src: "/favicon.ico",
+                    sizes: "64x64 32x32 24x24 16x16",
+                    type: "image/x-icon",
+                  },
+                  {
+                    src: "/icons/icon-192x192.png",
+                    sizes: "192x192",
+                    type: "image/png",
+                    purpose: "any",
+                  },
+                  {
+                    src: "/icons/icon-maskable-192x192.png",
+                    sizes: "192x192",
+                    type: "image/png",
+                    purpose: "maskable",
+                  },
+                  {
+                    src: "/icons/icon-512x512.png",
+                    sizes: "512x512",
+                    type: "image/png",
+                    purpose: "any",
+                  },
+                  {
+                    src: "/icons/icon-maskable-512x512.png",
+                    sizes: "512x512",
+                    type: "image/png",
+                    purpose: "maskable",
+                  },
+                  {
+                    src: "/favicon.svg",
+                    sizes: "any",
+                    type: "image/svg+xml",
+                  },
+                ],
+                shortcuts: subShortcuts,
+              };
+            }
+
+            const brandRow = await fetchPlatformBrandForManifest();
 
             const platformName = brandRow?.platform_name || "Waesy";
             const iconUrl = brandRow?.favicon_url || brandRow?.logo_url;
@@ -166,7 +271,12 @@ export const Route = createFileRoute("/api/pwa/manifest.json")({
             };
           };
 
-          if (!storeId && !slug && !isWorkspaceMode) {
+          const isPlatformRootRequest =
+            !isWorkspaceMode &&
+            ((storeId === PLATFORM_ROOT_STORE_ID && !slug) ||
+              ((slug === "waesy" || slug === "waesy-matriz") && !storeId));
+
+          if ((!storeId && !slug && !isWorkspaceMode) || isPlatformRootRequest) {
             const globalManifest = await buildGlobalManifest();
             return new Response(JSON.stringify(globalManifest, null, 2), {
               headers: {
@@ -255,19 +365,17 @@ export const Route = createFileRoute("/api/pwa/manifest.json")({
           }
 
           // 2. Manifest Específico de Loja / App Padronizado (SSOT: store_pwa_configs + stores)
-          let query = db
-            .from("stores")
-            .select("id, name, slug, description, logo_url, custom_domain, settings");
+          const { store, pwaConfig } = await fetchStoreForManifest({ storeId, slug });
 
-          if (storeId) {
-            query = query.eq("id", storeId);
-          } else if (slug) {
-            query = query.eq("slug", slug);
-          }
+          const isFetchedPlatformRoot =
+            !isWorkspaceMode &&
+            store &&
+            (Boolean((store as any).is_platform_root) ||
+              store.id === PLATFORM_ROOT_STORE_ID ||
+              store.slug === "waesy" ||
+              store.slug === "waesy-matriz");
 
-          const { data: store, error } = await query.maybeSingle();
-
-          if (error || !store) {
+          if (!store || isFetchedPlatformRoot) {
             const globalManifest = await buildGlobalManifest();
             return new Response(JSON.stringify(globalManifest, null, 2), {
               headers: {
@@ -278,12 +386,6 @@ export const Route = createFileRoute("/api/pwa/manifest.json")({
               },
             });
           }
-
-          const { data: pwaConfig } = await db
-            .from("store_pwa_configs")
-            .select("*")
-            .eq("store_id", store.id)
-            .maybeSingle();
 
           const settings = (store.settings || {}) as Record<string, any>;
           const versionSuffix = pwaConfig?.cache_version ? `?v=${pwaConfig.cache_version}` : "";

@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { listCouriers, updateCourier, type CourierSummaryDTO } from "@/services/fleet.functions";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/state/states";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/pedidos/entregadores/$id")({
  head: () => ({
@@ -28,7 +29,15 @@ export const Route = createFileRoute("/workspace/pedidos/entregadores/$id")({
      return { courier: null, id: null };
    }
  },
- component: EntregadorDetailPage,
+ component: () => (
+   <NicheOperationalGuard
+     requiredNiches={["gastronomy", "retail", "supermarket", "market_perishables", "pharmacy", "wholesale"]}
+     toolTitle="Detalhe do Entregador"
+     toolDescription="A gestão de entregadores e frota própria é exclusiva para operações de delivery, mercados, farmácias e varejo."
+   >
+     <EntregadorDetailPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 const VEHICLE_OPTIONS = [

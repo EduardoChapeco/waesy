@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import {
   getStoreCashSafesSummary,
   depositToCashSafe,
@@ -58,7 +58,7 @@ export function CashSafesAndWorkingCapitalPanel() {
   }, []);
 
   const handleDeposit = async () => {
-    const cents = Math.round(Number(depositAmountBrl.replace(",", ".")) * 100);
+    const cents = parseReaisToCents(depositAmountBrl) ?? NaN;
     if (!Number.isFinite(cents) || cents <= 0) {
       toast.error("Informe um valor válido para aporte.");
       return;
@@ -78,7 +78,7 @@ export function CashSafesAndWorkingCapitalPanel() {
   };
 
   const handleSimulate = async () => {
-    const cents = Math.round(Number(simAmountBrl.replace(",", ".")) * 100);
+    const cents = parseReaisToCents(simAmountBrl) ?? NaN;
     const pct = Number(simRetentionPct) || 10;
     if (!Number.isFinite(cents) || cents <= 0) {
       toast.error("Informe um valor válido para simulação.");

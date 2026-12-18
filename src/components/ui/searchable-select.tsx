@@ -26,6 +26,7 @@ type SearchableSelectProps = {
   error?: string;
   className?: string;
   clearable?: boolean;
+  ariaLabel?: string;
 };
 
 export function SearchableSelect({
@@ -40,6 +41,7 @@ export function SearchableSelect({
   disabled = false,
   className,
   clearable = true,
+  ariaLabel,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -71,6 +73,8 @@ export function SearchableSelect({
       try {
         const results = await onSearch(q);
         setAsyncOptions(results);
+      } catch {
+        setAsyncOptions([]);
       } finally {
         setSearching(false);
       }
@@ -79,27 +83,29 @@ export function SearchableSelect({
   );
 
   useEffect(() => {
-    if (!onSearch) return;
+    if (!open || !onSearch) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => runSearch(query), 300);
+    debounceRef.current = setTimeout(() => void runSearch(query), query ? 250 : 0);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query, onSearch, runSearch]);
+  }, [open, query, onSearch, runSearch]);
 
-  // Initial load for async
-  useEffect(() => {
-    if (open && onSearch && asyncOptions.length === 0 && !searching) {
-      runSearch("");
-    }
-  }, [open, onSearch, asyncOptions.length, searching, runSearch]);
+  const normalizeText = (text: string) =>
+    text
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
 
+  const normalizedQuery = normalizeText(query.trim());
   const filteredOptions = options
-    ? options.filter(
-        (o) =>
-          o.label.toLowerCase().includes(query.toLowerCase()) ||
-          (o.sublabel && o.sublabel.toLowerCase().includes(query.toLowerCase())),
-      )
+    ? options.filter((o) => {
+        if (!normalizedQuery) return true;
+        return (
+          normalizeText(o.label).includes(normalizedQuery) ||
+          (o.sublabel ? normalizeText(o.sublabel).includes(normalizedQuery) : false)
+        );
+      })
     : asyncOptions;
 
   function handleSelect(opt: SearchableOption) {
@@ -121,12 +127,14 @@ export function SearchableSelect({
       <PopoverTrigger asChild>
         <Button
           type="button"
+          variant="outline"
           disabled={disabled}
+          aria-label={ariaLabel}
           className={cn(
-            "flex w-full h-11 min-h-11 items-center justify-between gap-2 rounded-input border border-input bg-transparent px-3 text-sm outline-none transition-colors motion-reduce:transition-none",
-            "hover:border-border focus:border-border-strong focus:ring-1 focus:ring-white/20",
+            "flex w-full h-11 min-h-11 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 text-sm font-normal outline-none transition-colors motion-reduce:transition-none",
+            "hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:cursor-not-allowed disabled:opacity-60",
-            open && "border-border-strong ring-2 ring-ring/20",
+            open && "border-ring ring-2 ring-ring/20",
             !value && "text-muted-foreground",
             className,
           )}

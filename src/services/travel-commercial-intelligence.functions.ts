@@ -6,6 +6,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
@@ -152,7 +153,10 @@ export const listCommercialContactsFn = createServerFn({ method: "GET" })
     }
 
     if (data.search && data.search.trim()) {
-      query = query.or(`name.ilike.%${data.search.trim()}%,phone.ilike.%${data.search.trim()}%`);
+      const safeSearch = sanitizePostgrestFilterValue(data.search);
+      if (safeSearch) {
+        query = query.or(`name.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%`);
+      }
     }
 
     const { data: rows, error } = await query;

@@ -71,7 +71,7 @@ export function GmapsScraperPanel() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!baseUrl.trim()) {
-      toast.error("Informe a URL do scraper.");
+      toast.error("Informe o endereço do extrator.");
       return;
     }
     setIsSaving(true);
@@ -110,7 +110,7 @@ export function GmapsScraperPanel() {
       return;
     }
     const input = { query: query.trim(), city: city.trim(), state: uf.trim().toUpperCase() || undefined };
-    setRun({ phase: "running", message: "Enviando job ao scraper..." });
+    setRun({ phase: "running", message: "Enviando tarefa ao extrator..." });
     try {
       const { jobId } = await startGmapsScrapeJob({ data: input });
       for (let attempt = 1; attempt <= POLL_MAX_ATTEMPTS; attempt++) {
@@ -118,7 +118,7 @@ export function GmapsScraperPanel() {
         await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
         const res = await collectGmapsScrapeJob({ data: { ...input, jobId } });
         if (res.status === "failed") {
-          setRun({ phase: "error", message: "O scraper reportou falha no job." });
+          setRun({ phase: "error", message: "O extrator reportou uma falha." });
           return;
         }
         if (res.status === "ok") {
@@ -127,7 +127,7 @@ export function GmapsScraperPanel() {
         }
         setRun({ phase: "running", message: `Coletando... (${attempt * (POLL_INTERVAL_MS / 1000)}s)` });
       }
-      setRun({ phase: "error", message: "Tempo esgotado aguardando o scraper." });
+      setRun({ phase: "error", message: "Tempo esgotado aguardando o extrator." });
     } catch (err) {
       setRun({ phase: "error", message: err instanceof Error ? err.message : "Erro ao executar." });
     }
@@ -176,7 +176,7 @@ export function GmapsScraperPanel() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-foreground">Google Maps Scraper</h3>
+                <h3 className="text-base font-bold text-foreground">Extrator Google Maps</h3>
                 <Badge variant="outline">{isActive ? "Ativo" : "Inativo"}</Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-1">VPS com Docker. Alimenta o diretório de empresas.</p>
@@ -191,7 +191,7 @@ export function GmapsScraperPanel() {
 
       <form onSubmit={handleSave} className="p-6 rounded-lg border border-border/70 space-y-5">
         <div className="space-y-2">
-          <Label htmlFor="gmaps-url">URL do scraper</Label>
+          <Label htmlFor="gmaps-url">URL do extrator</Label>
           <Input
             id="gmaps-url"
             className="h-11"

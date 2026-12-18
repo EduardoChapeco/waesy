@@ -34,7 +34,7 @@ export const Route = createFileRoute("/_store/copilot")({
       let threadLoadError = false;
       const [session, threads, initialTasks] = await Promise.all([
         getUserSession().catch(() => null),
-        listAiConversationThreads().catch(() => {
+        listAiConversationThreads({ data: { domainType: "personal" } }).catch(() => {
           threadLoadError = true;
           return [];
         }),
@@ -96,6 +96,7 @@ function CopilotPage() {
     initialFolders,
     initialProjects,
     initialTasks,
+    initialLoadError,
   } = Route.useLoaderData();
   const effectiveUserId = session?.id || session?.user?.id || null;
   const navigate = useNavigate();
@@ -167,6 +168,14 @@ function CopilotPage() {
 
   return (
     <div className="h-dvh w-full flex-1 flex flex-col min-h-0 overflow-hidden bg-background">
+      {initialLoadError && (
+        <div
+          role="alert"
+          className="px-4 py-2 text-xs font-medium bg-destructive/10 text-destructive border-b border-destructive/20 shrink-0"
+        >
+          Não foi possível carregar seu histórico de conversas. Recarregue a página ou tente novamente.
+        </div>
+      )}
       <AIChatShell
         mode="concierge"
         threads={copilot.threads}

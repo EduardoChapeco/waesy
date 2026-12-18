@@ -19,7 +19,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/start-server-core";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
+import { getServerIdentity, requirePlatformAdmin, assertStoreAccess } from "@/lib/server-access";
 import { captureRequestTelemetry } from "@/lib/network-telemetry.server";
 
 // ============================================================================
@@ -263,8 +263,8 @@ export const getUserFull360Activity = createServerFn({ method: "GET" })
       db
         .from("device_registry")
         .select("*")
-        .eq("user_id", targetUserId)
-        .order("last_active_at", { ascending: false })
+        .eq("profile_id", targetUserId)
+        .order("last_seen_at", { ascending: false })
         .limit(50),
       db
         .from("pwa_telemetry")
@@ -972,11 +972,12 @@ export const recordStaffActionLog = createServerFn({ method: "POST" })
     const safeDiffSummary = diffSummary ?? null;
     const safeDetails = { ...(metadata || {}), ...(details || {}) };
 
-    // Requer operador corporativo autenticado
+    // Requer operador corporativo autenticado e autorizado na loja alvo
     const identity = await getServerIdentity();
     if (!identity.id) {
       throw new Error("Não autenticado. Usuário deve estar logado para registrar ação corporativa.");
     }
+    await assertStoreAccess(identity, undefined, safeStoreId);
 
     const db = getServerClient();
 

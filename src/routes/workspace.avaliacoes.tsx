@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { listStoreDealReviews, respondToDealReview } from "@/services/deal-reviews.functions";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/avaliacoes")({
@@ -30,14 +32,15 @@ export default function WorkspaceReviewsPage() {
   const { initialData } = Route.useLoaderData();
   const queryClient = useQueryClient();
 
-  // Estados de filtro
+  // Estados de filtro e visão (Operação vs Dashboard)
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
   const [filterRating, setFilterRating] = useState<"all" | "pending" | "5" | "critical">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const { data = initialData, refetch } = useQuery({
+  const { data = initialData, isError: isReviewsError, error: reviewsError, refetch } = useQuery({
     queryKey: ["store-reviews-list"],
     queryFn: () => listStoreDealReviews({ data: { limit: 50 } }),
     initialData,
@@ -113,180 +116,112 @@ export default function WorkspaceReviewsPage() {
   const replyRate = reviews.length > 0 ? Math.round((repliedCount / reviews.length) * 100) : 100;
 
   return (
-    <div className="w-full px-0 sm:px-4 md:px-0 py-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-              Avaliações
-            </h1>
-            {stats.total_reviews > 0 && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {stats.average_rating.toFixed(1)} / 5 ({stats.total_reviews})
+    <div className="w-full px-0 sm:px-4 md:px-0 py-4 space-y-5">
+      <WorkspaceCanonicalToolbar
+        title="Avaliações"
+        tabs={[
+          { id: "all", label: "Todas", count: reviews.length },
+          { id: "pending", label: "Sem Resposta", count: reviews.filter((r: any) => !r.response_comment).length },
+          { id: "5", label: "5 Estrelas", count: stats.count_5_stars },
+          { id: "critical", label: "Críticas", count: stats.count_3_stars + stats.count_low_stars },
+          { id: "dashboard", label: "Visão Geral" },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : filterRating}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setFilterRating(tabId as any);
+          }
+        }}
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Buscar por cliente ou produto..."
+        secondaryAction={{
+          label: copiedLink ? "Link Copiado" : "Copiar Link",
+          icon: copiedLink ? Check : Copy,
+          onClick: handleCopyReviewLink,
+          variant: "outline",
+        }}
+      />
+
+      {isReviewsError && (
+        <ErrorState
+          title="Falha ao carregar avaliações"
+          description={reviewsError instanceof Error ? reviewsError.message : "Não foi possível consultar as avaliações da loja."}
+          onRetry={() => void refetch()}
+        />
+      )}
+
+      {activeView === "dashboard" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-card border border-border/60 rounded-xl p-5 space-y-2">
+            <span className="text-xs text-muted-foreground font-medium">Nota Média da Loja</span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                {stats.average_rating.toFixed(1)}
               </span>
-            )}
-          </div>
-        </div>
-
-        <Button
-          variant="outline"
-          onClick={handleCopyReviewLink}
-          className="rounded-lg h-11 min-h-11 px-4 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {copiedLink ? <Check className="size-4 text-emerald-700 dark:text-emerald-400" /> : <Copy className="size-4" />}
-          <span>{copiedLink ? "Link Copiado" : "Copiar Link"}</span>
-        </Button>
-      </div>
-
-      {/* Grid de Estatísticas / Reputação */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Média Geral */}
-        <div className="bg-card border border-border/60 rounded-lg p-5 space-y-2 shadow-xs">
-          <span className="text-xs text-muted-foreground font-medium">Nota Média da Loja</span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold tracking-tight text-foreground">
-              {stats.average_rating.toFixed(1)}
-            </span>
-            <span className="text-xs text-muted-foreground">de 5.0</span>
-          </div>
-          <div className="flex items-center gap-1 text-warning-strong pt-1">
-            {[1, 2, 3, 4, 5].map((s) => (
-              <Star
-                key={s}
-                className={cn(
-                  "w-4 h-4",
-                  s <= Math.round(stats.average_rating) && stats.total_reviews > 0 ? "fill-warning" : "text-muted-foreground/30"
-                )}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* Card 2: Total Avaliações */}
-        <div className="bg-card border border-border/60 rounded-lg p-5 space-y-2 shadow-xs">
-          <span className="text-xs text-muted-foreground font-medium">Total de Avaliações</span>
-          <div className="text-3xl font-bold tracking-tight text-foreground">
-            {stats.total_reviews}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {stats.count_5_stars} avaliações 5 estrelas ({stats.total_reviews > 0 ? Math.round((stats.count_5_stars / stats.total_reviews) * 100) : 100}%)
-          </p>
-        </div>
-
-        {/* Card 3: Taxa de Resposta */}
-        <div className="bg-card border border-border/60 rounded-lg p-5 space-y-2 shadow-xs">
-          <span className="text-xs text-muted-foreground font-medium">Taxa de Resposta</span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold tracking-tight text-emerald-600">
-              {replyRate}%
-            </span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {repliedCount} de {stats.total_reviews} avaliações respondidas
-          </p>
-        </div>
-
-        {/* Card 4: Distribuição */}
-        <div className="bg-card border border-border/60 rounded-lg p-4 space-y-2 shadow-xs text-xs">
-          <span className="text-xs text-muted-foreground font-medium block mb-1">Distribuição de Notas</span>
-          <div className="flex items-center gap-2">
-            <span className="w-7 text-muted-foreground text-xs flex items-center gap-1">5<Star className="size-2.5 fill-warning text-warning-strong" /></span>
-            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-              <div
-                className="h-full bg-warning rounded-full"
-                style={{ width: `${stats.total_reviews > 0 ? (stats.count_5_stars / stats.total_reviews) * 100 : 0}%` }}
-              />
+              <span className="text-xs text-muted-foreground">de 5.0</span>
             </div>
-            <span className="w-5 text-right font-mono text-xs">{stats.count_5_stars}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-7 text-muted-foreground text-xs flex items-center gap-1">4<Star className="size-2.5 fill-warning text-warning-strong" /></span>
-            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-              <div
-                className="h-full bg-warning rounded-full"
-                style={{ width: `${stats.total_reviews > 0 ? (stats.count_4_stars / stats.total_reviews) * 100 : 0}%` }}
-              />
+            <div className="flex items-center gap-1 text-warning-strong pt-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <Star
+                  key={s}
+                  className={cn(
+                    "size-4",
+                    s <= Math.round(stats.average_rating) && stats.total_reviews > 0 ? "fill-warning" : "text-muted-foreground/30",
+                  )}
+                />
+              ))}
             </div>
-            <span className="w-5 text-right font-mono text-xs">{stats.count_4_stars}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="w-7 text-muted-foreground text-xs flex items-center gap-1">3<Star className="size-2.5 fill-warning text-warning-strong" /></span>
-            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-              <div
-                className="h-full bg-warning/30 rounded-full"
-                style={{ width: `${stats.total_reviews > 0 ? (stats.count_3_stars / stats.total_reviews) * 100 : 0}%` }}
-              />
+
+          <div className="bg-card border border-border/60 rounded-xl p-5 space-y-2">
+            <span className="text-xs text-muted-foreground font-medium">Total de Avaliações</span>
+            <div className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+              {stats.total_reviews}
             </div>
-            <span className="w-5 text-right font-mono text-xs">{stats.count_3_stars}</span>
+            <p className="text-xs text-muted-foreground">
+              {stats.count_5_stars} avaliações 5 estrelas ({stats.total_reviews > 0 ? Math.round((stats.count_5_stars / stats.total_reviews) * 100) : 100}%)
+            </p>
+          </div>
+
+          <div className="bg-card border border-border/60 rounded-xl p-5 space-y-2">
+            <span className="text-xs text-muted-foreground font-medium">Taxa de Resposta</span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-success-strong tabular-nums">
+                {replyRate}%
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {repliedCount} de {stats.total_reviews} avaliações respondidas
+            </p>
+          </div>
+
+          <div className="bg-card border border-border/60 rounded-xl p-4 space-y-2 text-xs">
+            <span className="text-xs text-muted-foreground font-medium block mb-1">Distribuição de Notas</span>
+            {[
+              { stars: 5, count: stats.count_5_stars },
+              { stars: 4, count: stats.count_4_stars },
+              { stars: 3, count: stats.count_3_stars },
+            ].map((row) => {
+              const pct = stats.total_reviews > 0 ? Math.round((row.count / stats.total_reviews) * 100) : 0;
+              return (
+                <div key={row.stars} className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground text-xs flex items-center gap-1">
+                    {row.stars}
+                    <Star className="size-3 fill-warning text-warning-strong" />
+                  </span>
+                  <span className="font-mono text-xs text-muted-foreground">{pct}%</span>
+                  <span className="w-6 text-right font-mono text-xs text-foreground">{row.count}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
-      </div>
-
-      {/* Barra de Filtros e Busca */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setFilterRating("all")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-              filterRating === "all"
-                ? "bg-foreground text-background font-semibold"
-                : "bg-muted/60 text-muted-foreground hover:text-foreground"
-            )}
-          >
-            Todas ({reviews.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterRating("pending")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-              filterRating === "pending"
-                ? "bg-foreground text-background font-semibold"
-                : "bg-muted/60 text-muted-foreground hover:text-foreground"
-            )}
-          >
-            Sem Resposta ({reviews.filter((r: any) => !r.response_comment).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterRating("5")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-              filterRating === "5"
-                ? "bg-foreground text-background font-semibold"
-                : "bg-muted/60 text-muted-foreground hover:text-foreground"
-            )}
-          >
-            5 Estrelas ({stats.count_5_stars})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterRating("critical")}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-              filterRating === "critical"
-                ? "bg-rose-500 text-foreground font-semibold"
-                : "bg-muted/60 text-muted-foreground hover:text-foreground"
-            )}
-          >
-            Críticas ({stats.count_3_stars + stats.count_low_stars})
-          </button>
-        </div>
-
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por cliente ou produto..."
-            className="pl-8 h-9 text-xs rounded-lg"
-          />
-        </div>
-      </div>
-
+      ) : (
+      <>
       {/* Lista de Avaliações */}
       <div className="space-y-4">
         {filteredReviews.length === 0 ? (
@@ -429,6 +364,8 @@ export default function WorkspaceReviewsPage() {
           ))
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

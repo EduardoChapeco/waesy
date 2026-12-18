@@ -288,7 +288,7 @@ export function WhatsAppGroupIngestModal({ isOpen, onClose }: WhatsAppGroupInges
                     No Google Chrome ou Edge, acesse <code className="bg-muted px-2 py-1 rounded">chrome://extensions</code>, habilite o <strong>Modo do desenvolvedor</strong> e clique em <strong>Carregar sem compactação</strong> selecionando a pasta da extensão.
                   </li>
                   <li>
-                    Abra a extensão, clique na aba <strong>Conexão Waesy</strong> e cole a <strong>URL do Servidor</strong> e o <strong>Token de Ingestão</strong> gerado acima.
+                    Abra a extensão, clique na aba <strong>Conexão Waesy</strong> e cole a <strong>URL do Servidor</strong> e a <strong>Chave de Conexão</strong> gerada acima.
                   </li>
                   <li>
                     No <strong>WhatsApp Web</strong>, abra o grupo desejado, clique no ícone da extensão e pressione <strong>Escanear Participantes</strong> para enviar ao CRM.

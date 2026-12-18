@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { transformSync } from "esbuild";
 
 const ROOT = resolve(process.cwd());
 const OUT_FILE = join(ROOT, "src", "generated", "extensions-bundle.server.ts");
@@ -10,6 +11,8 @@ const EXCLUDED_NAMES = new Set([
   ".git",
   ".chrome-session",
   "output",
+  "tests",
+  ".tmp",
   "dist",
   ".DS_Store",
   "Thumbs.db",
@@ -34,7 +37,27 @@ function collectEntries(baseDir, currentDir = "") {
     if (stat.isDirectory()) {
       entries.push(...collectEntries(baseDir, relativePath));
     } else if (stat.isFile()) {
-      const content = readFileSync(fullPath);
+      let content = readFileSync(fullPath);
+      if (item.endsWith(".js") || item.endsWith(".mjs") || item.endsWith(".css")) {
+        try {
+          const minified = transformSync(content.toString("utf8"), {
+            loader: item.endsWith(".css") ? "css" : "js",
+            minify: true,
+            charset: "utf8",
+            legalComments: "none",
+          }).code;
+          content = Buffer.from(minified, "utf8");
+        } catch {
+          // Mantém conteúdo original caso algum arquivo use sintaxe não suportada
+        }
+      } else if (item.endsWith(".html")) {
+        const minHtml = content
+          .toString("utf8")
+          .replace(/<!--[\s\S]*?-->/g, "")
+          .replace(/>\s+</g, "><")
+          .trim();
+        content = Buffer.from(minHtml, "utf8");
+      }
       const isExecutable = item.endsWith(".bat") || item.endsWith(".sh") || item.endsWith(".mjs");
       entries.push({
         path: relativePath,

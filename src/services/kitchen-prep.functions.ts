@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, requireStoreVerticalAccess } from "@/lib/server-access";
 import { withDataPayload } from "@/services/cart-helpers";
 
 // ── Tipos e Schemas Canônicos ───────────────────────────────────────────────
@@ -58,6 +58,8 @@ export const listProductsKitchenPrep = createServerFn({ method: "GET" })
   )
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    await requireStoreVerticalAccess("gastronomy", identity.store_id);
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
     const supabase = getServerClient();
 
@@ -113,6 +115,8 @@ export const updateProductPrepTimeAndStation = createServerFn({ method: "POST" }
   .validator(withDataPayload(updateProductPrepTimeSchema))
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    await requireStoreVerticalAccess("gastronomy", identity.store_id);
     assertStoreAccess(identity, ["owner", "admin", "manager"]);
     const supabase = getServerClient();
 
@@ -173,6 +177,8 @@ export const batchUpdateProductPrepTime = createServerFn({ method: "POST" })
   .validator(withDataPayload(batchUpdateProductPrepTimeSchema))
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    await requireStoreVerticalAccess("gastronomy", identity.store_id);
     assertStoreAccess(identity, ["owner", "admin", "manager"]);
     const supabase = getServerClient();
 
@@ -324,6 +330,8 @@ export const assignOrderCourier = createServerFn({ method: "POST" })
   .validator(withDataPayload(assignOrderCourierSchema))
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    await requireStoreVerticalAccess("gastronomy", identity.store_id);
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
     const supabase = getServerClient();
 

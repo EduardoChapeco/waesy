@@ -2883,7 +2883,7 @@ export function EditorialShowcaseView({
       {/* ── Modal de Imagem em Tela Cheia (Padrão Apple & Airbnb com Navegação Completa) ── */}
       {fullscreenImage && (
         <Dialog open={!!fullscreenImage} onOpenChange={() => setFullscreenImage(null)}>
-          <DialogContent className="max-w-4xl p-0 bg-foreground border-none overflow-hidden sm:rounded-lg text-background select-none">
+          <DialogContent hideCloseButton className="max-w-4xl p-0 bg-foreground border-none overflow-hidden sm:rounded-lg text-background select-none">
             {/* Topbar do Modal: Contador e Botão Fechar */}
             <div className="absolute top-3 left-3 right-3 z-50 flex items-center justify-between pointer-events-none">
               <span className="px-3 py-2 rounded-md bg-card text-foreground text-xs font-mono font-medium border border-border pointer-events-auto">

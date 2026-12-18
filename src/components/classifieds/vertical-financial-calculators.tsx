@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { BarChart3, Calculator, Home } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumericField } from "@/components/ui/numeric-field";
 import { formatMoney } from "@/lib/money";
 import {
   calcFipeDiscountSummary,
@@ -229,17 +229,14 @@ export function VerticalFinancialCalculators({
               <Label htmlFor="fin-down" className="text-xs text-muted-foreground">
                 Entrada (%)
               </Label>
-              <Input
+              <NumericField
                 id="fin-down"
-                type="number"
                 min={0}
                 max={90}
+                fallbackValue={0}
+                suffix="%"
                 value={downPaymentPct}
-                onChange={(e) =>
-                  setDownPaymentPct(
-                    Math.min(90, Math.max(0, Number(e.target.value) || 0))
-                  )
-                }
+                onChange={setDownPaymentPct}
                 className="h-11 min-h-11 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
@@ -248,15 +245,13 @@ export function VerticalFinancialCalculators({
               <Label htmlFor="fin-years" className="text-xs text-muted-foreground">
                 Prazo (anos)
               </Label>
-              <Input
+              <NumericField
                 id="fin-years"
-                type="number"
                 min={1}
                 max={35}
+                fallbackValue={1}
                 value={years}
-                onChange={(e) =>
-                  setYears(Math.min(35, Math.max(1, Number(e.target.value) || 1)))
-                }
+                onChange={setYears}
                 className="h-11 min-h-11 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
@@ -265,18 +260,17 @@ export function VerticalFinancialCalculators({
               <Label htmlFor="fin-rate" className="text-xs text-muted-foreground">
                 Taxa (%/mês)
               </Label>
-              <Input
+              <NumericField
                 id="fin-rate"
-                type="number"
                 min={0}
                 max={5}
-                step="0.05"
+                step={0.05}
+                allowDecimal
+                precision={2}
+                fallbackValue={0}
+                suffix="%"
                 value={monthlyInterestPct}
-                onChange={(e) =>
-                  setMonthlyInterestPct(
-                    Math.min(5, Math.max(0, Number(e.target.value) || 0))
-                  )
-                }
+                onChange={setMonthlyInterestPct}
                 className="h-11 min-h-11 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>

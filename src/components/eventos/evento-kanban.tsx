@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Plus, Calendar, CheckSquare, Trash2, Clock, Layers, CheckCircle2, AlertCircle, MoveRight, UserCheck } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { getEventKanbanBoard, listEventTasks, createEventTask, updateEventTask, deleteEventTask, moveEventTask } from "@/services/events.functions";
 import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 
@@ -124,15 +125,16 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
     }
   };
 
-  const handleDeleteTask = async (taskId: string) => {
-    if (!confirm("Tem certeza que deseja excluir esta tarefa?")) return;
-    try {
-      await deleteEventTask({ data: { taskId } });
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-      toast.success("Tarefa removida.");
-    } catch (err: any) {
-      toast.error("Erro ao excluir: " + err.message);
-    }
+  const handleDeleteTask = (taskId: string) => {
+    confirmActionToast("Tem certeza que deseja excluir esta tarefa?", async () => {
+      try {
+        await deleteEventTask({ data: { taskId } });
+        setTasks((prev) => prev.filter((t) => t.id !== taskId));
+        toast.success("Tarefa removida.");
+      } catch (err: any) {
+        toast.error("Erro ao excluir: " + err.message);
+      }
+    });
   };
 
   const getPriorityBadge = (p: string) => {

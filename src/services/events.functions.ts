@@ -1030,7 +1030,7 @@ async function _listEventTickets(eventId: string) {
  checkin_at,
  created_at,
  ticket_lots(id, name, price_cents),
- profiles!tickets_owner_profile_id_fkey(id, full_name, tax_id, phone, email)
+ profiles!tickets_owner_profile_id_fkey(id, full_name, tax_id, phone)
  `)
  .eq("event_id", eventId)
  .order("created_at", { ascending: false });
@@ -1050,7 +1050,7 @@ async function _listEventTickets(eventId: string) {
        checkin_at,
        created_at,
        ticket_lots(id, name, price_cents),
-       profiles(id, full_name, tax_id, phone)
+       profiles!owner_profile_id(id, full_name, tax_id, phone)
      `)
      .eq("event_id", eventId)
      .order("created_at", { ascending: false });
@@ -1248,7 +1248,7 @@ async function _validateTicketCheckin(
   let query = supabase
     .from("tickets")
     .select(
-      "id, event_id, lot_id, owner_profile_id, status, qr_hash, human_code, hmac_signature, issued_at_epoch, recipient_name, checkin_at, updated_at, profiles(full_name, tax_id, phone), ticket_lots(name)"
+      "id, event_id, lot_id, owner_profile_id, status, qr_hash, human_code, hmac_signature, issued_at_epoch, recipient_name, checkin_at, updated_at, profiles!tickets_owner_profile_id_fkey(full_name, tax_id, phone), ticket_lots(name)"
     )
     .eq("event_id", eventId);
 
@@ -2956,6 +2956,16 @@ export const validateCredentialCheckin = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
+    const { data: ev } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (!ev || (ev.store_id !== identity.store_id && !identity.isPlatformAdmin)) {
+      throw new Error("Acesso negado: evento não pertence à sua organização.");
+    }
+
     const { data: credential, error: findError } = await supabase
       .from("eventos_credenciais")
       .select("*")
@@ -3653,7 +3663,19 @@ export const saveEventTicketBatch = createServerFn({ method: "POST" })
 export const listEventTicketAffiliates = createServerFn({ method: "GET" })
   .validator(z.object({ eventId: z.string().uuid() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: evt, error: evtErr } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evtErr || !evt?.store_id) {
+      throw new Error("Evento não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"], evt.store_id);
+
     const { data: rows, error } = await supabase
       .from("event_ticket_affiliates")
       .select("*")
@@ -3661,8 +3683,7 @@ export const listEventTicketAffiliates = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.warn("[listEventTicketAffiliates] Erro:", error.message);
-      return [];
+      throw new Error("Erro ao listar afiliados do evento: " + error.message);
     }
     return rows || [];
   });
@@ -3674,7 +3695,7 @@ export const saveEventTicketAffiliate = createServerFn({ method: "POST" })
       eventId: z.string().uuid(),
       promoterProfileId: z.string().uuid(),
       code: z.string().min(2).max(50),
-      commissionPercent: z.number().min(0).max(100).default(5.0),
+      commissionPercent: z.number().min(0).max(100).default(0),
       commissionFixedCents: z.number().int().min(0).default(0),
       isActive: z.boolean().default(true),
     })

@@ -62,6 +62,8 @@ export const teamMemberOperationalFieldsSchema = z.object({
   onlyAssignedOrSector: z.boolean().optional(),
   contractType: z.string().max(60).nullable().optional(),
   commissionPercent: z.number().min(0).max(100).nullable().optional(),
+  commissionEnabled: z.boolean().optional(),
+  includeInGoals: z.boolean().optional(),
   feeBearer: z.string().max(60).nullable().optional(),
   canViewUnmaskedContacts: z.boolean().optional(),
   autoDeductSupplies: z.boolean().optional(),
@@ -376,16 +378,29 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
     effectiveRole,
   );
 
-  const [{ data: members, error }, { data: departments }, { data: instances }, { data: storeRow }] =
+  const [membersRes, { data: departments }, { data: instances }, { data: storeRow }] =
     await Promise.all([
       db
         .from("workspace_members")
         .select(
-          "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
+          "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, commission_enabled, include_in_goals, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
         )
         .eq("store_id", identity.store_id)
         .in("role", [...STAFF_MEMBER_ROLES])
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        .then(async (res: any) => {
+          if (res.error && /commission_enabled|include_in_goals/i.test(res.error.message)) {
+            return db
+              .from("workspace_members")
+              .select(
+                "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
+              )
+              .eq("store_id", identity.store_id)
+              .in("role", [...STAFF_MEMBER_ROLES])
+              .order("created_at", { ascending: true });
+          }
+          return res;
+        }),
       db
         .from("chat_departments")
         .select("id, name, slug, color")
@@ -401,6 +416,7 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
         .maybeSingle(),
     ]);
 
+  const { data: members, error } = membersRes;
   if (error) throw error;
 
   const partnerLawEligible = storeRow ? isPartnerLawEligibleStore(storeRow) : false;
@@ -462,7 +478,11 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
         can_manage_whatsapp_qr: m.can_manage_whatsapp_qr ?? false,
         only_assigned_or_sector: m.only_assigned_or_sector ?? false,
         contract_type: resolvedContractType,
-        commission_percent: canReadFinancialContract ? (m.commission_percent ?? 60) : null,
+        commission_percent: canReadFinancialContract
+          ? (m.commission_percent ?? (partnerLawEligible ? 60 : 0))
+          : null,
+        commission_enabled: m.commission_enabled !== false,
+        include_in_goals: m.include_in_goals !== false,
         fee_bearer: canReadFinancialContract ? m.fee_bearer || "proportional" : null,
         can_view_unmasked_contacts: m.can_view_unmasked_contacts ?? false,
         auto_deduct_supplies: canReadFinancialContract ? (m.auto_deduct_supplies ?? true) : null,
@@ -779,6 +799,8 @@ export async function _inviteTeamMember(
     only_assigned_or_sector: input.onlyAssignedOrSector ?? false,
     contract_type: resolvedContractType,
     commission_percent: input.commissionPercent ?? (isTourismStore ? 0 : partnerLawEligible ? 60 : 0),
+    commission_enabled: input.commissionEnabled ?? true,
+    include_in_goals: input.includeInGoals ?? true,
     fee_bearer: input.feeBearer ?? "proportional",
     can_view_unmasked_contacts: input.canViewUnmaskedContacts ?? false,
     auto_deduct_supplies: input.autoDeductSupplies ?? true,
@@ -790,11 +812,19 @@ export async function _inviteTeamMember(
     .select("*")
     .single();
 
-  if (memberError && isLegacyConcurrencyConstraintOrColumnError(memberError)) {
-    const legacyPayload = buildLegacySafeMemberConcurrencyPayload(memberPayload, memberError);
+  if (
+    memberError &&
+    (isLegacyConcurrencyConstraintOrColumnError(memberError) ||
+      /commission_enabled|include_in_goals/i.test(memberError.message))
+  ) {
+    const legacyBase = isLegacyConcurrencyConstraintOrColumnError(memberError)
+      ? buildLegacySafeMemberConcurrencyPayload(memberPayload, memberError)
+      : { ...memberPayload };
+    delete (legacyBase as any).commission_enabled;
+    delete (legacyBase as any).include_in_goals;
     const retryRes = await db
       .from("workspace_members")
-      .upsert(legacyPayload, { onConflict: "profile_id,store_id" })
+      .upsert(legacyBase, { onConflict: "profile_id,store_id" })
       .select("*")
       .single();
     savedMember = retryRes.data;
@@ -968,6 +998,8 @@ export async function _updateTeamMemberProfile(
   if (input.onlyAssignedOrSector !== undefined) memberPatch.only_assigned_or_sector = input.onlyAssignedOrSector;
   if (resolvedEditContractType !== undefined) memberPatch.contract_type = resolvedEditContractType;
   if (input.commissionPercent !== undefined) memberPatch.commission_percent = input.commissionPercent;
+  if (input.commissionEnabled !== undefined) memberPatch.commission_enabled = input.commissionEnabled;
+  if (input.includeInGoals !== undefined) memberPatch.include_in_goals = input.includeInGoals;
   if (input.feeBearer !== undefined) memberPatch.fee_bearer = input.feeBearer;
   if (input.canViewUnmaskedContacts !== undefined) memberPatch.can_view_unmasked_contacts = input.canViewUnmaskedContacts;
   if (input.autoDeductSupplies !== undefined) memberPatch.auto_deduct_supplies = input.autoDeductSupplies;
@@ -982,8 +1014,16 @@ export async function _updateTeamMemberProfile(
       .select("*")
       .single();
 
-    if (memberUpdateError && isLegacyConcurrencyConstraintOrColumnError(memberUpdateError)) {
-      const legacyPatch = buildLegacySafeMemberConcurrencyPayload(memberPatch, memberUpdateError);
+    if (
+      memberUpdateError &&
+      (isLegacyConcurrencyConstraintOrColumnError(memberUpdateError) ||
+        /commission_enabled|include_in_goals/i.test(memberUpdateError.message))
+    ) {
+      const legacyPatch = isLegacyConcurrencyConstraintOrColumnError(memberUpdateError)
+        ? buildLegacySafeMemberConcurrencyPayload(memberPatch, memberUpdateError)
+        : { ...memberPatch };
+      delete (legacyPatch as any).commission_enabled;
+      delete (legacyPatch as any).include_in_goals;
       if (Object.keys(legacyPatch).length > 0) {
         const retryRes = await db
           .from("workspace_members")
@@ -998,6 +1038,19 @@ export async function _updateTeamMemberProfile(
         data = targetMember;
         memberUpdateError = null;
       }
+    }
+
+    if (!memberUpdateError && (input.commissionEnabled !== undefined || input.includeInGoals !== undefined)) {
+      await db
+        .from("agency_agent_commission_profiles")
+        .update({
+          ...(input.commissionEnabled !== undefined ? { is_commission_enabled: input.commissionEnabled } : {}),
+          ...(input.includeInGoals !== undefined ? { include_in_team_goals: input.includeInGoals } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("store_id", identity.store_id)
+        .eq("profile_id", input.profileId)
+        .then(() => null, () => null);
     }
 
     if (memberUpdateError) {

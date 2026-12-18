@@ -560,7 +560,9 @@ export const signInWithOAuth = createServerFn({ method: "POST" })
      forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
      forwardedProto = req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.replace(":", "");
    }
- } catch {}
+ } catch (err) {
+      console.warn("[auth.functions] non-blocking operation failed:", err);
+    }
 
  const supabase = await getSSRClient();
  const siteUrl = resolveCanonicalOAuthOrigin({
@@ -996,7 +998,7 @@ export const getProfile = createServerFn({ method: "GET" }).handler(async () => 
  const { data: wsRows, error: wsErr } = await adminDb
  .from("workspace_members")
  .select("store_id, role, stores(id, name, slug, is_active, settings, logo_url)")
- .eq("profile_id", effectiveUserId);
+ .or(`profile_id.eq.${effectiveUserId},user_id.eq.${effectiveUserId}`);
 
  if (wsErr) {
  console.warn("[auth] Erro ao carregar workspace_members no getProfile:", wsErr.message);
@@ -1014,6 +1016,25 @@ export const getProfile = createServerFn({ method: "GET" }).handler(async () => 
  memberships.push({
  store_id: m.store_id,
  role: m.role || "owner",
+ name: storeObj.name || "Loja",
+ slug: storeObj.slug || "",
+ logo_url: storeObj.logo_url || storeSettings.logoUrl || storeSettings.logo_url || null,
+ status: storeObj.is_active !== false ? "active" : "inactive",
+ });
+ }
+
+ const { data: ownedStores } = await adminDb
+ .from("stores")
+ .select("id, name, slug, is_active, settings, logo_url")
+ .eq("owner_id", effectiveUserId);
+
+ for (const storeObj of (ownedStores || []) as any[]) {
+ if (!storeObj?.id || seenStoreIds.has(storeObj.id)) continue;
+ seenStoreIds.add(storeObj.id);
+ const storeSettings = (storeObj.settings as Record<string, any>) || {};
+ memberships.push({
+ store_id: storeObj.id,
+ role: "owner",
  name: storeObj.name || "Loja",
  slug: storeObj.slug || "",
  logo_url: storeObj.logo_url || storeSettings.logoUrl || storeSettings.logo_url || null,
@@ -1982,7 +2003,9 @@ export const adminReclaimHandle = createServerFn({ method: "POST" })
       let request: Request | null = null;
       try {
         request = getRequest();
-      } catch {}
+      } catch (err) {
+      console.warn("[auth.functions] non-blocking operation failed:", err);
+    }
       const tele = captureRequestTelemetry(request);
       await db.from("session_audit_logs").insert({
         profile_id: identity.id,

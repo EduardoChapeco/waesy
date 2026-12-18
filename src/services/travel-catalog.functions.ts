@@ -1490,8 +1490,8 @@ export const getRelatedRealTravelOffersFn = createServerFn({ method: "GET" })
     try {
       let expQuery = db
         .from("tourism_experiences")
-        .select("id, title, destination, summary, cover_image_url, price_cents, slug, status, is_active, store_id")
-        .eq("is_active", true)
+        .select("id, title, destination, summary, cover_image_url, price_cents, status, store_id")
+        .in("status", ["published", "active"])
         .limit(20);
       if (data.storeId) {
         expQuery = expQuery.eq("store_id", data.storeId);
@@ -1525,8 +1525,8 @@ export const getRelatedRealTravelOffersFn = createServerFn({ method: "GET" })
     try {
       let clsQuery = db
         .from("classifieds")
-        .select("id, title, city, state, description, cover_image_url, images, price_cents, slug, status, niche_id, store_id")
-        .eq("niche_id", "tourism")
+        .select("id, title, city, state, content, images, price_cents, status, niche_category, store_id")
+        .eq("niche_category", "tourism")
         .eq("status", "active")
         .limit(20);
       if (data.storeId) {

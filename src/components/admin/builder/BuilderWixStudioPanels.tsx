@@ -615,20 +615,20 @@ export function WixVisualSitemapModal({
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-foreground flex items-center gap-2">
                         <Bot className="size-4 text-primary" />
-                        <span>GEO — Generative Engine Optimization</span>
+                        <span>Otimização para Buscas por IA</span>
                       </span>
                       <Badge variant="default" className="text-xs">
                         Ativo
                       </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Estrutura JSON-LD e resumo semântico otimizados para citação direta em motores de resposta por IA.
+                      Dados estruturados e resumo oficial para sua empresa aparecer em respostas de buscadores por IA.
                     </p>
                   </div>
 
                   <div className="space-y-2">
                     <span className="text-xs font-bold text-foreground block">
-                      Visibilidade por Motor de IA (AI Crawler Readiness)
+                      Visibilidade em Buscas por IA
                     </span>
                     <div className="grid grid-cols-2 gap-2">
                       {[
@@ -652,7 +652,7 @@ export function WixVisualSitemapModal({
 
                   <div>
                     <Label className="text-xs font-bold">
-                      Resumo Canônico da Entidade para LLMs (llms.txt / JSON-LD)
+                      Resumo Oficial da Empresa para Buscas por IA
                     </Label>
                     <Textarea
                       value={geoEntitySummary}
@@ -679,7 +679,7 @@ export function WixVisualSitemapModal({
                     onClick={handleSaveSeoSettings}
                     className="w-full h-11 min-h-11 rounded-lg bg-primary text-primary-foreground text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Publicar Telemetria GEO & Schema
+                    Publicar Otimização de Busca
                   </Button>
                 </div>
               )}
@@ -2334,7 +2334,7 @@ export function WixBrandedAppAndHoppPanel({
               { id: "square", label: "Quadrado" },
               { id: "rounded", label: "Arredondado" },
               { id: "pill", label: "Pílula" },
-              { id: "squircle", label: "Squircle Apple" },
+              { id: "squircle", label: "Cantos Suaves" },
             ] as const
           ).map((shape) => (
             <button
@@ -2371,10 +2371,10 @@ export function WixBrandedAppAndHoppPanel({
       {/* Seção 4: Managing Your App (App Store / Google Play / PWA Status) */}
       <div className="p-3 rounded-lg border border-border bg-muted/20 space-y-2">
         <span className="text-xs font-bold text-foreground block">
-          Publicação Mobile (Managing Your App)
+          Publicação Mobile (App e PWA)
         </span>
         <div className="flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">PWA Manifest & Service Worker</span>
+          <span className="text-muted-foreground">App Web Instalável (PWA)</span>
           <Badge variant="secondary" className="text-xs">
             Pronto
           </Badge>
@@ -2419,7 +2419,7 @@ export function LovableAiSquadSplitPanel({
     setSecurityWarning(null);
     const check = validateAndSanitizeBuilderPrompt(rawPrompt);
     if (!check.isValid) {
-      setSecurityWarning(check.threatDetected || "Prompt bloqueado pela barreira Zero-Trust.");
+      setSecurityWarning(check.threatDetected || "Solicitação bloqueada pela proteção de segurança.");
       toast.error(check.threatDetected || "Prompt inválido.");
       return;
     }
@@ -2457,8 +2457,8 @@ export function LovableAiSquadSplitPanel({
             <Bot className="size-4" />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-foreground">AI Squad Split Studio</h3>
-            <p className="text-xs text-muted-foreground">Orquestrador + Designer + Coder + Guard</p>
+            <h3 className="text-xs font-bold text-foreground">Assistente de Criação</h3>
+            <p className="text-xs text-muted-foreground">Criação automática de seções com IA</p>
           </div>
         </div>
         <Button
@@ -2476,10 +2476,10 @@ export function LovableAiSquadSplitPanel({
       {/* Status dos 4 Agentes */}
       <div className="p-3 border-b border-border bg-muted/10 grid grid-cols-2 gap-2">
         {[
-          { role: "1. Architect", state: "Pronto" },
-          { role: "2. Designer", state: "Tokens OK" },
-          { role: "3. Coder", state: "AST Safe" },
-          { role: "4. Security Guard", state: "Zero-Trust" },
+          { role: "1. Arquiteto", state: "Pronto" },
+          { role: "2. Designer", state: "Cores e Fonte" },
+          { role: "3. Código", state: "Validado" },
+          { role: "4. Segurança", state: "Proteção Ativa" },
         ].map((ag) => (
           <div
             key={ag.role}

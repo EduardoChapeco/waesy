@@ -1,7 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Percent, ShieldCheck, Megaphone, WhatsappLogo, CheckCircle, ChatCircle, Funnel, Buildings, ClockCounterClockwise, ChartBar, TrendUp, CursorClick } from "@phosphor-icons/react";
+import { BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { getSponsorMetricsDashboard, type SponsorMetricsDTO } from "@/services/telemetry.functions";
@@ -15,7 +17,7 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/marketing/telemetria")({
  head: () => ({
- meta: [{ title: "Telemetria | Workspace Waesy" }],
+ meta: [{ title: "Métricas de Anúncios | Workspace Waesy" }],
  }),
  loader: async () => {
    try {
@@ -156,7 +158,8 @@ function WorkspaceTelemetriaPage() {
     daily_trend: [],
   };
   const { totalImpressions, totalUniqueViews, totalClicks, avgCtr, sponsorsMetrics } = sponsorData;
-  const [activeTab, setActiveTab] = useState<"whatsapp" | "groups_ltv" | "sponsors">("whatsapp");
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"whatsapp" | "groups_ltv" | "sponsors" | "dashboard">("whatsapp");
  const [statusFilter, setStatusFilter] = useState<string>("all");
 
  const { data: leads = [], refetch: refetchLeads, isLoading: leadsLoading } = useQuery({
@@ -195,65 +198,32 @@ function WorkspaceTelemetriaPage() {
 
  return (
  <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
- {/* Header */}
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
- <div>
- <div className="flex items-center gap-2">
- <span className="px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/20">
- Telemetria e Analytics
- </span>
- <span className="text-xs text-muted-foreground font-mono">Dados Auditados em Tempo Real</span>
- </div>
- <h1 className="text-2xl font-black tracking-tight text-foreground mt-1">Telemetria</h1>
- <p className="text-xs sm:text-sm text-muted-foreground mt-1">
- Mensuração real de leads de WhatsApp, alcance de patrocinadores e taxa de conversão.
- </p>
- </div>
- <div className="flex items-center gap-2">
- <Button asChild variant="outline" className="rounded-lg font-bold text-xs h-9 min-h-11 sm:min-h-0">
- <Link to="/workspace/marketing/pixels">
- <CursorClick size={16} weight="bold" className="mr-2 text-primary" />
- Pixels e CAPI
- </Link>
- </Button>
- <Button asChild variant="outline" className="rounded-lg font-bold text-xs h-9 min-h-11 sm:min-h-0">
- <Link to="/workspace/marketing/patrocinadores">
- <Megaphone size={16} weight="bold" className="mr-2" />
- Patrocinadores
- </Link>
- </Button>
- </div>
- </div>
+ <WorkspaceCanonicalToolbar
+   title="Métricas de Anúncios"
+   tabs={[
+     { id: "whatsapp", label: "Contatos WhatsApp", icon: WhatsappLogo, count: wa.total_leads },
+     { id: "groups_ltv", label: "Grupos e Receita", icon: Funnel },
+     { id: "sponsors", label: "Patrocinadores", icon: ChartBar, count: sponsorsMetrics.length },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+   ]}
+   activeTab={activeTab}
+   onTabChange={(id) => setActiveTab(id as "whatsapp" | "groups_ltv" | "sponsors" | "dashboard")}
+   secondaryActions={[
+     {
+       label: "Pixels e Rastreamento",
+       icon: CursorClick,
+       onClick: () => router.navigate({ to: "/workspace/marketing/pixels" }),
+     },
+     {
+       label: "Patrocinadores",
+       icon: Megaphone,
+       onClick: () => router.navigate({ to: "/workspace/marketing/patrocinadores" }),
+     },
+   ]}
+ />
 
- {/* Tabs */}
- <div className="flex flex-wrap items-center gap-1 p-1 bg-muted/50 rounded-lg w-fit ">
- {(["whatsapp", "groups_ltv", "sponsors"] as const).map((tab) => (
- <button
- key={tab}
- type="button"
- onClick={() => setActiveTab(tab)}
- className={`flex items-center gap-2 px-4 py-2 min-h-11 sm:min-h-0 rounded-lg text-xs font-bold transition-colors duration-200 motion-reduce:transition-none ${
- activeTab === tab
- ? "bg-background text-foreground "
- : "text-muted-foreground hover:text-foreground"
- } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
- >
- {tab === "whatsapp" ? (
- <><WhatsappLogo size={16} weight="bold" className="text-emerald-500" /> Leads WhatsApp</>
- ) : tab === "groups_ltv" ? (
- <><Funnel size={16} weight="bold" className="text-primary" /> Grupos e LTV</>
- ) : (
- <><ChartBar size={16} weight="bold" /> Patrocinadores</>
- )}
- </button>
- ))}
- </div>
-
- {activeTab === "groups_ltv" && <MetaDualPlanePanel mode="telemetry" />}
-
- {/* ─── TAB WHATSAPP ─────────────────────────────────────────────────── */}
- {activeTab === "whatsapp" && (
- <div className="space-y-5">
+ {activeTab === "dashboard" && (
+ <div className="space-y-6">
  {(roi || attr || ltv) && (
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
    <div className="p-4 rounded-lg bg-card space-y-1">
@@ -266,37 +236,81 @@ function WorkspaceTelemetriaPage() {
      </span>
    </div>
    <div className="p-4 rounded-lg bg-card space-y-1">
-     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">ROAS & LTV / CAC</span>
+     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Retorno e Custo por Cliente</span>
      <p className="text-xl font-bold font-mono text-emerald-600">
        {(ltv?.roas != null && ltv.roas > 0)
          ? `${Number(ltv.roas).toFixed(2)}x`
          : (roi?.roas != null ? `${Number(roi.roas).toFixed(2)}x` : "—")}
      </p>
      <span className="text-xs text-muted-foreground block">
-       LTV: R$ {Number((ltv?.averageLtvCents || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} · CAC: R$ {Number((ltv?.attributedCacCents ?? ltv?.cacCents ?? 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+       Receita/Cliente: R$ {Number((ltv?.averageLtvCents || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} · Custo/Cliente: R$ {Number((ltv?.attributedCacCents ?? ltv?.cacCents ?? 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
      </span>
    </div>
    <div className="p-4 rounded-lg bg-card space-y-1">
-     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Jornada Multi-Touch</span>
-     <p className="text-xl font-bold font-mono text-foreground">{attr?.summary?.totalTouchpoints ?? 0} toques</p>
+     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Jornada do Cliente</span>
+     <p className="text-xl font-bold font-mono text-foreground">{attr?.summary?.totalTouchpoints ?? 0} interações</p>
      <span className="text-xs text-muted-foreground block">
-       CTWA: {attr?.summary?.ctwaCount ?? 0} · Recompra: {ltv?.repeatPurchaseRate ?? 0}%
+       Cliques WhatsApp: {attr?.summary?.ctwaCount ?? 0} · Recompra: {ltv?.repeatPurchaseRate ?? 0}%
      </span>
    </div>
    <div className="p-4 rounded-lg bg-card space-y-1">
-     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Entregas CAPI</span>
+     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Eventos Enviados</span>
      <p className="text-xl font-bold font-mono text-primary">{attr?.summary?.capiSuccessCount ?? 0}</p>
      <span className="text-xs text-muted-foreground block">
-       Falhas: {attr?.summary?.capiErrorCount ?? 0} · CPC: {ltv?.costPerClickCents ? `R$ ${(ltv.costPerClickCents / 100).toFixed(2)}` : "—"}
+       Falhas: {attr?.summary?.capiErrorCount ?? 0} · Custo/Clique: {ltv?.costPerClickCents ? `R$ ${(ltv.costPerClickCents / 100).toFixed(2)}` : "—"}
      </span>
    </div>
  </div>
  )}
+
+ <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+ {[
+ { label: "Total de Leads", value: wa.total_leads, sub: "Últimos 30 dias", icon: <WhatsappLogo size={18} weight="bold" className="text-emerald-500" /> },
+ { label: "Respondidos", value: wa.responded_leads, sub: "Confirmaram interesse", icon: <ChatCircle size={18} weight="bold" className="text-warning-strong" /> },
+ { label: "Convertidos", value: wa.converted_leads, sub: "Fecharam negócio", icon: <CheckCircle size={18} weight="bold" className="text-primary" /> },
+ { label: "Taxa de Conversão", value: `${(wa.conversion_rate ?? 0).toFixed(1)}%`, sub: "De leads → fechados", icon: <TrendUp size={18} weight="bold" className="text-info" /> },
+ ].map((card) => (
+ <div key={card.label} className="p-5 rounded-lg bg-card space-y-2 ">
+ <div className="flex items-center justify-between text-muted-foreground">
+ <span className="text-xs font-bold uppercase tracking-wider">{card.label}</span>
+ {card.icon}
+ </div>
+ <p className="text-2xl font-black text-foreground">{card.value}</p>
+ <p className="text-xs text-muted-foreground">{card.sub}</p>
+ </div>
+ ))}
+ </div>
+
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+ {[
+ { label: "Impressões Totais", value: totalImpressions, sub: "Exibições renderizadas em tela", icon: <Eye size={18} weight="bold" className="text-primary" /> },
+ { label: "Leitores Únicos", value: totalUniqueViews, sub: "Contas e sessões únicas validadas", icon: <TrendUp size={18} weight="bold" className="text-emerald-500" /> },
+ { label: "Cliques nos Anúncios", value: totalClicks, sub: "Interações diretas para o anunciante", icon: <CursorClick size={18} weight="bold" className="text-info" /> },
+ { label: "Taxa de Cliques", value: `${avgCtr}%`, sub: "Cliques sobre exibições", icon: <Percent size={18} weight="bold" className="text-primary" /> },
+ ].map((card) => (
+ <div key={card.label} className="p-5 rounded-lg bg-card space-y-2 ">
+ <div className="flex items-center justify-between text-muted-foreground">
+ <span className="text-xs font-bold uppercase tracking-wider">{card.label}</span>
+ {card.icon}
+ </div>
+ <p className="text-2xl font-black text-foreground">{card.value}</p>
+ <p className="text-xs text-muted-foreground">{card.sub}</p>
+ </div>
+ ))}
+ </div>
+ </div>
+ )}
+
+ {activeTab === "groups_ltv" && <MetaDualPlanePanel mode="telemetry" />}
+
+ {/* ─── TAB WHATSAPP ─────────────────────────────────────────────────── */}
+ {activeTab === "whatsapp" && (
+ <div className="space-y-5">
  {pipelineStats && (
    <div className="p-4 rounded-lg bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
        <div>
-         <span className="text-xs text-muted-foreground block">Outbox Conversões</span>
+         <span className="text-xs text-muted-foreground block">Fila de Conversões</span>
          <strong className="text-sm font-mono text-foreground">
            {pipelineStats.outbox?.delivered ?? 0} ok · {pipelineStats.outbox?.pending ?? 0} fila · {pipelineStats.outbox?.failed ?? 0} falha
          </strong>
@@ -329,7 +343,7 @@ function WorkspaceTelemetriaPage() {
  {ltv && (ltv.breakdownByCampaign.length > 0 || ltv.breakdownBySource.length > 0 || ltv.breakdownByPixel.length > 0) && (
  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
    <div className="p-4 rounded-lg bg-card space-y-2">
-     <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">ROAS por Campanha</h3>
+     <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Retorno por Campanha</h3>
      {ltv.breakdownByCampaign.length === 0 ? (
        <p className="text-xs text-muted-foreground">Sem campanhas atribuídas ainda.</p>
      ) : (
@@ -381,25 +395,6 @@ function WorkspaceTelemetriaPage() {
    </div>
  </div>
  )}
- {/* KPIs */}
- <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
- {[
- { label: "Total de Leads", value: wa.total_leads, sub: "Últimos 30 dias", icon: <WhatsappLogo size={18} weight="bold" className="text-emerald-500" /> },
- { label: "Respondidos", value: wa.responded_leads, sub: "Confirmaram interesse", icon: <ChatCircle size={18} weight="bold" className="text-warning-strong" /> },
- { label: "Convertidos", value: wa.converted_leads, sub: "Fecharam negócio", icon: <CheckCircle size={18} weight="bold" className="text-primary" /> },
- { label: "Taxa de Conversão", value: `${(wa.conversion_rate ?? 0).toFixed(1)}%`, sub: "De leads → fechados", icon: <TrendUp size={18} weight="bold" className="text-info" /> },
- ].map((card) => (
- <div key={card.label} className="p-5 rounded-lg bg-card space-y-2 ">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-bold uppercase tracking-wider">{card.label}</span>
- {card.icon}
- </div>
- <p className="text-2xl font-black text-foreground">{card.value}</p>
- <p className="text-xs text-muted-foreground">{card.sub}</p>
- </div>
- ))}
- </div>
-
  {/* Distribuição + Top Itens */}
  {(wa.entity_distribution.length > 0 || wa.top_items.length > 0) && (
  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -517,24 +512,6 @@ function WorkspaceTelemetriaPage() {
  {/* ─── TAB PATROCINADORES ───────────────────────────────────────────── */}
  {activeTab === "sponsors" && (
  <div className="space-y-5">
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
- {[
- { label: "Impressões Totais", value: totalImpressions, sub: "Exibições renderizadas em tela", icon: <Eye size={18} weight="bold" className="text-primary" /> },
- { label: "Leitores Únicos", value: totalUniqueViews, sub: "Contas e sessões únicas validadas", icon: <TrendUp size={18} weight="bold" className="text-emerald-500" /> },
- { label: "Cliques nos Anúncios", value: totalClicks, sub: "Interações diretas para o anunciante", icon: <CursorClick size={18} weight="bold" className="text-info" /> },
- { label: "CTR Médio", value: `${avgCtr}%`, sub: "Taxa de conversão por impressão", icon: <Percent size={18} weight="bold" className="text-primary" /> },
- ].map((card) => (
- <div key={card.label} className="p-5 rounded-lg bg-card space-y-2 ">
- <div className="flex items-center justify-between text-muted-foreground">
- <span className="text-xs font-bold uppercase tracking-wider">{card.label}</span>
- {card.icon}
- </div>
- <p className="text-2xl font-black text-foreground">{card.value}</p>
- <p className="text-xs text-muted-foreground">{card.sub}</p>
- </div>
- ))}
- </div>
-
  <div className="p-5 sm:p-6 rounded-lg bg-card space-y-4 ">
  <div className="flex items-center justify-between">
  <div>

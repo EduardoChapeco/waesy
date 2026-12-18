@@ -6,6 +6,7 @@ import { Check, Compass, Navigation, Search, Cpu, Building2, Globe2 } from "luci
 import { useEffect, useState } from "react";
 import { getRealtimeChannel } from "@/services/realtime-channel";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Plug, MapPin, CreditCard, Mail, Truck, Sliders, Eye, EyeOff, CheckCircle2, AlertCircle, Clock, ShieldCheck, RefreshCw, Save, Radio, Layers, Plus, Trash2, Terminal, Activity, Zap, Linkedin, Copy, ExternalLink, Lock, Plane, Database } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,7 +44,7 @@ import { WhatsAppQrConnectModal } from "@/components/chat/whatsapp-qr-connect-mo
 import { QrCode, Smartphone } from "lucide-react";
 
 export const Route = createFileRoute("/admin-master/integracoes")({
- head: () => ({ meta: [{ title: "APIs, Pools e Orquestrador Global | Waesy Master" }] }),
+ head: () => ({ meta: [{ title: "Integrações e Chaves de IA | Waesy Master" }] }),
  loader: async () => {
  try {
  const [integrations, pools, prompts, linkedInCreds, whatsappInstances, waesyCloudStatus] = await Promise.all([
@@ -575,8 +576,8 @@ function AdminMasterIntegracoesPage() {
  }
  };
 
- const handleDeleteKey = async (id: string) => {
- if (!confirm("Deseja remover esta chave da pool?")) return;
+ const handleDeleteKey = (id: string) => {
+ confirmActionToast("Deseja remover esta chave da pool?", async () => {
     try {
       await deleteApiKeyFromPool({ data: { id } });
       setPools((prev) => prev.filter((k) => k.id !== id));
@@ -584,6 +585,7 @@ function AdminMasterIntegracoesPage() {
     } catch (e: any) {
       toast.error(e.message || "Erro ao excluir chave.");
     }
+ });
   };
 
   const [testingKeyId, setTestingKeyId] = useState<string | null>(null);
@@ -815,7 +817,7 @@ function AdminMasterIntegracoesPage() {
     } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
   >
     <MapPin className="size-4" />
-    <span>Google Maps Scraper</span>
+    <span>Extrator Google Maps</span>
   </button>
 
   <button
@@ -1258,7 +1260,7 @@ function AdminMasterIntegracoesPage() {
                 },
                 {
                   id: "isSimLabsClassifiedTelemetryActive",
-                  title: "Telemetria e SimLabs na Vitrine de Anúncios",
+                  title: "Métricas e Simulador na Vitrine de Anúncios",
                   desc: "Exibe score de atratividade comercial, viabilidade, payback e auditoria cadastral de CNPJ nos anúncios de negócios e pontos comerciais. (Desativado por padrão)",
                   checked: govSettings.isSimLabsClassifiedTelemetryActive ?? false,
                   onChange: (checked: boolean) =>
@@ -2397,7 +2399,7 @@ function AdminMasterIntegracoesPage() {
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div className="space-y-2">
- <Label className="text-xs font-bold">Modelo LLM</Label>
+ <Label className="text-xs font-bold">Modelo de IA</Label>
  <Input
  value={promptModel}
  onChange={(e) => setPromptModel(e.target.value)}

@@ -10,6 +10,7 @@ import { SheetPage } from "@/components/ui/sheet-page";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { listAllAdminHubs, saveAdminHub, deleteAdminHub, toggleAdminHubStatus } from "@/services/admin-hubs.functions";
 import { uploadAdminMedia } from "@/services/storage.functions";
 import type { HotpageDTO, HotpageModule } from "@/services/hotpage.functions";
@@ -222,9 +223,8 @@ function AdminMasterHubsPage() {
  }
  };
 
- const handleDelete = async (id: string, title: string) => {
- if (!confirm(`Tem certeza que deseja remover a categoria global "${title}"?`)) return;
-
+ const handleDelete = (id: string, title: string) => {
+ confirmActionToast(`Tem certeza que deseja remover a categoria global "${title}"?`, async () => {
  try {
  await deleteAdminHub({ data: { id } });
  setHubs((prev) => prev.filter((h) => h.id !== id));
@@ -233,6 +233,7 @@ function AdminMasterHubsPage() {
  } catch (err: any) {
  toast.error(err.message || "Erro ao remover categoria.");
  }
+ });
  };
 
  return (
@@ -249,7 +250,7 @@ function AdminMasterHubsPage() {
             Categorias Globais
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Taxonomia de categorias e botões de atalho da rede
+            Categorias e botões de atalho da rede
           </p>
         </div>
 

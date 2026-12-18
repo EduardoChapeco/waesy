@@ -48,7 +48,9 @@ export function UserGovernanceModal({
   onSaved,
 }: UserGovernanceModalProps) {
   const [approvalStatus, setApprovalStatus] = useState<"approved" | "pending" | "rejected" | "suspended">("approved");
-  const [userPlanTier, setUserPlanTier] = useState<"free" | "starter" | "professional" | "enterprise" | "WAESY_MAX">("free");
+  const [userPlanTier, setUserPlanTier] = useState<
+    "free" | "basic" | "ultra_basic" | "starter" | "professional" | "enterprise" | "master_full" | "WAESY_MAX"
+  >("free");
   const [disabledModules, setDisabledModules] = useState<string[]>([]);
   const [enabledModules, setEnabledModules] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
@@ -134,11 +136,14 @@ export function UserGovernanceModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="free" className="text-xs">Gratuito (Free)</SelectItem>
-                  <SelectItem value="starter" className="text-xs">Starter</SelectItem>
-                  <SelectItem value="professional" className="text-xs">Pro</SelectItem>
-                  <SelectItem value="enterprise" className="text-xs">Enterprise</SelectItem>
-                  <SelectItem value="WAESY_MAX" className="text-xs">Waesy Max</SelectItem>
+                  <SelectItem value="free" className="text-xs">Gratuito (R$ 0,00)</SelectItem>
+                  <SelectItem value="basic" className="text-xs">Básico Inicial (R$ 19,90 | Anual R$ 9,90)</SelectItem>
+                  <SelectItem value="ultra_basic" className="text-xs">Ultra Básico (R$ 49,90 | Anual R$ 39,90)</SelectItem>
+                  <SelectItem value="starter" className="text-xs">Licença Padrão (R$ 99,00 | Anual R$ 79,00)</SelectItem>
+                  <SelectItem value="professional" className="text-xs">Profissional (R$ 249,00)</SelectItem>
+                  <SelectItem value="enterprise" className="text-xs">Enterprise (R$ 599,00)</SelectItem>
+                  <SelectItem value="master_full" className="text-xs">Modo Full • Admin Master (R$ 0,00 Cortesia)</SelectItem>
+                  <SelectItem value="WAESY_MAX" className="text-xs">Waesy Max (Legado)</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -9,7 +9,7 @@ const DEFAULT_PRIVACIDADE = {
   summary:
     "Diretrizes de coleta, tratamento, armazenamento e proteção de dados pessoais de clientes, lojistas, viajantes e parceiros no ecossistema Waesy, em estrita conformidade com a Lei nº 13.709/2018.",
   content_markdown: `## 1. Compromisso com a Privacidade e Princípio Zero-Trust
-A Waesy adota a governança de privacidade por padrão (Privacy by Design) e a arquitetura Zero-Trust como pilares fundamentais. Tratamos apenas as informações estritamente necessárias para a prestação dos serviços contratados, segurança operacional e cumprimento de exigências legais e regulatórias.
+A Waesy adota privacidade por padrão e proteção avançada de acesso como pilares fundamentais. Tratamos apenas as informações estritamente necessárias para a prestação dos serviços contratados, segurança operacional e cumprimento de exigências legais e regulatórias.
 
 ## 2. Categorias de Dados Pessoais Coletados
 - **Dados Cadastrais e de Identificação:** Nome civil, CPF, e-mail, telefone e endereço físico para faturamento e entregas.

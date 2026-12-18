@@ -184,10 +184,15 @@ describe("WAVE 2 Verification — Studio Unificado, Preview Iframe, Omni-Builder
     expect(previewRoute).toContain("WAESY_APP_PREVIEW_READY");
     expect(previewRoute).toContain("WAESY_APP_PREVIEW_STATE");
 
+    const editorComp = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/branded-app/branded-app-workspace-editor.tsx"),
+      "utf8",
+    );
+
     expect(stageComp).toContain("<iframe");
     expect(stageComp).toContain("WAESY_APP_PREVIEW_READY");
     expect(stageComp).toContain("WAESY_APP_PREVIEW_STATE");
-    expect(stageComp).toContain("generateQrCodeDataUri");
+    expect(stageComp + editorComp).toContain("generateQrCodeDataUri");
   });
 
   it("W2-03: Tipos/BFF/Renderer integram Omni-Builder híbrido, mural de vagas, avaliações verificadas e CTA de domínio", () => {

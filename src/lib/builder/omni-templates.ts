@@ -1879,7 +1879,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
             {
               id: "mg-4",
               imageUrl: "",
-              title: "Workflow Criativo",
+              title: "Etapas do Processo Criativo",
               caption: "Design de interfaces e pós-produção",
             },
           ],
@@ -2889,7 +2889,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               badge: "Mais Popular",
               priceMonthlyCents: 15000,
               priceAnnualCents: 11900,
-              description: "Acesso total à rede de entregadores parceiros com telemetria GPS e taxa fixa.",
+              description: "Acesso total à rede de entregadores parceiros com rastreamento GPS e taxa fixa.",
               features: [
                 "Tudo do Plano Básico",
                 "Chamada de entregadores parceiros 24/7",
@@ -3933,7 +3933,7 @@ export const TOURISM_WIX_APP_PAGES: TourismWixAppPageTemplate[] = [
     document_type: "storefront",
     is_home: true,
     badge: "App Turismo • Home",
-    description: "Página principal integrada ao motor de busca InfoTravel GDS, destinos e hotéis parceiros.",
+    description: "Página principal integrada à busca de viagens InfoTravel, destinos e hotéis parceiros.",
     blocks: [
       {
         type: "dynamic_booking_hero",
@@ -4600,7 +4600,7 @@ export const FORM_LEAD_WIX_APP_PAGES: TourismWixAppPageTemplate[] = [
         config: {
           title: "Como Funciona o Diagnóstico",
           steps: [
-            { step: "1", title: "Responda o Briefing", description: "Informe seu perfil e principais desafios atuais." },
+            { step: "1", title: "Conte Sobre Seu Projeto", description: "Informe seu perfil e principais objetivos atuais." },
             { step: "2", title: "Análise da Equipe", description: "Cruzamos suas necessidades com nossas soluções." },
             { step: "3", title: "Receba o Plano", description: "Proposta formal detalhada enviada diretamente no seu WhatsApp." },
           ],
@@ -4630,13 +4630,13 @@ export const FORM_LEAD_WIX_APP_PAGES: TourismWixAppPageTemplate[] = [
   },
   {
     id: "wix_lead_survey",
-    name: "Pesquisa de Satisfação & Feedback (NPS)",
+    name: "Pesquisa de Satisfação e Avaliação",
     niche: "general",
     slug: "pesquisa-satisfacao",
     title: "Pesquisa de Satisfação — Avalie sua Experiência",
     document_type: "institutional",
     is_home: false,
-    badge: "App Formulários • NPS",
+    badge: "Formulários • Satisfação",
     description: "Formulário de avaliação pós-venda para medir reputação, coletar depoimentos e melhorar processos.",
     blocks: [
       {

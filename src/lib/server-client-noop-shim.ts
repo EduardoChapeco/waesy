@@ -431,3 +431,149 @@ export const DestinationPicker = NoopComponent;
 export const SearchableSelect = NoopComponent;
 export const OccupationAutocomplete = NoopComponent;
 export const MotionStudioPropsPanel = NoopComponent;
+// Consolidação E2E 2026-12-13: seções/painéis de workspace exclusivos de cliente
+export const PackageAncillaryServicesSection = NoopComponent;
+export const PackageCommercialIntelligenceSection = NoopComponent;
+export const PackagePoliciesAndRegulatorySection = NoopComponent;
+export const PackageQuickTemplatesAndAiTools = NoopComponent;
+export const TripContractorsPanel = NoopComponent;
+export const VoucherPartiesReviewSection = NoopComponent;
+export const ContractBatchOcrPanel = NoopComponent;
+export const ContractSignersListCard = NoopComponent;
+export const SignaturePositionerCanvas = NoopComponent;
+export const BrandedAppSectionInspector = NoopComponent;
+export const ANAMNESE_TAXONOMY: Record<string, unknown> = {};
+export const AnamneseDocEditor = NoopComponent;
+export const CurriculoGeneratorModal = NoopComponent;
+export const WorkspaceCanonicalToolbar = NoopComponent;
+export const parseSafeVisualFenceBlock = () => null;
+export const isValidWaesyInternalRoute = () => null;
+export const CopilotMessageRenderer = NoopComponent;
+export const resolveChecklistItemLabel = () => "";
+export const C360LeadAndCommerceView = NoopComponent;
+export const TokenEconomyBanner = NoopComponent;
+export const DataJudMiningPanel = NoopComponent;
+export const PlacesMiningPanel = NoopComponent;
+export const SpecializedUrlMiningPanel = NoopComponent;
+export const WHATSAPP_SEARCH_EVENT_NAME = "waesy:open-whatsapp-search";
+export const openWhatsAppUnifiedSearch = () => {};
+export const WhatsAppUnifiedSearchModal = NoopComponent;
+export const ProposalsSheetTable = NoopComponent;
+export const ProposalInternalPricingPanel = NoopComponent;
+export const WAESY_APP_PREVIEW_SELECT_SECTION = "WAESY_APP_PREVIEW_SELECT_SECTION";
+export const WAESY_APP_PREVIEW_SELECT_TARGET = "WAESY_APP_PREVIEW_SELECT_TARGET";
+export const WAESY_APP_PREVIEW_SECTION_ACTION = "WAESY_APP_PREVIEW_SECTION_ACTION";
+export const BrandedAppDeviceStage = NoopComponent;
+export const ProposalCommercialPanel = NoopComponent;
+export const ContractPayersAndTravelersPanel = NoopComponent;
+export const resolveC360EffectiveNiche = () => "";
+export const isC360TourismNiche = () => false;
+export const isC360HealthOrWellnessNiche = () => false;
+export const shouldShowClinicalRecordsSection = () => false;
+export const C360ContractsFinanceFormsView = NoopComponent;
+export const BusSeatMap2D = NoopComponent;
+export const GroupTourVoucherDialog = NoopComponent;
+export const GroupTourSeatPolicyBar = NoopComponent;
+export const GroupTourMonthlyClosingPanel = NoopComponent;
+export const ProposalGridCard = NoopComponent;
+export const HostingDomainConnectContent = NoopComponent;
+export const HostingDomainConnectModal = NoopComponent;
+export const QuickAnswersManagerModal = NoopComponent;
+export const StudioTemplateFactory = NoopComponent;
+export const COPILOT_ARTIFACT_TYPE_LABELS: Record<string, string> = {};
+export const getSafeArtifactMediaUrl = () => null;
+export const CopilotArtifactPanel = NoopComponent;
+export const TripOverviewTab = NoopComponent;
+export const TripServicesTab = NoopComponent;
+export const TripDetailHeader = NoopComponent;
+export const INITIAL_SERVICE_FORM = {
+  title: "",
+  description: "",
+  duration_minutes: 30,
+  price_cents: 5000,
+  category: "geral",
+  gender_target: "todos",
+  modality: "in_store",
+  image_url: null,
+  status: "active",
+  included_items: [] as string[],
+  buffer_minutes_before: 0,
+  buffer_minutes_after: 0,
+  allows_overbooking: false,
+  guidelines: "",
+  cancellation_policy: "",
+  resource_ids: [] as string[],
+  default_commission_type: "percent",
+  default_commission_value: 0,
+  default_commission_base: "gross",
+};
+export const ServiceEditorSheet = NoopComponent;
+export const ServiceBulkEditDialog = NoopComponent;
+export const ServiceBulkActionsBar = NoopComponent;
+export const CrmDashboardView = NoopComponent;
+export const GroupTourPassenger360Dialog = NoopComponent;
+export const VideoStudioTimeline = NoopComponent;
+export const CartSheet = NoopComponent;
+export const ItineraryDayEditor = NoopComponent;
+export const FipeVehicleSelector = NoopComponent;
+export const StoryHighlightUploader = NoopComponent;
+export const DigitalFileDropzone = NoopComponent;
+export const ListingFiscalSection = NoopComponent;
+export const ChatEmbeddedEmailPanel = NoopComponent;
+export const ChatEmbeddedSettingsPanel = NoopComponent;
+export const CopilotDossierPanel = NoopComponent;
+export const BuilderCodeExplorerModal = NoopComponent;
+export const ResumeDocument = NoopComponent;
+export const ResumeJobMatchingRail = NoopComponent;
+export const ResumeAnalysisCard = NoopComponent;
+export const LinkedInProfileImportModal = NoopComponent;
+export const DestinationCuratedPinsManager = NoopComponent;
+export const CardSettingsDrawer = NoopComponent;
+export const LoanSimulationSheet = NoopComponent;
+export const PixHubDrawer = NoopComponent;
+export const InvoicePaymentDrawer = NoopComponent;
+export const InstallmentTimelineDrawer = NoopComponent;
+export const ProposalQuickPreviewSheet = NoopComponent;
+export const ProposalPasswordDialog = NoopComponent;
+export const LawsuitDetailsSheet = NoopComponent;
+export const DeadlineFormSheet = NoopComponent;
+export const TicketDetailModal = NoopComponent;
+export const PaymentMethodsConfigPanel = NoopComponent;
+export const SavedSignatureSettingsCard = NoopComponent;
+export const WorkspaceCondoMagicLinksPanel = NoopComponent;
+export const WorkspaceLocationsPanel = NoopComponent;
+export const FilterBottomSheet = NoopComponent;
+export const FilterTriggerButton = NoopComponent;
+export const CompanyDeliveryManagerModal = NoopComponent;
+export const DispatchDeliveryModal = NoopComponent;
+export const EmployeeDocumentsPanel = NoopComponent;
+export const AirportCombobox = NoopComponent;
+export const AppCheckoutSheet = NoopComponent;
+export const ClassifiedFilterSheet = NoopComponent;
+export const SupermarketCartSheet = NoopComponent;
+export const AppClientPortalChatView = NoopComponent;
+export const AppClientPortalTicketsView = NoopComponent;
+// DEC-672: Shims client-only de drawers/sheets e editor do App Studio (teto < 24.5 MB SSR)
+export const AppProductDetailDrawer = NoopComponent;
+export const AppItemDetailDrawer = NoopComponent;
+export const AppHotOfferDetailSheet = NoopComponent;
+export const AppInstallDrawer = NoopComponent;
+export const AppServiceBookingSheet = NoopComponent;
+export const AppDirectChatDrawer = NoopComponent;
+export const AppProfileDocumentsView = NoopComponent;
+export const BrandedAppChromeInspector = NoopComponent;
+export const BrandedAppTemplateGallery = NoopComponent;
+export const BrandedAppSectionPicker = NoopComponent;
+export const BrandedAppMediaLibraryPanel = NoopComponent;
+export const BrandedAppIdentityDomainPanel = NoopComponent;
+export const BrandedAppSeoPanel = NoopComponent;
+export const BrandedAppTelemetryPanel = NoopComponent;
+export const BrandedAppAiPanel = NoopComponent;
+export const SectionThumbnailPreview = NoopComponent;
+export const TemplatePhoneMiniMockup = NoopComponent;
+export const ServiceTileInspector = NoopComponent;
+export const GlobalButtonsThemeEditor = NoopComponent;
+export const ServiceDockCollectionEditor = NoopComponent;
+export const AppClientPortalTab = NoopComponent;
+export const AppContextualAuthCard = NoopComponent;
+export const BrandedAppCmsThemeSection = NoopComponent;

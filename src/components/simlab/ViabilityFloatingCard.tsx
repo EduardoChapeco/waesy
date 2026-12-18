@@ -713,7 +713,7 @@ export function ViabilityFloatingCard({
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="viability-cac" className="text-xs text-muted-foreground">
-                      CAC (R$)
+                      Custo por Cliente (R$)
                     </Label>
                     <Input
                       id="viability-cac"
@@ -969,7 +969,7 @@ export function ViabilityFloatingCard({
                       )}
                     {activeStudy.platform_demand_telemetry && (
                       <div className="py-2 flex items-center justify-between gap-2 text-xs">
-                        <span className="text-muted-foreground">Telemetria Loja (30d)</span>
+                        <span className="text-muted-foreground">Desempenho da Loja (30d)</span>
                         <span className="font-mono font-semibold tabular-nums text-foreground">
                           {activeStudy.platform_demand_telemetry.storeOrdersLast30d} ped. ·{" "}
                           {activeStudy.platform_demand_telemetry.storeLeadsLast30d} leads
@@ -1002,7 +1002,7 @@ export function ViabilityFloatingCard({
               <div className="space-y-4">
                 <div className="divide-y divide-border/50">
                   <div className="py-2 flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Mercado total (TAM)</span>
+                    <span className="text-muted-foreground">Mercado total</span>
                     <span className="font-mono font-semibold tabular-nums text-foreground">
                       {activeStudy.tam_monthly_cents > 0
                         ? formatBrlFromCents(activeStudy.tam_monthly_cents)
@@ -1010,7 +1010,7 @@ export function ViabilityFloatingCard({
                     </span>
                   </div>
                   <div className="py-2 flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Raio de atuação (SAM)</span>
+                    <span className="text-muted-foreground">Mercado na região</span>
                     <span className="font-mono font-semibold tabular-nums text-foreground">
                       {activeStudy.sam_monthly_cents > 0
                         ? formatBrlFromCents(activeStudy.sam_monthly_cents)
@@ -1018,7 +1018,7 @@ export function ViabilityFloatingCard({
                     </span>
                   </div>
                   <div className="py-2 flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Potencial mensal (SOM)</span>
+                    <span className="text-muted-foreground">Potencial mensal estimado</span>
                     <span className="font-mono font-semibold tabular-nums text-primary">
                       {activeStudy.som_monthly_cents > 0
                         ? formatBrlFromCents(activeStudy.som_monthly_cents)
@@ -1069,7 +1069,7 @@ export function ViabilityFloatingCard({
                         </span>
                       </div>
                       <div className="py-2 flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Payback & LTV/CAC</span>
+                        <span className="text-muted-foreground">Retorno do investimento</span>
                         <span className="font-mono font-semibold tabular-nums text-foreground">
                           {activeStudy.financial_viability.paybackMonths !== null
                             ? `${activeStudy.financial_viability.paybackMonths}m`
@@ -1081,7 +1081,7 @@ export function ViabilityFloatingCard({
                   )}
                   {activeStudy.huff_capture && (
                     <div className="py-2 flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">Captura Huff & 2SFCA</span>
+                      <span className="text-muted-foreground">Participação estimada na região</span>
                       <span className="font-mono font-semibold tabular-nums text-foreground">
                         {activeStudy.huff_capture.huffCaptureProbabilityPct}% ·{" "}
                         {activeStudy.huff_capture.twoSfcaSupplyDemandRatio.toLocaleString("pt-BR")}{" "}

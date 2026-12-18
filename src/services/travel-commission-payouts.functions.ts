@@ -368,10 +368,15 @@ export const markOffPayrollReceiptPaidFn = createServerFn({ method: "POST" })
       })
       .eq("id", receipt.id)
       .eq("store_id", storeId)
+      .not("status", "in", '("paid","acknowledged","cancelled")')
       .select("*")
-      .single();
+      .maybeSingle();
 
     if (upErr) throw new Error(`Erro ao liquidar recibo: ${upErr.message}`);
+    if (!updated) {
+      // Concorrência: outra requisição já liquidou ou cancelou este recibo de forma atômica
+      return { success: true, receipt };
+    }
 
     await supabase
       .from("travel_sale_financial_sheets")
@@ -401,6 +406,22 @@ export const markOffPayrollReceiptPaidFn = createServerFn({ method: "POST" })
       reference_date: nowIso.slice(0, 10),
       created_by: identity.id,
     });
+
+    try {
+      const { recordLedgerEntryCore } = await import("@/services/immutable-ledger.functions");
+      await recordLedgerEntryCore({
+        transactionType: "commission_payout",
+        amountCents: Number(receipt.net_paid_cents || 0),
+        storeId,
+        referenceEntityType: "travel_commission_payout_receipt",
+        referenceEntityId: receipt.id,
+        actorId: identity.id,
+        actorRole: identity.role ?? "admin",
+        metadata: { receipt_code: receipt.receipt_code, payment_method: data.paymentMethod },
+      });
+    } catch {
+      // Não-bloqueante
+    }
 
     return { success: true, receipt: updated };
   });

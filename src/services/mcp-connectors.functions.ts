@@ -158,7 +158,7 @@ async function resolveFreshExternalMcpSecret(supabase: any, row: any): Promise<s
       if (creds?.meta?.effectiveAccessToken) {
         secret = creds.meta.effectiveAccessToken;
       }
-    } catch {}
+    } catch (err) { console.warn("[mcp-connectors.functions] non-blocking operation failed:", err); }
   }
 
   return secret;
@@ -631,7 +631,7 @@ export const startExternalMcpOAuthFlow = createServerFn({ method: "POST" })
         const { resolveMarketingCredentials } = await import("@/services/marketing-credentials.server");
         const creds = await resolveMarketingCredentials(supabase, storeId);
         resolvedClientId = creds?.meta?.appId || "";
-      } catch {}
+      } catch (err) { console.warn("[mcp-connectors.functions] non-blocking operation failed:", err); }
     }
 
     // Resolve origin para redirect_uri
@@ -641,7 +641,7 @@ export const startExternalMcpOAuthFlow = createServerFn({ method: "POST" })
         const { getRequest } = await import("@tanstack/start-server-core");
         const req = getRequest();
         if (req?.url) resolvedOrigin = new URL(req.url).origin;
-      } catch {}
+      } catch (err) { console.warn("[mcp-connectors.functions] non-blocking operation failed:", err); }
     }
     if (!resolvedOrigin) {
       resolvedOrigin = (typeof process !== "undefined" && process.env?.PUBLIC_APP_URL) || "https://waesy.com.br";

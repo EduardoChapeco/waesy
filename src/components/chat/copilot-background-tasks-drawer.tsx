@@ -92,7 +92,7 @@ export function CopilotBackgroundTasksDrawer({
         >
           {/* ── Topo da Gaveta ── */}
           <SheetHeader className="p-5 border-b border-border/40">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                   <Clock className="size-5" />
@@ -280,7 +280,7 @@ export function CopilotBackgroundTasksDrawer({
           side="bottom"
           className="h-5/6 p-0 bg-background border-border/60 rounded-t-2xl flex flex-col"
         >
-          <div className="p-4 border-b border-border/40 flex items-center justify-between">
+          <div className="p-4 pr-16 border-b border-border/40 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                 <Laptop className="size-5" />

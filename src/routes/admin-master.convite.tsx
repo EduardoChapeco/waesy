@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Gift, Trophy, Ticket, Users, Plus, Play, CheckCircle2, Clock, Award, Calendar, Layers, Loader2, ShieldCheck, Pencil, Trash2, Search, Store, Eye, Ban, Phone, User, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -114,15 +115,16 @@ function AdminConvitePage() {
     setIsRewardModalOpen(true);
   };
 
-  const handleDeleteReward = async (rewardId: string) => {
-    if (!confirm("Tem certeza que deseja excluir esta recompensa do catálogo?")) return;
-    try {
-      await adminDeleteReward({ data: { rewardId } });
-      toast.success("Recompensa excluída com sucesso.");
-      router.invalidate();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao excluir recompensa.");
-    }
+  const handleDeleteReward = (rewardId: string) => {
+    confirmActionToast("Tem certeza que deseja excluir esta recompensa do catálogo?", async () => {
+      try {
+        await adminDeleteReward({ data: { rewardId } });
+        toast.success("Recompensa excluída com sucesso.");
+        router.invalidate();
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao excluir recompensa.");
+      }
+    });
   };
 
   const handleOpenTickets = async (raffle: any) => {
@@ -139,15 +141,16 @@ function AdminConvitePage() {
     }
   };
 
-  const handleCancelRaffle = async (raffleId: string, raffleTitle: string) => {
-    if (!confirm(`Deseja realmente cancelar o sorteio "${raffleTitle}"?`)) return;
-    try {
-      await adminCancelRaffle({ data: { raffleId } });
-      toast.success("Sorteio cancelado com sucesso.");
-      router.invalidate();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao cancelar sorteio.");
-    }
+  const handleCancelRaffle = (raffleId: string, raffleTitle: string) => {
+    confirmActionToast(`Deseja realmente cancelar o sorteio "${raffleTitle}"?`, async () => {
+      try {
+        await adminCancelRaffle({ data: { raffleId } });
+        toast.success("Sorteio cancelado com sucesso.");
+        router.invalidate();
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao cancelar sorteio.");
+      }
+    });
   };
 
   const confirmDrawRaffle = async () => {

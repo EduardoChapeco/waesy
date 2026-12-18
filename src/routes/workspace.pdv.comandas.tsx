@@ -2,7 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Receipt, Check, CreditCard, Banknote, QrCode, Printer, Download, UtensilsCrossed, Clock, Plus, ShoppingBag, AlertTriangle, Users, LayoutGrid, ListFilter, ExternalLink, Columns, UserPlus, Search, Calendar, CalendarDays } from "lucide-react";
+import { ArrowLeft, Receipt, Check, CreditCard, Banknote, QrCode, Printer, Download, UtensilsCrossed, Clock, Plus, ShoppingBag, AlertTriangle, Users, LayoutGrid, ListFilter, ExternalLink, Columns, UserPlus, Search, Calendar, CalendarDays, BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { getSalonTablesOverview, closePdvComanda, openTableComanda, requestTableBill } from "@/services/order.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listCustomers } from "@/services/crm.functions";
@@ -90,7 +91,7 @@ function PdvComandasPage() {
  const queryClient = useQueryClient();
  const navigate = useNavigate();
 
- const [activeView, setActiveView] = useState<"grid" | "list" | "reservations">("grid");
+ const [activeView, setActiveView] = useState<"grid" | "list" | "reservations" | "dashboard">("grid");
 
   const { data: reservations = [] } = useQuery({
     queryKey: ["salon-reservations-comandas"],
@@ -242,148 +243,96 @@ function PdvComandasPage() {
  toolDescription="Gestão de mesas, comandas abertas e fechamento de conta."
  store={store}
  >
-      <div className="flex flex-col min-h-dvh bg-background text-foreground pb-20 w-full px-0 sm:px-4 md:px-0">
-        {/* ── Top Bar ── */}
-        <div className="border-b border-border/80 bg-card px-3 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4 rounded-lg">
-          <div className="flex items-center gap-3">
-            <NativeBackButton fallbackHref="/workspace/pdv" />
- <div>
- <div className="flex items-center gap-2">
- <h1 className="text-xl font-bold tracking-tight text-foreground">Comandas</h1>
- <Badge variant="outline" className="text-xs font-mono font-bold">
- {summary?.occupied_count || 0}/{summary?.total_tables || 0} Ocupadas
- </Badge>
- </div>
- <p className="text-xs text-muted-foreground">
- Monitoramento tátil de mesas, comandas e fechamento de conta.
- </p>
- </div>
- </div>
+      <div className="flex flex-col min-h-dvh bg-background text-foreground pb-20 w-full px-0 sm:px-4 md:px-6 space-y-6">
+        <WorkspaceCanonicalToolbar
+          title="Comandas"
+          tabs={[
+            { id: "grid", label: "Mapa de Mesas", icon: LayoutGrid },
+            { id: "list", label: "Comandas", icon: ListFilter, count: activeComandas.length },
+            { id: "reservations", label: "Reservas do Dia", icon: CalendarDays, count: reservations.length },
+            { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+          ]}
+          activeTab={activeView}
+          onTabChange={(val) => setActiveView(val as any)}
+          secondaryActions={[
+            {
+              label: "Gerenciar Mesas",
+              icon: UtensilsCrossed,
+              onClick: () => setTablesCrudOpen(true),
+              variant: "outline",
+            },
+            {
+              label: "Editar Salão",
+              icon: Columns,
+              onClick: () => setFloorPlanOpen(true),
+              variant: "outline",
+            },
+            {
+              label: "Displays de Mesa / QR",
+              icon: QrCode,
+              onClick: () => setQrModalOpen(true),
+              variant: "outline",
+            },
+          ]}
+        />
 
- <div className="flex items-center gap-2">
- {/* Alternador de Visão */}
- <div className="flex items-center bg-muted/60 p-1 rounded-lg border border-border/60">
- <Button
- size="sm"
- variant={activeView === "grid" ? "default" : "ghost"}
- className="h-7 px-3 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0"
- onClick={() => setActiveView("grid")}
- >
- <LayoutGrid className="size-3.5" />
- Mapa de Mesas
- </Button>
- <Button
- size="sm"
- variant={activeView === "list" ? "default" : "ghost"}
- className="h-7 px-3 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0"
- onClick={() => setActiveView("list")}
- >
- <ListFilter className="size-3.5" />
- Comandas ({activeComandas.length})
- </Button>
- <Button
- size="sm"
- variant={activeView === "reservations" ? "default" : "ghost"}
- className="h-7 px-3 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0"
- onClick={() => setActiveView("reservations")}
- >
- <CalendarDays className="size-3.5" />
- Reservas do Dia ({reservations.length})
- </Button>
- <Button size="sm" variant="ghost" className="h-7 px-3 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0" onClick={() => setFloorPlanOpen(true)}>
- <Columns className="size-3.5" />
- Planta & Mesas
- </Button>
- </div>
+        {/* ── Main Content Area ── */}
+        <div className="flex-1">
+          {activeView === "dashboard" ? (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-muted-foreground uppercase">Livres</span>
+                    <p className="text-xl font-bold text-foreground font-mono">
+                      {summary?.free_count || 0}
+                    </p>
+                  </div>
+                  <div className="size-3 rounded-full bg-muted-foreground/30 ring-4 ring-muted/50" />
+                </div>
 
- <Button
- variant="outline"
- size="sm"
- className="h-9 gap-2 rounded-lg border-border/80 bg-card hover:bg-muted font-bold text-xs shadow-2xs cursor-pointer min-h-11 sm:min-h-0"
- onClick={() => setTablesCrudOpen(true)}
- >
- <UtensilsCrossed className="size-4 text-primary" />
- <span className="hidden sm:inline">Gerenciar Mesas</span>
- </Button>
+                <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-muted-foreground uppercase">Ocupadas</span>
+                    <p className="text-xl font-bold text-primary font-mono">
+                      {summary?.occupied_count || 0}
+                    </p>
+                  </div>
+                  <div className="size-3 rounded-full bg-primary ring-4 ring-primary/20" />
+                </div>
 
- <Button
- variant="outline"
- size="sm"
- className="h-9 gap-2 rounded-lg border-border/80 bg-card hover:bg-muted font-bold text-xs shadow-2xs cursor-pointer min-h-11 sm:min-h-0"
- onClick={() => setFloorPlanOpen(true)}
- >
- <Columns className="size-4 text-primary" />
- <span className="hidden sm:inline">Editar Salão</span>
- </Button>
+                <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-muted-foreground uppercase">Pediram Conta</span>
+                    <p className="text-xl font-bold text-warning-strong font-mono">
+                      {summary?.awaiting_payment_count || 0}
+                    </p>
+                  </div>
+                  <div className="size-3 rounded-full bg-warning ring-4 ring-warning/20" />
+                </div>
 
- <Button
- variant="outline"
- size="sm"
- className="h-9 gap-2 rounded-lg border-border/80 bg-card hover:bg-muted font-bold text-xs shadow-2xs cursor-pointer min-h-11 sm:min-h-0"
- onClick={() => setQrModalOpen(true)}
- >
- <QrCode className="size-4 text-primary" />
- <span className="hidden sm:inline">Displays de Mesa / QR</span>
- </Button>
- </div>
- </div>
+                <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-muted-foreground uppercase">Reservadas</span>
+                    <p className="text-xl font-bold text-foreground font-mono">
+                      {summary?.reserved_count || 0}
+                    </p>
+                  </div>
+                  <div className="size-3 rounded-full bg-primary ring-4 ring-primary/20" />
+                </div>
 
- {/* ── KPI Strip ── */}
- <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 sm:px-6">
- <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
- <div className="space-y-1">
- <span className="text-xs font-bold text-muted-foreground uppercase">Livres</span>
- <p className="text-xl font-bold text-foreground font-mono">
- {summary?.free_count || 0}
- </p>
- </div>
- <div className="size-2.5 rounded-full bg-muted-foreground/30 ring-4 ring-muted/50" />
- </div>
-
- <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
- <div className="space-y-1">
- <span className="text-xs font-bold text-muted-foreground uppercase">Ocupadas</span>
- <p className="text-xl font-bold text-primary font-mono">
- {summary?.occupied_count || 0}
- </p>
- </div>
- <div className="size-2.5 rounded-full bg-primary ring-4 ring-primary/20" />
- </div>
-
- <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
- <div className="space-y-1">
- <span className="text-xs font-bold text-muted-foreground uppercase">Pediram Conta</span>
- <p className="text-xl font-bold text-warning-strong font-mono">
- {summary?.awaiting_payment_count || 0}
- </p>
- </div>
- <div className="size-2.5 rounded-full bg-warning ring-4 ring-warning/20" />
- </div>
-
- <div className="p-3 rounded-lg bg-card border border-border/70 flex items-center justify-between">
- <div className="space-y-1">
- <span className="text-xs font-bold text-muted-foreground uppercase">Reservadas</span>
- <p className="text-xl font-bold text-foreground font-mono">
- {summary?.reserved_count || 0}
- </p>
- </div>
- <div className="size-2.5 rounded-full bg-primary ring-4 ring-primary/20" />
- </div>
-
- <div className="p-3 rounded-lg bg-card border border-border/70 col-span-2 sm:col-span-1 flex items-center justify-between">
- <div className="space-y-1">
- <span className="text-xs font-bold text-muted-foreground uppercase">Total Salão</span>
- <p className="text-xl font-bold text-foreground font-mono">
- {formatMoney(summary?.total_active_cents || 0)}
- </p>
- </div>
- <UtensilsCrossed className="size-4 text-muted-foreground" />
- </div>
- </div>
-
- {/* ── Main Content Area ── */}
- <div className="flex-1 p-4 sm:px-6">
- {activeView === "grid" ? (
+                <div className="p-3 rounded-lg bg-card border border-border/70 col-span-2 sm:col-span-1 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-muted-foreground uppercase">Total Salão</span>
+                    <p className="text-xl font-bold text-foreground font-mono">
+                      {formatMoney(summary?.total_active_cents || 0)}
+                    </p>
+                  </div>
+                  <UtensilsCrossed className="size-4 text-muted-foreground" />
+                </div>
+              </div>
+            </div>
+          ) : activeView === "grid" ? (
  /* ── GRID VISUAL DE MESAS ── */
  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
  {tables.map((table: any) => {

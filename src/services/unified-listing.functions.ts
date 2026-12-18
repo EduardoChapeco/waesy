@@ -133,6 +133,16 @@ const INTERNAL_SENSITIVE_ATTR_KEYS = new Set([
   "commission_rate",
   "commission_cents",
   "supplier_internal_code",
+  "internal_pricing",
+  "supplier_net_cents",
+  "operator_table_price_cents",
+  "embedded_commission_pct",
+  "embedded_commission_cents",
+  "agency_markup_over_pct",
+  "agency_markup_over_cents",
+  "agency_service_fee_cents",
+  "net_agency_margin_cents",
+  "net_agency_margin_pct",
 ]);
 
 function stripSensitiveNestedKeys(value: unknown, depth = 0): unknown {

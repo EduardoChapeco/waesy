@@ -337,6 +337,7 @@ export function resolveTargetVerticalFromPath(pathname: string): VerticalAccessS
     p.startsWith("/workspace/mesas") ||
     p.startsWith("/workspace/pdv/cozinha") ||
     p.startsWith("/workspace/pdv/comandas") ||
+    p.startsWith("/workspace/pedidos/tempo-preparo") ||
     p.startsWith("/workspace/conteudo/receitas") ||
     p.startsWith("/workspace/relatorios/gastronomia") ||
     p.startsWith("/workspace/reservas")
@@ -345,13 +346,27 @@ export function resolveTargetVerticalFromPath(pathname: string): VerticalAccessS
   }
   if (p.startsWith("/workspace/noticias") || p.startsWith("/workspace/imprensa")) return "news";
   if (p.startsWith("/workspace/eventos")) return "events";
-  if (p.startsWith("/workspace/advocacia")) return "legal";
+  if (p.startsWith("/workspace/advocacia") || p.startsWith("/workspace/contador")) return "legal";
   if (p.startsWith("/workspace/empregos")) return "jobs";
   if (p.startsWith("/workspace/imoveis")) return "real_estate";
-  if (p.startsWith("/workspace/oficina") || p.startsWith("/workspace/veiculos")) return "automotive";
+  if (p.startsWith("/workspace/oficina") || p.startsWith("/workspace/veiculos") || p.startsWith("/workspace/ordens-servico")) {
+    return "automotive";
+  }
   if (p.startsWith("/workspace/agenda") || p.startsWith("/workspace/pacotes")) return "services";
-  if (p.startsWith("/workspace/pdv") || p.startsWith("/workspace/catalogo") || p.startsWith("/workspace/estoque") || p.startsWith("/workspace/pedidos")) {
+  if (
+    p.startsWith("/workspace/pedidos/frota") ||
+    p.startsWith("/workspace/pedidos/entregadores") ||
+    p.startsWith("/workspace/pedidos/expedicao") ||
+    p.startsWith("/workspace/pedidos/trocas") ||
+    p.startsWith("/workspace/logistica") ||
+    p.startsWith("/workspace/estoque") ||
+    p.startsWith("/workspace/b2b") ||
+    p.startsWith("/workspace/integracoes/marketplaces")
+  ) {
     return "retail";
+  }
+  if (p.startsWith("/workspace/catalogo") || p.startsWith("/workspace/pdv") || p.startsWith("/workspace/pedidos")) {
+    return "omnipage";
   }
 
   return null;
@@ -476,10 +491,75 @@ export function checkStoreVerticalAccess(
       }
     }
 
-    // Compatibilidade intra-domínio: Gastronomia (Wider) e Serviços/Beleza operam catálogo/PDV/insumos além da agenda/KDS.
+    // Atendimento / WhatsApp / CRM (Talk): liberado para qualquer vertical com módulo Omnichannel ativo ou tier >= starter
+    if (vertical === "talk") {
+      const rawSettings = (raw?.settings && typeof raw.settings === "object" ? raw.settings : {}) as Record<string, any>;
+      const activeList = [
+        ...(Array.isArray(raw?.enabled_modules) ? raw.enabled_modules : []),
+        ...(Array.isArray(rawSettings.enabled_modules) ? rawSettings.enabled_modules : []),
+        ...(Array.isArray(rawSettings.active_modules) ? rawSettings.active_modules : []),
+      ].map((m) => String(m || "").trim().toLowerCase());
+      const effectiveTier = resolveEffectiveStoreTier(raw);
+      const hasTalkAccess =
+        plan.scope === "talk" ||
+        isMasterLicenseStore(raw) ||
+        ENTERPRISE_TIERS.has(effectiveTier) ||
+        PROFESSIONAL_TIERS.has(effectiveTier) ||
+        effectiveTier === "starter" ||
+        activeList.includes("module_omnichannel_whatsapp") ||
+        activeList.includes("crm") ||
+        activeList.includes("whatsapp_inbox");
+
+      if (hasTalkAccess) {
+        return {
+          allowed: true,
+          requiresProUpgrade: false,
+          storeScope: plan.scope,
+          targetVertical: vertical,
+          storePlanLabel: plan.label,
+          targetLabel: VERTICAL_LABELS[vertical],
+        };
+      }
+    }
+
+    // Catálogo, PDV e Pedidos compartilhados entre verticais operacionais
+    if (vertical === "omnipage") {
+      const CATALOG_CAPABLE_SCOPES = new Set<VerticalAccessScope>([
+        "all",
+        "pro",
+        "retail",
+        "gastronomy",
+        "services",
+        "tourism",
+        "real_estate",
+        "automotive",
+        "events",
+        "legal",
+        "jobs",
+        "omnipage",
+      ]);
+      if (CATALOG_CAPABLE_SCOPES.has(plan.scope)) {
+        return {
+          allowed: true,
+          requiresProUpgrade: false,
+          storeScope: plan.scope,
+          targetVertical: vertical,
+          storePlanLabel: plan.label,
+          targetLabel: VERTICAL_LABELS[vertical],
+        };
+      }
+    }
+
+    // Compatibilidade intra-domínio estrita:
+    // - Gastronomia opera catálogo/estoque/entregas locais ("retail") além do KDS.
+    // - Serviços (barbearia, salão, clínicas) NÃO herda "retail" (bloqueia frota/entregadores/expedição/logística).
+    // - Jurídico, Imobiliária, Automotivo e Eventos podem acessar Agenda/Pacotes ("services") para visitas/audiências/revisões.
     const COMPATIBLE_VERTICALS: Partial<Record<VerticalAccessScope, VerticalAccessScope[]>> = {
       gastronomy: ["gastronomy", "retail"],
-      services: ["services", "retail"],
+      legal: ["legal", "services"],
+      real_estate: ["real_estate", "services"],
+      automotive: ["automotive", "services"],
+      events: ["events", "services"],
     };
     const allowedTargets = COMPATIBLE_VERTICALS[plan.scope] || [plan.scope];
     const allowed = allowedTargets.includes(vertical);

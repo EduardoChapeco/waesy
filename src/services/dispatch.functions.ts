@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES, requireStoreVerticalAccess } from "@/lib/server-access";
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { generatePIN4, generateDeliveryToken } from "@/lib/tokens";
 
@@ -38,6 +38,7 @@ export const listDispatches = createServerFn({ method: "GET" }).handler(async ()
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+ await requireStoreVerticalAccess("retail", identity.store_id);
 
  const { data: links, error } = await supabase
  .from("delivery_magic_links")
@@ -110,6 +111,7 @@ export const listPendingDeliveryOrders = createServerFn({ method: "GET" }).handl
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+ await requireStoreVerticalAccess("retail", identity.store_id);
 
  const { data: orders, error } = await supabase
  .from("orders")
@@ -709,7 +711,7 @@ export const getDeliveryTrackingForOrder = createServerFn({ method: "GET" })
           *,
           store:stores(id, name, logo_url, phone)
         `)
-        .eq("order_id", orderId)
+        .eq("deal_id", orderId)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();

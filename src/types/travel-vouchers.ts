@@ -123,7 +123,7 @@ export interface TravelVoucherDTO {
 }
 
 export const VOUCHER_TYPE_LABELS: Record<VoucherType, string> = {
-  flight: 'Aéreo / Boarding Pass',
+  flight: 'Passagem Aérea / Reserva',
   hotel: 'Hospedagem / Hotel',
   transfer: 'Transfer / Receptivo',
   insurance: 'Seguro Viagem',
@@ -181,6 +181,8 @@ export interface VoucherStudioConfig {
   traveler_notes?: string | null;
   media_gallery?: VoucherMediaItem[];
   rules?: VoucherRuleItem[];
+  destination_tips?: string[];
+  local_emergency_contacts?: VoucherEmergencyContact[];
   hidden_sections?: string[];
   show_qr_code?: boolean;
   is_web_published?: boolean;

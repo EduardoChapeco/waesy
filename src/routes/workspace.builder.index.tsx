@@ -548,7 +548,7 @@ export function WorkspaceBuilderIndexPage() {
   // MODO 1: Roteamento Direto de Site/BioLink para o OmniEditor Full-Page
   // ---------------------------------------------------------------------------
   if (resolvedExperienceRedirectId) {
-    return <LoadingState label="Abrindo OmniBuilder…" />;
+    return <LoadingState label="Abrindo Construtor de Páginas…" />;
   }
 
   // ---------------------------------------------------------------------------
@@ -608,7 +608,7 @@ export function WorkspaceBuilderIndexPage() {
 
       return (
         <div className="relative w-full h-screen overflow-hidden bg-background">
-          <React.Suspense fallback={<LoadingState label="Abrindo OmniBuilder…" />}>
+          <React.Suspense fallback={<LoadingState label="Abrindo Construtor de Páginas…" />}>
             <OmniEditor
               key={activeDoc.id}
               initialDocument={initialOmni}

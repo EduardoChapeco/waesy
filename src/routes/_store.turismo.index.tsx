@@ -301,7 +301,7 @@ function TourismMasterPage() {
       </section>
 
       {/* ── 3. Opções de Busca Dinâmicas (InfoTravel GDS / Wooba / Banco) ── */}
-      <section aria-label="Motor de Busca Dinâmico de Viagens" className="w-full">
+      <section aria-label="Busca de Viagens" className="w-full">
         <TourismDynamicSearchPanel
           activeChannel={selectedCategory === "todos" ? "pacotes" : selectedCategory}
           onChannelChange={(ch) => setSelectedCategory(ch)}

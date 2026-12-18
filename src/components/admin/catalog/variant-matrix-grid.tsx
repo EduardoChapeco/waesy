@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { formatMoney } from "@/lib/money";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { AdvancedVariantEditor } from "./advanced-variant-editor";
 import { ProductDimensionModal } from "./product-editor/product-dimension-modal";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ export function VariantMatrixGrid({
   basePriceCents,
   wholesaleEnabled = false,
 }: VariantMatrixGridProps) {
+  const { isCompact } = useWindowSizeClass();
   const [advancedEditIndex, setAdvancedEditIndex] = React.useState<number | null>(null);
   const [isAddDimensionOpen, setIsAddDimensionOpen] = React.useState(false);
   const [newDimensionName, setNewDimensionName] = React.useState("");
@@ -196,8 +198,8 @@ export function VariantMatrixGrid({
         </Button>
       </div>
 
-      {/* Visualizacao Desktop: Tabela Ampla com Rolagem Suave sem Esmagamento */}
-      <div className="hidden md:block border rounded-lg overflow-x-auto table-container bg-card mb-4">
+      {!isCompact ? (
+      <div className="border rounded-lg overflow-x-auto table-container bg-card mb-4">
         <table className="w-max min-w-full text-sm text-left">
           <thead className="bg-muted text-muted-foreground text-xs uppercase font-semibold">
             <tr>
@@ -443,9 +445,8 @@ export function VariantMatrixGrid({
           })}
         </table>
       </div>
-
-      {/* Visualizacao Mobile: Cartoes Nativos com Touch Target >= 44px */}
-      <div className="block md:hidden space-y-4 mb-4">
+      ) : (
+      <div className="space-y-4 mb-4">
         {Array.from(grouped.entries()).map(([gName, gData], groupIndex) => {
           const sharedImage = gData.variants[0]?.image_url;
           return (
@@ -635,6 +636,7 @@ export function VariantMatrixGrid({
           );
         })}
       </div>
+      )}
 
       <Button
         variant="outline"

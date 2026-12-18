@@ -2463,7 +2463,7 @@ function AvailabilityEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">Disponibilidade de Perfil</SheetTitle>
  </div>
 
@@ -2617,7 +2617,7 @@ function AboutEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">Sobre e Título</SheetTitle>
  </div>
 
@@ -2766,7 +2766,7 @@ function ExperienceEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">
  {item ? "Editar Experiência" : "Adicionar Experiência"}
  </SheetTitle>
@@ -3010,7 +3010,7 @@ function EducationEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">
  {item ? "Editar Formação" : "Adicionar Formação Acadêmica"}
  </SheetTitle>
@@ -3145,7 +3145,7 @@ function CertificationEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">
  {item ? "Editar Certificação" : "Adicionar Certificação"}
  </SheetTitle>
@@ -3265,7 +3265,7 @@ function ProjectEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">
  {item ? "Editar Projeto" : "Adicionar Projeto"}
  </SheetTitle>
@@ -3408,7 +3408,7 @@ function VolunteeringEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">
  {item ? "Editar Voluntariado" : "Adicionar Voluntariado"}
  </SheetTitle>
@@ -3547,7 +3547,7 @@ function CausesEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">Causas Sociais</SheetTitle>
  </div>
 
@@ -3631,7 +3631,7 @@ function LanguagesEditModal({
  return (
  <Sheet open={open} onOpenChange={onOpenChange}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-2xl xl:max-w-2xl md:max-w-2xl p-0 flex flex-col h-full bg-background overflow-hidden border-l border-border">
- <div className="p-6 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
+ <div className="p-6 pr-16 pb-4 border-b border-border/40 shrink-0 flex items-center justify-between">
  <SheetTitle className="text-xl font-extrabold text-foreground">Idiomas</SheetTitle>
  </div>
 

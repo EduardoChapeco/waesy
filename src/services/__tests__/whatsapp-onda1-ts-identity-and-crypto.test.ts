@@ -150,6 +150,22 @@ function createContractDb(seed?: {
         filters.push((r) => set.has(r[col]));
         return chain;
       },
+      not: (col: string, op: string, val: any) => {
+        if (op === "in" && typeof val === "string") {
+          const items = val
+            .replace(/^\(|\)$/g, "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const set = new Set(items);
+          filters.push((r) => !set.has(String(r[col] ?? "")));
+        } else if (op === "is" && val === null) {
+          filters.push((r) => r[col] != null);
+        } else {
+          filters.push((r) => r[col] !== val);
+        }
+        return chain;
+      },
       is: (col: string, val: any) => {
         filters.push((r) => (val === null ? r[col] == null : r[col] === val));
         return chain;

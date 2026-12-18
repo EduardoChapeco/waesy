@@ -606,6 +606,43 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
 
                 if (!threadId) continue;
 
+                // Propagação E2E (M1-12): garante ingestão canônica de lead no Kanban CRM para WhatsApp Cloud API
+                try {
+                  const { data: threadLinkCheck } = await supabase
+                    .from("chat_threads")
+                    .select("lead_id, crm_customer_id")
+                    .eq("id", threadId)
+                    .maybeSingle();
+                  if (!threadLinkCheck?.lead_id) {
+                    const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+                    const ingested = await ingestOmnichannelLead(supabase, {
+                      storeId: targetStoreId,
+                      fullName: customerName,
+                      phone: canonicalMetaPhone,
+                      source: "whatsapp",
+                      sourceDetail: "WhatsApp Cloud API",
+                      notes: messageText.slice(0, 500),
+                      customFields: {
+                        thread_id: threadId,
+                        whatsapp_jid: String(message.from),
+                      },
+                    });
+                    if (ingested?.leadId) {
+                      await supabase
+                        .from("chat_threads")
+                        .update({
+                          lead_id: ingested.leadId,
+                          ...(ingested.customerId && !threadLinkCheck?.crm_customer_id
+                            ? { crm_customer_id: ingested.customerId }
+                            : {}),
+                        })
+                        .eq("id", threadId);
+                    }
+                  }
+                } catch (ingestErr) {
+                  console.warn("[api.webhooks.whatsapp] Aviso ingestão lead Cloud API:", ingestErr);
+                }
+
                 const { data: duplicateMessage } = await supabase
                   .from("chat_messages")
                   .select("id")

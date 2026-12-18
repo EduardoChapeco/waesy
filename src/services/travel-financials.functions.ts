@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { assertStoreAccess, getServerIdentity, requireFinance } from "@/lib/server-access";
@@ -16,6 +17,7 @@ import {
   InternalCostItemSchema,
   SupplierBreakdownItemSchema,
 } from "@/lib/travel/sale-financial-calculator";
+import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.functions";
 
 // ─── 1. Schemas de Entrada BFF ───────────────────────────────────────────────
 
@@ -48,6 +50,7 @@ export const UpsertTravelSaleFinancialSheetSchema = z.object({
   primary_operator: z.string().min(1),
   locator_code: z.string().min(1),
   destination: z.string().min(1),
+  lead_origin_channel: z.string().max(80).nullable().optional(),
   sale_date: z.string().min(1),
   departure_date: z.string().optional(),
   return_date: z.string().optional(),
@@ -65,10 +68,14 @@ export const UpsertTravelSaleFinancialSheetSchema = z.object({
   agent_funded_discount_cents: z.number().int().nonnegative().optional(),
 
   // Bloco 2
+  commission_enabled: z.boolean().default(true),
+  over_enabled: z.boolean().default(true),
+  seller_commission_enabled: z.boolean().default(true),
+  lock_manual_edits: z.boolean().default(true),
   commission_mode: z.enum(["amount", "percentage"]).default("percentage"),
   commission_base_type: z.enum(["net_sale", "gross_sale", "custom"]).default("net_sale"),
   commission_custom_base_cents: z.number().int().nonnegative().default(0),
-  commission_percentage: z.number().nonnegative().default(10),
+  commission_percentage: z.number().nonnegative().default(0),
   commission_amount_cents: z.number().int().nonnegative().default(0),
   commission_override_cents: z.number().int().nonnegative().nullable().optional(),
   commission_notes: z.string().optional(),
@@ -282,6 +289,7 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       primary_operator,
       locator_code,
       destination,
+      lead_origin_channel,
       sale_date,
       departure_date,
       return_date,
@@ -293,6 +301,10 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       supplier_funded_discount_cents,
       agency_funded_discount_cents,
       agent_funded_discount_cents,
+      commission_enabled,
+      over_enabled,
+      seller_commission_enabled,
+      lock_manual_edits,
       commission_mode,
       commission_base_type,
       commission_custom_base_cents,
@@ -344,8 +356,8 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
     const canApplyOverrides = isManagerialRole(identity.role);
     const competenceMonth = sale_date.slice(0, 7);
 
-    // Buscar perfil de regras do agente + acumulado mensal REAL no servidor
-    const [agentProfileRes, monthRowsRes] = await Promise.all([
+    // Buscar perfil de regras do agente + acumulado mensal REAL do vendedor + politica comercial
+    const [agentProfileRes, monthRowsRes, commercialPolicy] = await Promise.all([
       seller_profile_id
         ? supabase
             .from("agency_agent_commission_profiles")
@@ -353,19 +365,17 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
             .eq("store_id", resolvedStoreId)
             .eq("profile_id", seller_profile_id)
             .maybeSingle()
-        : supabase
-            .from("agency_agent_commission_profiles")
-            .select("*")
+        : Promise.resolve({ data: null as any }),
+      seller_profile_id
+        ? supabase
+            .from("travel_sale_financial_sheets")
+            .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
             .eq("store_id", resolvedStoreId)
-            .order("created_at", { ascending: true })
-            .limit(1)
-            .maybeSingle(),
-      supabase
-        .from("travel_sale_financial_sheets")
-        .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
-        .eq("store_id", resolvedStoreId)
-        .eq("competence_month", competenceMonth)
-        .neq("booking_status", "cancelada"),
+            .eq("competence_month", competenceMonth)
+            .eq("seller_profile_id", seller_profile_id)
+            .neq("booking_status", "cancelada")
+        : Promise.resolve({ data: [] as any[] }),
+      loadStoreCommercialPolicyServer(supabase, resolvedStoreId),
     ]);
 
     const profileRow = agentProfileRes?.data;
@@ -375,11 +385,18 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
           profileId: profileRow.profile_id || profileRow.user_id || null,
           employeeId: profileRow.employee_id || null,
           agentName: profileRow.agent_name || seller_name,
+          isCommissionEnabled: profileRow.is_commission_enabled !== false,
+          baseCommissionEnabled: profileRow.base_commission_enabled !== false,
+          overCommissionEnabled: profileRow.over_commission_enabled !== false,
+          tiersEnabled: profileRow.tiers_enabled !== false,
+          bonusEnabled: profileRow.bonus_enabled !== false,
+          includeInTeamGoals: profileRow.include_in_team_goals !== false,
+          inheritAgencyDefaults: Boolean(profileRow.inherit_agency_defaults),
           goalEvaluationBasis: (profileRow.goal_evaluation_basis as any) || "gross_sale",
           commissionCalculationBasis:
             (profileRow.commission_calculation_basis as any) || "net_sale_plus_over",
           baseCommissionPct: Number(profileRow.base_commission_pct || 0),
-          defaultOverCommissionPct: Number(profileRow.default_over_commission_pct ?? 30),
+          defaultOverCommissionPct: Number(profileRow.default_over_commission_pct ?? 0),
           tiers: Array.isArray(profileRow.tiers) ? profileRow.tiers : [],
           tierRetroactiveInMonth: profileRow.tier_retroactive_in_month !== false,
           payoutMode: (profileRow.payout_mode as any) || "off_payroll_award",
@@ -391,6 +408,19 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
         }
       : null;
 
+    const effectiveCommissionEnabled =
+      commercialPolicy.commissions_enabled &&
+      commercialPolicy.agency_commission_enabled &&
+      commission_enabled !== false;
+    const effectiveOverEnabled =
+      commercialPolicy.commissions_enabled &&
+      commercialPolicy.over_commission_enabled &&
+      over_enabled !== false;
+    const effectiveSellerCommissionEnabled =
+      commercialPolicy.commissions_enabled &&
+      commercialPolicy.seller_commission_enabled &&
+      seller_commission_enabled !== false;
+
     // Volume acumulado mensal real excluindo a própria ficha caso seja edição (soma o novo valor)
     const otherValidGross = (monthRowsRes?.data || [])
       .filter((r: any) => !id || r.id !== id)
@@ -398,7 +428,7 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
     const cumulativeGrossForTier =
       otherValidGross + (booking_status !== "cancelada" ? gross_sale_cents : 0);
 
-    // 1. Cálculo determinístico dos 8 blocos financeiros
+    // 1. Cálculo determinístico dos 8 blocos financeiros (respeitando toggles de comissão e over)
     const calc = calculateSaleFinancials({
       gross_sale_cents,
       non_commissionable_cents_direct,
@@ -406,14 +436,16 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       commission_mode,
       commission_base_type,
       commission_custom_base_cents,
-      commission_percentage,
-      commission_amount_cents,
-      commission_override_cents: canApplyOverrides ? commission_override_cents : null,
+      commission_percentage: effectiveCommissionEnabled ? commission_percentage : 0,
+      commission_amount_cents: effectiveCommissionEnabled ? commission_amount_cents : 0,
+      commission_override_cents:
+        effectiveCommissionEnabled && canApplyOverrides ? commission_override_cents : null,
       over_mode,
-      over_percentage,
-      over_gross_cents,
-      over_deductions,
-      over_net_override_cents: canApplyOverrides ? over_net_override_cents : null,
+      over_percentage: effectiveOverEnabled ? over_percentage : 0,
+      over_gross_cents: effectiveOverEnabled ? over_gross_cents : 0,
+      over_deductions: effectiveOverEnabled ? over_deductions : [],
+      over_net_override_cents:
+        effectiveOverEnabled && canApplyOverrides ? over_net_override_cents : null,
       internal_costs,
       settlement_method,
       retained_cash_amount_cents,
@@ -449,6 +481,11 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       agentCommissionCentsOverride: agent_commission_cents_override,
       cumulativeMonthlyGoalVolumeCents: cumulativeGrossForTier,
       agentProfile: resolvedRuleProfile,
+      commissionsEnabled: commercialPolicy.commissions_enabled,
+      agencyCommissionEnabled: effectiveCommissionEnabled,
+      sellerCommissionEnabled: effectiveSellerCommissionEnabled,
+      overEnabled: effectiveOverEnabled,
+      tiersEnabled: commercialPolicy.tiered_goals_enabled,
     });
 
     const releaseStatus = resolveCommissionReleaseEligibility({
@@ -484,10 +521,31 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       primary_operator: primary_operator.trim(),
       locator_code: locator_code.trim().toUpperCase(),
       destination: destination.trim(),
+      lead_origin_channel: lead_origin_channel || null,
       sale_date,
       departure_date: departure_date || null,
       return_date: return_date || null,
       booking_status,
+      commission_enabled: commission_enabled !== false,
+      over_enabled: over_enabled !== false,
+      seller_commission_enabled: seller_commission_enabled !== false,
+      manual_locked_fields:
+        lock_manual_edits !== false
+          ? [
+              "gross_sale_cents",
+              "non_commissionable_cents",
+              "net_sale_cents",
+              "commission_percentage",
+              "commission_calculated_cents",
+              "commission_final_cents",
+              "over_gross_cents",
+              "over_net_final_cents",
+              "agency_revenue_cents",
+              "expected_receipt_cents",
+              "seller_name",
+              "seller_profile_id",
+            ]
+          : [],
       gross_sale_cents: calc.gross_sale_cents,
       operator_table_price_cents:
         operator_table_price_cents && operator_table_price_cents > 0
@@ -559,12 +617,22 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
       .select("*")
       .single();
 
-    if (sheetErr && /discount_from_table_cents|supplier_funded_discount_cents|agency_funded_discount_cents|agent_funded_discount_cents/i.test(sheetErr.message)) {
+    if (
+      sheetErr &&
+      /discount_from_table_cents|supplier_funded_discount_cents|agency_funded_discount_cents|agent_funded_discount_cents|commission_enabled|over_enabled|seller_commission_enabled|manual_locked_fields|lead_origin_channel/i.test(
+        sheetErr.message,
+      )
+    ) {
       const {
         discount_from_table_cents: _dt,
         supplier_funded_discount_cents: _sd,
         agency_funded_discount_cents: _ad,
         agent_funded_discount_cents: _agd,
+        commission_enabled: _ce,
+        over_enabled: _oe,
+        seller_commission_enabled: _sce,
+        manual_locked_fields: _mlf,
+        lead_origin_channel: _loc,
         ...legacySheetPayload
       } = sheetPayload;
       const retry = await supabase
@@ -674,7 +742,7 @@ export const upsertTravelSaleFinancialSheet = createServerFn({ method: "POST" })
     // Registrar Log de Auditoria
     const { error: auditErr } = await supabase.from("travel_financial_audit_logs").insert({
       sheet_id: sheetId,
-      actor_profile_id: identity?.userId || null,
+      actor_profile_id: identity?.id || null,
       actor_name: seller_name || "Operador Financeiro",
       action_type: id ? "ATUALIZACAO_FINANCEIRA" : "CRIACAO_FICHA_FINANCEIRA",
       field_changed: calc.is_commission_overridden || calc.is_over_overridden ? "ajuste_manual" : "composicao_completa",
@@ -709,9 +777,10 @@ export const createTravelQuoteBundle = createServerFn({ method: "POST" })
       items,
     } = data;
 
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    const resolvedStoreId = storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support", "finance"], resolvedStoreId);
     const supabase = getServerClient();
-    const resolvedStoreId = storeId || identity?.storeId || null;
 
     const randomSuffix = Math.random().toString(36).slice(2, 8);
     const cleanSlugBase = title
@@ -726,8 +795,8 @@ export const createTravelQuoteBundle = createServerFn({ method: "POST" })
     const { data: bundle, error: bundleErr } = await supabase
       .from("travel_quote_bundles")
       .insert({
-        store_id: resolvedStoreId,
-        creator_profile_id: identity?.userId || null,
+        store_id: identity.store_id,
+        creator_profile_id: identity.id,
         slug,
         title: title.trim(),
         client_name: clientName?.trim() || null,
@@ -780,13 +849,13 @@ export const getTravelQuoteBundleBySlug = createServerFn({ method: "GET" })
       .select(
         `
         *,
-        store:stores(id, name, slug, logo_url, whatsapp, phone, city, state),
+        store:stores(id, name, slug, logo_url, phone, city, state, settings),
         items:travel_quote_bundle_items(
           *,
           listing:classified_listings(
             *,
-            author:profiles(id, name, avatar_url, phone, city, state, is_verified),
-            store:stores(id, name, slug, logo_url, whatsapp, phone)
+            author:profiles(id, name:full_name, avatar_url, phone, city, state, is_verified),
+            store:stores(id, name, slug, logo_url, phone)
           )
         )
       `
@@ -819,14 +888,16 @@ export const searchGlobalHotelsForPackage = createServerFn({ method: "GET" })
     let dbQuery = supabase
       .from("global_hotels")
       .select(
-        "id, name, canonical_slug, city, state, country, address, stars, amenities, hotel_score, reviews_count, hotel_media(url, is_featured, display_order)"
+        "id, name, canonical_slug, city, state, country, address, stars, amenities, hotel_score, reviews_count"
       )
       .order("hotel_score", { ascending: false })
       .limit(limit);
 
     if (query && query.trim().length > 0) {
-      const q = query.trim();
-      dbQuery = dbQuery.or(`name.ilike.%${q}%,city.ilike.%${q}%`);
+      const q = sanitizePostgrestFilterValue(query);
+      if (q) {
+        dbQuery = dbQuery.or(`name.ilike.%${q}%,city.ilike.%${q}%`);
+      }
     }
     if (city && city.trim().length > 0) {
       dbQuery = dbQuery.ilike("city", `%${city.trim()}%`);
@@ -836,10 +907,22 @@ export const searchGlobalHotelsForPackage = createServerFn({ method: "GET" })
     if (error) {
       return [];
     }
+    const hotelIds = (hotels || []).map((h: any) => h.id).filter(Boolean);
+    const mediaByHotel = new Map<string, any[]>();
+    if (hotelIds.length > 0) {
+      const { data: mediaRows } = await supabase
+        .from("hotel_media")
+        .select("hotel_id, url, is_featured, display_order")
+        .in("hotel_id", hotelIds);
+      for (const m of mediaRows || []) {
+        const arr = mediaByHotel.get(m.hotel_id) || [];
+        arr.push(m);
+        mediaByHotel.set(m.hotel_id, arr);
+      }
+    }
     return (hotels || []).map((h: any) => {
-      const media = Array.isArray(h.hotel_media)
-        ? [...h.hotel_media].sort((a: any, b: any) => Number(a.display_order || 0) - Number(b.display_order || 0))
-        : [];
+      const rawMedia = mediaByHotel.get(h.id) || [];
+      const media = [...rawMedia].sort((a: any, b: any) => Number(a.display_order || 0) - Number(b.display_order || 0));
       const cover = media.find((m: any) => m.is_featured)?.url || media[0]?.url || null;
       return {
         id: h.id,

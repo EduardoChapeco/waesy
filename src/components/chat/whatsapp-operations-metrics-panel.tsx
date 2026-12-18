@@ -80,7 +80,7 @@ export function WhatsAppOperationsMetricsPanel({ storeId }: { storeId?: string }
   });
   const hasFailures = metrics.queue.failed > 0 || metrics.queue.dead_letter > 0 || metrics.queue.retryable_failures_24h > 0;
   return (
-    <section className="rounded-xl border border-border/60 bg-card p-4 motion-reduce:transition-none" aria-label="Telemetria operacional do WhatsApp">
+    <section className="rounded-xl border border-border/60 bg-card p-4 motion-reduce:transition-none" aria-label="Métricas operacionais do WhatsApp">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground"><Activity className="size-4 text-success" /> Operação da Fila</h2>
         <div className="flex items-center gap-2 text-xs text-muted-foreground"><span>{updatedAt && new Date(updatedAt).toLocaleTimeString("pt-BR")}</span><RefreshCw className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} /></div>

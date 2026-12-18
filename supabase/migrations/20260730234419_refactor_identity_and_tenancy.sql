@@ -16,6 +16,28 @@ CREATE TABLE IF NOT EXISTS public.workspace_members (
   UNIQUE(profile_id, store_id)
 );
 
+CREATE OR REPLACE VIEW public.store_members AS
+SELECT
+  id,
+  profile_id,
+  profile_id AS user_id,
+  store_id,
+  role,
+  created_at,
+  updated_at
+FROM public.workspace_members;
+
+CREATE OR REPLACE VIEW public.store_memberships AS
+SELECT
+  id,
+  profile_id,
+  profile_id AS user_id,
+  store_id,
+  role,
+  created_at,
+  updated_at
+FROM public.workspace_members;
+
 ALTER TABLE public.workspace_members ENABLE ROW LEVEL SECURITY;
 
 -- 2. Migrate existing profiles to workspace_members (where store_id is not null)

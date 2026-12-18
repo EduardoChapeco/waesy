@@ -377,6 +377,50 @@ export const respondToDealProposal = createServerFn({ method: "POST" })
           .eq("id", deal.classified_id)
       ).catch((e: any) => console.warn("[deals] Falha ao sincronizar status do classificado:", e?.message));
     }
+
+    // Propagação / estorno de comissão quando negociação de loja é concluída ou cancelada
+    if (nextStatus === "completed" || nextStatus === "cancelled") {
+      try {
+        const { data: adStore } = await supabase
+          .from("classifieds")
+          .select("store_id")
+          .eq("id", deal.classified_id)
+          .maybeSingle();
+
+        if (adStore?.store_id && deal.seller_id) {
+          if (nextStatus === "completed") {
+            const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+            const dealAmountCents = Math.max(
+              0,
+              Number((updatedDeal as any)?.proposed_price_cents ?? (deal as any)?.proposed_price_cents ?? 0),
+            );
+            await recordTransactionalCommissionServer(supabase, {
+              storeId: adStore.store_id,
+              employeeId: deal.seller_id,
+              sourceType: "deal",
+              sourceId: deal.id,
+              grossBaseCents: dealAmountCents,
+              actorId: identity.id,
+              actorRole: identity.role ?? "seller",
+              idempotencyKey: `deal:${deal.id}:${deal.seller_id}`,
+              metadata: { classified_id: deal.classified_id },
+            });
+          } else if (nextStatus === "cancelled") {
+            const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
+            await reverseTransactionalCommissionsServer(supabase, {
+              storeId: adStore.store_id,
+              sourceType: "deal",
+              sourceId: deal.id,
+              reason: input.message || "Negociação cancelada.",
+              actorId: identity.id,
+              actorRole: identity.role ?? "seller",
+            });
+          }
+        }
+      } catch (dealCommErr) {
+        console.warn("[deals] Falha ao sincronizar comissão da negociação:", dealCommErr);
+      }
+    }
   }
 
 

@@ -713,7 +713,7 @@ export async function dispatchServerSidePixelConversion(
         if (typeof parsed?.test_event_code === "string" && parsed.test_event_code.trim()) {
           fallbackTestEventCode = parsed.test_event_code.trim();
         }
-      } catch {}
+      } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
     }
     if (!fallbackAccessToken && typeof pixelConfig?.meta_capi_token === "string") {
       fallbackAccessToken = unwrapVaultSecret(pixelConfig.meta_capi_token);
@@ -728,7 +728,7 @@ export async function dispatchServerSidePixelConversion(
         if (!fallbackTestEventCode && resolvedMkt?.meta?.testEventCode) {
           fallbackTestEventCode = resolvedMkt.meta.testEventCode.trim();
         }
-      } catch {}
+      } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
     }
 
     // 2. Coletar Multi-Pixels ativos (marketing_source_pixels) e rotear por campanha/anuncio/formulario
@@ -770,7 +770,7 @@ export async function dispatchServerSidePixelConversion(
               if (typeof dec?.test_event_code === "string" && dec.test_event_code.trim()) {
                 pxTestCode = dec.test_event_code.trim();
               }
-            } catch {}
+            } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
           }
           const resolvedTok = pxToken || fallbackAccessToken;
           if (px.external_pixel_id && resolvedTok) {
@@ -929,7 +929,7 @@ export async function dispatchServerSidePixelConversion(
             responseData,
             errorText: targetDelivered ? null : String(responseData?.error?.message || responseData?.error || "meta_capi_failed"),
           });
-        } catch {}
+        } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
       }
     }
 
@@ -941,7 +941,7 @@ export async function dispatchServerSidePixelConversion(
       try {
         const parsedLegacy = JSON.parse(String(pixelConfig?.google_ads_id || "{}"));
         if (typeof parsedLegacy?.api_secret === "string") gaApiSecret = parsedLegacy.api_secret.trim();
-      } catch {}
+      } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
       if (!gaApiSecret) {
         const { data: gaCred } = await db
           .from("integration_credentials")
@@ -954,7 +954,7 @@ export async function dispatchServerSidePixelConversion(
           try {
             const parsedGa = JSON.parse(decryptSecret(gaCred.secret_payload_encrypted));
             if (typeof parsedGa?.api_secret === "string") gaApiSecret = parsedGa.api_secret.trim();
-          } catch {}
+          } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
         }
       }
 
@@ -1047,7 +1047,7 @@ export async function dispatchServerSidePixelConversion(
             })
             .then(() => null, () => null);
         }
-      } catch {}
+      } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
     }
 
     const anySent = metaDelivered || gaDelivered || googleDmDelivered;
@@ -1132,7 +1132,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
       phone: phoneLookup.e164 || input.phone,
       reason: "stopped_by_reply",
     });
-  } catch {}
+  } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
 
   // 1. Caso haja Ref: #Waesy-W... na mensagem -> buscar whatsapp_lead_conversions
   if (directSignal?.lead_code) {
@@ -1172,7 +1172,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
           })
           .eq("id", conv.id);
       }
-    } catch {}
+    } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
   }
 
   // 2. Busca reversa em ad_attribution_touchpoints por telefone (30 dias)
@@ -1231,7 +1231,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
           });
         }
       }
-    } catch {}
+    } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
   }
 
   // 3. Busca reversa em lead_form_submissions pelo telefone informado no formulário (30 dias)
@@ -1266,7 +1266,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
           captured_via: resolvedAttr.captured_via || "lead_form_phone_match",
         });
       }
-    } catch {}
+    } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
   }
 
   // 3b. Busca reversa em whatsapp_group_members (heranca de atribuicao quando membro do grupo chama vendedor em DM)
@@ -1301,7 +1301,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
           }
         }
       }
-    } catch {}
+    } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
   }
 
   // 4. Resolver nome amigável da campanha · conjunto · anúncio (local + Meta Graph API fallback)
@@ -1385,7 +1385,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
     });
     leadId = ingested.leadId;
     customerId = ingested.customerId;
-  } catch {}
+  } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
 
   // 6. Gravar touchpoint vinculado ao thread/lead se houve sinal de anúncio ou ref code
   if (directSignal) {
@@ -1450,7 +1450,7 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
       if (idRow?.metadata && typeof idRow.metadata === "object") {
         prevIdMeta = idRow.metadata as Record<string, any>;
       }
-    } catch {}
+    } catch (err) { console.warn("[omnichannel-attribution.server] non-blocking operation failed:", err); }
     await (db.from("whatsapp_contact_identities") as any)
       .update({
         ...(leadId ? { lead_id: leadId } : {}),

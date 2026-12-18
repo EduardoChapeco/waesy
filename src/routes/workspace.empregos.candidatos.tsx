@@ -59,6 +59,7 @@ import { formatMoney } from "@/lib/money";
 import { getWorkspaceLinkedInStatus, searchTalentHunterPool, type HunterCandidateDTO } from "@/services/linkedin-integrations.functions";
 import { ProUpgradePaywallModal } from "@/components/monetization/pro-upgrade-paywall-modal";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/empregos/candidatos")({
   head: () => ({ meta: [{ title: "Candidaturas" }] }),
@@ -79,7 +80,15 @@ export const Route = createFileRoute("/workspace/empregos/candidatos")({
       return { apps: [] as any[], linkedInStatus: { storeId: "", plan: "FREE", isPro: false, isConnected: false } };
     }
   },
-  component: WorkspaceCandidatesPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["jobs", "organizations", "services"]}
+      toolTitle="Triagem de Candidatos"
+      toolDescription="O painel de candidaturas e recrutamento é exclusivo para operações de RH, recrutamento e organizações."
+    >
+      <WorkspaceCandidatesPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceCandidatesPage() {

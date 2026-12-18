@@ -193,17 +193,58 @@ describe("Refinamento Global de Kanbans & Filtros Consolidados (Tarefas, Turismo
       const taskKanban = readRepo("src/components/tasks/task-kanban.tsx");
       expect(taskKanban).toContain("footerAction:");
       expect(taskKanban).toContain("Adicionar tarefa");
+      expect(taskKanban).toContain("onQuickAddTask");
+      expect(taskKanban).toContain("quickAddStageKey");
       expect(taskKanban).not.toContain("Sem tarefas nesta fase");
 
       const tarefasSrc = readRepo("src/routes/workspace.tarefas.tsx");
       expect(tarefasSrc).toContain("FilterBottomSheet");
       expect(tarefasSrc).toContain("PopoverContent");
-      expect(tarefasSrc).toContain("Personalizar colunas");
+      expect(tarefasSrc).toContain("onConfigureColumns=");
       expect(tarefasSrc).toContain("Exportar CSV");
       expect(tarefasSrc).toContain("handleQuickAdd");
+      expect(tarefasSrc).toContain("handleRestoreTask");
+      expect(tarefasSrc).toContain("restoreWorkspaceTask");
       expect(tarefasSrc).toContain("activeFilterChips");
+      expect(tarefasSrc).not.toContain("Captura rápida: título + Enter...");
+      expect(tarefasSrc).not.toContain("Personalizar colunas");
       expect(tarefasSrc).not.toContain("Responsável: Todos");
       expect(tarefasSrc).not.toContain("Prioridade: Todas");
+
+      const taskListSrc = readRepo("src/components/tasks/task-list-spreadsheet.tsx");
+      expect(taskListSrc).toContain("onRestoreTask");
+      expect(taskListSrc).toContain("Restaurar");
+
+      const taskCalendarSrc = readRepo("src/components/tasks/task-calendar-view.tsx");
+      expect(taskCalendarSrc).toContain("PopoverContent");
+      expect(taskCalendarSrc).not.toContain("onSelectTask(dayEntries[3].task)");
+
+      const taskDetailSrc = readRepo("src/components/tasks/task-detail-sheet.tsx");
+      expect(taskDetailSrc).toContain("handleRestoreArchived");
+      expect(taskDetailSrc).toContain("Restaurar Tarefa");
+      expect(taskDetailSrc).toContain("lg:overflow-hidden");
+      expect(taskDetailSrc).toContain("lg:overflow-y-auto");
+      expect(taskDetailSrc).toContain("SearchableSelect");
+      expect(taskDetailSrc).toContain("searchTaskLinkableEntities");
+      expect(taskDetailSrc).toContain('ariaLabel="Lead CRM vinculado"');
+      expect(taskDetailSrc).toContain('ariaLabel="Cliente CRM vinculado"');
+
+      const newTaskSrc = readRepo("src/components/tasks/new-task-modal.tsx");
+      expect(newTaskSrc).toContain("lg:overflow-hidden");
+      expect(newTaskSrc).toContain("lg:overflow-y-auto");
+      expect(newTaskSrc).toContain("SearchableSelect");
+      expect(newTaskSrc).toContain("searchTaskLinkableEntities");
+      expect(newTaskSrc).not.toContain('id="new-task-lead"');
+      expect(newTaskSrc).not.toContain('id="new-task-cust"');
+      expect(newTaskSrc).not.toContain("overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-12");
+
+      const taskDocsSrc = readRepo("src/components/tasks/task-documents-panel.tsx");
+      expect(taskDocsSrc).toContain("SearchableSelect");
+      expect(taskDocsSrc).not.toContain('aria-label="Selecionar documento da loja para vincular"');
+
+      const tasksBffSrc = readRepo("src/services/tasks.functions.ts");
+      expect(tasksBffSrc).toContain("export const searchTaskLinkableEntities");
+      expect(tasksBffSrc).toContain("SearchTaskLinkableEntitiesSchema");
 
       const pedidosSrc = readRepo("src/routes/workspace.pedidos.index.tsx");
       expect(pedidosSrc).toContain("Filtrar por canal de venda");
@@ -231,9 +272,9 @@ describe("Refinamento Global de Kanbans & Filtros Consolidados (Tarefas, Turismo
       expect(comissoesSrc).not.toContain("Status de Recebimento: Todos");
 
       const calendarioSrc = readRepo("src/routes/workspace.cms.calendario.tsx");
-      expect(calendarioSrc).toContain("PopoverContent");
-      expect(calendarioSrc).toContain("Filtrar por canal");
-      expect(calendarioSrc).toContain("Filtrar por status");
+      expect(calendarioSrc).toContain("WorkspaceCanonicalToolbar");
+      expect(calendarioSrc).toContain('label: "Canal"');
+      expect(calendarioSrc).toContain('label: "Status"');
 
       const editorialKanbanSrc = readRepo("src/components/editorial/editorial-kanban-board.tsx");
       expect(editorialKanbanSrc).toContain("border-border/50 bg-muted/35");

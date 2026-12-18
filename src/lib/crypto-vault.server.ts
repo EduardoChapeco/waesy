@@ -292,3 +292,15 @@ export function verifyOAuthState<T extends Record<string, unknown> = Record<stri
     return null;
   }
 }
+
+/**
+ * Descriptografa um payload JSON armazenado via `encryptSecret()`, retornando `{}` em falha.
+ */
+export function decryptJsonSecret(enc: string | null | undefined): Record<string, unknown> {
+  if (!enc) return {};
+  try {
+    return JSON.parse(decryptSecret(enc)) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}

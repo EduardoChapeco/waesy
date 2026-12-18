@@ -5,7 +5,9 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
+import { DateField, TimeField } from "@/components/ui/date-time-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -766,23 +768,23 @@ function ReservationForm({
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div>
  <Label className="text-xs font-bold text-muted-foreground">Data *</Label>
- <Input type="date" value={reservationDate} onChange={(e) => setReservationDate(e.target.value)} className="mt-1 font-mono text-xs" />
+ <DateField value={reservationDate} onChange={setReservationDate} className="mt-1 font-mono text-xs" />
  </div>
  <div>
  <Label className="text-xs font-bold text-muted-foreground">Horário *</Label>
- <Input type="time" value={reservationTime} onChange={(e) => setReservationTime(e.target.value)} className="mt-1 font-mono text-xs" />
+ <TimeField value={reservationTime} onChange={setReservationTime} className="mt-1 font-mono text-xs" />
  </div>
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div>
  <Label className="text-xs font-bold text-muted-foreground">Pessoas *</Label>
- <Input
- type="number"
+ <NumericField
  min={1}
  max={30}
+ fallbackValue={2}
  value={partySize}
- onChange={(e) => setPartySize(parseInt(e.target.value, 10) || 2)}
+ onChange={setPartySize}
  className="mt-1"
  />
  </div>

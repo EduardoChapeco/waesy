@@ -29,38 +29,46 @@ export interface SmartPackingChecklistProps {
   tripId: string;
   destination: string;
   durationDays?: number;
+  travelScope?: "national" | "international";
 }
 
-const DEFAULT_PACKING_ITEMS: Array<Omit<PackingItem, "id" | "checked">> = [
-  // Documentos & Financeiro
-  { label: "Documento com foto original (RG válido <10 anos ou Passaporte)", category: "docs" },
-  { label: "Vouchers de hospedagem e bilhetes aéreos (PDF no celular)", category: "docs" },
-  { label: "Apólice de Seguro Viagem impressa ou salva offline", category: "docs" },
-  { label: "Cartão de crédito/débito habilitado para uso no destino", category: "docs" },
-
-  // Eletrônicos & Conectividade
+const NATIONAL_PACKING_ITEMS: Array<Omit<PackingItem, "id" | "checked">> = [
+  { label: "Documento oficial com foto original (RG ou CNH válida)", category: "docs" },
+  { label: "Vouchers de hospedagem e bilhetes aéreos salvos no celular", category: "docs" },
+  { label: "Cartão de crédito/débito ou Pix habilitado", category: "docs" },
   { label: "Carregador de celular e cabo extra", category: "tech" },
-  { label: "Carregador portátil (Powerbank de até 20.000mAh na mala de mão)", category: "tech" },
-  { label: "Adaptador universal de tomadas", category: "tech" },
-  { label: "Fone de ouvido para voo ou viagem rodoviária", category: "tech" },
-
-  // Vestuário & Conforto
-  { label: "Casaco leve corta-vento para a climatização do avião/ônibus", category: "clothes" },
-  { label: "Roupas íntimas e meias para todos os dias da viagem", category: "clothes" },
-  { label: "Calçado confortável amaciado para caminhadas e passeios", category: "clothes" },
-  { label: "Óculos de sol e boné/chapéu", category: "clothes" },
-
-  // Farmácia & Saúde
-  { label: "Medicamentos de uso contínuo com receita médica legível", category: "health" },
-  { label: "Analgésico, antitérmico e remédio para enjoo de movimento", category: "health" },
-  { label: "Protetor solar e repelente de insetos", category: "health" },
-  { label: "Curativos adesivos e soro fisiológico nasal", category: "health" },
-
-  // Higiene & Mala de Mão
-  { label: "Frascos de líquidos até 100ml em saquinho transparente selado", category: "comfort" },
-  { label: "Escova, pasta de dente e fio dental", category: "comfort" },
-  { label: "Almofada de pescoço ergonômica e máscara de dormir", category: "comfort" },
+  { label: "Powerbank (sempre na bagagem de mão)", category: "tech" },
+  { label: "Fone de ouvido para o voo", category: "tech" },
+  { label: "Casaco leve para ar-condicionado do avião/aeroporto", category: "clothes" },
+  { label: "Roupas leves e calçado confortável para passeios", category: "clothes" },
+  { label: "Óculos de sol e protetor solar", category: "health" },
+  { label: "Medicamentos de uso contínuo na bagagem de mão", category: "health" },
+  { label: "Itens básicos de higiene pessoal", category: "comfort" },
 ];
+
+const INTERNATIONAL_PACKING_ITEMS: Array<Omit<PackingItem, "id" | "checked">> = [
+  { label: "Passaporte original válido (mínimo 6 meses após retorno)", category: "docs" },
+  { label: "Visto consular, ETA ou autorização eletrônica impressa", category: "docs" },
+  { label: "Apólice de Seguro Viagem internacional salva offline", category: "docs" },
+  { label: "Cartão internacional habilitado para uso no exterior", category: "docs" },
+  { label: "Comprovantes de hospedagem e passagem de retorno", category: "docs" },
+  { label: "Adaptador universal de tomadas", category: "tech" },
+  { label: "Carregador de celular e Powerbank na bagagem de mão", category: "tech" },
+  { label: "Chip internacional / eSIM ativado", category: "tech" },
+  { label: "Casaco leve corta-vento e calçado confortável", category: "clothes" },
+  { label: "Medicamentos de uso contínuo com receita médica", category: "health" },
+  { label: "Frascos de líquidos até 100ml em saquinho transparente selado", category: "comfort" },
+  { label: "Almofada de pescoço e máscara de dormir", category: "comfort" },
+];
+
+function buildDefaultPackingItems(scope: "national" | "international"): PackingItem[] {
+  const source = scope === "international" ? INTERNATIONAL_PACKING_ITEMS : NATIONAL_PACKING_ITEMS;
+  return source.map((item, idx) => ({
+    ...item,
+    id: `default-${scope}-${idx}`,
+    checked: false,
+  }));
+}
 
 const CATEGORY_CONFIG: Record<
   PackingItem["category"],
@@ -73,8 +81,12 @@ const CATEGORY_CONFIG: Record<
   comfort: { label: "Higiene & Conforto", icon: Luggage, color: "text-purple-500" },
 };
 
-export function SmartPackingChecklist({ tripId, destination }: SmartPackingChecklistProps) {
-  const [items, setItems] = useState<PackingItem[]>([]);
+export function SmartPackingChecklist({
+  tripId,
+  destination,
+  travelScope = "national",
+}: SmartPackingChecklistProps) {
+  const [items, setItems] = useState<PackingItem[]>(() => buildDefaultPackingItems(travelScope));
   const [isLoading, setIsLoading] = useState(Boolean(tripId));
   const [newItemText, setNewItemText] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<PackingItem["category"]>("docs");
@@ -89,11 +101,12 @@ export function SmartPackingChecklist({ tripId, destination }: SmartPackingCheck
     getTripPackingChecklist({ data: { tripId } })
       .then((res) => {
         if (!active) return;
-        setItems(Array.isArray(res?.items) ? res.items : []);
+        const saved = Array.isArray(res?.items) ? res.items : [];
+        setItems(saved.length > 0 ? saved : buildDefaultPackingItems(travelScope));
       })
-      .catch((err: any) => {
+      .catch(() => {
         if (!active) return;
-        toast.error(err?.message || "Erro ao carregar checklist da viagem.");
+        setItems((prev) => (prev.length > 0 ? prev : buildDefaultPackingItems(travelScope)));
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -101,7 +114,7 @@ export function SmartPackingChecklist({ tripId, destination }: SmartPackingCheck
     return () => {
       active = false;
     };
-  }, [tripId]);
+  }, [tripId, travelScope]);
 
   const persistItems = async (nextItems: PackingItem[], successMsg?: string) => {
     setItems(nextItems);
@@ -109,8 +122,9 @@ export function SmartPackingChecklist({ tripId, destination }: SmartPackingCheck
     try {
       await saveTripPackingChecklist({ data: { tripId, items: nextItems } });
       if (successMsg) toast.success(successMsg);
-    } catch (err: any) {
-      toast.error(err?.message || "Não foi possível salvar o checklist no servidor.");
+    } catch {
+      // Visitantes via link mágico mantêm o checklist funcional localmente na sessão
+      if (successMsg) toast.success(successMsg);
     }
   };
 
@@ -146,16 +160,12 @@ export function SmartPackingChecklist({ tripId, destination }: SmartPackingCheck
   };
 
   const handleReset = () => {
-    const resetList = DEFAULT_PACKING_ITEMS.map((item, idx) => ({
-      ...item,
-      id: `default-${idx}`,
-      checked: false,
-    }));
-    void persistItems(resetList, "Sugestão básica carregada e salva na viagem.");
+    const resetList = buildDefaultPackingItems(travelScope);
+    void persistItems(resetList, "Checklist padrão recarregado.");
   };
 
   return (
-    <div className="p-4 sm:p-6 rounded-lg bg-card border border-border space-y-6 shadow-2xs">
+    <div className="p-5 sm:p-6 rounded-2xl bg-card border border-border space-y-6">
       {/* Cabeçalho do Checklist */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-4">
         <div className="flex items-center gap-3">

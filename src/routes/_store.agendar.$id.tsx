@@ -70,12 +70,19 @@ function ServiceDetailPage() {
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  // 0. Recursos / Profissionais da loja
-  const { data: storeResources } = useQuery({
+  // 0. Recursos / Profissionais da loja (filtrados pelos vínculos do serviço quando configurados)
+  const { data: rawStoreResources } = useQuery({
     queryKey: ["store-resources", service?.store_id],
     queryFn: () => listPublicStoreResources({ data: { store_id: service?.store_id || "" } }),
     enabled: Boolean(service?.store_id),
   });
+  const allowedResourceIds: string[] = Array.isArray(service?.allowed_resource_ids)
+    ? service.allowed_resource_ids
+    : [];
+  const storeResources =
+    allowedResourceIds.length > 0 && Array.isArray(rawStoreResources)
+      ? rawStoreResources.filter((r: any) => allowedResourceIds.includes(r.id))
+      : rawStoreResources;
 
   // 1. Horários disponíveis para a data selecionada
   const { data: slotsResult, isLoading: isLoadingSlots } = useQuery({

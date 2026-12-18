@@ -136,7 +136,7 @@ export const CATEGORY_TREE: CategoryDefinition[] = [
  },
  {
  id: "conversion",
- label: "Ofertas e Hotpages",
+ label: "Ofertas e Campanhas",
  icon: Flame,
  subcategories: [
  { id: "conv_flash", label: "Oferta Relâmpago", templateIds: ["flash_sale_hero", "countdown_timer"] },
@@ -199,14 +199,14 @@ export function resolvePriorityCategoryForNiche(storeNiche?: string | null): str
  if (/(tourism|turism|viag|excurs|agencia|hotel|pousada|receptivo|resort)/.test(normalized)) {
  return "tourism";
  }
- if (/(gastron|food|restaurante|delivery|lanchon|hamburg|pizza|padaria|cafe|bar|acai)/.test(normalized)) {
+ if (/(service|servic|clinic|saude|estetic|beleza|salao|beauty_salon|barbear|barbershop|aesthetics|healthcare|dental|psychology|vet_petshop|advoc|law_firm|accounting|consultor|oficina|automotive|academia|pet)/.test(normalized)) {
+ return "services";
+ }
+ if (/(gastron|food|restaurante|delivery|lanchon|hamburg|pizza|padaria|cafe|\bbar\b|acai)/.test(normalized)) {
  return "gastronomy";
  }
  if (/(fashion|moda|vestuario|roupa|calcado|joia|acessorio)/.test(normalized)) {
  return "fashion";
- }
- if (/(service|servic|clinic|saude|estetic|beleza|salao|barbear|advoc|consultor|oficina|academia|pet)/.test(normalized)) {
- return "services";
  }
  if (/(real_estate|imove|imobil|corretor|construc)/.test(normalized)) {
  return "real_estate";
@@ -220,13 +220,68 @@ export function resolvePriorityCategoryForNiche(storeNiche?: string | null): str
  return "hero";
 }
 
-export function getOrderedCategoriesForNiche(storeNiche?: string | null): CategoryDefinition[] {
- const priorityId = resolvePriorityCategoryForNiche(storeNiche);
- const priorityCat = CATEGORY_TREE.find((c) => c.id === priorityId);
- if (!priorityCat || CATEGORY_TREE[0]?.id === priorityId) {
- return CATEGORY_TREE;
+const EXCLUSIVE_VERTICAL_CATEGORY_IDS = new Set([
+ "tourism",
+ "gastronomy",
+ "fashion",
+ "services",
+ "real_estate",
+]);
+
+export function isBuilderCategoryAllowedForNiche(
+ categoryId: string,
+ storeNiche?: string | null,
+): boolean {
+ const normalized = String(storeNiche || "")
+  .trim()
+  .toLowerCase()
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "");
+ if (!normalized || normalized === "generic" || normalized === "all" || normalized === "master") {
+  return true;
  }
- return [priorityCat, ...CATEGORY_TREE.filter((c) => c.id !== priorityId)];
+ const priority = resolvePriorityCategoryForNiche(storeNiche);
+ if (EXCLUSIVE_VERTICAL_CATEGORY_IDS.has(categoryId)) {
+  if (categoryId === "fashion" && priority === "products") return true;
+  return categoryId === priority;
+ }
+ return true;
+}
+
+export function isBuilderSubcategoryAllowedForNiche(
+ subcategoryId: string,
+ storeNiche?: string | null,
+): boolean {
+ const normalized = String(storeNiche || "")
+  .trim()
+  .toLowerCase()
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "");
+ if (!normalized || normalized === "generic" || normalized === "all" || normalized === "master") {
+  return true;
+ }
+ const priority = resolvePriorityCategoryForNiche(storeNiche);
+ if (subcategoryId === "blocos_viagem" || subcategoryId === "viagem") {
+  return priority === "tourism";
+ }
+ if (subcategoryId === "blocos_jornalismo" || subcategoryId === "jornalismo") {
+  return /(news|jornal|notic|imprensa|editorial|blog|revista)/.test(normalized);
+ }
+ return true;
+}
+
+export function getOrderedCategoriesForNiche(storeNiche?: string | null): CategoryDefinition[] {
+ const filteredTree = CATEGORY_TREE.filter((c) => isBuilderCategoryAllowedForNiche(c.id, storeNiche)).map((c) => ({
+  ...c,
+  subcategories: c.subcategories.filter((sub) => isBuilderSubcategoryAllowedForNiche(sub.id, storeNiche)),
+ })).filter((c) => c.subcategories.length > 0);
+
+ const priorityId = resolvePriorityCategoryForNiche(storeNiche);
+ const priorityCat = filteredTree.find((c) => c.id === priorityId);
+ if (!priorityCat || filteredTree[0]?.id === priorityId) {
+  return filteredTree;
+ }
+ return [priorityCat, ...filteredTree.filter((c) => c.id !== priorityId)];
 }
 
 export type SectionWireframeKind =
@@ -528,7 +583,13 @@ export function BuilderAddPanel3Col({
  () => orderedCategories[0]?.subcategories[0]?.id || "hero_destaque",
  );
  const [searchQuery, setSearchQuery] = useState("");
- const [singleBlockSub, setSingleBlockSub] = useState<"viagem" | "negocios" | "basico" | "jornalismo">("viagem");
+ const visibleSingleBlockSubcategories = useMemo(
+  () => SINGLE_BLOCK_SUBCATEGORIES.filter((sub) => isBuilderSubcategoryAllowedForNiche(sub.id, storeNiche)),
+  [storeNiche],
+ );
+ const [singleBlockSub, setSingleBlockSub] = useState<"viagem" | "negocios" | "basico" | "jornalismo">(() =>
+  priorityCategoryId === "tourism" ? "viagem" : "negocios",
+ );
  const [compactLevel, setCompactLevel] = useState<"categories" | "subcategories" | "templates">("templates");
 
  useEffect(() => {
@@ -695,7 +756,7 @@ export function BuilderAddPanel3Col({
  <ScrollArea className="flex-1 p-2">
  <div className="space-y-1">
  {isBlocosMode
- ? SINGLE_BLOCK_SUBCATEGORIES.map((sub) => (
+ ? visibleSingleBlockSubcategories.map((sub) => (
  <button
  key={sub.id}
  type="button"

@@ -239,7 +239,7 @@ function resolveWorkflowTriggerEvent(wf: any): string {
 
       const { data: existingActive } = await dupQuery.limit(1).maybeSingle();
       if (existingActive?.id) continue;
-    } catch {}
+    } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
 
     const firstDelayMs = Math.max(0, steps[0].delayMs);
     const nextStepAtIso = new Date(nowMs + firstDelayMs).toISOString();
@@ -335,7 +335,7 @@ export async function stopActiveCadencesForContact(
         if (Array.isArray(data)) stoppedCount += data.length;
       }
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
 
   return { stoppedCount };
 }
@@ -590,7 +590,7 @@ export async function processDueCadencesAndFollowUpsAndOutbox(
         .then((m) => m.runWhatsAppOutboxWorker({ batchSize: Math.min(10, cadenceStepsQueued) }))
         .catch(() => null);
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
 
   // 2. Varredura de carrinhos abandonados pendentes ha mais de 30 minutos
   try {
@@ -621,7 +621,7 @@ export async function processDueCadencesAndFollowUpsAndOutbox(
       });
       if (res.enrolledCount > 0) abandonedCartsEnrolled++;
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
 
   // 3. Alertas ativos de Follow-Up vencido no CRM
   try {
@@ -662,7 +662,7 @@ export async function processDueCadencesAndFollowUpsAndOutbox(
             message: `Lead ${lead.full_name || "sem nome"} aguarda retorno agendado no Kanban.`,
             linkUrl: "/workspace/crm",
           });
-        } catch {}
+        } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
       }
 
       await db
@@ -684,7 +684,7 @@ export async function processDueCadencesAndFollowUpsAndOutbox(
 
       followUpAlertsSent++;
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
 
   // 4. Retentativa com Backoff Exponencial da Outbox de Conversoes (Meta CAPI + Google Data Manager)
   try {
@@ -828,7 +828,7 @@ export async function processDueCadencesAndFollowUpsAndOutbox(
           .eq("id", entry.id);
       }
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-cadence.server] non-blocking operation failed:", err); }
 
   return {
     cadenceStepsQueued,

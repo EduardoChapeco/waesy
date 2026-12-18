@@ -261,9 +261,12 @@ function StoreLayout() {
         path.startsWith("/privacidade") ||
         path.startsWith("/ajuda") ||
         path.startsWith("/app/") ||
-        path.startsWith("/perfil-da-loja");
+        path.startsWith("/perfil-da-loja") ||
+        path.startsWith("/sistemas");
 
-      if (isWorkspacePwa && !isAllowedInWorkspacePwa) {
+      const isPublicVerticalLanding = Boolean(hostVertical?.landing && path === "/");
+
+      if (isWorkspacePwa && !isAllowedInWorkspacePwa && !isPublicVerticalLanding) {
         window.location.replace("/workspace");
         return;
       }
@@ -281,9 +284,10 @@ function StoreLayout() {
   }, [activeSession]);
 
  const storeData = store?.data || store;
- const isExplicitPublicStore = Boolean(storeData?.resolved_by_host || storeData?.is_platform_root);
+ const isExplicitPublicStore = Boolean(storeData?.resolved_by_host && !storeData?.is_platform_root);
  const scopedStoreData = isExplicitPublicStore ? storeData : null;
- const storeName = brand?.platform_name || scopedStoreData?.name || "Waesy Local Marketplace";
+ const verticalLanding = hostVertical?.landing || null;
+ const storeName = verticalLanding?.display_name || brand?.platform_name || scopedStoreData?.name || "Waesy Local Marketplace";
  const logoUrl =
  brand?.logo_url ||
  scopedStoreData?.logoUrl ||
@@ -357,7 +361,6 @@ function StoreLayout() {
  ],
  };
 
- const verticalLanding = hostVertical?.landing || null;
  const brandSettings = {
  logo_url: verticalLanding?.logo_url || brand?.logo_url || scopedStoreData?.logoUrl || scopedStoreData?.settings?.logoUrl || null,
  favicon_url: brand?.favicon_url || scopedStoreData?.faviconUrl || scopedStoreData?.settings?.faviconUrl || null,

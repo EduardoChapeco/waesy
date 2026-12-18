@@ -1590,7 +1590,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         whatsapp: data.phone || (data.settings as any)?.whatsapp || null,
         city: data.city,
         state: data.state,
-        rating: data.google_rating || 5.0,
+        rating: data.google_rating ?? null,
         isVerified: Boolean(data.verified_badge_url),
       };
     },
@@ -1619,7 +1619,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
           logoUrl: s.logo_url,
           city: s.city,
           state: s.state,
-          rating: s.google_rating || 5.0,
+          rating: s.google_rating ?? null,
           isVerified: Boolean(s.verified_badge_url),
         })),
       };
@@ -1840,6 +1840,174 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         durationMinutes,
       };
     },
+  tourism_get_trip_reconciliation_brief: async (ctx, args) => {
+    const { computeTripOperationalPendings } = await import("@/lib/travel-document-conflicts");
+    const [{ data: trip, error: tripErr }, { data: ingestions }, { data: conflicts }, { data: contracts }, { data: vouchers }] =
+      await Promise.all([
+        ctx.supabase
+          .from("tourism_trips")
+          .select("id, title, destination_city, travel_start_date, travel_end_date, status")
+          .eq("id", args.tripId)
+          .eq("store_id", args.storeId)
+          .maybeSingle(),
+        ctx.supabase
+          .from("travel_document_ingestions")
+          .select("id, source_kind, operator_code, content_sha256, normalized_payload, extraction_status, created_at")
+          .eq("store_id", args.storeId)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        ctx.supabase
+          .from("travel_document_conflicts")
+          .select("id, field_path, status, severity")
+          .eq("store_id", args.storeId)
+          .eq("status", "open"),
+        ctx.supabase
+          .from("travel_contracts")
+          .select("id, status, signed_at, updated_at")
+          .eq("store_id", args.storeId)
+          .eq("trip_id", args.tripId)
+          .order("updated_at", { ascending: false })
+          .limit(1),
+        ctx.supabase
+          .from("travel_vouchers")
+          .select("id, status, created_at")
+          .eq("store_id", args.storeId)
+          .eq("trip_id", args.tripId),
+      ]);
+
+    if (tripErr) throw new Error(tripErr.message);
+    if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência autorizada.`);
+
+    const latestContract = Array.isArray(contracts) && contracts[0] ? contracts[0] : null;
+    const contractStatus = (latestContract?.status as "missing" | "draft" | "sent" | "signed" | "cancelled") || "missing";
+    const openConflictsList = Array.isArray(conflicts) ? conflicts : [];
+    const ingestionList = Array.isArray(ingestions) ? ingestions : [];
+    const voucherList = Array.isArray(vouchers) ? vouchers : [];
+
+    const hasConfirmedPaymentReceipt = ingestionList.some(
+      (i: any) => i.source_kind === "payment_receipt" && i.extraction_status !== "failed",
+    );
+    const hasIssuedVoucherOrTicket =
+      voucherList.some((v: any) => v.status === "issued" || v.status === "active") ||
+      ingestionList.some((i: any) => i.source_kind === "voucher" && i.extraction_status !== "failed");
+
+    const evaluation = computeTripOperationalPendings({
+      contractStatus,
+      requireSignedContractBeforeIssuance: true,
+      openConflictsCount: openConflictsList.length,
+      hasConfirmedPaymentReceipt,
+      hasIssuedVoucherOrTicket,
+      departureDateIso: (trip as any).travel_start_date || null,
+    });
+
+    return {
+      mode: "read_only_no_external_effects",
+      tripId: trip.id,
+      storeId: args.storeId,
+      unitId: args.unitId || null,
+      title: trip.title,
+      destination: trip.destination_city,
+      departureDate: trip.travel_start_date,
+      contractStatus,
+      openConflictsCount: openConflictsList.length,
+      readyForIssuance: evaluation.readyForIssuance,
+      readyForBoarding: evaluation.readyForBoarding,
+      pendings: evaluation.pendings,
+      sources: ingestionList.slice(0, 10).map((i: any) => ({
+        ingestionId: i.id,
+        sourceKind: i.source_kind,
+        operatorCode: i.operator_code,
+        stableExternalId:
+          i.stable_external_id ||
+          i.normalized_payload?.stable_external_id ||
+          i.normalized_payload?.stableExternalId ||
+          i.content_sha256 ||
+          null,
+        createdAt: i.created_at,
+      })),
+    };
+  },
+  tourism_prepare_traveler_pack_art: async (ctx, args) => {
+    const { buildSanitizedTravelShareArt } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const [{ data: trip, error: tripErr }, { data: confirmations }] = await Promise.all([
+      ctx.supabase
+        .from("tourism_trips")
+        .select("id, title, destination_city, travel_start_date, travel_end_date, notes")
+        .eq("id", args.tripId)
+        .eq("store_id", args.storeId)
+        .maybeSingle(),
+      ctx.supabase
+        .from("trip_confirmation_items")
+        .select("locator_code, provider_name")
+        .eq("trip_id", args.tripId)
+        .eq("store_id", args.storeId),
+    ]);
+    if (tripErr) throw new Error(tripErr.message);
+    if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência autorizada.`);
+
+    const knownLocators = ((confirmations as any[]) || [])
+      .map((c) => String(c.locator_code || "").trim())
+      .filter(Boolean);
+
+    return {
+      mode: "draft_sanitized_no_external_effects",
+      tripId: trip.id,
+      art: buildSanitizedTravelShareArt({
+        destination: trip.destination_city || trip.title || "Destino",
+        dateRangeLabel: [trip.travel_start_date, trip.travel_end_date].filter(Boolean).join(" a "),
+        rawHighlights: [trip.title || "", (trip as any).notes || ""].filter(Boolean),
+        knownLocators,
+      }),
+    };
+  },
+  tourism_project_trello_boarding_card: async (ctx, args) => {
+    const { buildTrelloBoardingProjection } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const [{ data: trip, error: tripErr }, { data: openConflicts }] = await Promise.all([
+      ctx.supabase
+        .from("tourism_trips")
+        .select("id, title, destination_city, travel_start_date, status")
+        .eq("id", args.tripId)
+        .eq("store_id", args.storeId)
+        .maybeSingle(),
+      ctx.supabase
+        .from("travel_document_conflicts")
+        .select("id")
+        .eq("store_id", args.storeId)
+        .eq("status", "open"),
+    ]);
+    if (tripErr) throw new Error(tripErr.message);
+    if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência autorizada.`);
+
+    const projection = buildTrelloBoardingProjection({
+      storeId: args.storeId,
+      tripId: trip.id,
+      travelerDisplayName: trip.title || "Viajante",
+      destination: trip.destination_city || "Destino",
+      departureDateIso: trip.travel_start_date || new Date().toISOString().slice(0, 10),
+      operationalStage: trip.status === "completed" ? "completed" : "pre_boarding",
+      pendingsCount: Array.isArray(openConflicts) ? openConflicts.length : 0,
+      existingCardsByProjectionKey: {},
+    });
+
+    return {
+      mode: "dry_run_projection_no_external_write",
+      projection,
+    };
+  },
+  tourism_evaluate_flight_checkin: async (_ctx, args) => {
+    const { evaluateCheckinWindowPolicy } = await import("@/lib/tourism/checkin-window-policy");
+    return {
+      mode: "read_only_policy_evaluation",
+      storeId: args.storeId,
+      evaluation: evaluateCheckinWindowPolicy({
+        airlineCode: args.airlineCode,
+        isInternational: Boolean(args.isInternational),
+        departureAtUtc: args.departureAtUtc,
+        alreadyCheckedInByAirline: Boolean(args.alreadyCheckedInByAirline),
+        passengerDataConfirmedForLatamAuto: Boolean(args.passengerDataConfirmedForLatamAuto),
+      }),
+    };
+  },
   tourism_get_trip_manifest: async (ctx, args) => {
       const [{ data: trip, error: tripErr }, { data: paxRows }, { data: confirmationItems }] = await Promise.all([
         ctx.supabase
@@ -2230,7 +2398,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const storeId = ctx.storeId || ctx.identity?.store_id;
       let query = ctx.supabase
         .from("audit_logs")
-        .select("id, action, entity_type, entity_id, payload_snapshot, created_at, profiles:user_id(full_name)")
+        .select("id, user_id, action, entity_type, entity_id, payload_snapshot, created_at")
         .eq("entity_type", args.entityType)
         .eq("entity_id", args.entityId)
         .order("created_at", { ascending: false })
@@ -2243,16 +2411,29 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const { data, error } = await query;
       if (error) throw error;
 
+      const rows = data || [];
+      const userIds = Array.from(new Set(rows.map((e: any) => e.user_id).filter(Boolean)));
+      const profileMap = new Map<string, string>();
+      if (userIds.length > 0) {
+        const { data: profiles } = await ctx.supabase
+          .from("profiles")
+          .select("id, full_name")
+          .in("id", userIds);
+        for (const p of profiles || []) {
+          if (p.full_name) profileMap.set(p.id, p.full_name);
+        }
+      }
+
       return {
         entityType: args.entityType,
         entityId: args.entityId,
-        totalEvents: (data || []).length,
-        events: (data || []).map((e: any) => ({
+        totalEvents: rows.length,
+        events: rows.map((e: any) => ({
           id: e.id,
           action: e.action,
           title: e.payload_snapshot?.title || e.action,
           description: e.payload_snapshot?.description || "",
-          actor: e.profiles?.full_name || "Sistema",
+          actor: (e.user_id ? profileMap.get(e.user_id) : null) || "Sistema",
           timestamp: e.created_at,
           metadata: e.payload_snapshot?.metadata || {},
         })),
@@ -2262,29 +2443,37 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const estimatedValueCents = args.estimatedBudget
         ? Math.max(0, Math.round(Number(args.estimatedBudget) * 100))
         : 0;
-      const { data, error } = await ctx.supabase
-        .from("leads_crm")
-        .insert({
-          store_id: args.storeId,
-          full_name: args.name,
-          phone: args.phone || null,
-          email: args.email || null,
-          destination: args.destination || null,
-          estimated_value_cents: estimatedValueCents,
-          budget_cents: estimatedValueCents || null,
-          notes: args.notes || null,
-          tags: args.tags || [],
-          status: "new",
-        })
-        .select()
-        .single();
+      const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+      const ingested = await ingestOmnichannelLead(ctx.supabase, {
+        storeId: args.storeId,
+        source: "site",
+        sourceDetail: "MCP Tool",
+        fullName: args.name,
+        phone: args.phone || null,
+        email: args.email || null,
+        destination: args.destination || null,
+        estimatedValueCents,
+        notes: args.notes || null,
+        status: "new",
+        customFields: Array.isArray(args.tags) && args.tags.length > 0 ? { tags: args.tags } : undefined,
+      });
 
-      if (error) throw new Error(error.message);
+      if (!ingested.success || !ingested.leadId) {
+        throw new Error(ingested.reason || "Falha ao criar lead via MCP.");
+      }
+
+      if (Array.isArray(args.tags) && args.tags.length > 0) {
+        await ctx.supabase
+          .from("leads_crm")
+          .update({ tags: args.tags, budget_cents: estimatedValueCents || null })
+          .eq("id", ingested.leadId)
+          .eq("store_id", args.storeId);
+      }
 
       await publishDomainEvent({
         eventName: "lead.created",
         entityType: "lead",
-        entityId: data.id,
+        entityId: ingested.leadId,
         storeId: args.storeId,
         title: `Lead capturado: ${args.name}`,
         description: args.destination ? `Interesse em ${args.destination}` : undefined,
@@ -2293,9 +2482,9 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
 
       return {
         success: true,
-        leadId: data.id,
-        name: data.full_name || args.name,
-        status: data.status,
+        leadId: ingested.leadId,
+        name: args.name,
+        status: "new",
       };
     },
   crm_get_customer_360: async (ctx, args) => {

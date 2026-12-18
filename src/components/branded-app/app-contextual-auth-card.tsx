@@ -9,6 +9,7 @@ import { ArrowRight, Key, LockKey, UserPlus, WhatsappLogo, EnvelopeSimple } from
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { getBrowserClient } from "@/lib/supabase";
 import { syncSessionToCookies } from "@/services/auth.functions";
@@ -296,9 +297,9 @@ export function AppContextualAuthCard({
             <Label htmlFor="app-login-password" className="text-xs font-semibold text-foreground">
               Senha
             </Label>
-            <Input
+            <PasswordField
               id="app-login-password"
-              type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -379,9 +380,9 @@ export function AppContextualAuthCard({
             <Label htmlFor="app-signup-password" className="text-xs font-semibold text-foreground">
               Criar Senha
             </Label>
-            <Input
+            <PasswordField
               id="app-signup-password"
-              type="password"
+              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Mínimo 6 caracteres"

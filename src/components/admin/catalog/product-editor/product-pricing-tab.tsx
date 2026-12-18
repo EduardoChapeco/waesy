@@ -111,18 +111,20 @@ export function ProductPricingTab({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
             <DollarSign className="size-4 text-primary" />
-            <span>Precificação e Margens</span>
+            <span>{isTravelPackageMode ? "Sincronização de Preço & Visibilidade" : "Precificação e Margens"}</span>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setIsLabelModalOpen(true)}
-            className="h-11 rounded-lg text-xs font-bold gap-2 px-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <Barcode className="size-4 text-primary" />
-            <span>Imprimir Etiquetas</span>
-          </Button>
+          {!isTravelPackageMode && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsLabelModalOpen(true)}
+              className="h-11 rounded-lg text-xs font-bold gap-2 px-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Barcode className="size-4 text-primary" />
+              <span>Imprimir Etiquetas</span>
+            </Button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

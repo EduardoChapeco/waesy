@@ -155,8 +155,21 @@ export interface BrandedAppSectionScheduleConfig {
   show_on_desktop?: boolean;
 }
 
+export type AppHeaderStyle =
+  | "immersive"
+  | "superapp"
+  | "editorial"
+  | "classic"
+  | "discovery_greeting"
+  | "cover_profile"
+  | "immersive_bleed"
+  | "editorial_typo"
+  | "compact"
+  | "minimal_detail";
+export type AppBottomNavStyle = "floating_pill" | "solid" | "minimal";
+
 export type BrandedAppSelectedTarget =
-  | { kind: "section"; id: string }
+  | { kind: "section"; id: string; childNodeId?: string | null }
   | { kind: "header" }
   | { kind: "bottom_nav" }
   | null;
@@ -169,12 +182,19 @@ export interface BrandedAppReusableVitrineTemplateDTO {
   source: "marketplace_surface" | "vertical_preset" | "home_template";
   badge: string;
   niche: string;
+  baseTemplateId?: BrandedAppTemplateId;
+  headerStyle?: AppHeaderStyle;
+  bottomNavStyle?: AppBottomNavStyle;
   tags: string[];
   theme?: {
     primaryColor?: string;
     backgroundColor?: string;
     textColor?: string;
     fontFamily?: string;
+    headingFont?: string;
+    bodyFont?: string;
+    borderRadius?: string;
+    surfaceStyle?: "clean" | "flat" | "outlined" | "elevated" | "editorial" | "dark_luxury";
   };
   sections: Array<
     Omit<BrandedAppSectionDTO, "id" | "store_id" | "section_order" | "tab_id">
@@ -204,6 +224,8 @@ export interface AppNavTabConfig {
   id: string;
   label: string;
   icon: string;
+  icon_url?: string | null;
+  badge_text?: string | null;
   kind: AppNavTabKind;
   enabled: boolean;
   order: number;
@@ -213,13 +235,43 @@ export interface AppNavTabConfig {
   show_in_bottom_nav?: boolean;
 }
 
+export interface BrandedAppChromeOverrides {
+  greetingText?: string | null;
+  titleText?: string | null;
+  taglineText?: string | null;
+  primaryCtaLabel?: string | null;
+  showSearchTrigger?: boolean;
+  showShareAction?: boolean;
+  showBottomNavLabels?: boolean;
+}
+
 export interface BrandedAppCustomCard {
   id: string;
   title: string;
   subtitle?: string | null;
   imageUrl?: string | null;
+  afterImageUrl?: string | null;
   tag?: string | null;
   linkUrl?: string | null;
+  priceLabel?: string | null;
+  meta?: string | null;
+  highlighted?: boolean;
+  features?: string[];
+  rating?: number | null;
+  xPercent?: number;
+  yPercent?: number;
+  icon?: string | null;
+  presentation?:
+    | "text_only"
+    | "icon_text"
+    | "image_text"
+    | "image_only"
+    | "thumbnail_card"
+    | "background_overlay";
+  imageFit?: "contain" | "cover";
+  imageSize?: "sm" | "md" | "lg" | "full";
+  orientation?: "top" | "bottom" | "left" | "right";
+  surfaceStyle?: "flat" | "outlined" | "filled" | "soft_pill" | "squircle";
 }
 
 export interface BrandedAppSectionDTO {
@@ -486,6 +538,7 @@ export interface ClientStorePortalSummaryDTO {
     status: string;
     voucher_url?: string | null;
     total_cents?: number | null;
+    cover_image_url?: string | null;
   }>;
   proposals?: Array<{
     id: string;

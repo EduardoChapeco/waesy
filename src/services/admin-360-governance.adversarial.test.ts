@@ -32,6 +32,7 @@ let currentTestIdentity: any = mockAdminUser;
 
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: vi.fn(async () => currentTestIdentity),
+  assertStoreAccess: vi.fn(async () => currentTestIdentity),
   requirePlatformAdmin: vi.fn(async () => {
     if (!currentTestIdentity?.id) throw new Error("Não autenticado. Por favor, faça login.");
     if (!["platform_admin", "master"].includes(currentTestIdentity.role) && !currentTestIdentity.isPlatformAdmin) {

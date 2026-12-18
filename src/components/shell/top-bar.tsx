@@ -63,7 +63,7 @@ export function TopBar({ session, brandSettings }: TopBarProps) {
           </button>
           <Link
             to="/"
-            className="flex items-center gap-2 hover:opacity-90 transition-opacity shrink-0 min-w-0"
+            className="flex items-center gap-2 min-h-11 rounded-lg px-1 hover:opacity-90 transition-opacity shrink-0 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Ir para a página inicial"
           >
             {brandSettings?.show_logo !== false && brandSettings?.logo_url ? (
@@ -92,7 +92,7 @@ export function TopBar({ session, brandSettings }: TopBarProps) {
           >
             <div className="flex items-center gap-3 min-w-0">
               <MagnifyingGlass
-                size={15}
+                size={16}
                 weight="bold"
                 className="text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
               />

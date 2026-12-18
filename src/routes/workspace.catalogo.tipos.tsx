@@ -1,12 +1,12 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { Plus, MoreHorizontal, Edit, Trash2, Search } from "lucide-react";
+import { Plus, MoreHorizontal, Edit, Trash2, Layers } from "lucide-react";
 import { useState, useMemo } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatDate } from "@/lib/datetime";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
@@ -44,16 +44,16 @@ export const Route = createFileRoute("/workspace/catalogo/tipos")({
  loader: async () => {
  try {
  const res = await listProductTypes();
- return res || [];
- } catch {
- return [];
+ return { types: res || [], loadError: null as string | null };
+ } catch (err: any) {
+ return { types: [], loadError: err?.message || "Erro ao carregar tipos de produto." };
  }
  },
  component: ProductTypesPage,
 });
 
 function ProductTypesPage() {
- const types = Route.useLoaderData();
+ const { types = [], loadError } = (Route.useLoaderData() as any) || {};
  const router = useRouter();
  const [open, setOpen] = useState(false);
  const [isSubmitting, setIsSubmitting] = useState(false);
@@ -157,20 +157,29 @@ function ProductTypesPage() {
 
  return (
  <div className="space-y-6 animate-in fade-in duration-200">
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="Catálogo"
- title="Tipos de Produto"
- actions={
- <Button
- onClick={handleOpenNew}
- size="sm"
- className="rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground shrink-0"
- >
- <Plus className="size-3.5" aria-hidden />
- <span>Novo Tipo</span>
- </Button>
- }
+ <WorkspaceCanonicalToolbar
+   title="Tipos de Produto"
+   tabs={[
+     { id: "all", label: "Todos", icon: Layers, count: types.length },
+   ]}
+   activeTab="all"
+   searchPlaceholder="Buscar por nome ou identificador..."
+   searchValue={searchQuery}
+   onSearchChange={setSearchQuery}
+   primaryAction={{
+     label: "Novo Tipo",
+     icon: Plus,
+     onClick: handleOpenNew,
+   }}
  />
+
+ {loadError && (
+   <ErrorState
+     title="Erro ao carregar tipos de produto"
+     description={loadError}
+     onRetry={() => router.invalidate()}
+   />
+ )}
 
  <Sheet
  open={open}
@@ -349,19 +358,6 @@ function ProductTypesPage() {
  </SheetContent>
  </Sheet>
 
-
- <div className="flex items-center gap-3">
- <div className="relative flex-1 max-w-sm">
- <Search className="absolute left-3 top-2.5 size-3.5 text-muted-foreground" aria-hidden />
- <Input
- type="search"
- placeholder="Buscar por nome ou identificador..."
- className="pl-8 text-xs h-9 rounded-lg w-full"
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- />
- </div>
- </div>
 
  {filteredTypes.length === 0 ? (
  <EmptyState title="Nenhum tipo de produto cadastrado" />

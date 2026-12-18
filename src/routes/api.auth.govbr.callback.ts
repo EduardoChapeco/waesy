@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getServerClient } from "@/lib/supabase";
+import { loadGovBrEnvelopeAndCredentials } from "@/services/auth-callbacks.server";
 import { signContractWithGovBr } from "@/services/contracts.functions";
 
 import type {} from "@tanstack/react-start";
@@ -33,50 +33,11 @@ export const Route = createFileRoute("/api/auth/govbr/callback")({
             );
           }
 
-          const supabase = getServerClient();
+          // 1. Busca o envelope, loja emissora e credenciais ativas do govbr_signature
+          const { envelope, credential } = await loadGovBrEnvelopeAndCredentials(state);
 
-          // 1. Busca o envelope e a loja emissora
-          const { data: envelope, error: envErr } = await supabase
-            .from("signature_envelopes")
-            .select(`
-              id, signing_token, signer_name, signer_cpf,
-              contract_version:contract_version_id (
-                contract:contract_id (id, store_id)
-              )
-            `)
-            .eq("signing_token", state)
-            .maybeSingle();
-
-          if (envErr || !envelope) {
+          if (!envelope) {
             return Response.redirect(`${url.origin}/assinar/${state}?error=envelope_not_found`, 302);
-          }
-
-          const storeId = (envelope.contract_version as any)?.contract?.store_id;
-
-          // 2. Busca credenciais ativas do govbr_signature
-          let credential: { token_payload: any; is_active: boolean } | null = null;
-          if (storeId) {
-            const { data: storeCred } = await supabase
-              .from("integration_credentials")
-              .select("token_payload, is_active")
-              .eq("store_id", storeId)
-              .eq("provider", "govbr_signature")
-              .eq("is_active", true)
-              .maybeSingle();
-
-            if (storeCred) credential = storeCred;
-          }
-
-          if (!credential) {
-            const { data: masterCred } = await supabase
-              .from("integration_credentials")
-              .select("token_payload, is_active")
-              .is("store_id", null)
-              .eq("provider", "govbr_signature")
-              .eq("is_active", true)
-              .maybeSingle();
-
-            if (masterCred) credential = masterCred;
           }
 
           if (!credential || !credential.token_payload) {

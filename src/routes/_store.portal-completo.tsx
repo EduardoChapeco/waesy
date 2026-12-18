@@ -140,7 +140,7 @@ function PortalCompletoPage() {
       description: "Histórico completo de compras de cada cliente, campanhas automáticas de recompra e recuperação de clientes inativos via WhatsApp.",
       icon: "Users",
       badge: "Crescimento",
-      useCase: "Aumente o LTV dos seus clientes com relacionamento automatizado e personalizado.",
+      useCase: "Aumente a recorrência e o valor dos seus clientes com relacionamento automatizado e personalizado.",
     },
   ];
 

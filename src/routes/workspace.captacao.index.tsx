@@ -1,10 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Coins, Lock, Plus, TrendingUp, Building, Users, ShieldCheck } from "lucide-react";
+import { Briefcase, Coins, Lock, Plus, TrendingUp, Building, Users, ShieldCheck, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { ErrorState } from "@/components/state/states";
 import { formatMoney } from "@/lib/money";
 import { getClientActiveTenant } from "@/lib/context-auth";
@@ -31,7 +31,10 @@ export const Route = createFileRoute("/workspace/captacao/")({
 function WorkspaceCaptacaoHubPage() {
   const loaderData = Route.useLoaderData();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const activeStoreId = typeof window !== "undefined" ? getClientActiveTenant() || undefined : undefined;
+  const [activeTab, setActiveTab] = useState<"oportunidades" | "dashboard">("oportunidades");
+  const [searchQuery, setSearchQuery] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any | null>(null);
 
@@ -65,89 +68,92 @@ function WorkspaceCaptacaoHubPage() {
     return acc + Number(b.attributes?.monthly_revenue_cents || 0);
   }, 0);
 
+  const filteredBusinesses = useMemo(() => {
+    if (!searchQuery.trim()) return businesses;
+    const q = searchQuery.toLowerCase();
+    return businesses.filter((b: any) => {
+      const title = String(b.title || "").toLowerCase();
+      const seg = String(b.attributes?.business_segment || "").toLowerCase();
+      const point = String(b.attributes?.commercial_point_type || "").toLowerCase();
+      return title.includes(q) || seg.includes(q) || point.includes(q);
+    });
+  }, [businesses, searchQuery]);
+
   return (
     <div className="w-full space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── CABEÇALHO COM AÇÕES RÁPIDAS ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <PageHeader title="Investimento" />
-          <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-            Gestão estratégica de empresas à venda, repasse de pontos comerciais, captação de aportes e termos de confidencialidade (NDA).
-          </p>
-        </div>
+      {/* ── TOOLBAR CANÔNICA ── */}
+      <WorkspaceCanonicalToolbar
+        title="Investimento"
+        tabs={[
+          { id: "oportunidades", label: "Oportunidades", count: businesses.length },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as "oportunidades" | "dashboard")}
+        searchPlaceholder="Buscar empresa, segmento ou ponto..."
+        searchValue={activeTab === "oportunidades" ? searchQuery : undefined}
+        onSearchChange={activeTab === "oportunidades" ? setSearchQuery : undefined}
+        secondaryAction={{
+          label: `NDAs Assinados (${ndas.length})`,
+          icon: Lock,
+          onClick: () => void navigate({ to: "/workspace/captacao/ndas" }),
+        }}
+        primaryAction={{
+          label: "Novo Anúncio",
+          icon: Plus,
+          onClick: openNewBusiness,
+        }}
+      />
 
-        <div className="flex items-center gap-3 flex-wrap">
-          <Button asChild variant="outline" size="sm" className="h-9 px-4 gap-2 rounded-lg text-xs font-semibold min-h-11 sm:min-h-0">
-            <Link to="/workspace/captacao/ndas">
-              <Lock className="size-3.5 text-warning-strong " />
-              <span>Ver NDAs Assinados</span>
-              <Badge variant="secondary" className="text-xs font-mono font-bold px-2 py-0 h-4">
-                {ndas.length}
-              </Badge>
-            </Link>
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            onClick={openNewBusiness}
-            className="h-9 px-4 gap-2 rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 shadow-xs min-h-11 sm:min-h-0 cursor-pointer"
-          >
-            <Plus className="size-3.5" />
-            <span>Novo Anúncio de Negócio</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* ── 4 CARDS DE MÉTRICAS ESTRATÉGICAS ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Total em Valuation</span>
-            <Coins className="size-4 text-primary" />
+      {activeTab === "dashboard" ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Total em Valuation</span>
+              <Coins className="size-4 text-primary" />
+            </div>
+            <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
+              {formatMoney(totalValuationCents)}
+            </strong>
+            <span className="text-xs text-muted-foreground">Soma de ativos e participações</span>
           </div>
-          <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
-            {formatMoney(totalValuationCents)}
-          </strong>
-          <span className="text-xs text-muted-foreground">Soma de ativos e participações</span>
-        </div>
 
-        <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Oportunidades Ativas</span>
-            <Briefcase className="size-4 text-emerald-500" />
+          <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Oportunidades Ativas</span>
+              <Briefcase className="size-4 text-emerald-500" />
+            </div>
+            <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
+              {businesses.length}
+            </strong>
+            <span className="text-xs text-muted-foreground">Empresas e pontos listados</span>
           </div>
-          <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
-            {businesses.length}
-          </strong>
-          <span className="text-xs text-muted-foreground">Empresas e pontos listados</span>
-        </div>
 
-        <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">NDAs Assinados</span>
-            <Lock className="size-4 text-warning-strong" />
+          <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">NDAs Assinados</span>
+              <Lock className="size-4 text-warning-strong" />
+            </div>
+            <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
+              {ndas.length}
+            </strong>
+            <span className="text-xs text-muted-foreground">Investidores com acesso liberado</span>
           </div>
-          <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
-            {ndas.length}
-          </strong>
-          <span className="text-xs text-muted-foreground">Investidores com acesso liberado</span>
-        </div>
 
-        <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Faturamento Mensal</span>
-            <TrendingUp className="size-4 text-blue-500" />
+          <div className="bg-card rounded-lg border border-border/70 p-4 sm:p-5 flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Faturamento Mensal</span>
+              <TrendingUp className="size-4 text-primary" />
+            </div>
+            <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
+              {formatMoney(totalRevenueMonthlyCents)}
+            </strong>
+            <span className="text-xs text-muted-foreground">Receita recorrente combinada</span>
           </div>
-          <strong className="text-base sm:text-xl font-bold font-mono text-foreground">
-            {formatMoney(totalRevenueMonthlyCents)}
-          </strong>
-          <span className="text-xs text-muted-foreground">Receita recorrente combinada</span>
         </div>
-      </div>
-
-      {/* ── LISTA DAS EMPRESAS E PONTOS COMERCIAIS ── */}
-      <div className="bg-card rounded-lg border border-border/70 overflow-hidden shadow-2xs">
+      ) : (
+      /* ── LISTA DAS EMPRESAS E PONTOS COMERCIAIS ── */
+      <div className="bg-card rounded-lg border border-border/70 overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-border/40 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Building className="size-4 text-primary" />
@@ -156,11 +162,15 @@ function WorkspaceCaptacaoHubPage() {
             </h2>
           </div>
           <Badge variant="outline" className="text-xs font-mono">
-            {businesses.length} {businesses.length === 1 ? "registro" : "registros"}
+            {filteredBusinesses.length} {filteredBusinesses.length === 1 ? "registro" : "registros"}
           </Badge>
         </div>
 
-        {businesses.length === 0 ? (
+        {isBusinessesLoading && businesses.length === 0 ? (
+          <div className="p-12 text-center text-xs text-muted-foreground">
+            Carregando oportunidades em carteira...
+          </div>
+        ) : filteredBusinesses.length === 0 ? (
           <div className="p-8 sm:p-12 text-center space-y-3">
             <Briefcase className="size-10 text-muted-foreground/30 mx-auto" />
             <div className="space-y-1">
@@ -171,9 +181,10 @@ function WorkspaceCaptacaoHubPage() {
             </div>
             <Button
               type="button"
+              variant="outline"
               size="sm"
               onClick={openNewBusiness}
-              className="h-9 px-4 rounded-lg text-xs font-bold min-h-11 sm:min-h-0 cursor-pointer"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="size-3.5 mr-2" />
               <span>Anunciar Empresa / Ponto</span>
@@ -181,7 +192,7 @@ function WorkspaceCaptacaoHubPage() {
           </div>
         ) : (
           <div className="divide-y divide-border/40">
-            {businesses.map((item: any) => {
+            {filteredBusinesses.map((item: any) => {
               const attrs = item.attributes || {};
               const valuation = attrs.valuation_cents || item.price_cents || 0;
               const revenue = attrs.monthly_revenue_cents;
@@ -207,13 +218,13 @@ function WorkspaceCaptacaoHubPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-sm text-foreground truncate">{item.title}</span>
                         {requiresNda && (
-                          <Badge variant="outline" className="text-xs font-medium border-warning/30 text-warning-strong  bg-warning/10">
+                          <Badge variant="outline" className="text-xs font-medium border-warning/30 text-warning-strong bg-warning/10">
                             <Lock className="size-2.5 mr-1" />
                             NDA Ativo
                           </Badge>
                         )}
                         {attrs.advisor_supported && (
-                          <Badge variant="outline" className="text-xs font-medium border-blue-500/30 text-blue-700 dark:text-blue-300 bg-blue-500/10">
+                          <Badge variant="outline" className="text-xs font-medium border-primary/30 text-primary bg-primary/10">
                             <ShieldCheck className="size-2.5 mr-1" />
                             Assessorada
                           </Badge>
@@ -252,21 +263,22 @@ function WorkspaceCaptacaoHubPage() {
 
                   {/* Ações Rápidas */}
                   <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-                    <Button asChild variant="outline" size="sm" className="h-8 px-3 rounded-lg text-xs font-medium min-h-11 sm:min-h-0">
+                    <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <Link to="/workspace/captacao/ndas">
-                        <Users className="size-3.5 mr-2 text-warning-strong " />
+                        <Users className="size-3.5 mr-2 text-warning-strong" />
                         <span>Ver Assinaturas</span>
                       </Link>
                     </Button>
 
                     <Button
                       type="button"
+                      variant="secondary"
                       size="sm"
                       onClick={() => {
                         setEditingItem(item);
                         setEditorOpen(true);
                       }}
-                      className="h-8 px-3 rounded-lg text-xs font-medium min-h-11 sm:min-h-0 cursor-pointer"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span>Editar</span>
                     </Button>
@@ -277,6 +289,7 @@ function WorkspaceCaptacaoHubPage() {
           </div>
         )}
       </div>
+      )}
 
       <WorkspaceClassifiedEditorDialog
         open={editorOpen}

@@ -90,7 +90,7 @@
       "confidence": 5,
       "effort": 2,
       "score": 14.5,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-02",
@@ -103,7 +103,7 @@
       "confidence": 5,
       "effort": 2,
       "score": 15.0,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-03",
@@ -116,7 +116,7 @@
       "confidence": 5,
       "effort": 2,
       "score": 14.5,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-04",
@@ -129,7 +129,7 @@
       "confidence": 5,
       "effort": 1,
       "score": 28.0,
-      "status": "aberto"
+      "status": "resolvido"
     },
     {
       "id": "BRK-20261115-05",
@@ -142,6 +142,32 @@
       "confidence": 4,
       "effort": 1,
       "score": 25.0,
+      "status": "resolvido"
+    },
+    {
+      "id": "BRK-20261214-01",
+      "class": "B10",
+      "checkpoint": "W14.5 (gate de compilação; D1-D5 não aplicáveis)",
+      "file": "package.json:18; tsconfig.json:23",
+      "root_cause": "O comando typecheck sobrescrevia incremental:true com --incremental false, forçando recompilações completas; seu heap máximo de 12 GiB excede a memória visível de 2.9 GiB sem swap neste executor. A checagem local e o build foram encerrados por OOM (exit 137), sem diagnóstico TypeScript.",
+      "impact": 3,
+      "reach": 3,
+      "confidence": 3,
+      "effort": 1,
+      "score": 18.0,
+      "status": "aberto"
+    },
+    {
+      "id": "BRK-20261214-02",
+      "class": "B10",
+      "checkpoint": "W14.6 (build SSR; evidência de desempenho pendente)",
+      "file": "vite.config.ts:28,391; scripts/vite-ssr-client-only-matcher.ts:9",
+      "root_cause": "O plugin consultava linearmente até 333 componentes exclusivos de cliente em cada resolução SSR. O build remoto levou 21m51s na fase SSR, mas a parcela de tempo causada pelo matcher não foi isolada; a substituição por índices está implementada e aguarda comparação no mesmo runner.",
+      "impact": 3,
+      "reach": 5,
+      "confidence": 3,
+      "effort": 2,
+      "score": 11.5,
       "status": "aberto"
     }
   ]

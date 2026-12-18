@@ -971,7 +971,7 @@ export function TravelGdsConnectorsPanel({
           {wizardStep === 1 ? (
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label className="text-xs font-semibold text-foreground">Motor de Conexão</Label>
+                <Label className="text-xs font-semibold text-foreground">Tipo de Conexão</Label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"

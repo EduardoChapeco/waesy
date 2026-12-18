@@ -19,6 +19,7 @@ import { getRequest } from "@tanstack/start-server-core";
 import { readCookieFromRequest } from "@/lib/http-cookies";
 import { generateTransactionCertificate } from "@/services/security.functions";
 import { consumeCheckoutWzAtomic } from "@/services/wz-engine.functions";
+import { calcInstallmentScheduleCents } from "@/lib/pricing/price-calculator";
 
 export interface CheckoutDynamicConfig {
   niche: "grocery" | "food" | "retail" | "services" | "general" | "tourism";
@@ -222,6 +223,8 @@ export const CheckoutSchema = z
     .optional(),
  paymentMethod: z.enum(["pix", "manual", "credit_card", "receipt"]),
  paymentMethodId: z.string().uuid().optional(),
+ installments: z.number().int().min(1).max(36).optional(),
+ passengerCount: z.number().int().min(1).max(50).optional(),
  giftCardCode: z.string().optional(),
   useWzBalance: z.boolean().optional(),
  notes: z.string().optional(),
@@ -312,7 +315,7 @@ export const getOrderByToken = createServerFn({ method: "GET" })
  const { data } = await db
  .from("orders")
  .select(
- "id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, discount_cents, customer_snapshot, shipping_method, shipping_address, notes, custom_fields, cpf_on_receipt, substitution_policy, receiver_info, checkout_niche_metadata, created_at, stores(id, name, settings), payments(method, status, provider_name), order_items(id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, notes)",
+ "id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, discount_cents, customer_snapshot, shipping_method, shipping_address, notes, custom_fields, cpf_on_receipt, substitution_policy, receiver_info, checkout_niche_metadata, created_at, stores(id, name, settings), payments(method, status, provider_name, gateway_payload), order_items(id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, notes)",
  )
  .eq("public_token", token)
  .single();
@@ -339,7 +342,8 @@ export const processCheckout = createServerFn({ method: "POST" })
  const db = await getServerClient();
 
  // Idempotency key prevents double-processing
- const idempotencyKey = `checkout-${params.cartId}-${params.paymentMethod}-${params.paymentMethodId || ""}-${params.giftCardCode || ""}-${params.orderBump?.variantId || ""}-${params.deliveryToDoor ? "door" : "std"}-${params.useWzBalance ? "wz" : "nowz"}`;
+ const selectedItemsKey = Array.isArray(params.selectedItemIds) ? [...params.selectedItemIds].sort().join(",") : "all";
+ const idempotencyKey = `checkout-${params.cartId}-${params.paymentMethod}-${params.paymentMethodId || ""}-${params.giftCardCode || ""}-${params.orderBump?.variantId || ""}-${params.deliveryToDoor ? "door" : "std"}-${params.deliveryLocationType || ""}-${params.passengerCount || 1}-${params.installments || 1}-${selectedItemsKey}-${params.useWzBalance ? "wz" : "nowz"}`;
 
  // Ensure anti-hijacking by extracting the actual current identity
  const identity = await getCurrentIdentity();
@@ -613,10 +617,24 @@ export const processCheckout = createServerFn({ method: "POST" })
 
  // Short-circuit em replay idempotente: jamais re-inserir orderBump, taxa de porta ou debitar $WZ novamente
  if (result.is_idempotent_replay) {
+  let replayTotalCents: number | undefined;
+  let replayOrderStatus: string | undefined;
+  if (result.orderId) {
+   const { data: replayOrderSnap } = await db
+    .from("orders")
+    .select("total_cents, status")
+    .eq("id", result.orderId)
+    .maybeSingle();
+   replayTotalCents = replayOrderSnap?.total_cents;
+   replayOrderStatus = replayOrderSnap?.status;
+  }
   return {
    status: "success" as const,
    orderId: result.orderId,
    orderToken: result.orderToken,
+   shortId: (result as any).orderNumber || result.orderToken,
+   totalCents: replayTotalCents,
+   orderStatus: replayOrderStatus,
    is_idempotent_replay: true,
   };
  }
@@ -651,16 +669,80 @@ export const processCheckout = createServerFn({ method: "POST" })
           nicheMeta.utensils_requested = params.utensilsRequested;
         }
 
-        // Leitura inicial única de orders para cálculo cumulativo consistente (GAP-07)
-        const { data: curOrd } = await db
-          .from("orders")
-          .select("total_cents, shipping_cents, subtotal_cents")
-          .eq("id", result.orderId)
-          .maybeSingle();
+        // Leitura inicial única de orders para cálculo cumulativo consistente (GAP-07 + REQ-W1-01)
+        const [{ data: curOrd }, { data: storeRow }, { data: manualMethodRow }] = await Promise.all([
+          db
+            .from("orders")
+            .select("id, store_id, total_cents, shipping_cents, subtotal_cents, discount_cents, status")
+            .eq("id", result.orderId)
+            .maybeSingle(),
+          ownedCart?.store_id
+            ? db.from("stores").select("id, settings").eq("id", ownedCart.store_id).maybeSingle()
+            : Promise.resolve({ data: null }),
+          params.paymentMethod === "manual" && params.paymentMethodId && ownedCart?.store_id
+            ? db
+                .from("manual_payment_methods")
+                .select("id, discount_percentage, surcharge_percentage")
+                .eq("id", params.paymentMethodId)
+                .eq("store_id", ownedCart.store_id)
+                .eq("is_active", true)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+        ]);
 
+        const baseSubtotalCents = curOrd?.subtotal_cents || 0;
         let runningTotalCents = curOrd?.total_cents || 0;
         let runningShippingCents = curOrd?.shipping_cents || 0;
-        let runningSubtotalCents = curOrd?.subtotal_cents || 0;
+        let runningSubtotalCents = baseSubtotalCents;
+        let runningDiscountCents = curOrd?.discount_cents || 0;
+        let prePaymentTotalBeforeWz = runningTotalCents;
+
+        // 1) Multiplicador de passageiros de turismo (verificado no servidor a partir do metadado de passageiros)
+        const metaPassengers = Array.isArray(nicheMeta?.passengers) ? nicheMeta.passengers : [];
+        const verifiedPassengerCount =
+          nicheMeta?.niche === "tourism"
+            ? Math.max(1, Math.min(50, params.passengerCount || metaPassengers.length || 1))
+            : 1;
+        if (verifiedPassengerCount > 1 && baseSubtotalCents > 0) {
+          const extraPassengersSubtotal = baseSubtotalCents * (verifiedPassengerCount - 1);
+          runningSubtotalCents += extraPassengersSubtotal;
+          runningTotalCents += extraPassengersSubtotal;
+          prePaymentTotalBeforeWz += extraPassengersSubtotal;
+          updatePayload.subtotal_cents = runningSubtotalCents;
+          updatePayload.total_cents = runningTotalCents;
+        }
+
+        // 2) Desconto ou acréscimo da forma de pagamento (PIX ou método manual da loja)
+        const resolvedPolicy = resolveStorePaymentPolicy(storeRow || {});
+        const onlineMethods = resolvedPolicy.channels.online_store.methods;
+        let verifiedPaymentDiscountCents = 0;
+        let verifiedPaymentSurchargeCents = 0;
+
+        if (params.paymentMethod === "manual" && manualMethodRow) {
+          const discPct = Number((manualMethodRow as any).discount_percentage || 0);
+          const surPct = Number((manualMethodRow as any).surcharge_percentage || 0);
+          if (discPct > 0) {
+            verifiedPaymentDiscountCents = Math.round(baseSubtotalCents * (discPct / 100));
+          } else if (surPct > 0) {
+            verifiedPaymentSurchargeCents = Math.round(baseSubtotalCents * (surPct / 100));
+          }
+        } else if (params.paymentMethod === "pix" && onlineMethods.pix.enabled) {
+          const pixDiscountPercent = Number((onlineMethods.pix.max_discount_bps / 100).toFixed(2));
+          if (onlineMethods.pix.enabled && pixDiscountPercent > 0) {
+            verifiedPaymentDiscountCents = Math.round(baseSubtotalCents * (pixDiscountPercent / 100));
+          }
+        }
+
+        if (verifiedPaymentDiscountCents > 0) {
+          runningDiscountCents += verifiedPaymentDiscountCents;
+          runningTotalCents = Math.max(0, runningTotalCents - verifiedPaymentDiscountCents);
+          updatePayload.discount_cents = runningDiscountCents;
+          updatePayload.total_cents = runningTotalCents;
+        }
+        if (verifiedPaymentSurchargeCents > 0) {
+          runningTotalCents += verifiedPaymentSurchargeCents;
+          updatePayload.total_cents = runningTotalCents;
+        }
 
         if (params.deliveryToDoor !== undefined) {
           const verifiedDoorFeeCents = params.deliveryToDoor ? 500 : 0;
@@ -670,6 +752,7 @@ export const processCheckout = createServerFn({ method: "POST" })
           if (verifiedDoorFeeCents > 0) {
             runningTotalCents += verifiedDoorFeeCents;
             runningShippingCents += verifiedDoorFeeCents;
+            prePaymentTotalBeforeWz += verifiedDoorFeeCents;
             updatePayload.total_cents = runningTotalCents;
             updatePayload.shipping_cents = runningShippingCents;
           }
@@ -689,12 +772,16 @@ export const processCheckout = createServerFn({ method: "POST" })
           try {
             const { data: bumpVariant } = await db
               .from("product_variants")
-              .select("id, price_cents, products(store_id, title)")
+              .select("id, stock_on_hand, price_override_cents, products(store_id, title, price_cents)")
               .eq("id", params.orderBump.variantId)
               .maybeSingle();
 
             const bumpStoreId = (bumpVariant as any)?.products?.store_id;
-            const verifiedBumpPriceCents = Number(bumpVariant?.price_cents || 0);
+            const verifiedBumpPriceCents = Number(
+              (bumpVariant as any)?.price_override_cents ??
+                (bumpVariant as any)?.products?.price_cents ??
+                0,
+            );
             if (bumpVariant && bumpStoreId === ownedCart.store_id && verifiedBumpPriceCents > 0) {
               const { error: bumpInsertErr } = await db.from('order_items').insert({
                 order_id: result.orderId,
@@ -708,8 +795,16 @@ export const processCheckout = createServerFn({ method: "POST" })
               if (bumpInsertErr) {
                 console.warn('[checkout.functions] Erro SQL ao gravar order bump item:', bumpInsertErr.message);
               } else {
+                const currentBumpStock = Number((bumpVariant as any).stock_on_hand ?? 0);
+                if (currentBumpStock > 0) {
+                  await db
+                    .from("product_variants")
+                    .update({ stock_on_hand: currentBumpStock - 1, updated_at: new Date().toISOString() })
+                    .eq("id", bumpVariant.id);
+                }
                 runningTotalCents += verifiedBumpPriceCents;
                 runningSubtotalCents += verifiedBumpPriceCents;
+                prePaymentTotalBeforeWz += verifiedBumpPriceCents;
                 updatePayload.total_cents = runningTotalCents;
                 updatePayload.subtotal_cents = runningSubtotalCents;
               }
@@ -719,16 +814,95 @@ export const processCheckout = createServerFn({ method: "POST" })
           }
         }
 
+        // 2.5) Abatimento Atômico de Saldo $WZ ANTES do cálculo de parcelamento/juros (paridade com _store.checkout.tsx)
+        let wzDeductedCents = 0;
+        let isWzFullyPaid = false;
+        const resolvedStoreIdForWz = ownedCart.store_id || curOrd?.store_id;
+        if (params.useWzBalance && result.orderId && identity?.customer_id && resolvedStoreIdForWz && runningTotalCents > 0) {
+          try {
+            const wzRes = await consumeCheckoutWzAtomic({
+              data: {
+                storeId: resolvedStoreIdForWz,
+                orderId: result.orderId,
+                amountCents: runningTotalCents,
+              },
+            });
+
+            if (wzRes && wzRes.deductedCents > 0) {
+              wzDeductedCents = wzRes.deductedCents;
+              runningTotalCents = Math.max(0, runningTotalCents - wzDeductedCents);
+              runningDiscountCents += wzDeductedCents;
+              isWzFullyPaid = runningTotalCents === 0;
+              updatePayload.total_cents = runningTotalCents;
+              updatePayload.discount_cents = runningDiscountCents;
+              if (isWzFullyPaid) {
+                updatePayload.status = "confirmed";
+              }
+            }
+          } catch (wzErr) {
+            console.warn("[checkout.wz] Erro no abatimento $WZ:", wzErr);
+          }
+        }
+
+        const basePrePaymentTotalCents = Math.max(0, prePaymentTotalBeforeWz - wzDeductedCents);
+        const paymentAdjustmentCents = verifiedPaymentSurchargeCents - verifiedPaymentDiscountCents;
+        nicheMeta.base_pre_payment_total_cents = basePrePaymentTotalCents;
+        nicheMeta.base_subtotal_cents = baseSubtotalCents;
+        nicheMeta.payment_adjustment_cents = paymentAdjustmentCents;
+        nicheMeta.payment_discount_cents = verifiedPaymentDiscountCents;
+        nicheMeta.payment_surcharge_cents = verifiedPaymentSurchargeCents;
+        nicheMeta.wz_deducted_cents = wzDeductedCents;
+        nicheMeta.payment_method = params.paymentMethod;
+        nicheMeta.payment_method_id = params.paymentMethod === "manual" ? (params.paymentMethodId || null) : null;
+        nicheMeta.installment_interest_cents = 0;
+        nicheMeta.installments = 1;
+        updatePayload.checkout_niche_metadata = nicheMeta;
+
+        // 3) Juros de parcelamento de cartão de crédito sobre o saldo líquido pós-$WZ
+        const requestedInstallments =
+          params.paymentMethod === "credit_card"
+            ? Math.max(1, Math.min(Math.max(1, onlineMethods.credit_card.max_installments), params.installments || 1))
+            : 1;
+        if (params.paymentMethod === "credit_card" && requestedInstallments > 1 && runningTotalCents > 0) {
+          const freeInst = Math.min(
+            Math.max(1, onlineMethods.credit_card.max_installments),
+            Math.max(0, onlineMethods.credit_card.interest_free_installments),
+          );
+          const monthlyRate = Number((onlineMethods.credit_card.monthly_interest_rate_bps / 100).toFixed(2)) / 100;
+          if (requestedInstallments > freeInst && monthlyRate > 0) {
+            const factor = Math.pow(1 + monthlyRate, requestedInstallments);
+            const installmentValue = Math.round((runningTotalCents * (monthlyRate * factor)) / (factor - 1));
+            const financedTotalCents = installmentValue * requestedInstallments;
+            if (financedTotalCents > runningTotalCents) {
+              nicheMeta.installments = requestedInstallments;
+              nicheMeta.installment_interest_cents = financedTotalCents - runningTotalCents;
+              runningTotalCents = financedTotalCents;
+              updatePayload.total_cents = runningTotalCents;
+              updatePayload.checkout_niche_metadata = nicheMeta;
+            }
+          } else {
+            const schedule = calcInstallmentScheduleCents(runningTotalCents, requestedInstallments);
+            nicheMeta.installments = requestedInstallments;
+            runningTotalCents = schedule.totalCents;
+            updatePayload.total_cents = runningTotalCents;
+            updatePayload.checkout_niche_metadata = nicheMeta;
+          }
+        }
+
         const { error: orderMetaUpdateErr } = await db
           .from("orders")
           .update(updatePayload)
           .eq("id", result.orderId);
         if (orderMetaUpdateErr) {
           console.warn("[checkout.functions] Erro SQL ao atualizar metadados do pedido:", orderMetaUpdateErr.message);
-        } else if (updatePayload.total_cents !== undefined) {
+        } else if (updatePayload.total_cents !== undefined || wzDeductedCents > 0) {
           await db
             .from("payments")
-            .update({ amount_cents: runningTotalCents })
+            .update({
+              amount_cents: runningTotalCents,
+              status: isWzFullyPaid ? "paid" : "pending",
+              ...(isWzFullyPaid ? { method: "manual" as const } : {}),
+            })
             .eq("order_id", result.orderId)
             .eq("status", "pending");
         }
@@ -822,56 +996,20 @@ export const processCheckout = createServerFn({ method: "POST" })
             })
             .eq("cart_id", params.cartId)
             .in("status", ["pending", "contacted"]);
+
+          // Rastreamento autoritativo e idempotente de comissão de afiliado (SSOT)
+          if (affiliateId && result.orderId) {
+            const { trackOrderCommissionServer } = await import("@/services/affiliate-ledger.functions");
+            await trackOrderCommissionServer(db, {
+              orderId: result.orderId,
+              referralHandle: affiliateId,
+            });
+          }
         } catch (attrErr) {
           console.warn("[checkout.functions] Falha não-bloqueante ao persistir atribuição do pedido:", attrErr);
         }
 
-        // Abatimento Atômico de Saldo $WZ (Se solicitado pelo cliente autenticado)
-        if (params.useWzBalance && result.orderId && (identity as any)?.id) {
-          try {
-            const { data: ord } = await db
-              .from("orders")
-              .select("id, store_id, total_cents, discount_cents, status")
-              .eq("id", result.orderId)
-              .single();
-
-            if (ord && ord.total_cents > 0) {
-              const wzRes = await consumeCheckoutWzAtomic({
-                data: {
-                  storeId: ord.store_id,
-                  orderId: ord.id,
-                  amountCents: ord.total_cents,
-                },
-              });
-
-              if (wzRes && wzRes.deductedCents > 0) {
-                const newTotal = Math.max(0, ord.total_cents - wzRes.deductedCents);
-                const newDiscount = (ord.discount_cents || 0) + wzRes.deductedCents;
-                const isFullyPaid = newTotal === 0;
-
-                await db
-                  .from("orders")
-                  .update({
-                    total_cents: newTotal,
-                    discount_cents: newDiscount,
-                    status: isFullyPaid ? "confirmed" : ord.status,
-                  })
-                  .eq("id", ord.id);
-
-                await db
-                  .from("payments")
-                  .update({
-                    amount_cents: newTotal,
-                    status: isFullyPaid ? "paid" : "pending",
-                    method: isFullyPaid ? ("manual" as any) : undefined,
-                  })
-                  .eq("order_id", ord.id);
-              }
-            }
-          } catch (wzErr) {
-            console.warn("[checkout.wz] Erro no abatimento $WZ:", wzErr);
-          }
-        }
+        // Abatimento atômico de $WZ já executado antes do cálculo de parcelamento acima (Step 2.5)
 
 
         // V113 ACID: Despacho Waesy Go MotoLink (Haversine Server-Side + PIN 4 dígitos + Telemetria IP)
@@ -1015,11 +1153,25 @@ export const processCheckout = createServerFn({ method: "POST" })
     }
   }
 
+  let finalOrderTotalCents: number | undefined;
+  let finalOrderStatus: string | undefined;
+  if (result.orderId) {
+    const { data: finalOrderSnap } = await db
+      .from("orders")
+      .select("total_cents, status")
+      .eq("id", result.orderId)
+      .maybeSingle();
+    finalOrderTotalCents = finalOrderSnap?.total_cents;
+    finalOrderStatus = finalOrderSnap?.status;
+  }
+
  return {
  status: "success" as const,
  orderId: result.orderId,
  orderToken: result.orderToken,
  shortId: humanOrderId,
+ totalCents: finalOrderTotalCents,
+ orderStatus: finalOrderStatus,
  };
  } catch (e: unknown) {
  logSystemError({ route: "checkout.functions.processCheckout", error: e, payload: params });
@@ -1030,6 +1182,211 @@ export const processCheckout = createServerFn({ method: "POST" })
  return { status: "error" as const, message: (e instanceof Error ? e.message : String(e)) || "Não foi possível concluir seu pedido no momento. Tente novamente." };
  }
  });
+
+export const ReconcilePendingOrderPaymentSchema = z.object({
+  orderId: z.string().uuid(),
+  publicToken: z.string().optional(),
+  paymentMethod: z.enum(["pix", "manual", "credit_card", "receipt"]),
+  paymentMethodId: z.string().uuid().optional(),
+  installments: z.number().int().min(1).max(36).optional(),
+});
+
+export const reconcilePendingOrderPaymentFn = createServerFn({ method: "POST" })
+  .validator(withDataPayload(ReconcilePendingOrderPaymentSchema))
+  .handler(async ({ data }) => {
+    const db = getServerClient();
+    const identity = await getCurrentIdentity();
+
+    if (!identity?.customer_id && !data.publicToken) {
+      throw new Error("Autenticação ou token público obrigatório para atualizar pagamento do pedido.");
+    }
+
+    let orderQuery = db
+      .from("orders")
+      .select(
+        "id, store_id, customer_id, public_token, status, total_cents, subtotal_cents, shipping_cents, discount_cents, checkout_niche_metadata",
+      )
+      .eq("id", data.orderId);
+
+    if (identity?.customer_id && data.publicToken) {
+      orderQuery = orderQuery.or(`customer_id.eq.${identity.customer_id},public_token.eq.${data.publicToken}`);
+    } else if (identity?.customer_id) {
+      orderQuery = orderQuery.eq("customer_id", identity.customer_id);
+    } else if (data.publicToken) {
+      orderQuery = orderQuery.eq("public_token", data.publicToken);
+    }
+
+    const { data: order, error: orderError } = await orderQuery.maybeSingle();
+    if (orderError || !order) {
+      throw new Error("Pedido não encontrado ou acesso negado.");
+    }
+
+    if (order.status !== "awaiting_payment") {
+      throw new Error("Pedido não está aguardando pagamento para alteração de método.");
+    }
+
+    const [{ data: storeRow }, { data: manualMethodRow }] = await Promise.all([
+      db.from("stores").select("id, pix_key, payment_instructions, settings").eq("id", order.store_id).maybeSingle(),
+      data.paymentMethod === "manual" && data.paymentMethodId
+        ? db
+            .from("manual_payment_methods")
+            .select("id, discount_percentage, surcharge_percentage")
+            .eq("id", data.paymentMethodId)
+            .eq("store_id", order.store_id)
+            .eq("is_active", true)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const storePolicy = resolveStorePaymentPolicy(storeRow || {});
+    const onlineMethods = storePolicy.channels.online_store.methods;
+
+    if (data.paymentMethod !== "manual" && data.paymentMethod !== "receipt") {
+      assertPaymentPolicyCompliance({
+        policy: storePolicy,
+        channel: "online_store",
+        method: data.paymentMethod,
+        totalCents: 0,
+      });
+    }
+
+    const nicheMeta = ((order.checkout_niche_metadata as Record<string, any>) || {});
+    const prevPaymentDiscountCents = Number(nicheMeta.payment_discount_cents || 0);
+    const prevPaymentSurchargeCents = Number(nicheMeta.payment_surcharge_cents || 0);
+    const prevInstallmentInterestCents = Number(nicheMeta.installment_interest_cents || 0);
+    const prevPaymentAdjustmentCents =
+      typeof nicheMeta.payment_adjustment_cents === "number"
+        ? Number(nicheMeta.payment_adjustment_cents)
+        : prevPaymentSurchargeCents - prevPaymentDiscountCents;
+
+    const basePrePaymentTotalCents =
+      typeof nicheMeta.base_pre_payment_total_cents === "number"
+        ? Number(nicheMeta.base_pre_payment_total_cents)
+        : Math.max(0, Number(order.total_cents || 0) - prevInstallmentInterestCents - prevPaymentAdjustmentCents);
+
+    const baseSubtotalForPaymentCents =
+      typeof nicheMeta.base_subtotal_cents === "number"
+        ? Number(nicheMeta.base_subtotal_cents)
+        : Number(order.subtotal_cents || 0);
+
+    const baseDiscountBeforePaymentCents = Math.max(0, Number(order.discount_cents || 0) - prevPaymentDiscountCents);
+
+    let newPaymentDiscountCents = 0;
+    let newPaymentSurchargeCents = 0;
+
+    if (data.paymentMethod === "manual" && manualMethodRow) {
+      const discPct = Number((manualMethodRow as any).discount_percentage || 0);
+      const surPct = Number((manualMethodRow as any).surcharge_percentage || 0);
+      if (discPct > 0) {
+        newPaymentDiscountCents = Math.round(baseSubtotalForPaymentCents * (discPct / 100));
+      } else if (surPct > 0) {
+        newPaymentSurchargeCents = Math.round(baseSubtotalForPaymentCents * (surPct / 100));
+      }
+    } else if (data.paymentMethod === "pix" && onlineMethods.pix.enabled) {
+      const pixDiscountPercent = Number((onlineMethods.pix.max_discount_bps / 100).toFixed(2));
+      if (onlineMethods.pix.enabled && pixDiscountPercent > 0) {
+        newPaymentDiscountCents = Math.round(baseSubtotalForPaymentCents * (pixDiscountPercent / 100));
+      }
+    }
+
+    const newPaymentAdjustmentCents = newPaymentSurchargeCents - newPaymentDiscountCents;
+    let newTotalCents = Math.max(0, basePrePaymentTotalCents + newPaymentAdjustmentCents);
+    const newDiscountCents = baseDiscountBeforePaymentCents + newPaymentDiscountCents;
+
+    let newInstallments = 1;
+    let newInstallmentInterestCents = 0;
+    if (data.paymentMethod === "credit_card" && newTotalCents > 0) {
+      newInstallments = Math.max(
+        1,
+        Math.min(Math.max(1, onlineMethods.credit_card.max_installments), data.installments || 1),
+      );
+      if (newInstallments > 1) {
+        const freeInst = Math.min(
+          Math.max(1, onlineMethods.credit_card.max_installments),
+          Math.max(0, onlineMethods.credit_card.interest_free_installments),
+        );
+        const monthlyRate = Number((onlineMethods.credit_card.monthly_interest_rate_bps / 100).toFixed(2)) / 100;
+        if (newInstallments > freeInst && monthlyRate > 0) {
+          const factor = Math.pow(1 + monthlyRate, newInstallments);
+          const installmentValue = Math.round((newTotalCents * (monthlyRate * factor)) / (factor - 1));
+          const financedTotalCents = installmentValue * newInstallments;
+          if (financedTotalCents > newTotalCents) {
+            newInstallmentInterestCents = financedTotalCents - newTotalCents;
+            newTotalCents = financedTotalCents;
+          }
+        } else {
+          const schedule = calcInstallmentScheduleCents(newTotalCents, newInstallments);
+          newTotalCents = schedule.totalCents;
+        }
+      }
+    }
+
+    const updatedNicheMeta: Record<string, any> = {
+      ...nicheMeta,
+      base_pre_payment_total_cents: basePrePaymentTotalCents,
+      base_subtotal_cents: baseSubtotalForPaymentCents,
+      payment_adjustment_cents: newPaymentAdjustmentCents,
+      payment_discount_cents: newPaymentDiscountCents,
+      payment_surcharge_cents: newPaymentSurchargeCents,
+      installment_interest_cents: newInstallmentInterestCents,
+      installments: newInstallments,
+      payment_method: data.paymentMethod,
+      payment_method_id: data.paymentMethod === "manual" ? (data.paymentMethodId || null) : null,
+    };
+
+    const { error: orderUpdateErr } = await db
+      .from("orders")
+      .update({
+        total_cents: newTotalCents,
+        discount_cents: newDiscountCents,
+        checkout_niche_metadata: updatedNicheMeta,
+        status: "awaiting_payment",
+      })
+      .eq("id", order.id)
+      .eq("status", "awaiting_payment");
+
+    if (orderUpdateErr) {
+      throw new Error("Não foi possível atualizar os valores do pedido: " + orderUpdateErr.message);
+    }
+
+    const { data: latestPayment } = await db
+      .from("payments")
+      .select("id")
+      .eq("order_id", order.id)
+      .in("status", ["pending", "failed"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (latestPayment?.id) {
+      const { error: paymentUpdateErr } = await db
+        .from("payments")
+        .update({
+          method: data.paymentMethod,
+          amount_cents: newTotalCents,
+          status: "pending",
+          provider_ref: null,
+          gateway_payload: null,
+        })
+        .eq("id", latestPayment.id);
+
+      if (paymentUpdateErr) {
+        throw new Error("Não foi possível atualizar a intenção de pagamento: " + paymentUpdateErr.message);
+      }
+    }
+
+    return {
+      status: "success" as const,
+      orderId: order.id,
+      orderToken: order.public_token,
+      totalCents: newTotalCents,
+      discountCents: newDiscountCents,
+      orderStatus: "awaiting_payment" as const,
+      paymentMethod: data.paymentMethod,
+      paymentMethodId: data.paymentMethod === "manual" ? data.paymentMethodId : undefined,
+      installments: newInstallments,
+    };
+  });
 
 export const captureCheckoutAbandonedCartFn = createServerFn({ method: "POST" })
   .validator(

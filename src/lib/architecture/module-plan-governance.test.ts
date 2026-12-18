@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   COMMERCIAL_MODULE_CATALOG,
+  PUBLIC_STORE_PLAN_TIERS,
   STORE_PLANS,
+  getStorePlanPricing,
+  isStorePlanExempt,
+  calculateStorePlanChargeCents,
+  calculateStoreMonthlyPlanTotalCents,
   isStoreModuleActive,
   assertStoreModuleAccess,
 } from "./module-plan-governance";
@@ -54,5 +59,35 @@ describe("Governança de Planos e Módulos por Vertical (Multi-Tenant)", () => {
     expect(isStoreModuleActive(store, "module_tourism_studio")).toBe(true);
     expect(isStoreModuleActive(store, "module_food_delivery")).toBe(true);
     expect(isStoreModuleActive(store, "module_ads_booster")).toBe(true);
+  });
+
+  it("define Básico Inicial (R$ 19,90 mensal / R$ 9,90 anual 50% OFF), Ultra Básico (R$ 49,90) e Licença Padrão (R$ 99,00)", () => {
+    expect(STORE_PLANS.basic.monthlyPriceCents).toBe(1990);
+    expect(getStorePlanPricing("basic", "annual")).toMatchObject({
+      effectiveMonthlyPriceCents: 990,
+      discountPercent: 50,
+    });
+    expect(calculateStorePlanChargeCents("basic", "annual")).toBe(990 * 12);
+
+    expect(STORE_PLANS.ultra_basic.monthlyPriceCents).toBe(4990);
+    expect(getStorePlanPricing("ultra_basic", "annual")).toMatchObject({
+      effectiveMonthlyPriceCents: 3990,
+      discountPercent: 20,
+    });
+
+    expect(STORE_PLANS.starter.name).toBe("Licença Padrão");
+    expect(STORE_PLANS.starter.monthlyPriceCents).toBe(9900);
+    expect(PUBLIC_STORE_PLAN_TIERS).not.toContain("master_full");
+  });
+
+  it("libera Modo Full (Admin Master) a R$ 0,00 com isenção total e todos os módulos", () => {
+    const store = { plan_tier: "master_full", settings: {} };
+    expect(STORE_PLANS.master_full.adminOnly).toBe(true);
+    expect(STORE_PLANS.master_full.isLicenseGrant).toBe(true);
+    expect(isStorePlanExempt(store)).toBe(true);
+    expect(calculateStoreMonthlyPlanTotalCents(store)).toBe(0);
+    expect(calculateStorePlanChargeCents("master_full", "monthly")).toBe(0);
+    expect(isStoreModuleActive(store, "module_ads_booster")).toBe(true);
+    expect(isStoreModuleActive(store, "module_ai_copilot_voice")).toBe(true);
   });
 });

@@ -19,6 +19,10 @@ export interface TravelSupplierDTO {
   kind: SupplierKind;
   document?: string | null;
   commission_rate: number;
+  commission_enabled?: boolean | null;
+  over_enabled?: boolean | null;
+  auto_sync_financials_enabled?: boolean | null;
+  auto_sync_commissions_enabled?: boolean | null;
   app_markup_percent?: number | null;
   agency_markup_percent?: number | null;
   corporate_markup_percent?: number | null;

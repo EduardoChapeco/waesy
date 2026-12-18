@@ -228,7 +228,7 @@ export function WzCardMockup({
                 <>
                   <li>Válido para todo o ecossistema Waesy Marketplace.</li>
                   <li>Não conversível em dinheiro ou saque bancário.</li>
-                  <li>Saldo protegido e registrado no Ledger de $WZ.</li>
+                  <li>Saldo protegido e registrado no extrato de $WZ.</li>
                 </>
               )}
             </ul>

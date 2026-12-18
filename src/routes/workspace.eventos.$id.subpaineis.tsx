@@ -9,10 +9,19 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { listEventSubpanels, createEventSubpanel } from "@/services/events.functions";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/eventos/$id/subpaineis")({
  head: () => ({ meta: [{ title: "Subpainéis de Eventos | Waesy" }] }),
- component: EventSubpanelsPage,
+ component: () => (
+   <NicheOperationalGuard
+     targetNiche="events"
+     toolTitle="Subpainéis de Eventos"
+     toolDescription="O módulo de subpainéis de bares e concessões em eventos é exclusivo para produtoras de eventos."
+   >
+     <EventSubpanelsPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 function EventSubpanelsPage() {

@@ -1,10 +1,15 @@
 import React from "react";
-import { Building2, Calendar, Car, Compass, MapPin, Phone, Plane, ShieldCheck, Ticket, Users } from "lucide-react";
+import { Building2, Calendar, Car, Compass, MapPin, Phone, Plane, ShieldAlert, ShieldCheck, Sparkles, Ticket, Users } from "lucide-react";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { resolveVoucherThemeTokens } from "@/lib/tourism/proposal-theme-palettes";
+import {
+  buildUnifiedEmergencyGroups,
+  classifyVoucherFlights,
+} from "@/lib/tourism/voucher-emergency-defaults";
 import type { VoucherPdfTemplateId } from "@/types/travel-vouchers";
 import { cn } from "@/lib/utils";
 import { formatBrDate as formatDateBr } from "@/lib/datetime";
+import { sanitizePlaceholderCode } from "@/lib/ai/ocr-payload-sanitizer";
 
 export interface VoucherCanvasRendererProps {
   voucher: any;
@@ -53,7 +58,25 @@ export function VoucherCanvasRenderer({
   const transfers: any[] = Array.isArray(voucher?.transfers) ? voucher.transfers : [];
   const tours: any[] = Array.isArray(voucher?.tours) ? voucher.tours : [];
   const itinerary: any[] = Array.isArray(voucher?.itinerary) ? voucher.itinerary : [];
-  const emergencyContacts: any[] = Array.isArray(voucher?.emergency_contacts) ? voucher.emergency_contacts : [];
+  const classifiedFlights = classifyVoucherFlights(flights);
+  const destinationTips: string[] = Array.isArray(studioConfig?.destination_tips)
+    ? studioConfig.destination_tips.filter(Boolean)
+    : Array.isArray(trip?.portal_content?.portal_tips)
+      ? trip.portal_content.portal_tips.filter(Boolean)
+      : [];
+  const emergencyGroups = buildUnifiedEmergencyGroups({
+    agencyName,
+    agencyPhone: store?.whatsapp_phone || null,
+    insuranceProvider: voucher?.insurance?.provider || null,
+    insurancePhone: voucher?.insurance?.emergency_phone || null,
+    voucherEmergencyContacts: Array.isArray(voucher?.emergency_contacts) ? voucher.emergency_contacts : [],
+    studioLocalContacts: Array.isArray(studioConfig?.local_emergency_contacts)
+      ? studioConfig.local_emergency_contacts
+      : [],
+    portalLocalContacts: Array.isArray(trip?.portal_content?.local_contacts)
+      ? trip.portal_content.local_contacts
+      : [],
+  });
 
   const qrValue = voucher?.public_token
     ? `${typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br"}/voucher/${voucher.public_token}`
@@ -96,7 +119,7 @@ export function VoucherCanvasRenderer({
               </div>
             )}
             <p className="text-xs font-mono uppercase tracking-wider" style={{ color: mutedText }}>
-              Guia de Embarque & Voucher Oficial
+              Voucher de Viagem & Serviços Confirmados
             </p>
           </div>
 
@@ -127,11 +150,16 @@ export function VoucherCanvasRenderer({
               )}
             </div>
             {studioConfig.show_qr_code !== false && (
-              <img
-                src={qrDataUri}
-                alt={`QR ${voucherCode}`}
-                className="size-16 rounded-lg bg-card p-1 border border-border/50 shrink-0"
-              />
+              <div className="flex flex-col items-center gap-1 shrink-0">
+                <img
+                  src={qrDataUri}
+                  alt={`QR Versão Digital ${voucherCode}`}
+                  className="size-16 rounded-lg bg-card p-1 border border-border/50"
+                />
+                <span className="text-2xs font-medium" style={{ color: mutedText }}>
+                  Versão Digital
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -150,7 +178,7 @@ export function VoucherCanvasRenderer({
 
         {/* Passageiros */}
         {passengers.length > 0 && (
-          <div className="space-y-3">
+          <div className="space-y-3 break-inside-avoid" data-pdf-block="passengers">
             <div className="flex items-center gap-2">
               <Users className="size-4" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Passageiros</span>
@@ -178,41 +206,91 @@ export function VoucherCanvasRenderer({
           </div>
         )}
 
-        {/* Voos */}
+        {/* Voos (Separados em Ida / Volta / Trechos) */}
         {flights.length > 0 && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Plane className="size-4" style={{ color: theme.accentHex }} />
-              <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos e Conexões</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Plane className="size-4" style={{ color: theme.accentHex }} />
+                <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos & Check-in Aéreo</span>
+              </div>
+              <div className="flex items-center gap-2 text-2xs font-bold">
+                {classifiedFlights.outbound.length > 0 && (
+                  <span className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
+                    Ida ({classifiedFlights.outbound.length})
+                  </span>
+                )}
+                {classifiedFlights.inbound.length > 0 && (
+                  <span className="px-2 py-1 rounded bg-sky-500/15 text-sky-700 border border-sky-500/30">
+                    Volta ({classifiedFlights.inbound.length})
+                  </span>
+                )}
+              </div>
             </div>
+            <p
+              className="text-2xs px-3 py-2 rounded-lg"
+              style={{ backgroundColor: theme.softAccentBg, color: mutedText }}
+            >
+              O cartão de embarque (QR Code) é emitido pela companhia aérea no check-in online (24h–48h antes do voo) usando o localizador (LOC) abaixo.
+            </p>
             <div className="space-y-3">
-              {flights.map((f: any, i: number) => (
+              {classifiedFlights.items.map(({ flight: f, index: i, direction, directionLabel }) => {
+                const isOutbound = direction === "ida";
+                const isInbound = direction === "volta";
+                const dirBadgeClass = isOutbound
+                  ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/30"
+                  : isInbound
+                    ? "bg-sky-500/15 text-sky-700 border border-sky-500/30"
+                    : "bg-warning/15 text-warning-strong border border-warning/30";
+                const dirBorderClass = isOutbound
+                  ? "border-l-4 border-l-emerald-500"
+                  : isInbound
+                    ? "border-l-4 border-l-sky-500"
+                    : "border-l-4 border-l-warning";
+
+                return (
                 <div
                   key={i}
-                  className="p-4 rounded-xl border space-y-2 text-xs"
+                  data-pdf-block={`flight-${i}`}
+                  className={cn("p-4 rounded-xl border space-y-2 text-xs break-inside-avoid", dirBorderClass)}
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
                   }}
                 >
-                  <div className="flex items-center justify-between font-bold text-sm">
-                    <span>
-                      {f.origin || "Origem"} → {f.destination || "Destino"}
-                    </span>
-                    {(f.locator || f.pnr) && (
-                      <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
-                        LOC: {f.locator || f.pnr}
+                  <div className="flex items-center justify-between gap-2 font-bold text-sm">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={cn("px-2 py-1 rounded text-2xs font-bold uppercase", dirBadgeClass)}>
+                        {directionLabel}
                       </span>
-                    )}
+                      <span>
+                        {f.origin || "Origem"} → {f.destination || "Destino"}
+                      </span>
+                    </div>
+                    {(() => {
+                      const cleanLoc =
+                        sanitizePlaceholderCode(f.airline_locator) ||
+                        sanitizePlaceholderCode(f.locator) ||
+                        sanitizePlaceholderCode(f.pnr) ||
+                        sanitizePlaceholderCode(f.gds_locator);
+                      return cleanLoc ? (
+                        <span
+                          className="font-mono text-xs px-2 py-1 rounded"
+                          style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                        >
+                          LOC: {cleanLoc}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="block opacity-70">Cia / Voo</span>
-                      <span className="font-semibold">{[f.airline, f.flight_number || f.flightNumber].filter(Boolean).join(" ") || "—"}</span>
+                      <span className="font-semibold">{[f.airline_name || f.airline, f.flight_number || f.flightNumber].filter(Boolean).join(" ") || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Data</span>
-                      <span className="font-semibold">{formatDateBr(f.date || f.departureDate) || "—"}</span>
+                      <span className="font-semibold">{formatDateBr(f.departure_date || f.date || f.departureDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Horário</span>
@@ -225,7 +303,7 @@ export function VoucherCanvasRenderer({
                       <span className="block opacity-70">Bagagem / Assento</span>
                       <span className="font-semibold">
                         {[
-                          f.baggage || "1x 10kg mão",
+                          f.baggage || f.baggage_included || "Conforme bilhete",
                           f.seat ? `Assento ${f.seat}` : "",
                           f.terminal ? `T${f.terminal}` : "",
                           f.gate ? `P${f.gate}` : "",
@@ -236,7 +314,8 @@ export function VoucherCanvasRenderer({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -252,36 +331,37 @@ export function VoucherCanvasRenderer({
               {hotels.map((h: any, i: number) => (
                 <div
                   key={i}
-                  className="p-4 rounded-xl border space-y-2 text-xs"
+                  data-pdf-block={`hotel-${i}`}
+                  className="p-4 rounded-xl border space-y-2 text-xs break-inside-avoid"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
                   }}
                 >
                   <div className="flex items-center justify-between font-bold text-sm">
-                    <span>{h.name || h.hotelName || "Hotel"}</span>
-                    {(h.confirmation || h.confirmationCode) && (
+                    <span>{h.hotel_name || h.name || h.hotelName || "Hotel"}</span>
+                    {(h.confirmation || h.confirmation_id || h.confirmationCode) && (
                       <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
-                        Reserva: {h.confirmation || h.confirmationCode}
+                        Reserva: {h.confirmation || h.confirmation_id || h.confirmationCode}
                       </span>
                     )}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="block opacity-70">Check-in</span>
-                      <span className="font-semibold">{formatDateBr(h.checkin || h.checkInDate) || "—"}</span>
+                      <span className="font-semibold">{formatDateBr(h.checkin_date || h.checkin || h.checkInDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Check-out</span>
-                      <span className="font-semibold">{formatDateBr(h.checkout || h.checkOutDate) || "—"}</span>
+                      <span className="font-semibold">{formatDateBr(h.checkout_date || h.checkout || h.checkOutDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Acomodação</span>
-                      <span className="font-semibold">{h.room_type || h.roomType || "Standard"}</span>
+                      <span className="font-semibold">{h.room_type || h.room_category || h.roomType || "Conforme reserva"}</span>
                     </div>
                     <div>
                       <span className="block opacity-70">Regime</span>
-                      <span className="font-semibold">{h.meal_plan || h.boardBasis || "Conforme reserva"}</span>
+                      <span className="font-semibold">{h.meal_plan || h.board_basis || h.boardBasis || "Conforme reserva"}</span>
                     </div>
                   </div>
                 </div>
@@ -308,12 +388,20 @@ export function VoucherCanvasRenderer({
                       borderColor,
                     }}
                   >
-                    <div className="font-bold">{t.type || t.name || "Transfer"}</div>
-                    <div className="opacity-80">
-                      {t.origin || t.pickupLocation || "Origem"} → {t.destination || t.dropoffLocation || "Destino"}
-                    </div>
+                    <div className="font-bold">{t.title || t.name || t.type || "Transfer"}</div>
+                    {(t.route || t.origin || t.pickup_location || t.pickupLocation || t.destination || t.dropoff_location || t.dropoffLocation) && (
+                      <div className="opacity-80">
+                        {t.route ||
+                          [
+                            t.origin || t.pickup_location || t.pickupLocation,
+                            t.destination || t.dropoff_location || t.dropoffLocation,
+                          ]
+                            .filter(Boolean)
+                            .join(" → ")}
+                      </div>
+                    )}
                     <div className="font-mono opacity-75">
-                      {[formatDateBr(t.date), t.pickup_time || t.pickupTime].filter(Boolean).join(" · ")}
+                      {[formatDateBr(t.service_date || t.date), t.pickup_time || t.pickupTime, t.supplier].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                 ))}
@@ -371,10 +459,77 @@ export function VoucherCanvasRenderer({
           </div>
         )}
 
+        {/* O que fazer no destino */}
+        {!isStory && destinationTips.length > 0 && (
+          <div className="space-y-2 break-inside-avoid" data-pdf-block="destination-tips">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">O que fazer no destino</span>
+            </div>
+            <div
+              className="p-4 rounded-xl border text-xs space-y-2"
+              style={{
+                backgroundColor: cardSurfaceBg,
+                borderColor,
+              }}
+            >
+              {destinationTips.slice(0, 6).map((tip, idx) => (
+                <p key={idx} className="leading-relaxed">
+                  • {tip}
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Emergência: Nossos Contatos + Números Locais */}
+        {!hiddenSections.has("emergency") && (
+          <div className="space-y-2 break-inside-avoid" data-pdf-block="emergency">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">
+                Emergência — Nossos Contatos & Números Locais
+              </span>
+            </div>
+            <div className={cn("grid gap-2 text-xs", isStory ? "grid-cols-1" : "grid-cols-2")}>
+              {emergencyGroups.agencyContacts.slice(0, 4).map((c, idx) => (
+                <div
+                  key={`ag-${idx}`}
+                  className="p-3 rounded-xl border border-l-4"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                    borderLeftColor: theme.accentHex,
+                  }}
+                >
+                  <div className="text-2xs font-bold uppercase opacity-70">{c.category || "Agência"}</div>
+                  <div className="font-bold">{c.name}</div>
+                  <div className="font-mono font-semibold">{c.phone}</div>
+                </div>
+              ))}
+              {emergencyGroups.localContacts.slice(0, isStory ? 3 : 6).map((c, idx) => (
+                <div
+                  key={`loc-${idx}`}
+                  className="p-3 rounded-xl border"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                  }}
+                >
+                  <div className="text-2xs font-bold uppercase opacity-70">{c.category || "Local"}</div>
+                  <div className="font-bold">{c.name}</div>
+                  <div className="font-mono font-semibold">{c.phone}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Seguro & Orientações */}
         {(voucher?.insurance?.provider || studioConfig?.traveler_notes) && (
           <div
-            className="p-4 rounded-xl border text-xs space-y-2"
+            data-pdf-block="insurance-notes"
+            className="p-4 rounded-xl border text-xs space-y-2 break-inside-avoid"
             style={{
               backgroundColor: cardSurfaceBg,
               borderColor,
@@ -406,8 +561,8 @@ export function VoucherCanvasRenderer({
       >
         <span>Emitido por {agencyName}</span>
         <span className="font-mono">
-          {emergencyContacts[0]?.phone || store?.whatsapp_phone
-            ? `Plantão: ${emergencyContacts[0]?.phone || store?.whatsapp_phone}`
+          {emergencyGroups.agencyContacts[0]?.phone || store?.whatsapp_phone
+            ? `Plantão: ${emergencyGroups.agencyContacts[0]?.phone || store?.whatsapp_phone}`
             : `Código: ${voucherCode}`}
         </span>
       </div>

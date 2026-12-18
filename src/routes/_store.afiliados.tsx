@@ -1368,7 +1368,7 @@ function AfiliadosPage() {
                       </p>
                     </div>
                     <div className="p-3 rounded-lg bg-background border border-border/50 space-y-1">
-                      <span className="font-bold text-foreground block">2. Garantia (Escrow)</span>
+                      <span className="font-bold text-foreground block">2. Pagamento Protegido</span>
                       <p className="text-muted-foreground leading-relaxed">
                         Após a entrega confirmada, o saldo aguarda o prazo legal de devolução. Pedidos cancelados estornam a comissão automaticamente.
                       </p>

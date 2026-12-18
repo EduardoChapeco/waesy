@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Ticket, Plus, Calendar, Trophy, Users, CheckCircle2, Clock, Star, Loader2, Pencil, Trash2, Eye, ImageIcon } from "lucide-react";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
@@ -182,19 +183,19 @@ function WorkspaceConcursosPage() {
     }
   };
 
-  const handleDraw = async (raffleId: string) => {
-    if (!confirm("Deseja realizar a apuração e sortear o cupom vencedor agora?")) return;
-
-    setDrawingId(raffleId);
-    try {
-      const res = await storeDrawConcurso({ data: { raffleId } });
-      toast.success(`Sorteio concluído! Cupom vencedor #${res.ticketNumber}: ${res.winnerName}`);
-      router.invalidate();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao realizar sorteio.");
-    } finally {
-      setDrawingId(null);
-    }
+  const handleDraw = (raffleId: string) => {
+    confirmActionToast("Deseja realizar a apuração e sortear o cupom vencedor agora?", async () => {
+      setDrawingId(raffleId);
+      try {
+        const res = await storeDrawConcurso({ data: { raffleId } });
+        toast.success(`Sorteio concluído! Cupom vencedor #${res.ticketNumber}: ${res.winnerName}`);
+        router.invalidate();
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao realizar sorteio.");
+      } finally {
+        setDrawingId(null);
+      }
+    });
   };
 
   return (

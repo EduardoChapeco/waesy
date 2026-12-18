@@ -42,8 +42,9 @@ curl -sS -X POST https://waesy.com.br/api/mcp/v1/tools/call \
 
 ### D. Official CLI Tool
 ```bash
-npx @waesy/cli --help
-npx @waesy/cli search --query "farmacia" --city "Chapecó"
+node scripts/waesy-cli.mjs help
+node scripts/waesy-cli.mjs search --query "farmacia" --city "Chapecó"
+node scripts/waesy-cli.mjs audit https://waesy.com.br
 ```
 
 ## 3. Security & Privacy Boundaries (Zero-Trust)

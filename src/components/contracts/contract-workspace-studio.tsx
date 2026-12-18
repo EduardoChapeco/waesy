@@ -139,13 +139,16 @@ import { getQuoteDetail, listQuotes } from "@/services/quotes.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
 import { getStoreSettings } from "@/services/store.functions";
 import { listAgencyTravelProposals } from "@/services/travel-proposal.functions";
+import { getTripAggregate } from "@/services/travel-lifecycle.functions";
 import { getAgencyTourismClauses } from "@/services/travel-contract.functions";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
 import {
   compileBlankContractForStudio,
   compileCrmCustomerForStudio,
   compileLeadForStudio,
+  compileQuoteForStudio,
   compileTravelProposalForStudio,
+  compileTripForStudio,
   resolveTourismClausesPreset,
   toCompiledPassenger,
   toCompiledPayer,
@@ -197,8 +200,11 @@ interface ContractWorkspaceStudioProps {
   mode: "create" | "edit";
   initialContract?: any;
   initialFolderId?: string | null;
-  initialSource?: "proposal" | "crm" | "blank" | "ocr";
+  initialSource?: "proposal" | "crm" | "blank" | "ocr" | "trip" | "quote" | "lead";
   initialProposalId?: string | null;
+  initialTripId?: string | null;
+  initialQuoteId?: string | null;
+  initialLeadId?: string | null;
   initialCustomerId?: string | null;
   initialNiche?: string | null;
   initialTemplateId?: string | null;
@@ -228,6 +234,9 @@ export function ContractWorkspaceStudio({
   initialFolderId = null,
   initialSource,
   initialProposalId = null,
+  initialTripId = null,
+  initialQuoteId = null,
+  initialLeadId = null,
   initialCustomerId = null,
   initialNiche = null,
   initialTemplateId = null,
@@ -247,7 +256,11 @@ export function ContractWorkspaceStudio({
   );
 
   const contractStatus = (initialContract?.status || "draft").toLowerCase();
-  const isSealed = Boolean(currentVersion?.is_sealed) || isContractSignedOrCompleted(contractStatus) || contractStatus === "signing";
+  const isSealed =
+    Boolean(currentVersion?.is_sealed) ||
+    isContractSignedOrCompleted(contractStatus) ||
+    (contractStatus === "signing" &&
+      existingEnvelopes.some((env: any) => env?.status === "signed"));
   const isCancelled = contractStatus === "cancelled";
   const isLocked = isSealed || isCancelled;
 
@@ -281,7 +294,11 @@ export function ContractWorkspaceStudio({
 
   // Barra rápida de origem em mode="create" (De Proposta | Do CRM | Em Branco | OCR)
   const [quickOrigin, setQuickOrigin] = useState<"proposal" | "crm" | "blank" | "ocr">(
-    initialSource || "blank",
+    initialSource === "quote" || initialSource === "lead"
+      ? "crm"
+      : initialSource === "proposal" || initialSource === "crm" || initialSource === "ocr" || initialSource === "blank"
+        ? initialSource
+        : "blank",
   );
   const [quickOriginPanelOpen, setQuickOriginPanelOpen] = useState<boolean>(false);
   const [quickCustomerQuery, setQuickCustomerQuery] = useState<string>("");
@@ -294,7 +311,9 @@ export function ContractWorkspaceStudio({
     initialContract?.title || "Contrato de Prestação de Serviços",
   );
   const [category, setCategory] = useState<string>(
-    initialContract?.category || nicheProfile.defaultCategory || "service_agreement",
+    initialContract?.category === "tourism"
+      ? "tourism_package"
+      : initialContract?.category || nicheProfile.defaultCategory || "service_agreement",
   );
   const [folderId, setFolderId] = useState<string | null>(
     initialContract?.folder_id ?? initialFolderId ?? null,
@@ -344,14 +363,19 @@ export function ContractWorkspaceStudio({
         colorCode: env.color_code || SIGNER_PALETTE[idx % SIGNER_PALETTE.length],
       }));
     }
+    const meta = (initialContract?.metadata as Record<string, any>) || {};
+    const metaClientName = String(meta.client_name || "").trim();
+    const metaClientEmail = String(meta.client_email || "").trim();
+    const metaClientPhone = String(meta.client_phone || "").trim();
+    const metaClientDoc = String(meta.client_document || "").trim();
     return [
       {
-        name: "",
-        email: "",
-        phone: "",
-        cpf: "",
+        name: metaClientName,
+        email: metaClientEmail,
+        phone: metaClientPhone,
+        cpf: metaClientDoc,
         role: "party",
-        dispatchChannel: "whatsapp",
+        dispatchChannel: metaClientPhone ? "whatsapp" : "email",
         authLevel: "basic",
         requireFacialBiometrics: false,
         signingOrderIndex: 1,
@@ -400,8 +424,25 @@ export function ContractWorkspaceStudio({
     sourceFileUrl ? "upload" : initialSource === "ocr" ? "ocr" : "compose",
   );
   const [payers, setPayers] = useState<ContractPayerDraft[]>(() => {
-    const metaPayers = (initialContract?.metadata as any)?.payers;
+    const meta = (initialContract?.metadata as Record<string, any>) || {};
+    const metaPayers = meta.payers;
     if (Array.isArray(metaPayers) && metaPayers.length > 0) return metaPayers;
+    if (meta.client_name) {
+      const cleanDoc = String(meta.client_document || "").replace(/\D/g, "");
+      const isPj = cleanDoc.length === 14;
+      const base = createEmptyPayer(isPj ? "pj" : "pf");
+      return [
+        {
+          ...base,
+          name: String(meta.client_name || ""),
+          legalName: isPj ? String(meta.client_name || "") : "",
+          document: String(meta.client_document || ""),
+          phone: String(meta.client_phone || ""),
+          email: String(meta.client_email || ""),
+          address: String(meta.client_address || ""),
+        },
+      ];
+    }
     return [createEmptyPayer("pf")];
   });
   const [passengers, setPassengers] = useState<ContractPassengerDraft[]>(() => {
@@ -454,7 +495,13 @@ export function ContractWorkspaceStudio({
   const { data: leadsList = [], isLoading: isLoadingLeads } = useQuery({
     queryKey: ["contract-studio-leads"],
     queryFn: () => listLeads(),
-    enabled: sourceMode === "crm",
+    enabled: sourceMode === "crm" || Boolean(initialLeadId),
+    staleTime: 30_000,
+  });
+  const { data: initialQuoteDetail, isLoading: isLoadingInitialQuote } = useQuery({
+    queryKey: ["contract-studio-initial-quote", initialQuoteId],
+    queryFn: () => getQuoteDetail({ data: { quote_id: initialQuoteId! } }),
+    enabled: mode === "create" && Boolean(initialQuoteId),
     staleTime: 30_000,
   });
   const { data: invoicesRes, isLoading: isLoadingInvoices } = useQuery({
@@ -603,10 +650,17 @@ export function ContractWorkspaceStudio({
     if (toastLabel) toast.success(toastLabel);
   };
 
-  // Auto-hidratação quando aberto a partir do seletor de origem (Proposta / CRM / Em Branco)
+  const { data: initialTripAggregate, isLoading: isLoadingInitialTrip } = useQuery({
+    queryKey: ["contract-studio-trip", initialTripId],
+    queryFn: () => getTripAggregate({ data: { tripId: initialTripId! } }),
+    enabled: mode === "create" && Boolean(initialTripId),
+    staleTime: 30_000,
+  });
+
+  // Auto-hidratação quando aberto a partir do seletor de origem (Reserva / Proposta / Orçamento / Lead / CRM / Em Branco)
   useEffect(() => {
     if (mode !== "create" || initialContract || hasAppliedInitialPrefill) return;
-    if (!initialSource && !initialProposalId && !initialCustomerId) return;
+    if (!initialSource && !initialProposalId && !initialCustomerId && !initialTripId && !initialQuoteId && !initialLeadId) return;
 
     const configuredPolicies = agencyErpSalesConfig?.cancellationPolicies || [];
     const matchedPolicy = initialPolicyKey
@@ -614,6 +668,25 @@ export function ContractWorkspaceStudio({
           (p: any) => p.policyKey === initialPolicyKey || p.policyName === initialPolicyKey,
         ) || null
       : null;
+
+    if ((initialSource === "trip" || initialTripId) && initialTripId) {
+      if (isLoadingInitialTrip || !initialTripAggregate?.trip) return;
+      const prefill = compileTripForStudio({
+        trip: initialTripAggregate.trip,
+        passengers: initialTripAggregate.passengers || [],
+        storeInfo: (storeInfo as Record<string, any>) || null,
+        templateId: initialTemplateId,
+        agencyClauses: agencyTourismClauses,
+        cancellationPolicy: matchedPolicy,
+      });
+      setHasAppliedInitialPrefill(true);
+      setQuickOrigin("proposal");
+      applyStudioPrefill(
+        prefill,
+        `Reserva "${initialTripAggregate.trip.title || initialTripAggregate.trip.destination_city}" carregada com ${prefill.payers?.length || 0} contratante(s) e ${prefill.passengers?.length || 0} viajante(s).`,
+      );
+      return;
+    }
 
     if ((initialSource === "proposal" || initialProposalId) && initialProposalId) {
       if (isLoadingProposals) return;
@@ -629,6 +702,46 @@ export function ContractWorkspaceStudio({
       setHasAppliedInitialPrefill(true);
       setQuickOrigin("proposal");
       applyStudioPrefill(prefill, `Proposta "${foundProp.title || foundProp.destination_city}" carregada no Studio.`);
+      return;
+    }
+
+    if ((initialSource === "quote" || initialQuoteId) && initialQuoteId) {
+      if (isLoadingInitialQuote || !initialQuoteDetail) return;
+      const prefill = compileQuoteForStudio({
+        quote: initialQuoteDetail as Record<string, any>,
+        storeInfo: (storeInfo as Record<string, any>) || null,
+        isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+        templateId: initialTemplateId,
+        agencyClauses: agencyTourismClauses,
+        cancellationPolicy: matchedPolicy,
+      });
+      setHasAppliedInitialPrefill(true);
+      setQuickOrigin("crm");
+      applyStudioPrefill(
+        prefill,
+        `Orçamento "${(initialQuoteDetail as any).quote_number || "Selecionado"}" carregado com dados do cliente.`,
+      );
+      return;
+    }
+
+    if ((initialSource === "lead" || initialLeadId) && initialLeadId) {
+      if (isLoadingLeads) return;
+      const foundLead = (leadsList as any[]).find((l) => l.id === initialLeadId);
+      if (!foundLead) return;
+      const prefill = compileLeadForStudio({
+        lead: foundLead,
+        storeInfo: (storeInfo as Record<string, any>) || null,
+        isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+        templateId: initialTemplateId,
+        agencyClauses: agencyTourismClauses,
+        cancellationPolicy: matchedPolicy,
+      });
+      setHasAppliedInitialPrefill(true);
+      setQuickOrigin("crm");
+      applyStudioPrefill(
+        prefill,
+        `Lead "${foundLead.full_name || foundLead.title}" carregado no Studio.`,
+      );
       return;
     }
 
@@ -671,13 +784,22 @@ export function ContractWorkspaceStudio({
     hasAppliedInitialPrefill,
     initialSource,
     initialProposalId,
+    initialTripId,
+    initialQuoteId,
+    initialLeadId,
     initialCustomerId,
     initialNiche,
     initialTemplateId,
     initialPolicyKey,
     isLoadingProposals,
+    isLoadingInitialTrip,
+    isLoadingInitialQuote,
+    isLoadingLeads,
     isLoadingCrmCustomers,
     proposalsList,
+    initialTripAggregate,
+    initialQuoteDetail,
+    leadsList,
     crmCustomersList,
     storeInfo,
     agencyTourismClauses,
@@ -807,7 +929,9 @@ export function ContractWorkspaceStudio({
         },
       });
 
-      setTitle(parsed.title || title);
+      setTitle((prev) =>
+        prev === "Contrato de Prestação de Serviços" && parsed.title ? parsed.title : prev,
+      );
       setSourceFileUrl(uploaded.path);
       setSourceFileSignedUrl(uploaded.signedUrl || uploaded.url);
       setSourceFileName(file.name);
@@ -871,24 +995,19 @@ export function ContractWorkspaceStudio({
 
       if (importSourceType === "quote") {
         const detail: any = await getQuoteDetail({ data: { quote_id: importRecordId } });
-        customerData = {
-          name: detail?.customer?.name || "Cliente",
-          document: detail?.customer?.document || "",
-          phone: detail?.customer?.phone || "",
-          email: detail?.customer?.email || "",
-        };
-        totalValueCents = Number(detail?.total_cents || 0);
-        docTitle = `Contrato — ${detail?.quote_number || "Orçamento"} (${customerData.name})`;
-        customFields = normalizeCustomFieldMap(detail?.custom_fields || {});
-        items = Array.isArray(detail?.items)
-          ? detail.items.map((it: any) => ({
-              title: it.title || "Item",
-              quantity: Number(it.quantity || 1),
-              unitPriceCents: Number(it.unit_price_cents || 0),
-              totalPriceCents: Number(it.line_total_cents || it.unit_price_cents || 0),
-            }))
-          : [];
-        entityType = "quote";
+        if (!detail) throw new Error("Orçamento não encontrado.");
+        const prefill = compileQuoteForStudio({
+          quote: detail,
+          storeInfo: (storeInfo as Record<string, any>) || null,
+          isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+          clausePreset,
+          agencyClauses: agencyTourismClauses,
+        });
+        applyStudioPrefill(
+          prefill,
+          `Orçamento "${detail?.quote_number || "Selecionado"}" compilado na minuta.`,
+        );
+        return;
       } else if (importSourceType === "lead") {
         const lead: any = (leadsList as any[]).find((l) => l.id === importRecordId);
         if (!lead) throw new Error("Lead não encontrado.");
@@ -1113,47 +1232,102 @@ export function ContractWorkspaceStudio({
   };
 
   const handleApplyOcrBatchResult = (ocr: OcrBatchContractPackageResult) => {
-    const nextPayers: ContractPayerDraft[] =
-      ocr.payers.length > 0
-        ? ocr.payers.map((p, idx) => ({
-            id: `payer_ocr_${Date.now()}_${idx}`,
-            personType: p.personType,
-            name: p.name,
-            legalName: p.legalName,
-            document: p.document,
-            rg: p.rg,
-            birthDate: p.birthDate,
-            phone: p.phone,
-            email: p.email,
-            address: p.address,
-            cityState: p.cityState,
-            legalRepresentativeName: p.legalRepresentativeName,
-            legalRepresentativeCpf: p.legalRepresentativeCpf,
-            legalRepresentativeRole: "Sócio-Administrador",
-            isAlsoTraveler: p.isAlsoTraveler,
-          }))
-        : payers;
+    const normPartyKey = (name?: string, doc?: string) => {
+      const d = String(doc || "").replace(/\D+/g, "");
+      if (d.length >= 6) return `doc:${d}`;
+      return `name:${String(name || "").trim().toLowerCase().replace(/\s+/g, " ")}`;
+    };
 
-    const nextPassengers: ContractPassengerDraft[] = ocr.passengers.map((p, idx) => ({
-      id: `pax_ocr_${Date.now()}_${idx}`,
-      name: p.name,
-      document: p.document,
-      birthDate: p.birthDate,
-      boardingPoint: p.boardingPoint,
-      role: "Passageiro",
-      signContract: false,
-    }));
+    const existingValidPayers = payers.filter((p) => p.name.trim().length > 0);
+    const mergedPayers: ContractPayerDraft[] = [...existingValidPayers];
+    for (const [idx, p] of ocr.payers.entries()) {
+      const key = normPartyKey(p.name, p.document);
+      const matchIdx = mergedPayers.findIndex(
+        (ep) =>
+          normPartyKey(ep.name, ep.document) === key ||
+          (ep.name.trim().toLowerCase() === p.name.trim().toLowerCase() && p.name.trim().length > 0),
+      );
+      if (matchIdx >= 0) {
+        const cur = mergedPayers[matchIdx];
+        mergedPayers[matchIdx] = {
+          ...cur,
+          personType: p.personType || cur.personType,
+          name: cur.name || p.name,
+          legalName: cur.legalName || p.legalName,
+          document: cur.document || p.document,
+          rg: cur.rg || p.rg,
+          birthDate: cur.birthDate || p.birthDate,
+          phone: cur.phone || p.phone,
+          email: cur.email || p.email,
+          address: cur.address || p.address,
+          cityState: cur.cityState || p.cityState,
+          legalRepresentativeName: cur.legalRepresentativeName || p.legalRepresentativeName,
+          legalRepresentativeCpf: cur.legalRepresentativeCpf || p.legalRepresentativeCpf,
+          isAlsoTraveler: cur.isAlsoTraveler || p.isAlsoTraveler,
+        };
+      } else {
+        mergedPayers.push({
+          id: `payer_ocr_${Date.now()}_${idx}`,
+          personType: p.personType,
+          name: p.name,
+          legalName: p.legalName,
+          document: p.document,
+          rg: p.rg,
+          birthDate: p.birthDate,
+          phone: p.phone,
+          email: p.email,
+          address: p.address,
+          cityState: p.cityState,
+          legalRepresentativeName: p.legalRepresentativeName,
+          legalRepresentativeCpf: p.legalRepresentativeCpf,
+          legalRepresentativeRole: "Sócio-Administrador",
+          isAlsoTraveler: p.isAlsoTraveler,
+        });
+      }
+    }
+    const nextPayers: ContractPayerDraft[] = mergedPayers.length > 0 ? mergedPayers : payers;
+
+    const mergedPassengers: ContractPassengerDraft[] = [...passengers.filter((p) => p.name.trim().length > 0)];
+    for (const [idx, p] of ocr.passengers.entries()) {
+      const key = normPartyKey(p.name, p.document);
+      const matchIdx = mergedPassengers.findIndex(
+        (ep) =>
+          normPartyKey(ep.name, ep.document) === key ||
+          (ep.name.trim().toLowerCase() === p.name.trim().toLowerCase() && p.name.trim().length > 0),
+      );
+      if (matchIdx >= 0) {
+        const cur = mergedPassengers[matchIdx];
+        mergedPassengers[matchIdx] = {
+          ...cur,
+          name: cur.name || p.name,
+          document: cur.document || p.document,
+          birthDate: cur.birthDate || p.birthDate,
+          boardingPoint: cur.boardingPoint || p.boardingPoint,
+        };
+      } else {
+        mergedPassengers.push({
+          id: `pax_ocr_${Date.now()}_${idx}`,
+          name: p.name,
+          document: p.document,
+          birthDate: p.birthDate,
+          boardingPoint: p.boardingPoint,
+          role: "Passageiro",
+          signContract: false,
+        });
+      }
+    }
+    const nextPassengers = mergedPassengers;
 
     const nextPkg: ContractPackageDraft = {
-      reservationCode: ocr.package.reservationCode,
-      operatorName: ocr.package.operatorName,
-      destination: ocr.package.destination,
-      departureDate: ocr.package.departureDate,
-      returnDate: ocr.package.returnDate,
-      items: ocr.package.items,
-      totalCents: ocr.package.totalCents,
-      paymentMethod: ocr.package.paymentMethod,
-      paymentConditions: ocr.package.paymentConditions,
+      reservationCode: ocr.package.reservationCode || packageDraft.reservationCode,
+      operatorName: ocr.package.operatorName || packageDraft.operatorName,
+      destination: ocr.package.destination || packageDraft.destination,
+      departureDate: ocr.package.departureDate || packageDraft.departureDate,
+      returnDate: ocr.package.returnDate || packageDraft.returnDate,
+      items: ocr.package.items.length > 0 ? ocr.package.items : packageDraft.items,
+      totalCents: ocr.package.totalCents > 0 ? ocr.package.totalCents : packageDraft.totalCents,
+      paymentMethod: ocr.package.paymentMethod || packageDraft.paymentMethod,
+      paymentConditions: ocr.package.paymentConditions || packageDraft.paymentConditions,
     };
 
     const nextAddendums =
@@ -1842,7 +2016,7 @@ export function ContractWorkspaceStudio({
         <aside
           data-contract-sidebar="true"
           className={cn(
-            "w-full lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card flex flex-col min-h-0 overflow-hidden",
+            "w-full lg:w-80 xl:w-96 shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card flex flex-col min-h-0 overflow-hidden",
             mobilePane === "panel" ? "flex flex-1 lg:flex-initial" : "hidden lg:flex",
           )}
         >

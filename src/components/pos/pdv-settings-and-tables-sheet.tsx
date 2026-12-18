@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -229,9 +230,9 @@ export function RestaurantTablesManagerSheet({
 
         <form onSubmit={handleSaveTable} className="space-y-3 pb-4 border-b border-border/60">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <Input type="number" min={1} value={tableNumber} onChange={(e) => setTableNumber(Number(e.target.value) || 1)} placeholder="Nº Mesa" className="h-11 text-xs font-mono rounded-lg" />
+            <NumericField min={1} fallbackValue={1} value={tableNumber} onChange={setTableNumber} placeholder="Nº Mesa" className="h-11 text-xs font-mono rounded-lg" />
             <Input value={tableName} onChange={(e) => setTableName(e.target.value)} placeholder="Apelido (ex: Varanda)" className="h-11 text-xs rounded-lg" />
-            <Input type="number" min={1} max={60} value={capacity} onChange={(e) => setCapacity(Number(e.target.value) || 4)} placeholder="Lugares" className="h-11 text-xs font-mono rounded-lg" />
+            <NumericField min={1} max={60} fallbackValue={4} value={capacity} onChange={setCapacity} placeholder="Lugares" className="h-11 text-xs font-mono rounded-lg" />
           </div>
           <div className="flex gap-2">
             <Select value={zone} onValueChange={setZone}>

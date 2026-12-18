@@ -214,6 +214,66 @@ export function compileTravelProposalForStudio(params: {
   ).trim();
 
   const passengers = extractProposalPassengers(prop);
+  const proposalPassengerDrafts: ContractPassengerDraft[] = passengers.map((p, idx) => ({
+    id: `pax_prop_${idx}`,
+    name: p.name,
+    document: p.document || "",
+    birthDate: p.birthDate || "",
+    boardingPoint: p.boardingPoint || "",
+    role: p.role || "Passageiro",
+    signContract: false,
+  }));
+
+  const rawPropContractors = Array.isArray(prop.contractors) ? prop.contractors : [];
+  const proposalPayers: ContractPayerDraft[] =
+    rawPropContractors.length > 0
+      ? rawPropContractors
+          .filter((c: any) => c?.name && String(c.name).trim().length > 0)
+          .map((c: any, idx: number) => {
+            const docStr = String(c.document || c.cpf || "").trim();
+            const isPj = docStr.replace(/\D+/g, "").length === 14;
+            const nameStr = String(c.name || "").trim();
+            return {
+              id: `payer_prop_${idx}`,
+              personType: isPj ? "pj" : "pf",
+              name: nameStr,
+              legalName: isPj ? nameStr : "",
+              document: docStr,
+              rg: String(c.rg || "").trim(),
+              birthDate: String(c.birth_date || c.birthDate || "").trim(),
+              phone: String(c.phone || c.whatsapp || "").trim(),
+              email: sanitizeCustomerEmail(c.email) || "",
+              address: String(c.address || "").trim(),
+              cityState: "",
+              legalRepresentativeName: isPj ? nameStr : "",
+              legalRepresentativeCpf: "",
+              legalRepresentativeRole: "Sócio-Administrador",
+              isAlsoTraveler:
+                Boolean(c.is_also_passenger) ||
+                proposalPassengerDrafts.some((p) => p.name.toLowerCase() === nameStr.toLowerCase()),
+            };
+          })
+      : clientName
+        ? [
+            {
+              id: "payer_prop_0",
+              personType: clientDocument.replace(/\D+/g, "").length === 14 ? "pj" : "pf",
+              name: clientName,
+              legalName: clientDocument.replace(/\D+/g, "").length === 14 ? clientName : "",
+              document: clientDocument,
+              rg: "",
+              birthDate: "",
+              phone: clientPhone,
+              email: clientEmail,
+              address: clientAddress,
+              cityState: "",
+              legalRepresentativeName: clientDocument.replace(/\D+/g, "").length === 14 ? clientName : "",
+              legalRepresentativeCpf: "",
+              legalRepresentativeRole: "Sócio-Administrador",
+              isAlsoTraveler: proposalPassengerDrafts.some((p) => p.name.toLowerCase() === clientName.toLowerCase()),
+            },
+          ]
+        : [];
   const itinerary = Array.isArray(prop.itinerary)
     ? prop.itinerary.map((day: any, idx: number) => ({
         day: day?.day_number || day?.day || idx + 1,
@@ -321,6 +381,19 @@ export function compileTravelProposalForStudio(params: {
     contentMarkdown: compiled.contentMarkdown,
     variablesApplied: compiled.variablesApplied || {},
     clauses,
+    payers: proposalPayers,
+    passengers: proposalPassengerDrafts,
+    packageDraft: {
+      reservationCode: String(prop.proposal_number || prop.code || ""),
+      operatorName: String(prop.operator_name || ""),
+      destination: destination || String(prop.title || ""),
+      departureDate: travelStartDate || "",
+      returnDate: travelEndDate || "",
+      items: specs.map((s) => `${s.label}: ${s.value}`),
+      totalCents: totalValueCents,
+      paymentMethod: String(prop.payment_method || rawPricing.payment_method || ""),
+      paymentConditions,
+    },
     signer0: {
       name: clientName,
       email: clientEmail,
@@ -704,5 +777,413 @@ export function toCompiledPassenger(p: ContractPassengerDraft): CompiledContract
     birthDate: p.birthDate || undefined,
     boardingPoint: p.boardingPoint || undefined,
     role: p.role || undefined,
+  };
+}
+
+export function compileTripForStudio(params: {
+  trip: Record<string, any>;
+  passengers?: Array<Record<string, any>>;
+  storeInfo?: Record<string, any> | null;
+  templateId?: string | null;
+  clausePreset?: TourismClausePreset;
+  agencyClauses?: TravelContractAutofillClause[];
+  cancellationPolicy?: TravelCancellationPolicyInput | null;
+}): StudioPrefillPayload {
+  const trip = params.trip || {};
+  const fin = (trip.financial_details && typeof trip.financial_details === "object" ? trip.financial_details : {}) as Record<string, any>;
+  const rawContractors = Array.isArray(fin.contractors) ? fin.contractors : [];
+  const rawPassengers = Array.isArray(params.passengers) ? params.passengers : [];
+
+  const passengers: ContractPassengerDraft[] = rawPassengers
+    .map((p: any, idx: number) => {
+      const meta = p?.documents_metadata && typeof p.documents_metadata === "object" ? p.documents_metadata : {};
+      return {
+        id: p?.id || `pax_trip_${idx}`,
+        name: String(p?.full_name || p?.name || "").trim(),
+        document: String(meta.cpf || p?.document || "").trim(),
+        birthDate: String(p?.birth_date || "").trim(),
+        boardingPoint: "",
+        role: p?.is_lead_passenger ? "Titular" : "Passageiro",
+        signContract: false,
+      };
+    })
+    .filter((p) => p.name.length > 0);
+
+  const payers: ContractPayerDraft[] =
+    rawContractors.length > 0
+      ? rawContractors
+          .filter((c: any) => c?.name && String(c.name).trim().length > 0)
+          .map((c: any, idx: number) => {
+            const docDigits = String(c.cpf || "").replace(/\D+/g, "");
+            const isPj = docDigits.length === 14;
+            const nameStr = String(c.name || "").trim();
+            return {
+              id: `payer_trip_${idx}`,
+              personType: isPj ? "pj" : "pf",
+              name: nameStr,
+              legalName: isPj ? nameStr : "",
+              document: String(c.cpf || "").trim(),
+              rg: String(c.rg || "").trim(),
+              birthDate: String(c.birth_date || "").trim(),
+              phone: String(c.phone || "").trim(),
+              email: sanitizeCustomerEmail(c.email) || "",
+              address: String(c.address || "").trim(),
+              cityState: "",
+              legalRepresentativeName: isPj ? nameStr : "",
+              legalRepresentativeCpf: "",
+              legalRepresentativeRole: "Sócio-Administrador",
+              isAlsoTraveler: Boolean(c.is_also_passenger) || passengers.some((p) => p.name.toLowerCase() === nameStr.toLowerCase()),
+            };
+          })
+      : [
+          {
+            id: "payer_trip_0",
+            personType: String(trip.client_document || "").replace(/\D+/g, "").length === 14 ? "pj" : "pf",
+            name: String(trip.client_name || passengers[0]?.name || "Cliente").trim(),
+            legalName: "",
+            document: String(trip.client_document || passengers[0]?.document || "").trim(),
+            rg: "",
+            birthDate: "",
+            phone: String(trip.client_whatsapp || "").trim(),
+            email: sanitizeCustomerEmail(trip.client_email) || "",
+            address: "",
+            cityState: "",
+            legalRepresentativeName: "",
+            legalRepresentativeCpf: "",
+            legalRepresentativeRole: "Sócio-Administrador",
+            isAlsoTraveler: true,
+          },
+        ];
+
+  const rawSplits = Array.isArray(fin.payment_splits) ? fin.payment_splits : [];
+  const genericSplitPayerRe =
+    /^(?:ag[eê]ncia|faturado|operadora|caixa|boleto|cr[eé]dito\s+operadora|empresa|pagador|cliente|titular|n[ãa]o\s+informad[oa])$/i;
+
+  const normalizeKey = (v?: string | null) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const existingPayerKeys = new Set(payers.map((p) => normalizeKey(p.name)));
+  for (const sp of rawSplits) {
+    const spName = String(sp?.payer_name || "").trim();
+    if (!spName || genericSplitPayerRe.test(spName)) continue;
+    const spKey = normalizeKey(spName);
+    if (existingPayerKeys.has(spKey)) continue;
+    existingPayerKeys.add(spKey);
+    const paxMatch = passengers.find((p) => normalizeKey(p.name) === spKey);
+    const docStr = String(sp?.payer_document || paxMatch?.document || "").trim();
+    const isPj = docStr.replace(/\D+/g, "").length === 14;
+    payers.push({
+      id: `payer_split_${payers.length}`,
+      personType: isPj ? "pj" : "pf",
+      name: spName,
+      legalName: isPj ? spName : "",
+      document: docStr,
+      rg: "",
+      birthDate: paxMatch?.birthDate || "",
+      phone: "",
+      email: "",
+      address: "",
+      cityState: "",
+      legalRepresentativeName: isPj ? spName : "",
+      legalRepresentativeCpf: "",
+      legalRepresentativeRole: "Sócio-Administrador",
+      isAlsoTraveler: Boolean(paxMatch),
+    });
+  }
+
+  const primaryPayer = payers[0];
+  const destination = String(trip.destination_city || trip.title || "Pacote Turístico").trim();
+  const totalValueCents = Math.max(0, Number(trip.total_cents || fin.total_amount_cents || 0));
+  const flights = Array.isArray(trip.flights) ? trip.flights : [];
+  const hotels = Array.isArray(trip.hotels) ? trip.hotels : [];
+  const transfers = Array.isArray(trip.transfers) ? trip.transfers : [];
+  const tours = Array.isArray(trip.tours) ? trip.tours : [];
+
+  const serviceDescriptions: string[] = [];
+  if (Array.isArray(trip.includes) && trip.includes.length > 0) {
+    serviceDescriptions.push(...trip.includes.map(String).filter(Boolean));
+  } else {
+    for (const f of flights) {
+      serviceDescriptions.push(
+        `Aéreo ${[f.airline, f.flight_number, f.origin && f.destination ? `${f.origin} → ${f.destination}` : ""].filter(Boolean).join(" ")}`,
+      );
+    }
+    for (const h of hotels) {
+      serviceDescriptions.push(
+        `Hospedagem: ${h.name || "Hotel"}${h.nights ? ` (${h.nights} noites)` : ""}${h.meal_plan ? ` · ${h.meal_plan}` : ""}`,
+      );
+    }
+    for (const t of transfers) {
+      serviceDescriptions.push(`Transfer: ${t.type || t.supplier || "Terrestre"}`);
+    }
+    for (const tour of tours) {
+      if (tour.title) serviceDescriptions.push(`Passeio: ${tour.title}`);
+    }
+  }
+  if (serviceDescriptions.length === 0) {
+    serviceDescriptions.push(String(trip.title || `Pacote Turístico — ${destination}`));
+  }
+
+  const paymentMethod = String(trip.payment_method || fin.payment_method || "Conforme condições acordadas").trim();
+  const installmentsCount = Number(trip.installments_count || fin.installments_count || 1);
+  const splitSummaries = rawSplits
+    .filter((sp: any) => sp && (sp.payer_name || sp.payment_method || sp.amount_cents))
+    .map((sp: any) => {
+      const spMethod = String(sp.payment_method || paymentMethod || "Pagamento").toUpperCase();
+      const spPayer = sp.payer_name ? ` (${sp.payer_name})` : "";
+      const spInst = Number(sp.installments_count || 1);
+      const spAmt = Number(sp.amount_cents || 0);
+      const spAmtStr = `R$ ${(spAmt / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const instPart = spInst > 1 ? `, ${spInst}x` : "";
+      const notePart = sp.notes ? ` - ${sp.notes}` : "";
+      return `${spMethod}${spPayer}${instPart}: ${spAmtStr}${notePart}`;
+    });
+  const paymentConditions =
+    splitSummaries.length > 0
+      ? splitSummaries.join(" | ")
+      : fin.receipt_info ||
+        (installmentsCount > 1 ? `${paymentMethod} (${installmentsCount}x)` : paymentMethod);
+
+  const compiledInstallments = rawSplits
+    .filter((sp: any) => sp && Number(sp.amount_cents || 0) > 0)
+    .map((sp: any, idx: number) => ({
+      installmentNumber: idx + 1,
+      dueDate: String(sp.due_date || trip.travel_start_date || "A definir"),
+      amountCents: Number(sp.amount_cents || 0),
+      method: [sp.payment_method || paymentMethod, sp.payer_name ? `(${sp.payer_name})` : ""]
+        .filter(Boolean)
+        .join(" "),
+      status:
+        sp.status === "paid"
+          ? "Pago"
+          : sp.status === "billed"
+            ? "Faturado"
+            : sp.status === "overdue"
+              ? "Em atraso"
+              : "Programada",
+    }));
+
+  const blueprint = getNicheContractBlueprint("tourism");
+  const title = `Contrato de Viagem — ${trip.title || destination}`;
+  const clauses = resolveTourismClausesPreset({
+    preset: params.clausePreset || "full_49",
+    agencyClauses: params.agencyClauses,
+    cancellationPolicy: params.cancellationPolicy,
+  });
+
+  const compiled = compileContractDocument({
+    title,
+    nicheHint: "tourism",
+    templateId: params.templateId || blueprint.defaultTemplateId,
+    sectionConfig: {
+      showItemsTable: true,
+      showSpecsTable: true,
+      showItineraryTable: Array.isArray(trip.itinerary) && trip.itinerary.length > 0,
+      showPassengersTable: true,
+      showFinancialTable: true,
+      showCustomFieldsTable: false,
+      includeLegalClauses: true,
+    },
+    issuer: buildIssuerFromStore(params.storeInfo, "Agência Contratada"),
+    customer: {
+      name: primaryPayer?.name || String(trip.client_name || "Cliente"),
+      document: primaryPayer?.document || undefined,
+      phone: primaryPayer?.phone || undefined,
+      email: primaryPayer?.email || undefined,
+      address: primaryPayer?.address || undefined,
+    },
+    payers: payers.map(toCompiledPayer),
+    passengers: passengers.map(toCompiledPassenger),
+    installments: compiledInstallments.length > 0 ? compiledInstallments : undefined,
+    items: serviceDescriptions.map((desc, idx) => ({
+      title: desc,
+      quantity: 1,
+      unit: "un",
+      unitPriceCents: idx === 0 ? totalValueCents : 0,
+      totalPriceCents: idx === 0 ? totalValueCents : 0,
+    })),
+    destination,
+    totalValueCents,
+    paymentConditions,
+    extraClauses: clauses.map((cl) => ({
+      number: cl.number,
+      section: cl.section,
+      clause_text: cl.clause_text,
+      is_mandatory: cl.is_mandatory,
+    })),
+  });
+
+  return {
+    title,
+    category: "tourism_package",
+    contentMarkdown: compiled.contentMarkdown,
+    variablesApplied: compiled.variablesApplied || {},
+    clauses,
+    payers,
+    passengers,
+    packageDraft: {
+      reservationCode: String(trip.trip_number || flights[0]?.locator || ""),
+      operatorName: String(trip.operator_name || ""),
+      destination,
+      departureDate: String(trip.travel_start_date || ""),
+      returnDate: String(trip.travel_end_date || ""),
+      items: serviceDescriptions,
+      totalCents: totalValueCents,
+      paymentMethod,
+      paymentConditions,
+    },
+    signer0: {
+      name: primaryPayer?.name || String(trip.client_name || ""),
+      email: primaryPayer?.email || "",
+      phone: primaryPayer?.phone || "",
+      cpf: primaryPayer?.document || "",
+      dispatchChannel: primaryPayer?.phone ? "whatsapp" : "email",
+    },
+    linkedContext: {
+      entityType: "trip",
+      entityId: typeof trip.id === "string" ? trip.id : undefined,
+    },
+    metadata: {
+      trip_id: trip.id || null,
+      trip_number: trip.trip_number || null,
+      operator_name: trip.operator_name || null,
+      destination,
+      payers,
+      passengers,
+      total_value_cents: totalValueCents,
+    },
+  };
+}
+
+export function compileQuoteForStudio(params: {
+  quote: Record<string, any>;
+  storeInfo?: Record<string, any> | null;
+  isTourism: boolean;
+  templateId?: string | null;
+  clausePreset?: TourismClausePreset;
+  agencyClauses?: TravelContractAutofillClause[];
+  cancellationPolicy?: TravelCancellationPolicyInput | null;
+}): StudioPrefillPayload {
+  const quote = params.quote || {};
+  const customer = quote.customer && typeof quote.customer === "object" ? quote.customer : {};
+  const customFields = normalizeCustomFieldMap(quote.custom_fields || {});
+  const clientName = String(customer.name || customer.full_name || quote.customer_name || "Cliente").trim();
+  const rawDoc = String(customer.document || customer.cpf || customer.cnpj || quote.customer_document || "").trim();
+  const isPj = rawDoc.replace(/\D+/g, "").length === 14;
+  const clientPhone = String(customer.phone || customer.whatsapp || quote.customer_phone || "").trim();
+  const clientEmail = sanitizeCustomerEmail(customer.email || quote.customer_email) || "";
+  const clientAddress = String(customer.address || quote.customer_address || customFields.endereco || "").trim();
+  const totalValueCents = Math.max(0, Number(quote.total_cents || 0));
+  const rawItems = Array.isArray(quote.items) ? quote.items : [];
+  const items = rawItems.map((it: any) => ({
+    title: String(it.title || it.description || "Item Orçado"),
+    unit: String(it.unit || "un"),
+    quantity: Math.max(1, Number(it.quantity || 1)),
+    unitPriceCents: Number(it.unit_price_cents || 0),
+    totalPriceCents: Number(it.line_total_cents || it.unit_price_cents || 0),
+  }));
+  const paymentConditions = String(
+    quote.payment_conditions || customFields.forma_pagamento || "Conforme acordo comercial aprovado",
+  ).trim();
+
+  const payers: ContractPayerDraft[] = [
+    {
+      id: "payer_quote_0",
+      personType: isPj ? "pj" : "pf",
+      name: clientName,
+      legalName: isPj ? clientName : "",
+      document: rawDoc,
+      rg: String(customFields.rg || ""),
+      birthDate: String(customFields.data_nascimento || ""),
+      phone: clientPhone,
+      email: clientEmail,
+      address: clientAddress,
+      cityState: String(customFields.cidade_uf || ""),
+      legalRepresentativeName: isPj ? String(customFields.representante_legal || clientName) : "",
+      legalRepresentativeCpf: isPj ? String(customFields.representante_cpf || "") : "",
+      legalRepresentativeRole: "Sócio-Administrador",
+      isAlsoTraveler: params.isTourism,
+    },
+  ];
+
+  const nicheKey = params.isTourism ? "tourism" : "general";
+  const blueprint = getNicheContractBlueprint(nicheKey);
+  const title = `Contrato — ${quote.quote_number || "Orçamento"} (${clientName})`;
+  const clauses = params.isTourism
+    ? resolveTourismClausesPreset({
+        preset: params.clausePreset || "full_49",
+        agencyClauses: params.agencyClauses,
+        cancellationPolicy: params.cancellationPolicy,
+      })
+    : [];
+
+  const compiled = compileContractDocument({
+    title,
+    nicheHint: nicheKey,
+    templateId: params.templateId || blueprint.defaultTemplateId,
+    sectionConfig: {
+      showItemsTable: true,
+      showSpecsTable: true,
+      showItineraryTable: false,
+      showPassengersTable: params.isTourism,
+      showFinancialTable: true,
+      showCustomFieldsTable: Object.keys(customFields).length > 0,
+      includeLegalClauses: true,
+    },
+    issuer: buildIssuerFromStore(params.storeInfo, params.isTourism ? "Agência Contratada" : "Empresa Contratada"),
+    customer: {
+      name: clientName,
+      document: rawDoc || undefined,
+      phone: clientPhone || undefined,
+      email: clientEmail || undefined,
+      address: clientAddress || undefined,
+    },
+    payers: payers.map(toCompiledPayer),
+    items,
+    customFields,
+    totalValueCents,
+    paymentConditions,
+    extraClauses: clauses.map((cl) => ({
+      number: cl.number,
+      section: cl.section,
+      clause_text: cl.clause_text,
+      is_mandatory: cl.is_mandatory,
+    })),
+  });
+
+  return {
+    title,
+    category: params.isTourism ? "tourism_package" : blueprint.contractCategory || "service_agreement",
+    contentMarkdown: compiled.contentMarkdown,
+    variablesApplied: compiled.variablesApplied || {},
+    clauses,
+    payers,
+    passengers: [],
+    packageDraft: {
+      reservationCode: String(quote.quote_number || ""),
+      operatorName: String(customFields.operadora || ""),
+      destination: String(customFields.destino || quote.title || ""),
+      departureDate: String(customFields.data_ida || ""),
+      returnDate: String(customFields.data_volta || ""),
+      items: items.map((i: any) => i.title).filter(Boolean),
+      totalCents: totalValueCents,
+      paymentMethod: String(customFields.forma_pagamento || ""),
+      paymentConditions,
+    },
+    signer0: {
+      name: isPj ? payers[0].legalRepresentativeName || clientName : clientName,
+      email: clientEmail,
+      phone: clientPhone,
+      cpf: isPj ? payers[0].legalRepresentativeCpf || rawDoc : rawDoc,
+      dispatchChannel: clientPhone ? "whatsapp" : "email",
+    },
+    linkedContext: {
+      entityType: "quote",
+      entityId: typeof quote.id === "string" ? quote.id : undefined,
+    },
+    metadata: {
+      quote_id: quote.id || null,
+      quote_number: quote.quote_number || null,
+      payers,
+      total_value_cents: totalValueCents,
+    },
   };
 }

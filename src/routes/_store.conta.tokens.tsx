@@ -417,7 +417,7 @@ function WzEconomyPage() {
                   <span className="text-foreground">{selectedTx.funding_source}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Carimbo Forense:</span>
+                  <span className="text-muted-foreground">Data e Hora:</span>
                   <span className="text-foreground truncate max-w-xs">{selectedTx.tamper_seal}</span>
                 </div>
               </div>

@@ -2,13 +2,13 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { Plus, Wallet, ArrowLeft, Download, Search, ArrowDownLeft, ArrowUpRight, History, TrendingUp, AlertTriangle, FileSpreadsheet, CheckCircle2 } from "lucide-react";
+import { Plus, Wallet, ArrowLeft, Download, Search, ArrowDownLeft, ArrowUpRight, History, TrendingUp, AlertTriangle, FileSpreadsheet, CheckCircle2, BarChart3 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 
 import { PageHeader } from "@/components/commerce/page-header";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/design-system/components";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
@@ -102,6 +102,7 @@ function CaixaLancamentosPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "in" | "out">("all");
+  const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
 
   const [form, setForm] = useState({
     amountCents: undefined as number | undefined,
@@ -271,31 +272,42 @@ function CaixaLancamentosPage() {
         <NativeBackButton fallbackHref="/workspace/financeiro/caixa" />
       </div>
 
-      <PageHeader
-        eyebrow="Financeiro"
+      <WorkspaceCanonicalToolbar
         title="Lançamentos"
-        description="Extrato analítico de vendas, retiradas (sangrias) e aportes de troco (suprimentos) no turno atual."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleExportCsv}
-              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
-            >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
-              <span>Exportar CSV</span>
-            </Button>
+        tabs={[
+          { id: "all", label: "Todos", count: register.recentEntries?.length || 0 },
+          { id: "in", label: "Entradas (+)" },
+          { id: "out", label: "Saídas (-)" },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeView === "dashboard" ? "dashboard" : typeFilter}
+        onTabChange={(tabId) => {
+          if (tabId === "dashboard") {
+            setActiveView("dashboard");
+          } else {
+            setActiveView("operacao");
+            setTypeFilter(tabId as "all" | "in" | "out");
+          }
+        }}
+        searchPlaceholder="Buscar por descrição ou método..."
+        searchValue={activeView === "operacao" ? searchTerm : undefined}
+        onSearchChange={activeView === "operacao" ? setSearchTerm : undefined}
+        secondaryActions={[
+          {
+            label: "Exportar CSV",
+            icon: FileSpreadsheet,
+            onClick: handleExportCsv,
+          },
+        ]}
+        primaryAction={{
+          label: "Novo Lançamento",
+          icon: Plus,
+          onClick: () => setOpen(true),
+        }}
+      />
 
-            <Sheet open={open} onOpenChange={setOpen}>
-              <SheetTrigger asChild>
-                <Button size="sm" className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer bg-primary text-primary-foreground">
-                  <Plus className="size-4" />
-                  <span>Novo Lançamento</span>
-                </Button>
-              </SheetTrigger>
-              <SheetContent className="rounded-l-lg">
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent className="rounded-l-lg">
                 <SheetHeader>
                   <SheetTitle className="text-base font-bold">Registrar Movimentação Manual</SheetTitle>
                 </SheetHeader>
@@ -405,13 +417,10 @@ function CaixaLancamentosPage() {
                     </Button>
                   </SheetFooter>
                 </form>
-              </SheetContent>
-            </Sheet>
-          </div>
-        }
-      />
+        </SheetContent>
+      </Sheet>
 
-      {/* ── KPIS DO TURNO ATUAL ── */}
+      {activeView === "dashboard" ? (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
@@ -465,31 +474,8 @@ function CaixaLancamentosPage() {
           </p>
         </div>
       </div>
-
-      {/* ── BARRA DE CONTROLE & FILTROS ── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border/70">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por descrição ou método..."
-            className="pl-10 h-10 rounded-lg text-xs bg-background"
-          />
-        </div>
-
-        <SegmentedControl
-          size="sm"
-          value={typeFilter}
-          onChange={(val) => setTypeFilter(val as "all" | "in" | "out")}
-          className="self-start sm:self-auto"
-          options={[
-            { id: "all", label: `Todos (${register.recentEntries?.length || 0})` },
-            { id: "in", label: "Entradas (+)" },
-            { id: "out", label: "Saídas (-)" },
-          ]}
-        />
-      </div>
+      ) : (
+      <>
 
       {/* ── LISTAGEM DE LANÇAMENTOS DO TURNO: DUAL-VIEW MOBILE / DESKTOP ── */}
       {filteredEntries.length === 0 ? (
@@ -606,6 +592,8 @@ function CaixaLancamentosPage() {
             </div>
           )}
         </>
+      )}
+      </>
       )}
     </div>
   );

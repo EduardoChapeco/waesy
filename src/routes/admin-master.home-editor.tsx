@@ -126,7 +126,7 @@ export const CANONICAL_PRESETS = [
   { key: "classifieds_rail", title: "Classificados & Desapegos", layout: "carousel", aspect: "4:3", desc: "Trilho com classificados recentes de veículos, imóveis e produtos" },
   { key: "places_directory_rail", title: "Lugares e Empresas", layout: "horizontal_scroll", aspect: "16:9", desc: "Guia comercial com contato direto de WhatsApp" },
   { key: "jobs_rail", title: "Vagas de Emprego", layout: "carousel", aspect: "16:9", desc: "Vagas de trabalho recentes na cidade" },
-  { key: "procedural_infinite_feed", title: "Descoberta Procedural Contínua", layout: "grid_2d", aspect: "auto", desc: "Feed algorítmico contínuo intercalando produtos, anúncios e lojas" },
+  { key: "procedural_infinite_feed", title: "Descoberta Contínua", layout: "grid_2d", aspect: "auto", desc: "Feed contínuo intercalando produtos, anúncios e lojas" },
   { key: "vertical_reels_carousel", title: "Carrossel Vertical / Reels", layout: "carousel", aspect: "9:16", desc: "Stories e vídeos curtos verticais 9:16 de alta conversão" },
   { key: "mosaic_gallery_showcase", title: "Galeria Mosaico", layout: "bento_grid", aspect: "4:3", desc: "Mosaico editorial de fotos e banners clicáveis" },
   { key: "canonical_video_player", title: "Vídeo em Destaque", layout: "slim_slider", aspect: "16:9", desc: "Seção de vídeo widescreen com CTA de conversão" },
@@ -258,7 +258,7 @@ function AdminMasterHomeEditorPage() {
       });
       window.location.href = `/workspace/builder/${res.documentId}/editor?from=admin-master`;
     } catch (e: any) {
-      toast.error(e.message || "Falha ao abrir Omni Builder.");
+      toast.error(e.message || "Falha ao abrir o Construtor de Páginas.");
     } finally {
       setIsOpeningOmniBuilder(false);
     }
@@ -587,7 +587,7 @@ function AdminMasterHomeEditorPage() {
             className="gap-2 h-11 min-h-11 font-semibold cursor-pointer"
           >
             <Layout size={16} />
-            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Omni Builder"}</span>
+            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Construtor"}</span>
           </Button>
 
           <Button

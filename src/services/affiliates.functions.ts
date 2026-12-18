@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getDefaultCity, getDefaultState } from "@/lib/brand.config";
@@ -192,17 +193,17 @@ export const getMyAffiliateTokensOverview = createServerFn({ method: "GET" }).ha
       .eq("user_id", effectiveUserId)
       .maybeSingle();
 
-    // Auto-heal da carteira caso o parceiro exista mas a carteira ainda não
+    // Inicialização honesta da carteira (saldo 0 — proibido minting sintético em GET)
     if (partner && !wallet) {
       const { data: createdWallet } = await supabase
         .from("user_token_wallets")
         .upsert(
           {
             user_id: effectiveUserId,
-            balance: 50000,
-            lifetime_earned: 50000,
-            balance_pending_maturity: 25000,
-            vesting_unlock_date: new Date(Date.now() + 30 * 86400000).toISOString(),
+            balance: 0,
+            lifetime_earned: 0,
+            balance_pending_maturity: 0,
+            vesting_unlock_date: null,
             updated_at: new Date().toISOString(),
           },
           { onConflict: "user_id" }
@@ -216,7 +217,7 @@ export const getMyAffiliateTokensOverview = createServerFn({ method: "GET" }).ha
     const { data: rules } = await supabase
       .from("affiliate_reward_rules")
       .select("*")
-      .eq("status", "published")
+      .eq("is_active", true)
       .order("tokens_amount", { ascending: false });
 
     // 4. Se parceiro existe mas creator não, auto-cura sub-perfil de criador
@@ -390,16 +391,16 @@ export const registerAffiliate = createServerFn({ method: "POST" })
       )
       .then(() => null, (e: any) => console.warn("[affiliates] Creator profile auto-sync warning:", e));
 
-    // 5. Inicializa a carteira de tokens
+    // 5. Inicializa a carteira de tokens com saldo honesto zerado (proibido crédito sintético)
     await supabase
       .from("user_token_wallets")
       .upsert(
         {
           user_id: effectiveUserId,
-          balance: 50000,
-          lifetime_earned: 50000,
-          balance_pending_maturity: 25000,
-          vesting_unlock_date: new Date(Date.now() + 30 * 86400000).toISOString(),
+          balance: 0,
+          lifetime_earned: 0,
+          balance_pending_maturity: 0,
+          vesting_unlock_date: null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "user_id" }
@@ -434,16 +435,25 @@ export const getAffiliateDashboard = createServerFn({ method: "GET" }).handler(a
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-  const { count: recentClicksCount } = await supabase
-    .from("affiliate_clicks")
-    .select("*", { count: "exact", head: true })
-    .eq("affiliate_id", partner.id)
-    .gte("created_at", thirtyDaysAgo.toISOString())
-    .then((res) => res, () => ({ count: null }));
+  const [{ count: recentClicksCount }, { data: realCommissions }] = await Promise.all([
+    supabase
+      .from("affiliate_clicks")
+      .select("*", { count: "exact", head: true })
+      .eq("affiliate_id", partner.id)
+      .gte("created_at", thirtyDaysAgo.toISOString())
+      .then((res) => res, () => ({ count: null })),
+    supabase
+      .from("affiliate_commission_ledger")
+      .select("id, order_id, store_id, order_gross_cents, commission_rate_pct, affiliate_share_cents, status, matures_at, created_at")
+      .eq("affiliate_user_id", identity.id)
+      .order("created_at", { ascending: false })
+      .limit(50)
+      .then((res) => res, () => ({ data: [] })),
+  ]);
 
   return {
     partner,
-    commissions: [],
+    commissions: realCommissions || [],
     recentClicks: recentClicksCount ?? partner.total_clicks ?? 0,
   };
 });
@@ -507,6 +517,15 @@ export const recordReferralConversion = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data: input }) => {
+    const { getSSRClient } = await import("@/lib/server-access");
+    const ssrClient = await getSSRClient();
+    const {
+      data: { user },
+    } = await ssrClient.auth.getUser();
+    if (!user?.id) {
+      return { success: false, reason: "Autenticação obrigatória para registrar conversão de indicação." };
+    }
+
     const supabase = getServerClient();
 
     // 1. Localiza parceiro dono do código
@@ -519,11 +538,14 @@ export const recordReferralConversion = createServerFn({ method: "POST" })
     if (!partner?.user_id) {
       return { success: false, reason: "Código de indicação não encontrado" };
     }
+    if (partner.user_id === user.id) {
+      return { success: false, reason: "Autoindicação não é permitida." };
+    }
 
-    // 2. Invoca procedure ACID de concessão com vesting
+    // 2. Invoca procedure ACID de concessão com vesting usando exclusivamente a identidade autenticada
     const { data: result, error } = await supabase.rpc("award_referral_tokens_with_vesting", {
       p_referrer_id: partner.user_id,
-      p_referred_user_id: input.referredUserId || null,
+      p_referred_user_id: user.id,
       p_referred_store_id: input.referredStoreId || null,
       p_referral_code: input.referralCode,
       p_referral_type: input.referralType,
@@ -749,10 +771,25 @@ export const getAffiliateShowcaseProducts = createServerFn({ method: "GET" }).ha
       return [];
     }
 
+    const storeIds = Array.from(new Set((products || []).map((p: any) => p.store_id).filter(Boolean)));
+    const storeRateMap = new Map<string, number>();
+    if (storeIds.length > 0) {
+      const { data: policies } = await supabase
+        .from("store_commercial_policies")
+        .select("store_id, commissions_enabled, default_seller_commission_pct")
+        .in("store_id", storeIds)
+        .then((res) => res, () => ({ data: [] as any[] }));
+      for (const pol of (policies || []) as any[]) {
+        const rate = pol.commissions_enabled === false ? 0 : Math.max(0, Number(pol.default_seller_commission_pct || 0));
+        storeRateMap.set(pol.store_id, rate);
+      }
+    }
+
     return (products || []).map((p: any) => {
       const media = Array.isArray(p.product_media)
         ? [...p.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
         : [];
+      const configuredRatePct = storeRateMap.get(p.store_id) ?? 0;
       return {
         id: p.id,
         name: p.title,
@@ -764,7 +801,11 @@ export const getAffiliateShowcaseProducts = createServerFn({ method: "GET" }).ha
         storeSlug: p.stores?.slug || "",
         storeLogo: p.stores?.logo_url || null,
         storeCity: p.stores?.city || null,
-        estimatedCommissionCents: Math.round((p.price_cents || 0) * 0.08), // 8% estimado de comissão
+        commissionRatePct: configuredRatePct,
+        estimatedCommissionCents:
+          configuredRatePct > 0
+            ? Math.round(((p.price_cents || 0) * configuredRatePct) / 100)
+            : 0,
       };
     });
   } catch (err) {
@@ -918,47 +959,87 @@ export const listPendingInvoiceTokenDiscounts = createServerFn({ method: "GET" }
 });
 
 /**
- * Retorna o perfil de comissão/parceria para compatibilidade do Workspace.
+ * Retorna o perfil completo de comissão/parceria reconciliado a partir do ledger real.
+ * Compatível com `_store.conta.comissoes.tsx` e `workspace.configuracoes.parceiros.tsx`.
  */
 export const getMyCommissionProfile = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServerClient();
-  const identity = await getServerIdentity();
+  const effectiveUserId = await resolveEffectiveUserId();
 
-  if (!identity?.id) {
-    return {
-      commissionRate: 0,
-      pendingCents: 0,
-      paidCents: 0,
-    };
+  if (!effectiveUserId) {
+    return null;
   }
 
   try {
     const { data: partner } = await supabase
       .from("affiliate_partners")
-      .select("commission_rate_percent, total_commission_cents, paid_commission_cents")
-      .eq("user_id", identity.id)
+      .select(
+        "id, user_id, store_id, handle, display_name, status, commission_rate_percent, total_commission_cents, paid_commission_cents, total_clicks, total_orders, pix_key, pix_key_type",
+      )
+      .eq("user_id", effectiveUserId)
+      .order("updated_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (!partner) {
-      return {
-        commissionRate: 0,
-        pendingCents: 0,
-        paidCents: 0,
-      };
+      return null;
     }
 
+    // Reconcilia saldos a partir do ledger SSOT (`affiliate_commission_ledger`) quando houver lançamentos
+    const { data: ledgerRows } = await supabase
+      .from("affiliate_commission_ledger")
+      .select("affiliate_share_cents, status")
+      .eq("affiliate_user_id", effectiveUserId);
+
+    let ledgerTotalCents = 0;
+    let ledgerPaidOutCents = 0;
+    let ledgerOrdersCount = 0;
+    let trackedPendingCents = 0;
+    let awaitingEscrowCents = 0;
+    let availableLedgerCents = 0;
+
+    if (Array.isArray(ledgerRows) && ledgerRows.length > 0) {
+      for (const r of ledgerRows as any[]) {
+        if (r.status === "cancelled_refunded") continue;
+        const share = Math.max(0, Number(r.affiliate_share_cents || 0));
+        ledgerOrdersCount += 1;
+        ledgerTotalCents += share;
+        if (r.status === "paid_out") ledgerPaidOutCents += share;
+        else if (r.status === "available") availableLedgerCents += share;
+        else if (r.status === "awaiting_escrow") awaitingEscrowCents += share;
+        else if (r.status === "tracked_pending") trackedPendingCents += share;
+      }
+    }
+
+    const totalCommissionCents =
+      ledgerTotalCents > 0 ? ledgerTotalCents : Math.max(0, Number(partner.total_commission_cents || 0));
+    const paidCommissionCents = Math.max(
+      ledgerPaidOutCents,
+      Math.max(0, Number(partner.paid_commission_cents || 0)),
+    );
+    const pendingCents = Math.max(0, totalCommissionCents - paidCommissionCents);
+
     return {
+      id: partner.id,
+      handle: partner.handle,
+      display_name: partner.display_name,
+      status: partner.status,
+      pix_key: (partner as any).pix_key || null,
+      pix_key_type: (partner as any).pix_key_type || null,
+      total_clicks: Number(partner.total_clicks || 0),
+      total_orders: Math.max(ledgerOrdersCount, Number(partner.total_orders || 0)),
+      total_commission_cents: totalCommissionCents,
+      paid_commission_cents: paidCommissionCents,
       commissionRate: Number(partner.commission_rate_percent) || 0,
-      pendingCents: Math.max(0, (partner.total_commission_cents || 0) - (partner.paid_commission_cents || 0)),
-      paidCents: partner.paid_commission_cents || 0,
+      pendingCents,
+      paidCents: paidCommissionCents,
+      trackedPendingCents,
+      awaitingEscrowCents,
+      availableLedgerCents,
     };
   } catch (err) {
     console.error("[affiliates] getMyCommissionProfile error:", err);
-    return {
-      commissionRate: 0,
-      pendingCents: 0,
-      paidCents: 0,
-    };
+    return null;
   }
 });
 
@@ -1020,24 +1101,60 @@ export const getCommissionSummary = createServerFn({ method: "GET" }).handler(as
   assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"]);
 
   try {
-    const { data: partners, error } = await supabase
-      .from("affiliate_partners")
-      .select("id, status, total_commission_cents, paid_commission_cents")
-      .eq("store_id", identity.store_id);
+    const [{ data: partners, error }, { data: ledgerRows }] = await Promise.all([
+      supabase
+        .from("affiliate_partners")
+        .select("id, user_id, status, total_commission_cents, paid_commission_cents")
+        .eq("store_id", identity.store_id),
+      supabase
+        .from("affiliate_commission_ledger")
+        .select("affiliate_user_id, affiliate_share_cents, status")
+        .eq("store_id", identity.store_id),
+    ]);
 
-    if (error || !partners) {
+    if (error && !Array.isArray(ledgerRows)) {
       return { totalPendingCents: 0, totalPaidCents: 0, sellerCount: 0 };
+    }
+
+    // Reconcilia saldos ao vivo a partir do ledger SSOT (evita divergência entre tabelas)
+    const ledgerByUser = new Map<string, { pending: number; paid: number }>();
+    for (const row of (ledgerRows || []) as any[]) {
+      if (row.status === "cancelled_refunded") continue;
+      const uid = String(row.affiliate_user_id || "");
+      if (!uid) continue;
+      const cur = ledgerByUser.get(uid) || { pending: 0, paid: 0 };
+      const val = Math.max(0, Number(row.affiliate_share_cents || 0));
+      if (row.status === "paid_out") cur.paid += val;
+      else cur.pending += val;
+      ledgerByUser.set(uid, cur);
     }
 
     let totalPendingCents = 0;
     let totalPaidCents = 0;
     let activeCount = 0;
+    const accountedUsers = new Set<string>();
 
-    for (const p of partners) {
+    for (const p of (partners || []) as any[]) {
       if (p.status === "active") activeCount++;
-      const pending = Math.max(0, Number(p.total_commission_cents || 0) - Number(p.paid_commission_cents || 0));
-      totalPendingCents += pending;
-      totalPaidCents += Number(p.paid_commission_cents || 0);
+      const uid = String(p.user_id || "");
+      const fromLedger = uid ? ledgerByUser.get(uid) : undefined;
+      if (fromLedger) {
+        accountedUsers.add(uid);
+        totalPendingCents += fromLedger.pending;
+        totalPaidCents += Math.max(fromLedger.paid, Number(p.paid_commission_cents || 0));
+      } else {
+        const pending = Math.max(0, Number(p.total_commission_cents || 0) - Number(p.paid_commission_cents || 0));
+        totalPendingCents += pending;
+        totalPaidCents += Number(p.paid_commission_cents || 0);
+      }
+    }
+
+    // Inclui afiliados externos que venderam nesta loja via affiliate_commission_ledger
+    for (const [uid, totals] of ledgerByUser.entries()) {
+      if (accountedUsers.has(uid)) continue;
+      activeCount++;
+      totalPendingCents += totals.pending;
+      totalPaidCents += totals.paid;
     }
 
     return {
@@ -1065,7 +1182,7 @@ export const getAffiliatePerformance = createServerFn({ method: "GET" })
     try {
       let query = supabase
         .from("affiliate_partners")
-        .select("id, handle, display_name, commission_rate_percent, total_orders, total_gmv_cents, total_commission_cents, paid_commission_cents, total_clicks")
+        .select("id, user_id, handle, display_name, commission_rate_percent, total_orders, total_gmv_cents, total_commission_cents, paid_commission_cents, total_clicks")
         .eq("store_id", identity.store_id)
         .order("total_clicks", { ascending: false });
 
@@ -1074,21 +1191,50 @@ export const getAffiliatePerformance = createServerFn({ method: "GET" })
         query = query.or(`display_name.ilike.${term},handle.ilike.${term}`);
       }
 
-      const { data, error } = await query;
+      const [{ data, error }, { data: ledgerRows }] = await Promise.all([
+        query,
+        supabase
+          .from("affiliate_commission_ledger")
+          .select("affiliate_user_id, order_gross_cents, affiliate_share_cents, status")
+          .eq("store_id", identity.store_id),
+      ]);
 
       if (error || !data) {
         return [];
       }
 
-      return data.map((p) => {
-        const pending = Math.max(0, Number(p.total_commission_cents || 0) - Number(p.paid_commission_cents || 0));
+      const ledgerByUser = new Map<
+        string,
+        { orders: number; gmv: number; totalComm: number; pendingComm: number }
+      >();
+      for (const row of (ledgerRows || []) as any[]) {
+        if (row.status === "cancelled_refunded") continue;
+        const uid = String(row.affiliate_user_id || "");
+        if (!uid) continue;
+        const cur = ledgerByUser.get(uid) || { orders: 0, gmv: 0, totalComm: 0, pendingComm: 0 };
+        const share = Math.max(0, Number(row.affiliate_share_cents || 0));
+        cur.orders += 1;
+        cur.gmv += Math.max(0, Number(row.order_gross_cents || 0));
+        cur.totalComm += share;
+        if (row.status !== "paid_out") cur.pendingComm += share;
+        ledgerByUser.set(uid, cur);
+      }
+
+      return data.map((p: any) => {
+        const fromLedger = p.user_id ? ledgerByUser.get(String(p.user_id)) : undefined;
+        const totalCommissionCents = fromLedger
+          ? fromLedger.totalComm
+          : Number(p.total_commission_cents) || 0;
+        const pending = fromLedger
+          ? fromLedger.pendingComm
+          : Math.max(0, Number(p.total_commission_cents || 0) - Number(p.paid_commission_cents || 0));
         return {
           sellerId: p.id,
           sellerName: p.display_name || p.handle,
           commissionRate: Number(p.commission_rate_percent) || 0,
-          totalOrders: Number(p.total_orders) || 0,
-          totalRevenueCents: Number(p.total_gmv_cents) || 0,
-          totalCommissionCents: Number(p.total_commission_cents) || 0,
+          totalOrders: fromLedger ? fromLedger.orders : Number(p.total_orders) || 0,
+          totalRevenueCents: fromLedger ? fromLedger.gmv : Number(p.total_gmv_cents) || 0,
+          totalCommissionCents,
           pendingCommissionCents: pending,
           totalClicks: Number(p.total_clicks) || 0,
         };
@@ -1127,12 +1273,25 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
       throw new Error("Não há comissões pendentes para este parceiro.");
     }
 
-    // 2. Atualiza comissões pendentes para 'paid'
+    // 2. Atualiza comissões elegíveis no ledger canônico (`affiliate_commission_ledger`) e legado (`affiliate_commissions`)
+    const nowIso = new Date().toISOString();
+    const { data: updatedLedger } = await supabase
+      .from("affiliate_commission_ledger")
+      .update({
+        status: "paid_out",
+        paid_out_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("store_id", identity.store_id)
+      .eq("affiliate_user_id", partner.user_id)
+      .in("status", ["available", "awaiting_escrow", "tracked_pending"])
+      .select("id");
+
     const { data: updatedCommissions, error: commErr } = await supabase
       .from("affiliate_commissions")
       .update({
         status: "paid",
-        paid_at: new Date().toISOString(),
+        paid_at: nowIso,
         payout_reference: `PAYOUT_STORE_${identity.store_id.slice(0, 8)}_${Date.now()}`,
       })
       .eq("affiliate_id", partner.id)
@@ -1140,22 +1299,47 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
       .select("id");
 
     if (commErr) {
-      console.warn("[payAffiliateCommission] Erro ao atualizar comissões individuais:", commErr);
+      console.warn("[payAffiliateCommission] Aviso ao atualizar comissões legadas:", commErr);
     }
 
-    // 3. Atualiza montante pago no cadastro do parceiro
-    const newPaidCents = Number(partner.paid_commission_cents || 0) + pendingCents;
-    const { error: updatePartnerErr } = await supabase
+    // 3. Atualiza montante pago no cadastro do parceiro com trava otimista contra double-payout
+    const prevPaidCents = Number(partner.paid_commission_cents || 0);
+    const newPaidCents = prevPaidCents + pendingCents;
+    const { data: partnerUpdated, error: updatePartnerErr } = await supabase
       .from("affiliate_partners")
       .update({
         paid_commission_cents: newPaidCents,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
-      .eq("id", partner.id);
+      .eq("id", partner.id)
+      .eq("store_id", identity.store_id)
+      .eq("paid_commission_cents", prevPaidCents)
+      .select("id")
+      .maybeSingle();
 
-    if (updatePartnerErr) {
-      throw new Error("Falha ao registrar liquidação do parceiro: " + updatePartnerErr.message);
+    if (updatePartnerErr || !partnerUpdated) {
+      throw new Error(
+        updatePartnerErr
+          ? "Falha ao registrar liquidação do parceiro: " + updatePartnerErr.message
+          : "Repasse concorrente detectado: saldo deste parceiro já foi atualizado.",
+      );
     }
+
+    // 3B. Registra despesa real no financeiro da loja
+    const { error: finTxErr } = await supabase.from("financial_transactions").insert({
+      store_id: identity.store_id,
+      type: "expense_other",
+      amount_cents: -pendingCents,
+      category: "comissao_afiliados",
+      description: `Repasse de comissão de parceiro — ${partner.display_name || partner.id.slice(0, 8)}`,
+      reference_date: nowIso.slice(0, 10),
+      created_by: identity.id,
+    });
+    if (finTxErr) {
+      console.error("[payAffiliateCommission] Falha ao lançar despesa em financial_transactions:", finTxErr);
+    }
+
+    const liquidatedCount = (updatedLedger?.length || 0) + (updatedCommissions?.length || 0);
 
     // 4. Registro no Ledger Criptográfico Imutável (Bacen standard)
     try {
@@ -1169,7 +1353,7 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
         referenceEntityId: partner.id,
         metadata: {
           seller_id: partner.id,
-          liquidated_count: updatedCommissions?.length || 1,
+          liquidated_count: liquidatedCount,
           new_paid_total_cents: newPaidCents,
           action: "store_manual_commission_payout",
         },
@@ -1179,7 +1363,7 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
     }
 
     return {
-      paidCount: updatedCommissions?.length || 1,
+      paidCount: liquidatedCount,
       totalPaidCents: pendingCents,
     };
   });
@@ -1410,12 +1594,15 @@ export const getCreatorShowcaseProducts = createServerFn({ method: "GET" })
         store_id,
         product:products (
           id,
-          name,
+          name:title,
           description,
-          price,
-          sale_price,
-          images,
+          price_cents,
+          compare_at_cents,
           status,
+          product_media (
+            url,
+            sort_order
+          ),
           store:stores (
             id,
             name,
@@ -1432,7 +1619,22 @@ export const getCreatorShowcaseProducts = createServerFn({ method: "GET" })
       console.warn("[affiliates] getCreatorShowcaseProducts error:", error);
       return [];
     }
-    return data || [];
+    return (data || []).map((item: any) => {
+      const p = item.product;
+      if (!p) return item;
+      const sortedMedia = Array.isArray(p.product_media)
+        ? [...p.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        : [];
+      return {
+        ...item,
+        product: {
+          ...p,
+          price: p.compare_at_cents ? p.compare_at_cents / 100 : p.price_cents ? p.price_cents / 100 : 0,
+          sale_price: p.compare_at_cents && p.price_cents ? p.price_cents / 100 : null,
+          images: sortedMedia.map((m: any) => m.url).filter(Boolean),
+        },
+      };
+    });
   });
 
 /**
@@ -1796,12 +1998,14 @@ export const getCreatorFullShowcaseData = createServerFn({ method: "GET" })
     // 3. Eventos da Marca
     const events = await (async () => {
       try {
+        const safeHandle = sanitizePostgrestFilterValue(cleanHandle);
+        const safeName = sanitizePostgrestFilterValue(creator.name);
         const { data: evts } = await supabase
           .from("events")
           .select("id, title, description, event_date, location, city, state, cover_image, price_min_cents, is_free, is_external_ticket, external_ticket_url, category")
           .eq("status", "published")
           .gte("event_date", new Date().toISOString())
-          .or(`creator_handle.ilike.%${cleanHandle}%,organizer_name.ilike.%${creator.name}%`)
+          .or(`creator_handle.ilike.%${safeHandle}%,organizer_name.ilike.%${safeName}%`)
           .order("event_date", { ascending: true })
           .limit(6);
         return (evts || []).map((ev: any) => ({
@@ -2056,7 +2260,7 @@ export const adminProcessPayoutRequest = createServerFn({ method: "POST" })
     }
 
     if (action === "reject") {
-      const { error: rejectErr } = await supabase
+      const { data: rejectedRow, error: rejectErr } = await supabase
         .from("affiliate_payout_requests")
         .update({
           status: "rejected",
@@ -2064,31 +2268,44 @@ export const adminProcessPayoutRequest = createServerFn({ method: "POST" })
           approved_by: identity.id,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", requestId);
+        .eq("id", requestId)
+        .in("status", ["pending", "processing"])
+        .select("id")
+        .maybeSingle();
 
       if (rejectErr) throw new Error("Erro ao rejeitar solicitação: " + rejectErr.message);
+      if (!rejectedRow) {
+        throw new Error("Solicitação de saque já foi processada concorrentemente.");
+      }
       return { success: true, status: "rejected" };
     }
 
-    // action === "approve_paid"
-    const { error: updateReqErr } = await supabase
+    // action === "approve_paid" com guarda otimista atômica (previne double-payout)
+    const nowIso = new Date().toISOString();
+    const { data: approvedRow, error: updateReqErr } = await supabase
       .from("affiliate_payout_requests")
       .update({
         status: "paid",
-        paid_at: new Date().toISOString(),
+        paid_at: nowIso,
         receipt_url: receiptUrl || null,
         notes: notes || null,
         approved_by: identity.id,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .in("status", ["pending", "processing"])
+      .select("id")
+      .maybeSingle();
 
     if (updateReqErr) throw new Error("Erro ao atualizar solicitação para pago: " + updateReqErr.message);
+    if (!approvedRow) {
+      throw new Error("Solicitação de saque já foi processada por outra requisição.");
+    }
 
-    // Incrementa paid_commission_cents no cadastro do parceiro
+    // Incrementa paid_commission_cents no cadastro do parceiro e registra despesa financeira
     const { data: partner } = await supabase
       .from("affiliate_partners")
-      .select("paid_commission_cents")
+      .select("paid_commission_cents, display_name")
       .eq("id", request.affiliate_id)
       .single();
 
@@ -2098,9 +2315,25 @@ export const adminProcessPayoutRequest = createServerFn({ method: "POST" })
       .from("affiliate_partners")
       .update({
         paid_commission_cents: newPaidCents,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq("id", request.affiliate_id);
+
+    const targetStoreId = request.store_id || identity.store_id || null;
+    if (targetStoreId && request.amount_cents > 0) {
+      const { error: finErr } = await supabase.from("financial_transactions").insert({
+        store_id: targetStoreId,
+        type: "expense_other",
+        amount_cents: -request.amount_cents,
+        category: "comissao_afiliados",
+        description: `Saque PIX de afiliado — ${partner?.display_name || request.affiliate_id.slice(0, 8)}`,
+        reference_date: nowIso.slice(0, 10),
+        created_by: identity.id,
+      });
+      if (finErr) {
+        console.error("[adminProcessPayoutRequest] Falha ao registrar despesa financeira:", finErr);
+      }
+    }
 
     // ── Ledger Criptográfico SHA-256 — Pagamento de Saque de Afiliado Aprovado ──
     try {

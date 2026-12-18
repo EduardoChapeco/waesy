@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+/**
+ * replay-migrations-rls.mjs — Onda 1 (W1-01)
+ * Replay from-zero de migrations SQL em banco Postgres descartável local/CI,
+ * auditoria de funções SECURITY DEFINER sem search_path e verificação de catálogo RLS.
+ *
+ * FAIL-CLOSED: recusa qualquer host que não seja localhost/127.0.0.1/postgres (container efêmero).
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const ROOT = process.cwd();
+const MIGRATIONS_DIR = path.join(ROOT, "supabase", "migrations");
+const DB_URL = process.env.EPHEMERAL_POSTGRES_URL || "";
+
+function assertEphemeralUrl(rawUrl) {
+  if (!rawUrl) {
+    console.error("REPLAY_BLOCKED: defina EPHEMERAL_POSTGRES_URL apontando para um Postgres descartável local/CI.");
+    process.exit(2);
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    console.error("REPLAY_BLOCKED: EPHEMERAL_POSTGRES_URL inválida.");
+    process.exit(2);
+  }
+  const allowedHosts = new Set(["localhost", "127.0.0.1", "postgres", "host.docker.internal"]);
+  if (!allowedHosts.has(parsed.hostname)) {
+    console.error(`REPLAY_BLOCKED: host "${parsed.hostname}" não é descartável. Recusado por política Zero-Trust.`);
+    process.exit(2);
+  }
+}
+
+function runPsql(args) {
+  return execFileSync("psql", [DB_URL, "-v", "ON_ERROR_STOP=1", ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+assertEphemeralUrl(DB_URL);
+
+const files = fs
+  .readdirSync(MIGRATIONS_DIR)
+  .filter((f) => f.endsWith(".sql"))
+  .sort();
+
+console.log(`[replay] Iniciando replay from-zero de ${files.length} migrations em Postgres descartável...`);
+
+// Roles mínimas do ecossistema Supabase para replay em Postgres 17 puro
+runPsql([
+  "-c",
+  `
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+  END $$;
+  CREATE SCHEMA IF NOT EXISTS auth;
+  CREATE SCHEMA IF NOT EXISTS storage;
+  CREATE SCHEMA IF NOT EXISTS extensions;
+  CREATE TABLE IF NOT EXISTS auth.users (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    email text,
+    encrypted_password text,
+    raw_app_meta_data jsonb DEFAULT '{}'::jsonb,
+    raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
+    role text DEFAULT 'authenticated',
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS storage.buckets (
+    id text PRIMARY KEY,
+    name text NOT NULL,
+    public boolean DEFAULT false,
+    file_size_limit bigint,
+    allowed_mime_types text[],
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS storage.objects (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    bucket_id text REFERENCES storage.buckets(id),
+    name text,
+    owner uuid,
+    metadata jsonb DEFAULT '{}'::jsonb,
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now()
+  );
+  CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT COALESCE(current_setting('request.jwt.claim.role', true), current_user) $$;
+  `,
+]);
+
+let applied = 0;
+const failures = [];
+for (const file of files) {
+  try {
+    runPsql(["-f", path.join(MIGRATIONS_DIR, file)]);
+    applied++;
+  } catch (err) {
+    failures.push({
+      file,
+      error: String(err?.stderr || err?.message || err).slice(0, 400),
+    });
+    if (process.env.REPLAY_FAIL_FAST === "1") break;
+  }
+}
+
+const secdefReport = runPsql([
+  "-At",
+  "-c",
+  `
+  SELECT count(*) FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.prosecdef = true
+    AND (p.proconfig IS NULL OR NOT EXISTS (
+      SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%'
+    ));
+  `,
+]).trim();
+
+const rlsDisabledCount = runPsql([
+  "-At",
+  "-c",
+  `
+  SELECT count(*) FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = false;
+  `,
+]).trim();
+
+const summary = {
+  totalMigrations: files.length,
+  appliedMigrations: applied,
+  failedMigrations: failures.length,
+  secdefWithoutSearchPath: Number(secdefReport || 0),
+  publicTablesWithoutRls: Number(rlsDisabledCount || 0),
+  sampleFailures: failures.slice(0, 10),
+};
+
+console.log(JSON.stringify(summary, null, 2));
+if (failures.length > 0) {
+  process.exit(1);
+}

@@ -28,7 +28,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import {
+  DEFAULT_STORE_COMMERCIAL_POLICY,
+  type StoreCommercialPolicy,
+} from "@/lib/commercial/commercial-policies";
+import {
+  getCommercialGovernanceConfigFn,
+  saveCommercialPoliciesFn,
+} from "@/services/commercial-policies.functions";
 import { formatMoney } from "@/lib/money";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
   getMetaDualPlaneDashboardFn,
@@ -70,7 +80,7 @@ const AUDIENCE_SEGMENTS: Array<{
   },
   {
     type: "buyers_high_ltv_seed",
-    label: "Compradores LTV",
+    label: "Melhores Compradores",
     scope: "Clientes com receita confirmada",
   },
   {
@@ -112,10 +122,66 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
   const [syncingAudience, setSyncingAudience] = useState<RetentionAudienceType | null>(null);
   const [remoteActionsOpen, setRemoteActionsOpen] = useState(false);
   const [runningToolName, setRunningToolName] = useState<string | null>(null);
+  const { isCompact } = useWindowSizeClass();
   const [lastRemoteOutput, setLastRemoteOutput] = useState<{ toolName: string; summary: string } | null>(null);
 
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const [savingToken, setSavingToken] = useState(false);
+  const [storePolicy, setStorePolicy] = useState<StoreCommercialPolicy>(
+    DEFAULT_STORE_COMMERCIAL_POLICY,
+  );
+  const [togglingMetaSync, setTogglingMetaSync] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getCommercialGovernanceConfigFn({ data: {} })
+      .then((res) => {
+        if (!cancelled && res?.policy) setStorePolicy(res.policy);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId]);
+
+  const isMetaSyncEnabled =
+    storePolicy.conflict_resolution_mode !== "manual_only" &&
+    storePolicy.sync_policies.meta_ads.enabled &&
+    storePolicy.sync_policies.meta_ads.mode !== "manual";
+
+  const handleToggleMetaApiSync = async (enabled: boolean) => {
+    setTogglingMetaSync(true);
+    try {
+      const nextPolicy: StoreCommercialPolicy = {
+        ...storePolicy,
+        conflict_resolution_mode:
+          enabled && storePolicy.conflict_resolution_mode === "manual_only"
+            ? "preserve_manual"
+            : storePolicy.conflict_resolution_mode,
+        sync_policies: {
+          ...storePolicy.sync_policies,
+          meta_ads: {
+            ...storePolicy.sync_policies.meta_ads,
+            enabled,
+            mode: enabled && storePolicy.sync_policies.meta_ads.mode === "manual"
+              ? "hybrid"
+              : storePolicy.sync_policies.meta_ads.mode,
+          },
+        },
+      };
+      const res = await saveCommercialPoliciesFn({ data: nextPolicy });
+      setStorePolicy(res.policy);
+      toast.success(
+        enabled
+          ? "Sincronização Meta Ads ativada."
+          : "Sincronização Meta Ads desativada (modo manual preservado).",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao alterar sincronização Meta Ads.");
+    } finally {
+      setTogglingMetaSync(false);
+    }
+  };
   const [sysTokenInput, setSysTokenInput] = useState("");
   const [adAccountInput, setAdAccountInput] = useState("");
   const [pixelInput, setPixelInput] = useState("");
@@ -163,6 +229,10 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
   });
 
   const handleSyncNow = async () => {
+    if (!isMetaSyncEnabled) {
+      toast.info("Sincronização Meta Ads está desativada. Ative o interruptor Sync Meta Ads para sincronizar.");
+      return;
+    }
     setIsSyncing(true);
     try {
       const res = await syncMetaDualPlaneNowFn({
@@ -426,13 +496,27 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
             >
               <Link to="/workspace/marketing/telemetria">
                 <Activity className="size-4" />
-                <span>Ver Telemetria</span>
+                <span>Ver Métricas</span>
               </Link>
             </Button>
           )}
+          <div className="flex items-center gap-2 px-3 h-11 min-h-11 rounded-lg border border-border/70 bg-card">
+            <Switch
+              id="meta-panel-sync-toggle"
+              disabled={togglingMetaSync}
+              checked={isMetaSyncEnabled}
+              onCheckedChange={(checked) => void handleToggleMetaApiSync(checked)}
+            />
+            <Label
+              htmlFor="meta-panel-sync-toggle"
+              className="text-xs font-medium text-foreground cursor-pointer whitespace-nowrap"
+            >
+              Sync API: {isMetaSyncEnabled ? "Ativo" : "Pausado"}
+            </Label>
+          </div>
           <Button
             type="button"
-            disabled={isSyncing}
+            disabled={isSyncing || !isMetaSyncEnabled}
             onClick={handleSyncNow}
             className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
@@ -690,20 +774,20 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
         </div>
 
         <div className="rounded-xl bg-card p-4 space-y-1">
-          <span className="text-xs text-muted-foreground">Churn e Permanência</span>
+          <span className="text-xs text-muted-foreground">Saídas e Permanência</span>
           <p className="text-2xl font-semibold tabular-nums text-foreground">{ue.churnRateD1}%</p>
           <span className="text-xs text-muted-foreground tabular-nums">
-            D7: {ue.churnRateD7}% · Média: {ue.avgTenureDays}d
+            7 dias: {ue.churnRateD7}% · Média: {ue.avgTenureDays}d
           </span>
         </div>
 
         <div className="rounded-xl bg-card p-4 space-y-1">
-          <span className="text-xs text-muted-foreground">Receita e ROAS Real</span>
+          <span className="text-xs text-muted-foreground">Receita e Retorno</span>
           <p className="text-2xl font-semibold tabular-nums text-foreground">
             {formatMoney(ue.totalRevenueCents)}
           </p>
           <span className="text-xs text-muted-foreground tabular-nums">
-            ROAS: {ue.realRoas !== null ? `${ue.realRoas}x` : "—"} · Inv: {formatMoney(ue.totalSpendCents)}
+            Retorno: {ue.realRoas !== null ? `${ue.realRoas}x` : "—"} · Inv: {formatMoney(ue.totalSpendCents)}
           </span>
         </div>
       </div>
@@ -711,25 +795,25 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
       {/* Faixa Secundaria: LTV por Horizonte, CAC, Payback e Conversao de Grupo */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="rounded-xl bg-card p-4 space-y-1">
-          <span className="text-xs text-muted-foreground">LTV 30d</span>
+          <span className="text-xs text-muted-foreground">Receita/Cliente (30d)</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">{formatMoney(ue.ltv30dCents)}</p>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1">
-          <span className="text-xs text-muted-foreground">LTV 90d</span>
+          <span className="text-xs text-muted-foreground">Receita/Cliente (90d)</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">{formatMoney(ue.ltv90dCents)}</p>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1">
-          <span className="text-xs text-muted-foreground">LTV Total</span>
+          <span className="text-xs text-muted-foreground">Receita Total/Cliente</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">{formatMoney(ue.ltvTotalCents)}</p>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1">
-          <span className="text-xs text-muted-foreground">CAC e LTV/CAC</span>
+          <span className="text-xs text-muted-foreground">Custo por Cliente e Retorno</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">
             {ue.cacCents !== null ? formatMoney(ue.cacCents) : "—"}
           </p>
           <span className="text-xs text-muted-foreground tabular-nums">
             {ue.ltvToCacRatio !== null ? `${ue.ltvToCacRatio}x` : "—"}
-            {ue.paybackDays !== null ? ` · Payback ${ue.paybackDays}d` : ""}
+            {ue.paybackDays !== null ? ` · Retorno em ${ue.paybackDays}d` : ""}
           </span>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1 col-span-2 lg:col-span-1">
@@ -749,61 +833,59 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
           <p className="text-sm text-muted-foreground py-6 text-center">
             Nenhuma campanha sincronizada nesta janela.
           </p>
-        ) : (
-          <>
-            <div className="hidden md:block overflow-x-auto scroll-area-table">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border/60 text-muted-foreground">
-                    <th className="py-3 pr-3 font-medium">Campanha</th>
-                    <th className="py-3 px-3 font-medium text-right">Investido</th>
-                    <th className="py-3 px-3 font-medium text-right">Entradas</th>
-                    <th className="py-3 px-3 font-medium text-right">CPG</th>
-                    <th className="py-3 px-3 font-medium text-right">Churn D1</th>
-                    <th className="py-3 px-3 font-medium text-right">Receita</th>
-                    <th className="py-3 pl-3 font-medium text-right">ROAS</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/50">
-                  {ue.breakdownByCampaign.slice(0, 12).map((row) => (
-                    <tr key={row.campaignId} className="hover:bg-muted/30 transition-colors duration-150 motion-reduce:transition-none">
-                      <td className="py-3 pr-3 font-medium text-foreground">{row.campaignName}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">{formatMoney(row.spendCents)}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">{row.groupJoinsCount}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {row.cpgCents !== null ? formatMoney(row.cpgCents) : "—"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">{row.churnRateD1}%</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium">
-                        {formatMoney(row.revenueCents)}
-                      </td>
-                      <td className="py-3 pl-3 text-right font-mono tabular-nums font-semibold text-foreground">
-                        {row.roas !== null ? `${row.roas}x` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="md:hidden divide-y divide-border/50">
-              {ue.breakdownByCampaign.slice(0, 12).map((row) => (
-                <div key={row.campaignId} className="py-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-foreground">{row.campaignName}</span>
-                    <span className="text-xs font-mono tabular-nums font-semibold">
+        ) : !isCompact ? (
+          <div className="overflow-x-auto scroll-area-table">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border/60 text-muted-foreground">
+                  <th className="py-3 pr-3 font-medium">Campanha</th>
+                  <th className="py-3 px-3 font-medium text-right">Investido</th>
+                  <th className="py-3 px-3 font-medium text-right">Entradas</th>
+                  <th className="py-3 px-3 font-medium text-right">Custo/Entrada</th>
+                  <th className="py-3 px-3 font-medium text-right">Saídas (1º Dia)</th>
+                  <th className="py-3 px-3 font-medium text-right">Receita</th>
+                  <th className="py-3 pl-3 font-medium text-right">Retorno</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {ue.breakdownByCampaign.slice(0, 12).map((row) => (
+                  <tr key={row.campaignId} className="hover:bg-muted/30 transition-colors duration-150 motion-reduce:transition-none">
+                    <td className="py-3 pr-3 font-medium text-foreground">{row.campaignName}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">{formatMoney(row.spendCents)}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">{row.groupJoinsCount}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      {row.cpgCents !== null ? formatMoney(row.cpgCents) : "—"}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">{row.churnRateD1}%</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums font-medium">
+                      {formatMoney(row.revenueCents)}
+                    </td>
+                    <td className="py-3 pl-3 text-right font-mono tabular-nums font-semibold text-foreground">
                       {row.roas !== null ? `${row.roas}x` : "—"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-muted-foreground font-mono tabular-nums">
-                    <span>Inv: {formatMoney(row.spendCents)}</span>
-                    <span>Entr: {row.groupJoinsCount}</span>
-                    <span>Rec: {formatMoney(row.revenueCents)}</span>
-                  </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/50">
+            {ue.breakdownByCampaign.slice(0, 12).map((row) => (
+              <div key={row.campaignId} className="py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-foreground">{row.campaignName}</span>
+                  <span className="text-xs font-mono tabular-nums font-semibold">
+                    {row.roas !== null ? `${row.roas}x` : "—"}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-muted-foreground font-mono tabular-nums">
+                  <span>Inv: {formatMoney(row.spendCents)}</span>
+                  <span>Entr: {row.groupJoinsCount}</span>
+                  <span>Rec: {formatMoney(row.revenueCents)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 

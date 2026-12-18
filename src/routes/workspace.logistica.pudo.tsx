@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { listStorePudoPackages, checkInPudoPackage, deliverPudoPackageToCustomer, reportPackageDamageAndReturn, type PudoPackageDTO } from "@/services/pudo.functions";
 import { playCashRegisterSound, playMessageChime } from "@/lib/audio-chimes";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/logistica/pudo")({
   head: () => ({ meta: [{ title: "Pontos de Retirada e Devoluções | Workspace" }] }),
@@ -25,7 +26,15 @@ export const Route = createFileRoute("/workspace/logistica/pudo")({
       return { packages: null, defaultLocationId: null };
     }
   },
-  component: WorkspacePudoLogisticsPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["gastronomy", "retail", "supermarket", "market_perishables", "pharmacy", "wholesale"]}
+      toolTitle="Pontos de Retirada (PUDO)"
+      toolDescription="O módulo de pontos de retirada e devoluções físicas é exclusivo para operações de varejo e entrega local."
+    >
+      <WorkspacePudoLogisticsPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspacePudoLogisticsPage() {

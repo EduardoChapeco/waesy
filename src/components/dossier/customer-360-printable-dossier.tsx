@@ -101,7 +101,7 @@ export function Customer360PrintableDossier({
         {/* ── 3. KPIS E SAÚDE FINANCEIRA ── */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">Volume (LTV)</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase">Total Comprado</span>
             <p className="text-xl font-bold font-mono text-foreground">{ltvFormatted}</p>
             <span className="text-xs text-muted-foreground">Total acumulado</span>
           </div>

@@ -1599,7 +1599,7 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
                           [
                             { id: "original", label: "Original" },
                             { id: "square", label: "Quadrado 1:1" },
-                            { id: "squircle", label: "Squircle" },
+                            { id: "squircle", label: "Cantos Suaves" },
                             { id: "circle", label: "Redondo / Círculo" },
                             { id: "landscape", label: "Paisagem 16:9" },
                           ] as const
@@ -2285,7 +2285,7 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
                     <option value="banners">Banners de Campanha</option>
                     <option value="posts">Publicações Sociais</option>
                     <option value="reviews">Avaliações Reais da Loja</option>
-                    <option value="hotpages">Hotpages & Categorias</option>
+                    <option value="hotpages">Campanhas e Categorias</option>
                     <option value="flyers">Stories & Encartes</option>
                     <option value="cms_collection">Coleção CMS Dinâmica</option>
                   </select>
@@ -2377,9 +2377,9 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="text-xs font-bold text-foreground">Escopo de Tenant</Label>
+                    <Label className="text-xs font-bold text-foreground">Visibilidade dos Dados</Label>
                     <select
-                      aria-label="Escopo de Tenant"
+                      aria-label="Visibilidade dos Dados"
                       value={binding.tenantScope || "current_store"}
                       onChange={(e) =>
                         onUpdateBinding({ ...binding, tenantScope: e.target.value as any })

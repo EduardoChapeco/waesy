@@ -227,7 +227,7 @@ export function SeoGeoOptimizationPanel({
              <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-foreground">
-                  Título SEO Canônico
+                  Título Principal (SEO)
                 </Label>
                 <span
                   className={`text-xs font-mono ${

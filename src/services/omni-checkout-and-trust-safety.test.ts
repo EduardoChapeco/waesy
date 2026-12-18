@@ -108,7 +108,37 @@ describe("V139: Omni-Checkout, Logistics Engine & Trust/Safety Protocols", () =>
   });
 
   describe("Fase 2: Motor Waesy Go & Logística de Precisão (The Motoboy Matrix)", () => {
+    const setupWaesyGoOwnershipMock = () => {
+      mockFrom.mockImplementation((table: string) => {
+        if (table === "orders") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: {
+                    id: "a0000000-0000-0000-0000-000000000001",
+                    customer_id: "11111111-1111-1111-1111-111111111111",
+                    driver_id: "c0000000-0000-0000-0000-000000000001",
+                    store_id: "s0000000-0000-0000-0000-000000000001",
+                  },
+                  error: null,
+                }),
+              })),
+            })),
+          };
+        }
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+            })),
+          })),
+        };
+      });
+    };
+
     it("deve calcular tolerância de 15 minutos sem multa para motoboy", async () => {
+      setupWaesyGoOwnershipMock();
       const { checkCourierWaitingPenalty } = await import("./waesy-go.functions");
 
       mockRpc.mockResolvedValueOnce({
@@ -132,6 +162,7 @@ describe("V139: Omni-Checkout, Logistics Engine & Trust/Safety Protocols", () =>
     });
 
     it("deve aplicar multa por minuto quando o cliente demorar mais de 15 minutos", async () => {
+      setupWaesyGoOwnershipMock();
       const { checkCourierWaitingPenalty } = await import("./waesy-go.functions");
 
       // 25 minutos de espera = 10 minutos excedentes x R$ 0,50/min (50 cents) = R$ 5,00 (500 cents)

@@ -7,7 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
 import { executeAiCoreGateway } from "./ai-core-gateway.functions";
 import { runCopilotReactOrchestrator } from "./copilot-react-orchestrator";
 
@@ -85,6 +85,9 @@ export const createAiScheduledTask = createServerFn({ method: "POST" })
 
     if (!identity?.id) {
       throw new Error("Usuário não autenticado");
+    }
+    if (data.workspaceId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.workspaceId);
     }
 
     const { data: scheduled, error } = await db

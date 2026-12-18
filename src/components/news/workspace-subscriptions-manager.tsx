@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { parseReaisToCents } from "@/lib/money";
 import { CreditCard, Plus, Trash2, Users, CheckCircle2, Loader2, BookOpen, Lock, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +61,7 @@ export function WorkspaceSubscriptionsManager({
       toast.error("Informe o nome do plano.");
       return;
     }
-    const parsedPrice = Math.round(Number(priceReais.replace(",", ".")) * 100);
+    const parsedPrice = parseReaisToCents(priceReais) ?? NaN;
     if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
       toast.error("Informe um valor válido.");
       return;

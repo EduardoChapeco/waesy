@@ -323,7 +323,7 @@ function CreatorProfilesManagementPage() {
 
                     <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
                       <span className="text-2xs text-muted-foreground uppercase tracking-wider font-medium">
-                        GMV Gerado
+                        Vendas Geradas
                       </span>
                       <p className="text-base font-bold text-foreground">
                         {formatMoney(cp.total_gmv_cents || 0)}

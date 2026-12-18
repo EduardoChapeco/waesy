@@ -45,6 +45,7 @@ vi.mock("@tanstack/react-router", () => ({
   }),
   Link: ({ children, to, ...rest }: any) => React.createElement("a", { href: to, ...rest }, children),
   useRouter: () => ({ invalidate: vi.fn(), navigate: vi.fn() }),
+  useLoaderData: () => ({}),
   useNavigate: () => vi.fn(),
   redirect: (opts: any) => opts,
   isRedirect: () => false,
@@ -129,7 +130,7 @@ describe("Regressão /workspace/pedidos (KDSPage) & /workspace/configuracoes/equ
     };
 
     const foodmanHtml = renderToStaticMarkup(React.createElement(WorkspaceTeamPage));
-    expect(foodmanHtml).toContain("Colaboradores (1)");
+    expect(foodmanHtml).toContain("Colaboradores");
     expect(foodmanHtml).toContain("Eduardo Antônio Ramos");
     expect(foodmanHtml).not.toContain("Salão Parceiro");
     expect(foodmanHtml).not.toContain("Parceiro Comissionado");

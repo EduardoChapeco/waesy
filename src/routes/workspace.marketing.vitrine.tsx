@@ -90,21 +90,21 @@ const TEMPLATES_GALLERY: TemplateItem[] = [
  },
  {
  id: "hotpage_flash_sale",
- title: "Hotpage Flash • Queima de Estoque 50% OFF",
+ title: "Campanha Relâmpago • Queima de Estoque 50% OFF",
  niche: "Ofertas Relâmpago & Campanhas",
  category: "hotpage",
  tagline: "Countdown timer regressivo, cupons de desconto automáticos e grade de produtos em promoção.",
- badge: "Hotpage",
+ badge: "Campanha",
  imageUrl: "",
  features: ["Countdown Timer", "Filtro 50% OFF", "Cupom 1-Toque", "Banners Dinâmicos"],
  },
  {
  id: "hotpage_free_shipping",
- title: "Hotpage Regional • Frete Grátis na Sua Cidade",
+ title: "Campanha Regional • Frete Grátis na Sua Cidade",
  niche: "Logística & Fidelização",
  category: "hotpage",
  tagline: "Regras de entrega expressa, valor mínimo no carrinho e produtos elegíveis para entrega grátis.",
- badge: "Hotpage",
+ badge: "Campanha",
  imageUrl: "",
  features: ["Aviso de Frete Grátis", "Regiões Atendidas", "Carrinho Integrado"],
  },
@@ -352,7 +352,7 @@ function WorkspaceSitesHubPage() {
  case "biolink":
  return <Badge variant="outline" className="text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20">Link da Bio</Badge>;
  case "campaign":
- return <Badge variant="outline" className="text-xs font-medium bg-warning/10 text-warning-strong  border-warning/20">Hotpage / Oferta</Badge>;
+ return <Badge variant="outline" className="text-xs font-medium bg-warning/10 text-warning-strong  border-warning/20">Página de Oferta</Badge>;
  case "landing_page":
  case "custom":
  return <Badge variant="outline" className="text-xs font-medium bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20">Landing Page</Badge>;
@@ -794,7 +794,7 @@ function WorkspaceSitesHubPage() {
  <SelectItem value="storefront">Vitrine Virtual / Loja Completa</SelectItem>
  <SelectItem value="biolink">Link da Bio (Multi-links Mobile)</SelectItem>
  <SelectItem value="landing_page">Landing Page de Alta Conversão</SelectItem>
- <SelectItem value="campaign">Página de Campanha / Hotpage Oferta</SelectItem>
+ <SelectItem value="campaign">Página de Campanha / Oferta</SelectItem>
  <SelectItem value="custom">Hotsite Institucional e Portfólio</SelectItem>
  </SelectContent>
  </Select>
@@ -853,7 +853,7 @@ function WorkspaceSitesHubPage() {
  <SelectItem value="template_classifieds_portal_vitrine">Portal de Veículos, Imóveis & Classificados</SelectItem>
  <SelectItem value="template_social_creator_store">Vitrine Social, Reels & Loja Oficial</SelectItem>
  <SelectItem value="classic_commerce">Vitrine de Coleção Completa</SelectItem>
- <SelectItem value="hotpage_flash_sale">Hotpage com Cronômetro e Ofertas</SelectItem>
+ <SelectItem value="hotpage_flash_sale">Página de Oferta com Cronômetro</SelectItem>
  <SelectItem value="tourism_excelencia">Roteiro de Viagens e Turismo</SelectItem>
  <SelectItem value="biolink_classic">Cartão de Links para Redes Sociais</SelectItem>
  <SelectItem value="institutional_profile">Institucional com História da Marca</SelectItem>

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   compileBlankContractForStudio,
   compileCrmCustomerForStudio,
+  compileQuoteForStudio,
   compileTravelProposalForStudio,
+  compileTripForStudio,
 } from "./travel-contract-autofill";
 
 describe("Prompt 8 — Auto-preenchimento de Contrato de Viagem e Unificação com Studio Full-Page", () => {
@@ -149,5 +151,78 @@ describe("Prompt 8 — Auto-preenchimento de Contrato de Viagem e Unificação c
     expect(routeNovoSrc).toContain("initialProposalId");
     expect(routeNovoSrc).toContain("initialCustomerId");
     expect(routeIndexSrc).not.toContain("Abrir Studio");
+  });
+
+  it("hidrata múltiplos pagadores e parcelas de payment_splits ao compilar Reserva (tripId)", () => {
+    const prefill = compileTripForStudio({
+      trip: {
+        id: "trip-1",
+        title: "Salvador - BA",
+        destination_city: "Salvador - BA",
+        client_name: "Jociane Angelica Delasari",
+        total_cents: 2264963,
+        financial_details: {
+          contractors: [{ name: "Jociane Angelica Delasari", cpf: "061.645.059-17", phone: "49991433646" }],
+          payment_splits: [
+            {
+              payer_name: "Jociane Angelica Delasari",
+              payment_method: "Cartão de Crédito",
+              installments_count: 15,
+              amount_cents: 425948,
+              status: "paid",
+            },
+            {
+              payer_name: "Santo Delasari",
+              payer_document: "346.357.269-91",
+              payment_method: "Financiamento",
+              installments_count: 15,
+              amount_cents: 706533,
+              status: "pending",
+            },
+          ],
+        },
+      },
+      passengers: [
+        { full_name: "Jociane Angelica Delasari", documents_metadata: { cpf: "061.645.059-17" } },
+        { full_name: "Santo Delasari", documents_metadata: { cpf: "346.357.269-91" } },
+      ],
+    });
+
+    expect(prefill.payers).toHaveLength(2);
+    expect(prefill.payers?.[1]?.name).toBe("Santo Delasari");
+    expect(prefill.packageDraft?.paymentConditions).toContain("Santo Delasari");
+    expect(prefill.contentMarkdown).toContain("Santo Delasari");
+    expect(prefill.contentMarkdown).toContain("Financiamento");
+  });
+
+  it("retorna payers, passengers e packageDraft ao compilar Proposta e Orçamento", () => {
+    const propPrefill = compileTravelProposalForStudio({
+      proposal: {
+        id: "prop-1",
+        title: "Orlando 2027",
+        destination_city: "Orlando",
+        client_name: "Carlos Mendes",
+        client_document: "111.222.333-44",
+        pricing: { total_price_cents: 1500000 },
+        passengers: [{ name: "Carlos Mendes" }, { name: "Ana Mendes" }],
+      },
+    });
+    expect(propPrefill.payers).toHaveLength(1);
+    expect(propPrefill.passengers).toHaveLength(2);
+    expect(propPrefill.packageDraft?.destination).toBe("Orlando");
+
+    const quotePrefill = compileQuoteForStudio({
+      quote: {
+        id: "quote-1",
+        quote_number: "ORC-101",
+        total_cents: 350000,
+        customer: { name: "Empresa Alfa", document: "12.345.678/0001-90", email: "contato@alfa.com" },
+        items: [{ title: "Consultoria", quantity: 1, unit_price_cents: 350000, line_total_cents: 350000 }],
+      },
+      isTourism: false,
+    });
+    expect(quotePrefill.payers?.[0]?.personType).toBe("pj");
+    expect(quotePrefill.packageDraft?.totalCents).toBe(350000);
+    expect(quotePrefill.contentMarkdown).toContain("Empresa Alfa");
   });
 });

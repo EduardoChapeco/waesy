@@ -6,6 +6,7 @@ import { AtendimentoOverviewView } from "@/components/atendimento/AtendimentoOve
 import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
+import { getNicheSemantics, isFoodDeliveryNiche } from "@/lib/niches/niche-semantics";
 import { listMarketplaceExternalOrders } from "@/services/marketplace-hub.functions";
 import { reconcileExternalIFoodOrder } from "@/services/ifood-reconciliation.functions";
 import {
@@ -257,6 +258,7 @@ function WorkspaceAtendimentoOverviewPage() {
         onFiltersChange={handleFiltersChange}
       />
 
+      {isFoodDeliveryNiche(getNicheSemantics(store)) && (
       <section className="px-4 sm:px-6">
         <div className="rounded-lg border border-border/70 bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -284,6 +286,7 @@ function WorkspaceAtendimentoOverviewPage() {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

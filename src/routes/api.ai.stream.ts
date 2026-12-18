@@ -51,7 +51,7 @@ const streamRequestSchema = z
       .max(6)
       .optional(),
     quickToolMode: z
-      .enum(["default", "website_builder", "interactive_map", "document", "creative_post"])
+      .enum(["default", "website_builder", "interactive_map", "document", "creative_post", "hot_offer"])
       .optional(),
     storeId: z.string().uuid().optional(),
     folderId: z.string().uuid().nullish(),
@@ -97,6 +97,7 @@ export async function handleAiStreamRequest(
         );
 
         let identity: Awaited<ReturnType<typeof getServerIdentity>> | null = null;
+        let authErrorStatus = 401;
         try {
           identity = await getServerIdentity().catch(() => null);
           if (input.guest && !identity?.id) {
@@ -121,14 +122,16 @@ export async function handleAiStreamRequest(
           }
           if (input.storeId) {
             if (!identity?.id || input.guest) {
+              authErrorStatus = 403;
               throw new Error("Acesso negado: loja restrita a membros autenticados.");
             }
+            authErrorStatus = 403;
             assertStoreAccess(identity, STAFF_ROLES, input.storeId);
           }
         } catch (error) {
           return new Response(
             JSON.stringify({ error: error instanceof Error ? error.message : "Não autorizado" }),
-            { status: 401, headers: { "Content-Type": "application/json" } },
+            { status: authErrorStatus, headers: { "Content-Type": "application/json" } },
           );
         }
 
@@ -430,6 +433,9 @@ export async function handleAiStreamRequest(
                       artifact: execution.artifact,
                       structuredPayload: execution.structuredPayload,
                       sources: execution.sources || [],
+                      plan: execution.plan || [],
+                      vfsFiles: execution.vfsFiles || [],
+                      executionMetadata: execution.executionMetadata,
                       createdAt: new Date().toISOString(),
                       status: "delivered",
                       fsmPhase: execution.fsmPhase,

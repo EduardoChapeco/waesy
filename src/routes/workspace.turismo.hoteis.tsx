@@ -770,8 +770,8 @@ function WorkspaceHotelsPage() {
  <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
         <WorkspaceCanonicalToolbar
           viewModes={[
-            { id: "grid", label: "Cards", icon: LayoutGrid },
-            { id: "table", label: "Tabela", icon: TableIcon },
+            { id: "table", label: "Lista", icon: TableIcon },
+            { id: "grid", label: "Grade", icon: LayoutGrid },
           ]}
           activeViewMode={viewMode}
           onViewModeChange={(m) => setViewMode(m as any)}
@@ -836,7 +836,7 @@ function WorkspaceHotelsPage() {
         />
 
         <WorkspaceDashboardSheet
-          title="Telemetria de Hospedagens"
+          title="Resumo de Hospedagens"
           open={isMetricsOpen}
           onOpenChange={setIsMetricsOpen}
           items={dashboardMetrics}
@@ -856,7 +856,7 @@ function WorkspaceHotelsPage() {
  <div className="space-y-1">
  <h3 className="text-base font-bold text-foreground">Nenhum hotel encontrado no banco</h3>
  <p className="text-xs text-muted-foreground max-w-md mx-auto">
- Cadastre os resorts parceiros ou utilize nossos presets de 1 toque (Nannai, Salinas, Pratagy, Colline de France, etc.) com acomodações e fotos de alta resolução.
+ Cadastre os resorts parceiros ou utilize nossos modelos prontos de 1 toque (Nannai, Salinas, Pratagy, Colline de France, etc.) com acomodações e fotos de alta resolução.
  </p>
  </div>
  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -874,7 +874,7 @@ function WorkspaceHotelsPage() {
  className="h-11 sm:h-11 px-5 rounded-lg font-medium cursor-pointer"
  >
  <Zap className="size-4 mr-2 text-warning-strong" />
- Importar Nannai Muro Alto (Preset Completo)
+ Importar Nannai Muro Alto (Modelo Completo)
  </Button>
  </div>
  </div>

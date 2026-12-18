@@ -30,7 +30,7 @@ import {
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -65,7 +65,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import {
   listExperienceDocuments,
   createExperienceDocument,
@@ -304,198 +304,182 @@ function CmsPagesPage() {
   };
 
   return (
-    <div className="w-full px-4 sm:px-6 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── HEADER SILENCIOSO ── */}
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="CMS"
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
         title="Páginas"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={Boolean(provisioningSuite)}
-                  className="h-11 min-h-11 px-4 rounded-lg font-semibold text-xs gap-2"
-                >
-                  {provisioningSuite ? (
-                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                  ) : (
-                    <Layers className="size-4 text-primary" />
-                  )}
-                  <span>
-                    {provisioningSuite === "tourism"
-                      ? "Instalando Turismo..."
-                      : provisioningSuite === "commerce"
-                      ? "Instalando E-Commerce..."
-                      : provisioningSuite === "services"
-                      ? "Instalando Serviços..."
-                      : provisioningSuite === "news_portal"
-                      ? "Instalando Portal..."
-                      : "Instalar Suíte Wix App"}
-                  </span>
-                  <ChevronDown className="size-4 text-muted-foreground ml-1" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64 rounded-lg">
-                <DropdownMenuItem
-                  onClick={() => handleProvisionSuite("tourism")}
-                  disabled={Boolean(provisioningSuite)}
-                  className="text-xs gap-2 cursor-pointer p-2 rounded-md"
-                >
-                  <Compass className="size-4 text-primary shrink-0" />
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">App Turismo & Viagens</span>
-                    <span className="text-muted-foreground text-xs">5 páginas com buscador e cotação</span>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => handleProvisionSuite("commerce")}
-                  disabled={Boolean(provisioningSuite)}
-                  className="text-xs gap-2 cursor-pointer p-2 rounded-md"
-                >
-                  <ShoppingBag className="size-4 text-primary shrink-0" />
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">App E-Commerce & Varejo</span>
-                    <span className="text-muted-foreground text-xs">4 páginas com vitrine, PDP e portal</span>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => handleProvisionSuite("services")}
-                  disabled={Boolean(provisioningSuite)}
-                  className="text-xs gap-2 cursor-pointer p-2 rounded-md"
-                >
-                  <HeartPulse className="size-4 text-primary shrink-0" />
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">App Serviços & Consultorias</span>
-                    <span className="text-muted-foreground text-xs">4 páginas com agenda e contratos</span>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => handleProvisionSuite("form_lead")}
-                  disabled={Boolean(provisioningSuite)}
-                  className="text-xs gap-2 cursor-pointer p-2 rounded-md"
-                >
-                  <ClipboardList className="size-4 text-primary shrink-0" />
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">App Formulários, Quizzes & RH</span>
-                    <span className="text-muted-foreground text-xs">3 páginas com quiz, NPS e talentos</span>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => handleProvisionSuite("news_portal")}
-                  disabled={Boolean(provisioningSuite)}
-                  className="text-xs gap-2 cursor-pointer p-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Newspaper className="size-4 text-primary shrink-0" />
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">App Portal de Notícias</span>
-                    <span className="text-muted-foreground text-xs">4 páginas modulares com feed e leitor</span>
-                  </div>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <Button
-              type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="h-11 min-h-11 px-4 rounded-lg font-semibold text-xs gap-2 bg-foreground text-background hover:bg-foreground/90"
-            >
-              <Plus className="size-4" />
-              <span>Nova Página</span>
-            </Button>
-          </div>
-        }
-      />
-
-      {/* ── BARRA DE PESQUISA COMPACTA ── */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar..."
-            className="pl-9 h-11 min-h-11 rounded-lg text-xs bg-background border-border/80"
-          />
-        </div>
-        <span className="text-xs text-muted-foreground font-mono">
-          {filteredPages.length} {filteredPages.length === 1 ? "projeto" : "projetos"}
-        </span>
-      </div>
-
-      {/* ── EMPTY STATE SILENCIOSO (ZERO TEXTÕES) ── */}
-      {filteredPages.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 border border-dashed border-border/80 rounded-lg bg-card text-center p-6">
-          <FileText className="size-8 text-muted-foreground/30 mb-3" />
-          <p className="text-xs font-semibold text-foreground mb-4">
-            {search ? "Nenhum resultado." : "Nenhuma página criada."}
-          </p>
-          {!search && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
+        searchPlaceholder="Buscar páginas..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        filterSlot={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button
                 type="button"
+                variant="outline"
+                disabled={Boolean(provisioningSuite)}
+                className="h-11 min-h-11 px-4 rounded-lg font-semibold text-xs gap-2"
+              >
+                {provisioningSuite ? (
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <Layers className="size-4 text-primary" />
+                )}
+                <span>
+                  {provisioningSuite === "tourism"
+                    ? "Instalando Turismo..."
+                    : provisioningSuite === "commerce"
+                    ? "Instalando E-Commerce..."
+                    : provisioningSuite === "services"
+                    ? "Instalando Serviços..."
+                    : provisioningSuite === "news_portal"
+                    ? "Instalando Portal..."
+                    : "Instalar Suíte Wix App"}
+                </span>
+                <ChevronDown className="size-4 text-muted-foreground ml-1" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64 rounded-lg">
+              <DropdownMenuItem
                 onClick={() => handleProvisionSuite("tourism")}
                 disabled={Boolean(provisioningSuite)}
-                variant="outline"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                className="text-xs gap-2 cursor-pointer p-2 rounded-md"
               >
-                <Compass className="size-4 mr-2 text-primary" />
-                App Turismo (5 Páginas)
-              </Button>
-              <Button
-                type="button"
+                <Compass className="size-4 text-primary shrink-0" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-foreground">App Turismo & Viagens</span>
+                  <span className="text-muted-foreground text-xs">5 páginas com buscador e cotação</span>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 onClick={() => handleProvisionSuite("commerce")}
                 disabled={Boolean(provisioningSuite)}
-                variant="outline"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                className="text-xs gap-2 cursor-pointer p-2 rounded-md"
               >
-                <ShoppingBag className="size-4 mr-2 text-primary" />
-                App E-Commerce (4 Páginas)
-              </Button>
-              <Button
-                type="button"
+                <ShoppingBag className="size-4 text-primary shrink-0" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-foreground">App E-Commerce & Varejo</span>
+                  <span className="text-muted-foreground text-xs">4 páginas com vitrine, PDP e portal</span>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 onClick={() => handleProvisionSuite("services")}
                 disabled={Boolean(provisioningSuite)}
-                variant="outline"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                className="text-xs gap-2 cursor-pointer p-2 rounded-md"
               >
-                <HeartPulse className="size-4 mr-2 text-primary" />
-                App Serviços (4 Páginas)
-              </Button>
-              <Button
-                type="button"
+                <HeartPulse className="size-4 text-primary shrink-0" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-foreground">App Serviços & Consultorias</span>
+                  <span className="text-muted-foreground text-xs">4 páginas com agenda e contratos</span>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 onClick={() => handleProvisionSuite("form_lead")}
                 disabled={Boolean(provisioningSuite)}
-                variant="outline"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                className="text-xs gap-2 cursor-pointer p-2 rounded-md"
               >
-                <ClipboardList className="size-4 mr-2 text-primary" />
-                App Formulários (3 Páginas)
-              </Button>
-              <Button
-                type="button"
+                <ClipboardList className="size-4 text-primary shrink-0" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-foreground">App Formulários, Quizzes & RH</span>
+                  <span className="text-muted-foreground text-xs">3 páginas com quiz, NPS e talentos</span>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 onClick={() => handleProvisionSuite("news_portal")}
                 disabled={Boolean(provisioningSuite)}
-                variant="outline"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                className="text-xs gap-2 cursor-pointer p-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Newspaper className="size-4 mr-2 text-primary" />
-                App Notícias (4 Páginas)
-              </Button>
-              <Button
-                type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                variant="outline"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium"
-              >
-                <Plus className="size-4 mr-1" />
-                Nova Página
-              </Button>
-            </div>
-          )}
-        </div>
+                <Newspaper className="size-4 text-primary shrink-0" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-foreground">App Portal de Notícias</span>
+                  <span className="text-muted-foreground text-xs">4 páginas modulares com feed e leitor</span>
+                </div>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+        primaryAction={{
+          label: "Nova Página",
+          icon: Plus,
+          onClick: () => setIsCreateModalOpen(true),
+        }}
+      />
+
+      {/* ── EMPTY STATE ── */}
+      {filteredPages.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title={search ? "Nenhuma página encontrada" : "Nenhuma página criada"}
+          description={
+            search
+              ? "Tente buscar com outro termo ou limpe o filtro."
+              : "Crie uma página do zero ou instale uma suíte pronta para seu segmento."
+          }
+          action={
+            !search ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  onClick={() => handleProvisionSuite("tourism")}
+                  disabled={Boolean(provisioningSuite)}
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                >
+                  <Compass className="size-4 mr-2 text-primary" />
+                  App Turismo (5 Páginas)
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleProvisionSuite("commerce")}
+                  disabled={Boolean(provisioningSuite)}
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                >
+                  <ShoppingBag className="size-4 mr-2 text-primary" />
+                  App E-Commerce (4 Páginas)
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleProvisionSuite("services")}
+                  disabled={Boolean(provisioningSuite)}
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                >
+                  <HeartPulse className="size-4 mr-2 text-primary" />
+                  App Serviços (4 Páginas)
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleProvisionSuite("form_lead")}
+                  disabled={Boolean(provisioningSuite)}
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                >
+                  <ClipboardList className="size-4 mr-2 text-primary" />
+                  App Formulários (3 Páginas)
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleProvisionSuite("news_portal")}
+                  disabled={Boolean(provisioningSuite)}
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold"
+                >
+                  <Newspaper className="size-4 mr-2 text-primary" />
+                  App Notícias (4 Páginas)
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium"
+                >
+                  <Plus className="size-4 mr-1" />
+                  Nova Página
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
       ) : (
         /* ── GRID DE PROJETOS SOFTWARE PRO (ESTILO FRAMER / LINEAR) ── */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">

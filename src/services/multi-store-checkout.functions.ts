@@ -115,7 +115,7 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
       const variantIds = Array.from(new Set(group.items.map((it) => it.variantId).filter(Boolean)));
       const { data: dbVariants } = await supabase
         .from("product_variants")
-        .select("id, price_cents, stock_qty, products(id, store_id, title)")
+        .select("id, price_override_cents, stock_qty:stock_on_hand, products(id, store_id, title, price_cents)")
         .in("id", variantIds);
 
       const variantMap = new Map<string, any>();
@@ -128,7 +128,7 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
         if (!dbVar || (dbVar.products && dbVar.products.store_id !== group.storeId)) {
           throw new Error(`Item "${it.productTitle}" não pertence ao catálogo da loja ${storeName}.`);
         }
-        const verifiedPriceCents = Math.max(0, Number(dbVar.price_cents || 0));
+        const verifiedPriceCents = Math.max(0, Number(dbVar.price_override_cents ?? dbVar.products?.price_cents ?? 0));
         if (verifiedPriceCents <= 0) {
           throw new Error(`Preço indisponível no catálogo para "${it.productTitle}".`);
         }
@@ -207,6 +207,24 @@ export const processMultiStoreCheckout = createServerFn({ method: "POST" })
       }).catch((e) => {
         console.warn(`[multi-store-checkout] Aviso ao registrar microtaxa para loja ${group.storeId}:`, e?.message);
       });
+
+      // 5. Atribuição autoritativa de afiliado via cookie waesy_affiliate_id (quando presente)
+      try {
+        const { getRequest } = await import("@tanstack/react-start/server");
+        const req = getRequest();
+        const cookieHeader = req?.headers?.get?.("cookie") || "";
+        const affMatch = cookieHeader.match(/(?:^|;\s*)waesy_affiliate_id=([^;]+)/);
+        const affiliateRef = affMatch ? decodeURIComponent(affMatch[1]).trim() : null;
+        if (affiliateRef) {
+          const { trackOrderCommissionServer } = await import("@/services/affiliate-ledger.functions");
+          await trackOrderCommissionServer(supabase, {
+            orderId: order.id,
+            referralHandle: affiliateRef,
+          });
+        }
+      } catch (affErr) {
+        console.warn("[multi-store-checkout] Aviso ao rastrear comissão de afiliado:", affErr);
+      }
 
       createdOrders.push({
         storeId: group.storeId,

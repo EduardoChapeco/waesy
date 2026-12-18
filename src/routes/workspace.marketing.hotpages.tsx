@@ -19,7 +19,7 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { DestinationPicker } from "@/components/ui/destination-picker";
 
 export const Route = createFileRoute("/workspace/marketing/hotpages")({
- head: () => ({ meta: [{ title: "Destaques e Hotpages da Loja | Workspace" }] }),
+ head: () => ({ meta: [{ title: "Páginas de Campanha e Ofertas | Workspace" }] }),
  loader: async () => {
    try {
  const [store, session] = await Promise.all([

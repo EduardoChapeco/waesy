@@ -7,6 +7,7 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createSsrClientOnlyMatcher } from "./scripts/vite-ssr-client-only-matcher.ts";
 
 const serverBrowserOnlyShim = fileURLToPath(
   new URL("./src/lib/server-browser-only-shim.ts", import.meta.url),
@@ -366,7 +367,116 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/ui/searchable-select" },
   { subpath: "components/profile/occupation-autocomplete" },
   { subpath: "components/studio/motion/motion-props-panel" },
+  // Consolidação E2E 2026-12-13: seções/painéis de workspace exclusivos de cliente
+  { subpath: "components/commerce/travel/sections/PackageAncillaryServicesSection" },
+  { subpath: "components/commerce/travel/sections/PackageCommercialIntelligenceSection" },
+  { subpath: "components/commerce/travel/sections/PackagePoliciesAndRegulatorySection" },
+  { subpath: "components/commerce/travel/sections/PackageQuickTemplatesAndAiTools" },
+  { subpath: "components/tourism/trips/trip-contractors-panel" },
+  { subpath: "components/tourism/vouchers/voucher-parties-review-section" },
+  { subpath: "components/contracts/ContractBatchOcrPanel" },
+  { subpath: "components/contracts/ContractSignersListCard" },
+  { subpath: "components/contracts/signature-positioner-canvas" },
+  { subpath: "components/branded-app/studio/branded-app-section-inspector" },
+  { subpath: "components/tourism/crm/anamnese-doc-editor" },
+  { subpath: "components/profile/curriculo-generator-modal" },
+  { subpath: "components/workspace/workspace-canonical-toolbar" },
+  { subpath: "components/chat/copilot-message-renderer" },
+  { subpath: "components/chat/c360/C360LeadAndCommerceView" },
+  { subpath: "components/mining/advanced-mining-tabs" },
+  { subpath: "components/shell/WhatsAppUnifiedSearchModal" },
+  { subpath: "components/tourism/proposals/ProposalsSheetTable" },
+  { subpath: "components/tourism/studio/ProposalInternalPricingPanel" },
+  { subpath: "components/branded-app/branded-app-device-stage" },
+  { subpath: "components/tourism/shared/ProposalCommercialPanel" },
+  { subpath: "components/contracts/ContractPayersAndTravelersPanel" },
+  { subpath: "components/chat/c360/C360ContractsFinanceFormsView" },
+  { subpath: "components/tourism/groups/bus-seat-map-2d" },
+  { subpath: "components/tourism/groups/group-tour-workspace-panels" },
+  { subpath: "components/tourism/proposals/ProposalGridCard" },
+  { subpath: "components/builder/HostingDomainConnectModal" },
+  { subpath: "components/chat/QuickAnswersManagerModal" },
+  { subpath: "components/builder/StudioTemplateFactory" },
+  { subpath: "components/chat/copilot-artifact-panel" },
+  // DEC-663: Painéis/editores pesados exclusivos de /workspace/* para folga estrutural < 24.5 MiB no Worker SSR
+  { subpath: "components/tourism/trips/detail/TripOverviewTab" },
+  { subpath: "components/tourism/trips/detail/TripServicesTab" },
+  { subpath: "components/tourism/trips/detail/TripDetailHeader" },
+  { subpath: "components/workspace/agenda/service-editor-sheet" },
+  { subpath: "components/workspace/agenda/service-bulk-edit-dialog" },
+  { subpath: "components/workspace/agenda/service-bulk-actions-bar" },
+  { subpath: "components/tourism/groups/group-tour-content-editor" },
+  { subpath: "components/tourism/vouchers/VoucherSidebarEditor" },
+  { subpath: "components/workspace/crm/crm-dashboard-view" },
+  { subpath: "components/finance/CashSafesAndWorkingCapitalPanel" },
+  { subpath: "components/tourism/groups/group-tour-passenger-360-dialog" },
+  { subpath: "components/studio/video-studio-timeline" },
+  { subpath: "components/commerce/cart-sheet" },
+  // DEC-667: Editores e painéis autenticados (/workspace/*, /conta/*) para folga SSR < 23.5 MiB
+  { subpath: "components/classifieds/creator/SpecializedClassifiedEditor" },
+  { subpath: "components/classifieds/itinerary-day-editor" },
+  { subpath: "components/classifieds/fipe-vehicle-selector" },
+  { subpath: "components/classifieds/story-highlight-uploader" },
+  { subpath: "components/classifieds/digital-file-dropzone" },
+  { subpath: "components/ad-engine/editor/sections/listing-fiscal-section" },
+  { subpath: "components/atendimento/chat-embedded-panels" },
+  { subpath: "components/atendimento/copilot-dossier-panel" },
+  { subpath: "components/admin/builder/BuilderCodeExplorerModal" },
+  { subpath: "components/resume/resume-document" },
+  { subpath: "components/resume/resume-job-matching-rail" },
+  { subpath: "components/resume/resume-analysis-card" },
+  { subpath: "components/profile/linkedin-profile-import-modal" },
+  { subpath: "components/tourism/destinations/destination-curated-pins-manager" },
+  { subpath: "components/finance/CardSettingsDrawer" },
+  { subpath: "components/finance/LoanSimulationSheet" },
+  { subpath: "components/finance/PixHubDrawer" },
+  { subpath: "components/finance/InvoicePaymentDrawer" },
+  { subpath: "components/finance/InstallmentTimelineDrawer" },
+  { subpath: "components/tourism/proposals/ProposalQuickPreviewSheet" },
+  { subpath: "components/tourism/proposals/ProposalPasswordDialog" },
+  { subpath: "components/jus/lawsuit-details-sheet" },
+  { subpath: "components/jus/deadline-form-sheet", barrel: "/components/jus/lawsuit-details-sheet.tsx", rel: "./deadline-form-sheet" },
+  { subpath: "components/eventos/ticket-detail-modal" },
+  { subpath: "components/finance/PaymentMethodsConfigPanel" },
+  { subpath: "components/contracts/saved-signature-settings" },
+  { subpath: "components/workspace/workspace-condo-magic-links-panel" },
+  { subpath: "components/workspace/workspace-locations-panel" },
+  { subpath: "components/workspace/filter-bottom-sheet", barrel: "/components/workspace/workspace-canonical-toolbar.tsx", rel: "./filter-bottom-sheet" },
+  { subpath: "components/delivery/company-delivery-manager-modal" },
+  { subpath: "components/delivery/dispatch-delivery-modal" },
+  { subpath: "components/employee/employee-documents-panel" },
+  { subpath: "components/ui/airport-combobox" },
+  { subpath: "components/branded-app/app-checkout-sheet" },
+  { subpath: "components/classifieds/catalog/classified-filter-sheet" },
+  { subpath: "components/commerce/supermarket/SupermarketCartSheet" },
+  { subpath: "components/branded-app/app-client-portal-chat-and-tickets" },
+  // WAESY MASTER SPEC SDD: 100% dos módulos editor-only e drawers/sheets client-only fora do Worker SSR (< 24.5 MB)
+  { subpath: "features/branded-app/editor/state/editor-store" },
+  { subpath: "features/branded-app/editor/inspector/ServiceTileAndButtonInspector" },
+  { subpath: "features/branded-app/editor/ai/blueprint-diff" },
+  { subpath: "components/branded-app/studio/branded-app-chrome-inspector" },
+  { subpath: "components/branded-app/studio/branded-app-template-gallery" },
+  { subpath: "components/branded-app/studio/branded-app-section-picker" },
+  { subpath: "components/branded-app/studio/branded-app-media-library-panel" },
+  { subpath: "components/branded-app/studio/branded-app-identity-domain-panel" },
+  { subpath: "components/branded-app/studio/branded-app-seo-panel" },
+  { subpath: "components/branded-app/studio/branded-app-telemetry-panel" },
+  { subpath: "components/branded-app/studio/BrandedAppAiPanel" },
+  { subpath: "components/branded-app/studio/section-thumbnail-preview" },
+  { subpath: "components/branded-app/studio/template-live-token-preview" },
+  { subpath: "components/branded-app/app-product-detail-drawer" },
+  { subpath: "components/branded-app/app-item-detail-drawer" },
+  { subpath: "components/branded-app/app-hot-offer-detail-sheet" },
+  { subpath: "components/branded-app/app-install-drawer" },
+  { subpath: "components/branded-app/app-service-booking-sheet" },
+  { subpath: "components/branded-app/app-direct-chat-drawer" },
+  { subpath: "components/branded-app/app-profile-documents-view" },
+  { subpath: "components/branded-app/app-client-portal-tab" },
+  { subpath: "components/branded-app/app-contextual-auth-card" },
+  { subpath: "components/branded-app/studio/branded-app-cms-theme-section" },
 ];
+
+const isSsrClientOnlyComponent = createSsrClientOnlyMatcher(SSR_CLIENT_ONLY_COMPONENTS);
 
 const clientOnlyServerCoreGuard = {
   name: "waesy-client-only-server-core-guard",
@@ -385,23 +495,7 @@ const clientOnlyServerCoreGuard = {
       if (["react-easy-crop", "canvas-confetti", "libphonenumber-js"].includes(source)) {
         return serverClientNoopShim;
       }
-      const normalizedSource = source.replace(/\\/g, "/");
-      const normalizedImporter = importer?.replace(/\\/g, "/");
-      const resolvedRelative =
-        normalizedSource.startsWith(".") && normalizedImporter
-          ? path.posix.resolve(path.posix.dirname(normalizedImporter), normalizedSource)
-          : null;
-      const matchesClientOnlyComponent = SSR_CLIENT_ONLY_COMPONENTS.some((entry) =>
-        normalizedSource === `@/${entry.subpath}` ||
-        normalizedSource.endsWith(`/${entry.subpath}`) ||
-        normalizedSource.endsWith(`/${entry.subpath}.tsx`) ||
-        (resolvedRelative !== null &&
-          (resolvedRelative.endsWith(`/src/${entry.subpath}`) ||
-            resolvedRelative.endsWith(`/src/${entry.subpath}.tsx`) ||
-            resolvedRelative.endsWith(`/src/${entry.subpath}.ts`))) ||
-        (entry.rel && entry.barrel && normalizedSource === entry.rel && normalizedImporter?.endsWith(entry.barrel)),
-      );
-      if (matchesClientOnlyComponent) {
+      if (isSsrClientOnlyComponent(source, importer)) {
         return serverClientNoopShim;
       }
     }

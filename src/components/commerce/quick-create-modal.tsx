@@ -177,19 +177,10 @@ export function QuickCreateModal({
           side="bottom"
           className="max-h-overlay-max flex flex-col p-0 bg-background rounded-t-3xl border-t border-border overflow-hidden"
         >
-          <SheetHeader className="p-4 flex items-center justify-between shrink-0 bg-background border-b border-border">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={closeSheet}
-                className="size-11 min-h-11 min-w-11 rounded-lg flex items-center justify-center hover:bg-muted active:scale-95 transition-colors text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                aria-label="Fechar"
-              >
-                <X className="size-5" />
-              </button>
-              <SheetTitle className="text-base font-bold tracking-tight text-foreground">
-                Novo Anúncio
-              </SheetTitle>
-            </div>
+          <SheetHeader className="p-4 shrink-0 bg-background border-b border-border">
+            <SheetTitle className="text-base font-bold tracking-tight text-foreground">
+              Novo Anúncio
+            </SheetTitle>
           </SheetHeader>
 
           <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-6 space-y-3">

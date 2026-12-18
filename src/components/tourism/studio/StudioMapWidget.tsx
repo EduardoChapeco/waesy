@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { uploadProposalMedia } from "@/services/proposal-storage";
 import { getCanonicalMapStyle, setupMapResizeObserver } from "@/lib/map-styles";
+import { TOKEN_HEX } from "@/lib/design-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { getPublicMapConfig } from "@/services/integrations.functions";
 
@@ -78,7 +79,10 @@ export function StudioMapWidget({
         style: getCanonicalMapStyle(undefined, effectiveProvider),
         center: initialCenter,
         zoom: localWaypoints.length > 0 ? 5 : 2,
-        preserveDrawingBuffer: true,
+        canvasContextAttributes: {
+          preserveDrawingBuffer: true,
+          antialias: true,
+        },
         attributionControl: false,
       });
 
@@ -98,7 +102,7 @@ export function StudioMapWidget({
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [mounted]);
+  }, [mounted, mapConfig?.provider]);
 
   const renderWaypoints = (map: any, maplibregl: any, wps: Waypoint[]) => {
     markersRef.current.forEach((m) => m.remove());
@@ -126,7 +130,37 @@ export function StudioMapWidget({
     });
 
     if (wps.length > 1) {
-      map.fitBounds(bounds, { padding: 40, maxZoom: 14 });
+      const routeGeoJson = {
+        type: "Feature" as const,
+        properties: {},
+        geometry: {
+          type: "LineString" as const,
+          coordinates: wps.map((wp) => [wp.lng, wp.lat]),
+        },
+      };
+      try {
+        const existingSource = map.getSource("studio-route-line");
+        if (existingSource) {
+          existingSource.setData(routeGeoJson);
+        } else if (map.isStyleLoaded?.()) {
+          map.addSource("studio-route-line", { type: "geojson", data: routeGeoJson });
+          map.addLayer({
+            id: "studio-route-line-layer",
+            type: "line",
+            source: "studio-route-line",
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: {
+              "line-color": TOKEN_HEX.blue600,
+              "line-width": 3,
+              "line-dasharray": [2, 1.5],
+              "line-opacity": 0.9,
+            },
+          });
+        }
+      } catch {
+        // camada opcional se o estilo ainda estiver hidratando
+      }
+      map.fitBounds(bounds, { padding: 48, maxZoom: 14 });
     } else if (wps.length === 1) {
       map.flyTo({ center: [wps[0].lng, wps[0].lat], zoom: 12 });
     }
@@ -179,28 +213,193 @@ export function StudioMapWidget({
   }
 
   async function captureMap() {
-    if (!mapRef.current) return;
+    const map = mapRef.current;
+    if (!map) {
+      toast.error("Aguarde o mapa terminar de carregar antes de capturar.");
+      return;
+    }
     setCapturing(true);
     try {
-      const canvas = mapRef.current.getCanvas();
-      canvas.toBlob(
-        async (blob: Blob | null) => {
-          if (!blob) {
-            toast.error("Falha ao capturar tela do mapa.");
-            setCapturing(false);
-            return;
+      // 1. Garante que o MapLibre conclua um frame recém-renderizado com tiles visíveis
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        const timer = setTimeout(finish, 450);
+        try {
+          map.once("render", () => {
+            clearTimeout(timer);
+            finish();
+          });
+          map.triggerRepaint();
+        } catch {
+          clearTimeout(timer);
+          finish();
+        }
+      });
+
+      const webglCanvas: HTMLCanvasElement = map.getCanvas();
+      const width = webglCanvas.width || 960;
+      const height = webglCanvas.height || 540;
+      const cssRect = webglCanvas.getBoundingClientRect();
+      const scaleX = cssRect.width > 0 ? width / cssRect.width : 1;
+      const scaleY = cssRect.height > 0 ? height / cssRect.height : 1;
+      const dpr = Math.max(1, Math.min(3, (scaleX + scaleY) / 2));
+
+      // 2. Composição em canvas 2D HD: mapa WebGL + arcos de rota + pinos numerados + rótulos
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = width;
+      outCanvas.height = height;
+      const ctx = outCanvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("Contexto gráfico 2D indisponível para captura.");
+      }
+
+      // Fundo base cartográfico (impede PNG transparente caso WebGL tenha bordas)
+      ctx.fillStyle = TOKEN_HEX.blue50;
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(webglCanvas, 0, 0, width, height);
+
+      // Verifica se o canvas WebGL realmente desenhou pixels não-uniformes (evita upload de quadro vazio)
+      let hasMapDetail = false;
+      try {
+        const probe = ctx.getImageData(
+          Math.floor(width * 0.15),
+          Math.floor(height * 0.15),
+          Math.max(1, Math.floor(width * 0.7)),
+          Math.max(1, Math.floor(height * 0.7)),
+        ).data;
+        const firstR = probe[0];
+        const firstG = probe[1];
+        const firstB = probe[2];
+        const step = Math.max(4, Math.floor(probe.length / 400) * 4);
+        for (let i = 0; i < probe.length; i += step) {
+          if (
+            probe[i + 3] > 0 &&
+            (Math.abs(probe[i] - firstR) > 6 ||
+              Math.abs(probe[i + 1] - firstG) > 6 ||
+              Math.abs(probe[i + 2] - firstB) > 6)
+          ) {
+            hasMapDetail = true;
+            break;
           }
-          const file = new File([blob], `map_${Date.now()}.png`, { type: "image/png" });
-          const url = await uploadProposalMedia(agencyId, proposalId, file, "map");
-          onMapCaptured(url);
-          toast.success("Mapa capturado e salvo com sucesso!");
-          setCapturing(false);
-        },
-        "image/png",
-        0.92
+        }
+      } catch {
+        // Se getImageData lançar SecurityError por tile sem CORS, evita canvas tainted silencioso
+        hasMapDetail = false;
+      }
+
+      if (!hasMapDetail) {
+        throw new Error(
+          "O mapa ainda está carregando os blocos cartográficos. Aguarde 1 segundo e tente capturar novamente.",
+        );
+      }
+
+      // 3. Desenha arcos geodésicos e pinos numerados dos waypoints sobre a imagem HD
+      const projected = localWaypoints.map((wp) => {
+        const pt = map.project([wp.lng, wp.lat]);
+        return {
+          x: pt.x * scaleX,
+          y: pt.y * scaleY,
+          label: wp.label,
+        };
+      });
+
+      if (projected.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = TOKEN_HEX.blue600;
+        ctx.lineWidth = 3 * dpr;
+        ctx.lineCap = "round";
+        ctx.setLineDash([8 * dpr, 5 * dpr]);
+        ctx.beginPath();
+        for (let i = 0; i < projected.length - 1; i++) {
+          const p1 = projected[i];
+          const p2 = projected[i + 1];
+          const midX = (p1.x + p2.x) / 2;
+          const midY = (p1.y + p2.y) / 2 - Math.min(40 * dpr, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.16);
+          ctx.moveTo(p1.x, p1.y);
+          ctx.quadraticCurveTo(midX, midY, p2.x, p2.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      projected.forEach((pt, idx) => {
+        const radius = 13 * dpr;
+        ctx.save();
+        // Sombra suave sob o pino
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y + 1.5 * dpr, radius + 1.5 * dpr, 0, Math.PI * 2);
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = TOKEN_HEX.neutral900;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // Círculo azul com borda branca
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = TOKEN_HEX.blue600;
+        ctx.fill();
+        ctx.lineWidth = 2.5 * dpr;
+        ctx.strokeStyle = TOKEN_HEX.white;
+        ctx.stroke();
+
+        // Número do pino
+        ctx.fillStyle = TOKEN_HEX.white;
+        ctx.font = `700 ${Math.round(12 * dpr)}px system-ui, -apple-system, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(idx + 1), pt.x, pt.y + 0.5 * dpr);
+
+        // Etiqueta compacta do aeroporto/cidade
+        const shortLabel = pt.label.length > 26 ? `${pt.label.slice(0, 24)}…` : pt.label;
+        if (shortLabel) {
+          ctx.font = `600 ${Math.round(10 * dpr)}px system-ui, -apple-system, sans-serif`;
+          const textW = ctx.measureText(shortLabel).width;
+          const pillW = textW + 14 * dpr;
+          const pillH = 20 * dpr;
+          const pillX = Math.max(6 * dpr, Math.min(width - pillW - 6 * dpr, pt.x - pillW / 2));
+          const pillY = pt.y + radius + 5 * dpr + pillH > height
+            ? pt.y - radius - pillH - 5 * dpr
+            : pt.y + radius + 5 * dpr;
+
+          ctx.globalAlpha = 0.94;
+          ctx.fillStyle = TOKEN_HEX.white;
+          ctx.strokeStyle = TOKEN_HEX.neutral300;
+          ctx.lineWidth = 1 * dpr;
+          ctx.beginPath();
+          ctx.roundRect(pillX, pillY, pillW, pillH, 6 * dpr);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = TOKEN_HEX.neutral900;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(shortLabel, pillX + pillW / 2, pillY + pillH / 2 + 0.5 * dpr);
+        }
+        ctx.restore();
+      });
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        outCanvas.toBlob((b) => resolve(b), "image/png", 0.95),
       );
+      if (!blob || blob.size < 1024) {
+        throw new Error("A imagem capturada do mapa ficou vazia. Tente novamente.");
+      }
+
+      const file = new File([blob], `map_${Date.now()}.png`, { type: "image/png" });
+      const url = await uploadProposalMedia(agencyId, proposalId, file, "map");
+      if (!url || url.startsWith("blob:")) {
+        throw new Error("Não foi possível salvar a imagem do mapa no servidor.");
+      }
+      onMapCaptured(url);
     } catch (e: any) {
-      toast.error("Falha ao capturar o mapa: " + (e?.message || "Erro"));
+      toast.error("Falha ao capturar o mapa: " + (e?.message || "Erro inesperado"));
+    } finally {
       setCapturing(false);
     }
   }

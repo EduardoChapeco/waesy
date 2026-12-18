@@ -466,7 +466,7 @@ function CourierOnboardingPage() {
                   Inteligência de Cross-Check Automatizado:
                 </span>
                 <p>
-                  Nossos algoritmos compararão a geometria da sua face e os dados da CNH com o perfil titular da sua conta. Se os dados pertencerem à mesma pessoa, a aprovação é imediata.
+                  Nosso sistema verificará sua foto e os dados da CNH com o perfil titular da sua conta. Se os dados pertencerem à mesma pessoa, a aprovação é imediata.
                 </p>
               </div>
 

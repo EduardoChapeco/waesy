@@ -13,6 +13,19 @@ export interface ProposalStatusMeta {
   badgeClassName: string;
 }
 
+export interface ProposalApprovalProvenanceMeta {
+  isApproved: boolean;
+  source: "public_link" | "staff_admin_direct" | "legacy_unknown" | null;
+  isClientVerified: boolean;
+  isConverted: boolean;
+  shortLabel: string;
+  actorLabel: string | null;
+  reasonLabel: string | null;
+  acceptedAtLabel: string | null;
+  paymentLabel: string | null;
+  summaryLine: string | null;
+}
+
 export interface ProposalVisibilityMeta {
   label: string;
   shortLabel: string;
@@ -83,7 +96,170 @@ export function getProposalStatusMeta(proposal: TravelProposalDTO): ProposalStat
       badgeClassName: "bg-muted text-muted-foreground border-border",
     };
   }
+  if (proposal.status === "approved") {
+    const source = proposal.acceptance_source || proposal.acceptance_summary?.source || null;
+    if (source === "public_link") {
+      return {
+        label: "Aceita pelo Cliente",
+        badgeVariant: "outline",
+        badgeClassName: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+      };
+    }
+    if (source === "staff_admin_direct") {
+      return {
+        label: "Autorizada pela Agência",
+        badgeVariant: "outline",
+        badgeClassName: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30",
+      };
+    }
+    return {
+      label: "Aprovada (Legado)",
+      badgeVariant: "outline",
+      badgeClassName: "bg-warning/10 text-warning-strong border-warning/30",
+    };
+  }
   return STATUS_META_MAP[proposal.status] || STATUS_META_MAP.draft;
+}
+
+const APPROVAL_REASON_LABELS: Record<string, string> = {
+  staff_direct_trip_conversion: "Conversão direta em viagem",
+  staff_direct_contract_emission: "Emissão direta de contrato",
+  staff_direct_tabular_contract_emission: "Emissão de contrato personalizado",
+  staff_admin_direct_issuance: "Autorização interna da equipe",
+};
+
+const PAYMENT_PREFERENCE_LABELS: Record<string, string> = {
+  pix: "Pix",
+  cartao_operadora: "Cartão (Operadora)",
+  gateway_online: "Pagamento Online",
+  financiamento_bancario: "Financiamento",
+  faturado_agencia: "Faturado Agência",
+};
+
+export function formatProposalShortDateTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return null;
+  return new Date(ts).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function getProposalApprovalProvenance(
+  proposal: TravelProposalDTO,
+): ProposalApprovalProvenanceMeta {
+  const isApproved =
+    proposal.status === "approved" || proposal.acceptance_status === "accepted";
+  const isConverted = Boolean(proposal.converted_trip_id);
+  if (!isApproved) {
+    return {
+      isApproved: false,
+      source: null,
+      isClientVerified: false,
+      isConverted,
+      shortLabel: "",
+      actorLabel: null,
+      reasonLabel: null,
+      acceptedAtLabel: null,
+      paymentLabel: null,
+      summaryLine: null,
+    };
+  }
+
+  const summary = proposal.acceptance_summary;
+  const source = proposal.acceptance_source || summary?.source || "legacy_unknown";
+  const isClientVerified = source === "public_link";
+  const acceptedAtLabel = formatProposalShortDateTime(
+    summary?.accepted_at || proposal.approved_at || null,
+  );
+  const actorName = summary?.actor_name?.trim() || null;
+
+  const rawReason = summary?.reason || null;
+  const reasonLabel = rawReason
+    ? APPROVAL_REASON_LABELS[rawReason] || rawReason
+    : source === "public_link"
+      ? "Aceite digital pelo link público"
+      : source === "staff_admin_direct"
+        ? "Autorização interna da agência"
+        : "Sem comprovante de aceite digital";
+
+  let paymentLabel: string | null = null;
+  if (summary?.payment_preference) {
+    const base = PAYMENT_PREFERENCE_LABELS[summary.payment_preference] || summary.payment_preference;
+    paymentLabel =
+      summary.payment_installments && summary.payment_installments > 1
+        ? `${base} (${summary.payment_installments}x)`
+        : base;
+  }
+
+  if (source === "public_link") {
+    const actorLabel = actorName || proposal.client_name || "Cliente";
+    const parts = [`Por ${actorLabel}`];
+    if (acceptedAtLabel) parts.push(acceptedAtLabel);
+    if (paymentLabel) parts.push(paymentLabel);
+    return {
+      isApproved: true,
+      source,
+      isClientVerified: true,
+      isConverted,
+      shortLabel: "Aceite real do cliente",
+      actorLabel,
+      reasonLabel,
+      acceptedAtLabel,
+      paymentLabel,
+      summaryLine: parts.join(" · "),
+    };
+  }
+
+  if (source === "staff_admin_direct") {
+    const actorLabel = actorName || "Equipe da Agência";
+    const parts = [`Por ${actorLabel}`];
+    if (acceptedAtLabel) parts.push(acceptedAtLabel);
+    return {
+      isApproved: true,
+      source,
+      isClientVerified: false,
+      isConverted,
+      shortLabel: "Autorizada internamente",
+      actorLabel,
+      reasonLabel,
+      acceptedAtLabel,
+      paymentLabel,
+      summaryLine: parts.join(" · "),
+    };
+  }
+
+  return {
+    isApproved: true,
+    source: "legacy_unknown",
+    isClientVerified: false,
+    isConverted,
+    shortLabel: "Sem registro de aceite digital",
+    actorLabel: null,
+    reasonLabel,
+    acceptedAtLabel,
+    paymentLabel: null,
+    summaryLine: acceptedAtLabel
+      ? `Sem aceite digital · ${acceptedAtLabel}`
+      : "Sem registro de aceite digital",
+  };
+}
+
+/**
+ * Retorna true SOMENTE para propostas com aceite REAL do cliente pelo link público
+ * que ainda NÃO foram convertidas em viagem ativa.
+ */
+export function isProposalPendingClientReview(proposal: TravelProposalDTO): boolean {
+  if (proposal.is_hidden) return false;
+  if (proposal.converted_trip_id) return false;
+  const isApproved =
+    proposal.status === "approved" || proposal.acceptance_status === "accepted";
+  if (!isApproved) return false;
+  const source = proposal.acceptance_source || proposal.acceptance_summary?.source || null;
+  return source === "public_link";
 }
 
 export function getProposalVisibilityMeta(proposal: TravelProposalDTO): ProposalVisibilityMeta {

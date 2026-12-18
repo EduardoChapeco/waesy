@@ -554,7 +554,7 @@ export function UniversalDocumentStudio({
     });
     toast.success(
       archetype === "presentation_deck"
-        ? "Slides e lâminas sincronizados com os dados da viagem e Brand Kit!"
+        ? "Slides e lâminas sincronizados com os dados da viagem e Identidade Visual!"
         : "Texto do documento sincronizado com os campos estruturados.",
     );
   };
@@ -1771,7 +1771,7 @@ export function UniversalDocumentStudio({
                               bucket="brand-assets"
                               aspectPreset="square"
                               variant="minimal"
-                              label="Logo da Empresa (Brand Kit)"
+                              label="Logo da Empresa (Identidade Visual)"
                               showExternalUrlOption={false}
                             />
                             <Input

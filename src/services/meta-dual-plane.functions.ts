@@ -531,7 +531,7 @@ export async function executeSyncRetentionCustomAudience(
   const labels: Record<RetentionAudienceType, string> = {
     churn_d1_exclusion: "Waesy — Exclusao Saida 24h sem Compra",
     retained_d14_seed: "Waesy — Membros Retidos 14+ Dias",
-    buyers_high_ltv_seed: "Waesy — Compradores Recorrentes e Alto LTV",
+    buyers_high_ltv_seed: "Waesy — Compradores Recorrentes de Alto Valor",
     group_active_members: "Waesy — Membros Ativos em Grupos",
   };
   const audienceName = labels[params.audienceType];
@@ -820,7 +820,7 @@ export async function executePersistMetaSystemUserCredentials(
           existingTestEventCode = parsed.test_event_code.trim();
         }
       }
-    } catch {}
+    } catch (err) { console.warn("[meta-dual-plane.functions] non-blocking operation failed:", err); }
 
     const pixelPublicMeta = {
       pixel_id: cleanPixelId,
@@ -1160,7 +1160,7 @@ export const scheduleDualPlaneMonitoringFn = createServerFn({ method: "POST" })
       workspace_id: storeId,
       title: "Monitoramento diario Meta Ads e Grupos",
       prompt:
-        "Consolidar metricas diarias de Meta Ads, entradas e saidas de grupos WhatsApp, vendas assistidas, LTV/CAC e sinalizar anomalias de CPG, churn 24h ou ROAS.",
+        "Consolidar métricas diárias de Meta Ads, entradas e saídas de grupos WhatsApp, vendas assistidas, valor do cliente e custo de aquisição, sinalizando anomalias de saída em 24h ou retorno.",
       cron_expression: data.cronExpression,
       task_type: "meta_dual_plane_monitor",
       is_active: data.enabled,

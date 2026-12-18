@@ -477,7 +477,9 @@ export const updateQuoteStatus = createServerFn({ method: "POST" })
        recipientName: quoteRow.guest_name || "Cliente",
        context: { quote_id: quoteRow.id },
      });
-   } catch {}
+   } catch (err) {
+      console.warn("[quotes.functions] non-blocking operation failed:", err);
+    }
  } else if (data.status === "rejected" && quoteRow) {
    try {
      const { stopActiveCadencesForContact } = await import("@/services/marketing-cadence.server");
@@ -487,7 +489,9 @@ export const updateQuoteStatus = createServerFn({ method: "POST" })
        phone: quoteRow.guest_phone || null,
        reason: "stopped_by_stage_change",
      });
-   } catch {}
+   } catch (err) {
+      console.warn("[quotes.functions] non-blocking operation failed:", err);
+    }
  }
 
  return { ok: true };
@@ -534,7 +538,9 @@ export const approveQuote = createServerFn({ method: "POST" })
        reason: "stopped_by_conversion",
      });
    }
- } catch {}
+ } catch (err) {
+      console.warn("[quotes.functions] non-blocking operation failed:", err);
+    }
 
  return result;
  });
@@ -693,7 +699,9 @@ export const requestPublicQuote = createServerFn({ method: "POST" })
        source: "public_quote_request",
      },
    });
- } catch {}
+ } catch (err) {
+      console.warn("[quotes.functions] non-blocking operation failed:", err);
+    }
 
  return {
  success: true,

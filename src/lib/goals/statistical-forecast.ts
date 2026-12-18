@@ -323,7 +323,7 @@ export function computeStatisticalGoalForecast(
     // Mistura conservadora (65% run-rate, 35% pipeline ponderado) para não contar em dobro leads já refletidos no ritmo
     const expectedRemainingGross =
       weightedPipelineGrossCents > 0
-        ? Math.round(runRemainingGross * 0.65 + weightedPipelineGrossCents * 0.35 + blendedVelocityGross * remainingDays * 0.15)
+        ? Math.round(runRemainingGross * 0.65 + weightedPipelineGrossCents * 0.35)
         : runRemainingGross;
 
     const expectedRemainingRev = Math.round((expectedRemainingGross * takeRatePct) / 100);
@@ -444,6 +444,6 @@ export function computeStatisticalGoalForecast(
       topHighImpactDeals: scoredDeals.slice(0, 6),
     },
     confidenceScore,
-    modelMethodLabel: "EWMA + Sazonalidade Empírica + Pipeline Ponderado (P10/P50/P90)",
+    modelMethodLabel: "Baseada no ritmo recente, histórico da época e propostas em aberto",
   };
 }

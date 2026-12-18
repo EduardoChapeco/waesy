@@ -64,6 +64,7 @@ import {
 } from "@/lib/branded-app-sections-registry";
 import { renderNativeAppSectionView } from "@/components/branded-app/native-section-views";
 import { BlocksLayoutWrapper } from "@/components/branded-app/renderers/BlocksLayoutWrapper";
+import { AppServiceDock, ServiceTileView } from "@/features/branded-app/runtime/primitives/AppPrimitives";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { formatMoney } from "@/lib/money";
@@ -1482,6 +1483,68 @@ export function AppSectionsRenderer({
   );
 
   if (visibleSections.length === 0) {
+    if (isPreview && builderMode) {
+      return (
+        <BrandedAppScopeProvider value={scopeValue}>
+          <div
+            data-canvas-starter="true"
+            className="rounded-2xl border border-border bg-card p-6 text-center space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="text-base font-extrabold text-foreground">
+                Comece a montar esta tela
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Aplique um modelo completo do seu segmento ou insira sua primeira seção visual.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+              <button
+                type="button"
+                data-builder-action="apply_recommended_template"
+                data-builder-section-id={activeTabId || "home"}
+                onClick={() => {
+                  if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+                    window.parent.postMessage(
+                      {
+                        type: "WAESY_APP_PREVIEW_SECTION_ACTION",
+                        action: "apply_recommended_template",
+                        sectionId: activeTabId || "home",
+                      },
+                      window.location.origin,
+                    );
+                  }
+                }}
+                className="w-full sm:w-auto h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Montar App Recomendado
+              </button>
+              <button
+                type="button"
+                data-builder-action="open_section_picker"
+                data-builder-section-id={activeTabId || "home"}
+                onClick={() => {
+                  if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+                    window.parent.postMessage(
+                      {
+                        type: "WAESY_APP_PREVIEW_SECTION_ACTION",
+                        action: "open_section_picker",
+                        sectionId: activeTabId || "home",
+                      },
+                      window.location.origin,
+                    );
+                  }
+                }}
+                className="w-full sm:w-auto h-11 min-h-11 px-4 rounded-xl border border-border bg-background text-foreground text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Adicionar Seção
+              </button>
+            </div>
+          </div>
+        </BrandedAppScopeProvider>
+      );
+    }
+
     return (
       <BrandedAppScopeProvider value={scopeValue}>
         <EmptyState
@@ -1510,8 +1573,130 @@ export function AppSectionsRenderer({
           return nativeView;
         }
 
-        // 1. Turismo: Dock Estilo CVC
+        // 1. Turismo: Dock Estilo CVC (com suporte completo a ServiceTile editável + imagem própria por item)
         if (section.section_type === "tourism_cvc_dock") {
+          const customCards = Array.isArray(section.config?.cards) ? section.config.cards : [];
+          if (customCards.length > 0) {
+            const handleDockTileAction = (card: any, label: string) => {
+              const normalizedChannel = label
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "");
+              if (normalizedChannel.includes("corporativ") && onNavigateTab) {
+                onTourismChannelChange?.("corporativo");
+                const corpTab = bundle.appConfig.navigation_tabs.find(
+                  (t) => t.kind === "corporate" && t.enabled,
+                );
+                if (corpTab) onNavigateTab(corpTab.id);
+                return;
+              }
+              if (card.linkUrl) {
+                const rawUrl = String(card.linkUrl).trim();
+                if (rawUrl.startsWith("#")) {
+                  const targetId = rawUrl.slice(1);
+                  const foundTab = bundle.appConfig.navigation_tabs.find(
+                    (t) => t.id === targetId || t.kind === targetId,
+                  );
+                  if (foundTab && onNavigateTab) {
+                    onNavigateTab(foundTab.id);
+                    return;
+                  }
+                }
+                const safeHref = sanitizeBrandedAppHref(rawUrl, {
+                  storeSlug: bundle.store.slug,
+                });
+                if (safeHref && typeof window !== "undefined") {
+                  window.open(safeHref, "_blank", "noopener,noreferrer");
+                  return;
+                }
+              }
+              if (normalizedChannel.includes("hotel") || normalizedChannel.includes("hoteis")) {
+                onTourismChannelChange?.("hoteis");
+              } else if (normalizedChannel.includes("passag") || normalizedChannel.includes("voo") || normalizedChannel.includes("aereo")) {
+                onTourismChannelChange?.("aereo");
+              } else if (normalizedChannel.includes("cruzeir")) {
+                onTourismChannelChange?.("cruzeiros");
+              } else if (normalizedChannel.includes("circuit") || normalizedChannel.includes("rodovi")) {
+                onTourismChannelChange?.("rodoviario");
+              } else {
+                onTourismChannelChange?.("pacotes");
+              }
+            };
+
+            return (
+              <section key={section.id} aria-label={section.title || "Serviços de viagem"} className="space-y-3">
+                {section.title && (
+                  <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                    {section.title}
+                  </h2>
+                )}
+                <AppServiceDock
+                  layout={section.layout_mode === "grid" ? "grid" : "rail"}
+                  columnsMobile={2}
+                  columnsDesktop={Math.min(5, Math.max(2, customCards.length))}
+                >
+                  {customCards.map((card: any, idx: number) => {
+                    const tileId = String(card.id || `${section.id}-dock-${idx}`);
+                    const label = String(card.title || `Serviço ${idx + 1}`);
+                    const surfaceStyle =
+                      card.surfaceStyle === "flat" ||
+                      card.surfaceStyle === "outlined" ||
+                      card.surfaceStyle === "soft_pill" ||
+                      card.surfaceStyle === "filled"
+                        ? card.surfaceStyle
+                        : "squircle";
+                    const presentation =
+                      card.presentation === "text_only" ||
+                      card.presentation === "icon_text" ||
+                      card.presentation === "image_text" ||
+                      card.presentation === "image_only" ||
+                      card.presentation === "thumbnail_card" ||
+                      card.presentation === "background_overlay"
+                        ? card.presentation
+                        : card.imageUrl
+                          ? "image_text"
+                          : "icon_text";
+                    const orientation =
+                      card.orientation === "bottom" ||
+                      card.orientation === "left" ||
+                      card.orientation === "right"
+                        ? card.orientation
+                        : "top";
+                    const imageSize =
+                      card.imageSize === "sm" ||
+                      card.imageSize === "lg" ||
+                      card.imageSize === "full"
+                        ? card.imageSize
+                        : "md";
+                    return (
+                      <ServiceTileView
+                        key={tileId}
+                        nodeId={tileId}
+                        assets={{}}
+                        props={{
+                          label,
+                          subtitle: card.subtitle ? String(card.subtitle) : undefined,
+                          badgeText: card.tag ? String(card.tag) : undefined,
+                          presentation,
+                          imageUrl: card.imageUrl ? String(card.imageUrl) : null,
+                          imageFit: card.imageFit === "cover" ? "cover" : "contain",
+                          imageSize,
+                          aspectRatio: "1/1",
+                          iconName: card.icon ? String(card.icon) : "Compass",
+                          surfaceStyle,
+                          orientation,
+                          disabled: false,
+                          action: { type: "none" },
+                        }}
+                        onAction={() => handleDockTileAction(card, label)}
+                      />
+                    );
+                  })}
+                </AppServiceDock>
+              </section>
+            );
+          }
+
           return (
             <section key={section.id} aria-label={section.title || "Serviços de viagem"} className="space-y-3">
               {section.title && (
@@ -2203,20 +2388,22 @@ export function AppSectionsRenderer({
           const reviews = (bundle.reviews || []).slice(0, section.items_limit || 12);
           if (reviews.length === 0) return null;
           return (
-            <section key={section.id} aria-label={section.title || "Avaliações verificadas"} className="space-y-3">
+            <section key={section.id} aria-label={section.title || "Avaliações"} className="space-y-3">
               <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                {section.title || "Avaliações Verificadas"}
+                {section.title || "Avaliações"}
               </h2>
               {renderItemsCollection(reviews, section.layout_mode, (rev) => (
                 <article className="rounded-2xl border border-border bg-card p-4 space-y-2 h-full">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-foreground truncate">
-                      {rev.reviewer_name || "Cliente verificado"}
+                      {rev.reviewer_name || "Cliente"}
                     </span>
-                    <div className="flex items-center gap-1 text-primary font-mono text-xs font-bold">
-                      <Star className="size-3.5" weight="fill" />
-                      <span>{Number(rev.rating || 5).toFixed(1)}</span>
-                    </div>
+                    {Number(rev.rating) > 0 && (
+                      <div className="flex items-center gap-1 text-primary font-mono text-xs font-bold">
+                        <Star className="size-3.5" weight="fill" />
+                        <span>{Number(rev.rating).toFixed(1)}</span>
+                      </div>
+                    )}
                   </div>
                   {rev.verified_purchase && (
                     <Badge variant="outline" className="gap-1 text-xs">

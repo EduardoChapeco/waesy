@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { formatMoney } from "@/lib/money";
 import {
   calculateInternalProposalPricing,
@@ -188,45 +189,54 @@ export function ProposalInternalPricingPanel({
   };
 
   const isApprovedException = Boolean(value.approved_at);
+  const isPolicyOk = value.policy_status === "within_policy" || isApprovedException;
+  const isManagerReview = !isPolicyOk && value.policy_status === "requires_manager_approval";
 
   return (
-    <div className="border-t border-border pt-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-1">
+    <div
+      className={cn(
+        "rounded-xl border p-3 space-y-4 transition-colors",
+        isPolicyOk
+          ? "border-success/60 bg-success/5"
+          : isManagerReview
+            ? "border-warning/60 bg-warning/5"
+            : "border-destructive/60 bg-destructive/5",
+      )}
+    >
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-bold uppercase tracking-wider text-foreground">
             Auditoria Interna: Markup, Comissão & Descontos
           </p>
-          <p className="text-2xs text-muted-foreground">
-            Visível apenas para a equipe da agência (nunca exibido ao cliente).
-          </p>
-        </div>
-
-        <Badge
-          variant="outline"
-          className={cn(
-            "text-2xs font-semibold gap-1",
-            value.policy_status === "within_policy" || isApprovedException
-              ? "border-success/40 bg-success/10 text-success"
-              : value.policy_status === "requires_manager_approval"
-                ? "border-warning/40 bg-warning/10 text-warning-strong"
-                : "border-destructive/40 bg-destructive/10 text-destructive",
-          )}
-        >
-          {value.policy_status === "within_policy" || isApprovedException ? (
-            <ShieldCheck className="size-3.5" />
-          ) : (
-            <ShieldAlert className="size-3.5" />
-          )}
-          <span>
-            {isApprovedException
-              ? "Exceção Aprovada"
-              : value.policy_status === "within_policy"
-                ? "Dentro da Política"
-                : value.policy_status === "requires_manager_approval"
-                  ? "Requer Aprovação Gerencial"
-                  : "Abaixo do Piso de Margem"}
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 text-2xs font-semibold shrink-0",
+              isPolicyOk
+                ? "text-success"
+                : isManagerReview
+                  ? "text-warning-strong"
+                  : "text-destructive",
+            )}
+          >
+            {isPolicyOk ? (
+              <ShieldCheck className="size-3.5" />
+            ) : (
+              <ShieldAlert className="size-3.5" />
+            )}
+            <span>
+              {isApprovedException
+                ? "Exceção Aprovada"
+                : value.policy_status === "within_policy"
+                  ? "Dentro da Política"
+                  : isManagerReview
+                    ? "Requer Aprovação Gerencial"
+                    : "Abaixo do Piso de Margem"}
+            </span>
           </span>
-        </Badge>
+        </div>
+        <p className="text-2xs text-muted-foreground">
+          Visível apenas para a equipe da agência (nunca exibido ao cliente).
+        </p>
       </div>
 
       {/* Origem e Regime Tarifário */}
@@ -304,16 +314,19 @@ export function ProposalInternalPricingPanel({
 
         <div className="space-y-1">
           <Label className="text-2xs text-muted-foreground">Comissão Inclusa (%)</Label>
-          <Input
-            type="number"
+          <NumericField
             min={0}
             max={100}
-            step="0.5"
+            step={0.5}
+            allowDecimal
+            precision={2}
+            fallbackValue={0}
+            suffix="%"
             disabled={value.fare_pricing_mode === "net"}
             value={value.embedded_commission_pct}
-            onChange={(e) =>
+            onChange={(val) =>
               recompute({
-                embeddedCommissionPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                embeddedCommissionPct: val,
               })
             }
             className="h-11 text-xs font-mono tabular-nums"
@@ -322,16 +335,19 @@ export function ProposalInternalPricingPanel({
 
         <div className="space-y-1">
           <Label className="text-2xs text-muted-foreground">Over / Markup (%)</Label>
-          <Input
-            type="number"
+          <NumericField
             min={0}
             max={100}
-            step="0.5"
+            step={0.5}
+            allowDecimal
+            precision={2}
+            fallbackValue={0}
+            suffix="%"
             disabled={value.fare_pricing_mode === "gross"}
             value={value.agency_markup_over_pct}
-            onChange={(e) =>
+            onChange={(val) =>
               recompute({
-                agencyMarkupOverPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                agencyMarkupOverPct: val,
               })
             }
             className="h-11 text-xs font-mono tabular-nums"

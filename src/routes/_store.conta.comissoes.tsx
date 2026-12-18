@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getMyCommissionProfile, getAffiliateLink, requestAffiliatePayout, listMyPayoutRequests, registerAffiliate } from "@/services/affiliates.functions";
+import { getMyCommissionProfile, requestAffiliatePayout, listMyPayoutRequests, registerAffiliate } from "@/services/affiliates.functions";
+import { listAffiliateCommissionsForPartner } from "@/services/affiliate-ledger.functions";
 import { getUserSession } from "@/services/auth.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { NativeMobileHeader } from "@/components/navigation";
 import { NativeBackButton } from "@/components/ui/native-back-button";
@@ -77,6 +78,12 @@ function AffiliateCommissionsPage() {
     queryKey: ["my-payout-requests"],
     queryFn: () => listMyPayoutRequests(),
     initialData: loaderData.initialPayoutRequests,
+  });
+
+  const { data: ledgerData } = useQuery({
+    queryKey: ["my-affiliate-commission-ledger"],
+    queryFn: () => listAffiliateCommissionsForPartner(),
+    enabled: Boolean(session),
   });
 
   // Mutação para ativar conta de parceiro se ainda não existir
@@ -233,13 +240,12 @@ function AffiliateCommissionsPage() {
 
   const handleSubmitPayout = (e: React.FormEvent) => {
     e.preventDefault();
-    const amountVal = parseFloat(payoutAmount.replace(",", "."));
-    if (isNaN(amountVal) || amountVal < 50) {
+    const cents = parseReaisToCents(payoutAmount);
+    if (cents === null || cents < 5000) {
       toast.error("O valor mínimo para solicitação é R$ 50,00.");
       return;
     }
 
-    const cents = Math.round(amountVal * 100);
     if (cents > availableBalanceCents) {
       toast.error("Valor solicitado é maior que o saldo disponível.");
       return;
@@ -358,7 +364,7 @@ function AffiliateCommissionsPage() {
             </p>
           </div>
           <Badge variant="secondary" className="text-xs font-mono">
-            {profile?.commission_rate_percent || 10}% de comissão
+            {profile?.commissionRate ?? 0}% de comissão
           </Badge>
         </div>
 
@@ -393,6 +399,63 @@ function AffiliateCommissionsPage() {
             </Button>
           </div>
         </div>
+      </div>
+
+      {/* Extrato Real de Comissões Rastreadas */}
+      <div className="bg-card border border-border/70 rounded-lg p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+            <ShoppingBag className="h-4 w-4 text-primary" /> Extrato de Comissões
+          </h3>
+          <span className="text-xs text-muted-foreground">
+            {ledgerData?.items?.length || 0} lançamentos
+          </span>
+        </div>
+
+        {!ledgerData?.items || ledgerData.items.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground border border-dashed rounded-lg p-6">
+            Nenhuma comissão registrada até o momento. Compartilhe seu link oficial para começar a pontuar.
+          </div>
+        ) : (
+          <div className="overflow-x-auto table-wrapper">
+            <table className="w-full text-xs text-left">
+              <thead className="border-b border-border/60 text-muted-foreground">
+                <tr>
+                  <th className="pb-3 font-semibold">Data</th>
+                  <th className="pb-3 font-semibold">Loja</th>
+                  <th className="pb-3 font-semibold">Venda</th>
+                  <th className="pb-3 font-semibold">Sua Comissão</th>
+                  <th className="pb-3 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/40">
+                {ledgerData.items.map((item: any) => (
+                  <tr key={item.id} className="hover:bg-muted/20">
+                    <td className="py-3 font-mono">{formatDate(item.created_at)}</td>
+                    <td className="py-3 font-medium text-foreground">{item.stores?.name || "Loja Parceira"}</td>
+                    <td className="py-3 font-mono text-muted-foreground">{formatMoney(item.order_gross_cents || 0)}</td>
+                    <td className="py-3 font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      {formatMoney(item.affiliate_share_cents || 0)}
+                    </td>
+                    <td className="py-3">
+                      <Badge variant="outline" className="text-xs font-mono">
+                        {item.status === "tracked_pending"
+                          ? "Rastreada"
+                          : item.status === "awaiting_escrow"
+                            ? "Em Maturação"
+                            : item.status === "available"
+                              ? "Disponível"
+                              : item.status === "paid_out"
+                                ? "Paga"
+                                : "Estornada"}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Histórico de Solicitações de Saque */}

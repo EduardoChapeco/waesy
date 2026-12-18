@@ -11,6 +11,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { WorkspaceTask } from "./task-types";
 
@@ -297,20 +298,50 @@ export function TaskCalendarView({
                 })}
 
                 {dayEntries.length > 3 && (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onSelectTask(dayEntries[3].task);
-                      }
-                    }}
-                    onClick={() => onSelectTask(dayEntries[3].task)}
-                    className="text-2xs font-bold text-muted-foreground hover:text-primary px-1 cursor-pointer pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    +{dayEntries.length - 3} mais
-                  </div>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="text-2xs font-bold text-muted-foreground hover:text-primary px-1 cursor-pointer pt-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        +{dayEntries.length - 3} mais
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-64 p-3 space-y-2">
+                      <div className="text-xs font-semibold text-foreground border-b border-border/60 pb-2">
+                        {dayNumber} de {MONTH_NAMES[currentMonth]} ({dayEntries.length})
+                      </div>
+                      <div className="space-y-1 max-h-60 overflow-y-auto">
+                        {dayEntries.map(({ task, kind }) => {
+                          const isDone = task.status === "done";
+                          return (
+                            <button
+                              key={`pop-${task.id}-${kind}`}
+                              type="button"
+                              onClick={() => onSelectTask(task)}
+                              className={cn(
+                                "w-full text-left flex items-center gap-2 px-2 py-2 rounded-md text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                isDone
+                                  ? "bg-muted/40 text-muted-foreground border-border/40 line-through"
+                                  : kind === "expiry"
+                                    ? "bg-warning/10 text-warning-strong border-warning/40 hover:bg-warning/20"
+                                    : "bg-background text-foreground border-border hover:border-primary/40",
+                              )}
+                            >
+                              {isDone ? (
+                                <CheckCircle2 className="size-3.5 text-success shrink-0" />
+                              ) : kind === "expiry" ? (
+                                <ShieldAlert className="size-3.5 text-warning-strong shrink-0" />
+                              ) : (
+                                <Circle className="size-2 text-primary shrink-0 fill-current" />
+                              )}
+                              <span className="truncate flex-1">{task.title}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
                 )}
               </div>
             </div>

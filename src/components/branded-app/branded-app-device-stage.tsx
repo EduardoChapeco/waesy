@@ -2,14 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DeviceMobile as Smartphone,
   Monitor,
-  QrCode,
-  Copy,
-  Check,
-  ArrowSquareOut,
   MapPin,
   ArrowsOutSimple,
+  SlidersHorizontal,
 } from "@phosphor-icons/react";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,10 +16,19 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { PwaSplashPreview } from "@/components/pwa/PwaSplashPreview";
-import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
+import {
+  BRIDGE_PROTOCOL_CHANNEL,
+  BRIDGE_PROTOCOL_VERSION,
+  createBridgeSessionNonce,
+} from "@/features/branded-app/bridge/protocol";
 import type {
   BrandedAppRuntimeBundleDTO,
   BrandedAppSelectedTarget,
@@ -40,7 +45,10 @@ export type StageSectionQuickAction =
   | "move_down"
   | "duplicate"
   | "toggle_active"
-  | "delete";
+  | "delete"
+  | "insert_after"
+  | "apply_recommended_template"
+  | "open_section_picker";
 
 const MOBILE_VIEWPORT_WIDTH = 390;
 const MOBILE_VIEWPORT_HEIGHT = 760;
@@ -88,15 +96,40 @@ export function BrandedAppDeviceStage({
   const modalIframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const modalWellRef = useRef<HTMLDivElement | null>(null);
+  const bridgeNonceRef = useRef<string>(createBridgeSessionNonce());
+  const latestPropsRef = useRef({
+    liveBundle,
+    activeTabId,
+    previewCity: "",
+    selectedSectionId,
+    selectedTarget,
+    interactionMode: "builder" as "builder" | "preview",
+    onSelectSection,
+    onSelectTarget,
+    onSectionQuickAction,
+  });
   const [iframeReady, setIframeReady] = useState(false);
   const [interactionMode, setInteractionMode] = useState<"builder" | "preview">("builder");
   const [previewCity, setPreviewCity] = useState("");
-  const [qrOpen, setQrOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [zoomMode, setZoomMode] = useState<"fit" | "100">("fit");
-  const [stageBounds, setStageBounds] = useState({ width: MOBILE_VIEWPORT_WIDTH + 48, height: MOBILE_VIEWPORT_HEIGHT + 48 });
+  const [stageBounds, setStageBounds] = useState({
+    width: MOBILE_VIEWPORT_WIDTH + 48,
+    height: MOBILE_VIEWPORT_HEIGHT + 48,
+  });
   const [modalStageWidth, setModalStageWidth] = useState(960);
+
+  latestPropsRef.current = {
+    liveBundle,
+    activeTabId,
+    previewCity,
+    selectedSectionId,
+    selectedTarget,
+    interactionMode,
+    onSelectSection,
+    onSelectTarget,
+    onSectionQuickAction,
+  };
 
   const previewUrl = useMemo(() => {
     const clean = encodeURIComponent(String(slug || "app").trim() || "app");
@@ -148,16 +181,23 @@ export function BrandedAppDeviceStage({
   }, [desktopModalOpen]);
 
   const sendStateToIframe = () => {
-    if (typeof window === "undefined" || !liveBundle) return;
+    if (typeof window === "undefined") return;
+    const cur = latestPropsRef.current;
+    if (!cur.liveBundle) return;
     const payloadMsg = {
+      channel: BRIDGE_PROTOCOL_CHANNEL,
+      version: BRIDGE_PROTOCOL_VERSION,
+      nonce: bridgeNonceRef.current,
       type: PREVIEW_STATE,
       payload: {
-        bundle: liveBundle,
-        activeTabId: activeTabId || undefined,
-        activeCity: previewCity.trim() || null,
-        selectedSectionId: selectedSectionId ?? null,
-        selectedTarget: selectedTarget ?? (selectedSectionId ? { kind: "section", id: selectedSectionId } : null),
-        interactionMode,
+        bundle: cur.liveBundle,
+        activeTabId: cur.activeTabId || undefined,
+        activeCity: cur.previewCity.trim() || null,
+        selectedSectionId: cur.selectedSectionId ?? null,
+        selectedTarget:
+          cur.selectedTarget ??
+          (cur.selectedSectionId ? { kind: "section", id: cur.selectedSectionId } : null),
+        interactionMode: cur.interactionMode,
       },
     };
     for (const targetWindow of [
@@ -173,10 +213,17 @@ export function BrandedAppDeviceStage({
     }
   };
 
+  // Listener registrado UMA única vez (sem churn a cada tecla) com verificação estrita de origin + source
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
+      const validSource =
+        event.source === iframeRef.current?.contentWindow ||
+        event.source === modalIframeRef.current?.contentWindow;
+      if (!validSource) return;
+
+      const cur = latestPropsRef.current;
       if (event.data?.type === PREVIEW_READY) {
         setIframeReady(true);
         sendStateToIframe();
@@ -184,18 +231,18 @@ export function BrandedAppDeviceStage({
         event.data?.type === WAESY_APP_PREVIEW_SELECT_TARGET &&
         event.data?.target
       ) {
-        onSelectTarget?.(event.data.target as BrandedAppSelectedTarget);
+        cur.onSelectTarget?.(event.data.target as BrandedAppSelectedTarget);
       } else if (
         event.data?.type === WAESY_APP_PREVIEW_SELECT_SECTION &&
         typeof event.data?.sectionId === "string"
       ) {
-        onSelectSection?.(event.data.sectionId);
+        cur.onSelectSection?.(event.data.sectionId);
       } else if (
         event.data?.type === WAESY_APP_PREVIEW_SECTION_ACTION &&
         typeof event.data?.sectionId === "string" &&
         typeof event.data?.action === "string"
       ) {
-        onSectionQuickAction?.(
+        cur.onSectionQuickAction?.(
           event.data.sectionId,
           event.data.action as StageSectionQuickAction,
         );
@@ -203,33 +250,24 @@ export function BrandedAppDeviceStage({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  // Sincronia coalescida (evita flood de serialização em bursts rápidos de digitação)
+  useEffect(() => {
+    if (!iframeReady) return;
+    const timer = window.setTimeout(() => {
+      sendStateToIframe();
+    }, 60);
+    return () => window.clearTimeout(timer);
   }, [
+    iframeReady,
     liveBundle,
     activeTabId,
     previewCity,
     selectedSectionId,
     selectedTarget,
     interactionMode,
-    onSelectSection,
-    onSelectTarget,
-    onSectionQuickAction,
   ]);
-
-  useEffect(() => {
-    if (!iframeReady) return;
-    sendStateToIframe();
-  }, [iframeReady, liveBundle, activeTabId, previewCity, selectedSectionId, selectedTarget, interactionMode]);
-
-  const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(appUrl);
-      setCopied(true);
-      toast.success("Link oficial do app copiado!");
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      toast.error("Não foi possível copiar o link.");
-    }
-  };
 
   const effectiveDevice = previewMode === "splash" ? "mobile" : previewDevice;
   const targetViewportWidth =
@@ -255,284 +293,261 @@ export function BrandedAppDeviceStage({
   }, [modalStageWidth]);
   const scaledModalHeight = Math.round(DESKTOP_VIEWPORT_HEIGHT * modalDesktopScale);
 
+  const hasActiveSimulation = previewMode === "splash" || Boolean(previewCity.trim());
+
   return (
-    <div className="flex-1 min-w-0 w-full h-full flex flex-col overflow-hidden bg-muted/25">
-      {/* Barra de Controles de Viewport estilo OmniBuilder (BuilderViewportFrame) */}
-      <div className="min-h-14 py-2 px-3 sm:px-4 border-b border-border/70 bg-card/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
+    <div
+      data-testid="branded-app-device-stage"
+      className="flex-1 min-w-0 w-full h-full flex flex-col overflow-hidden bg-muted/25"
+    >
+      {/* Barra Única e Enxuta de Controles do Palco (Zero Barras Empilhadas / Zero Rodapé Duplicado) */}
+      <div className="min-h-14 py-2 px-3 sm:px-4 border-b border-border/60 bg-card/85 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          {/* Modo Construtor vs Testar */}
+          <div className="flex items-center gap-1 rounded-xl bg-muted/60 p-1" role="group" aria-label="Modo do palco">
             <Button
               type="button"
-              variant={previewMode === "app" ? "secondary" : "ghost"}
-              onClick={() => onPreviewModeChange("app")}
+              variant={interactionMode === "builder" ? "secondary" : "ghost"}
+              onClick={() => {
+                setInteractionMode("builder");
+                onPreviewModeChange("app");
+              }}
               className={cn(
                 "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                previewMode === "app"
+                interactionMode === "builder" && previewMode === "app"
                   ? "bg-background text-foreground hover:bg-background"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              App Ao Vivo
+              Construtor
             </Button>
             <Button
               type="button"
-              variant={previewMode === "splash" ? "secondary" : "ghost"}
-              onClick={() => onPreviewModeChange("splash")}
+              variant={interactionMode === "preview" && previewMode === "app" ? "secondary" : "ghost"}
+              onClick={() => {
+                setInteractionMode("preview");
+                onPreviewModeChange("app");
+              }}
               className={cn(
                 "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                previewMode === "splash"
+                interactionMode === "preview" && previewMode === "app"
                   ? "bg-background text-foreground hover:bg-background"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              Abertura
+              Testar
             </Button>
           </div>
 
-          {previewMode === "app" && (
-            <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Modo do palco">
-              <Button
-                type="button"
-                variant={interactionMode === "builder" ? "secondary" : "ghost"}
-                onClick={() => setInteractionMode("builder")}
-                className={cn(
-                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  interactionMode === "builder"
-                    ? "bg-background text-foreground hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                Construtor
-              </Button>
-              <Button
-                type="button"
-                variant={interactionMode === "preview" ? "secondary" : "ghost"}
-                onClick={() => setInteractionMode("preview")}
-                className={cn(
-                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  interactionMode === "preview"
-                    ? "bg-background text-foreground hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                Testar App
-              </Button>
-            </div>
-          )}
-
-          {previewMode === "app" && (
-            <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
-              <Button
-                type="button"
-                variant={previewDevice === "mobile" ? "secondary" : "ghost"}
-                onClick={() => onPreviewDeviceChange("mobile")}
-                aria-label="Visualizar como celular (390px)"
-                className={cn(
-                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  previewDevice === "mobile"
-                    ? "bg-background text-foreground hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Smartphone className="size-4" weight="bold" />
-                <span className="hidden xl:inline">Celular</span>
-              </Button>
-              <Button
-                type="button"
-                variant={previewDevice === "desktop" ? "secondary" : "ghost"}
-                onClick={() => onPreviewDeviceChange("desktop")}
-                aria-label="Visualizar em tela larga (1280px)"
-                className={cn(
-                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  previewDevice === "desktop"
-                    ? "bg-background text-foreground hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Monitor className="size-4" weight="bold" />
-                <span className="hidden xl:inline">Desktop</span>
-              </Button>
-              {previewDevice === "desktop" && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setDesktopModalOpen(true)}
-                  aria-label="Expandir palco desktop"
-                  className="size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ArrowsOutSimple className="size-4" weight="bold" />
-                </Button>
+          {/* Dispositivo */}
+          <div className="flex items-center gap-1 rounded-xl bg-muted/60 p-1" role="group" aria-label="Dispositivo">
+            <Button
+              type="button"
+              variant={effectiveDevice === "mobile" ? "secondary" : "ghost"}
+              onClick={() => {
+                onPreviewModeChange("app");
+                onPreviewDeviceChange("mobile");
+              }}
+              aria-label="Visualizar como celular (390px)"
+              className={cn(
+                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                effectiveDevice === "mobile"
+                  ? "bg-background text-foreground hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
               )}
-            </div>
-          )}
+            >
+              <Smartphone className="size-4" weight="bold" />
+              <span className="hidden xl:inline">Celular</span>
+            </Button>
+            <Button
+              type="button"
+              variant={effectiveDevice === "desktop" ? "secondary" : "ghost"}
+              onClick={() => {
+                onPreviewModeChange("app");
+                onPreviewDeviceChange("desktop");
+              }}
+              aria-label="Visualizar em tela larga (1280px)"
+              className={cn(
+                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                effectiveDevice === "desktop"
+                  ? "bg-background text-foreground hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Monitor className="size-4" weight="bold" />
+              <span className="hidden xl:inline">Desktop</span>
+            </Button>
+            {effectiveDevice === "desktop" && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setDesktopModalOpen(true)}
+                aria-label="Expandir palco desktop"
+                className="size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowsOutSimple className="size-4" weight="bold" />
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="hidden sm:flex items-center gap-1 rounded-xl bg-muted/50 p-1">
-            <Button
-              type="button"
-              variant={zoomMode === "fit" ? "secondary" : "ghost"}
-              onClick={() => setZoomMode("fit")}
-              className={cn(
-                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                zoomMode === "fit"
-                  ? "bg-background text-foreground hover:bg-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Ajustar ({zoomPercent}%)
-            </Button>
-            <Button
-              type="button"
-              variant={zoomMode === "100" ? "secondary" : "ghost"}
-              onClick={() => setZoomMode("100")}
-              className={cn(
-                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                zoomMode === "100"
-                  ? "bg-background text-foreground hover:bg-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              100%
-            </Button>
-          </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Zoom compacto */}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setZoomMode((prev) => (prev === "fit" ? "100" : "fit"))}
+            aria-label="Alternar escala de visualização"
+            className="hidden sm:inline-flex h-11 min-h-11 px-3 rounded-lg text-xs font-mono font-semibold text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {zoomMode === "fit" ? `${zoomPercent}%` : "100%"}
+          </Button>
 
-          {customDomainStatus === "active" && (
-            <Badge variant="secondary" className="text-xs">
-              Domínio Próprio
-            </Badge>
-          )}
-          <Badge variant="outline" className="font-mono text-xs">
-            {effectiveDevice === "desktop" ? "1280px" : "390px"} · v{cacheVersion}
-          </Badge>
+          {/* Popover de Simulação (Splash + Cidade + Versão) — elimina barras extras */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant={hasActiveSimulation ? "secondary" : "outline"}
+                aria-label="Opções de simulação do palco"
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <SlidersHorizontal className="size-4" weight="bold" />
+                <span className="hidden sm:inline">Simular</span>
+                {hasActiveSimulation && (
+                  <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                )}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 rounded-2xl p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-foreground">Visualização</p>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1">
+                  <button
+                    type="button"
+                    onClick={() => onPreviewModeChange("app")}
+                    className={cn(
+                      "h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      previewMode === "app"
+                        ? "bg-background text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    App Ao Vivo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPreviewModeChange("splash")}
+                    className={cn(
+                      "h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      previewMode === "splash"
+                        ? "bg-background text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Abertura (Splash)
+                  </button>
+                </div>
+              </div>
+
+              {cityTargetingEnabled && (
+                <div className="space-y-2 pt-2 border-t border-border/60">
+                  <p className="text-xs font-bold text-foreground flex items-center gap-2">
+                    <MapPin className="size-3.5 text-primary" weight="bold" />
+                    <span>Simular Cidade</span>
+                  </p>
+                  <Input
+                    value={previewCity}
+                    onChange={(e) => setPreviewCity(e.target.value)}
+                    placeholder="Ex: Chapecó"
+                    aria-label="Simular cidade no app"
+                    className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs text-muted-foreground">
+                <span>
+                  {effectiveDevice === "desktop" ? "1280×800" : "390×760"} · v{cacheVersion}
+                </span>
+                {customDomainStatus === "active" && (
+                  <Badge variant="secondary" className="text-2xs">
+                    Domínio Ativo
+                  </Badge>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
       </div>
 
-      {cityTargetingEnabled && previewMode === "app" && (
-        <div className="border-b border-border/60 bg-background px-4 py-2 flex items-center gap-2 shrink-0">
-          <MapPin className="size-4 text-primary shrink-0" weight="bold" />
-          <Input
-            value={previewCity}
-            onChange={(e) => setPreviewCity(e.target.value)}
-            placeholder="Simular cidade (ex: Chapecó)"
-            className="h-11 min-h-11 border-0 bg-transparent px-0 text-xs focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </div>
-      )}
-
-      {/* Área Central do Canvas (Full-Bleed com dispositivo perfeitamente centralizado) */}
+      {/* Área Central do Canvas (Full-Bleed com respiro total para o dispositivo) */}
       <div
         ref={stageWellRef}
         className="flex-1 min-h-0 w-full overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-start"
       >
-        {previewMode === "splash" ? (
+        {/* Iframe montado UMA ÚNICA VEZ por slug; modo Splash sobrepõe sem desmontar nem perder scroll/seleção */}
+        <div className="w-full flex flex-col items-center gap-3 shrink-0">
           <div
             style={{ height: `${scaledStageHeight}px` }}
-            className="w-full flex justify-center overflow-hidden shrink-0"
+            className="w-full flex justify-center overflow-hidden"
           >
             <div
               style={{
-                width: `${MOBILE_VIEWPORT_WIDTH}px`,
-                height: `${MOBILE_VIEWPORT_HEIGHT}px`,
+                width: `${targetViewportWidth}px`,
+                height: `${targetViewportHeight}px`,
                 transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
                 transformOrigin: "top center",
               }}
-              className="rounded-3xl border border-border overflow-hidden bg-background shrink-0"
+              className={cn(
+                "relative border border-border overflow-hidden bg-background shrink-0 transition-transform",
+                effectiveDevice === "mobile" ? "rounded-3xl" : "rounded-2xl",
+              )}
             >
-              <PwaSplashPreview
-                appName={liveBundle?.appConfig?.app_name || "Meu App"}
-                shortName={liveBundle?.appConfig?.short_name || "App"}
-                themeColor={liveBundle?.appConfig?.theme_color || TOKEN_HEX.neutral900}
-                backgroundColor={liveBundle?.appConfig?.background_color || TOKEN_HEX.white}
-                iconUrl={liveBundle?.appConfig?.logo_square_url || liveBundle?.store?.logo_url || null}
-                splashImageUrl={liveBundle?.appConfig?.splash_image_url || liveBundle?.appConfig?.logo_square_url || null}
-                animationType={
-                  liveBundle?.appConfig?.entry_animation === "slide_up" ||
-                  liveBundle?.appConfig?.entry_animation === "none"
-                    ? "fade"
-                    : liveBundle?.appConfig?.entry_animation || "pulse"
-                }
+              <iframe
+                ref={iframeRef}
+                src={previewUrl}
+                title={`Prévia isolada do app ${liveBundle?.appConfig?.app_name || slug}`}
+                onLoad={() => sendStateToIframe()}
+                className="size-full border-0 bg-background block"
               />
+              {previewMode === "splash" && (
+                <div className="absolute inset-0 z-20 bg-background">
+                  <PwaSplashPreview
+                    appName={liveBundle?.appConfig?.app_name || "Meu App"}
+                    shortName={liveBundle?.appConfig?.short_name || "App"}
+                    themeColor={liveBundle?.appConfig?.theme_color || TOKEN_HEX.neutral900}
+                    backgroundColor={liveBundle?.appConfig?.background_color || TOKEN_HEX.white}
+                    iconUrl={liveBundle?.appConfig?.logo_square_url || liveBundle?.store?.logo_url || null}
+                    splashImageUrl={
+                      liveBundle?.appConfig?.splash_image_url ||
+                      liveBundle?.appConfig?.logo_square_url ||
+                      null
+                    }
+                    animationType={
+                      liveBundle?.appConfig?.entry_animation === "slide_up" ||
+                      liveBundle?.appConfig?.entry_animation === "none"
+                        ? "fade"
+                        : liveBundle?.appConfig?.entry_animation || "pulse"
+                    }
+                  />
+                </div>
+              )}
             </div>
           </div>
-        ) : (
-          <div className="w-full flex flex-col items-center gap-3 shrink-0">
-            <div
-              style={{ height: `${scaledStageHeight}px` }}
-              className="w-full flex justify-center overflow-hidden"
-            >
-              <div
-                style={{
-                  width: `${targetViewportWidth}px`,
-                  height: `${targetViewportHeight}px`,
-                  transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
-                  transformOrigin: "top center",
-                }}
-                className={cn(
-                  "border border-border overflow-hidden bg-background shrink-0 transition-transform",
-                  previewDevice === "mobile" ? "rounded-3xl" : "rounded-2xl",
-                )}
+          {previewDevice === "desktop" && previewMode === "app" && (
+            <div className="flex justify-center pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDesktopModalOpen(true)}
+                className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <iframe
-                  ref={iframeRef}
-                  src={previewUrl}
-                  title={`Prévia isolada do app ${liveBundle?.appConfig?.app_name || slug}`}
-                  onLoad={() => sendStateToIframe()}
-                  className="size-full border-0 bg-background block"
-                />
-              </div>
+                <ArrowsOutSimple className="size-4" weight="bold" />
+                <span>Expandir Palco Desktop (1280×800)</span>
+              </Button>
             </div>
-            {previewDevice === "desktop" && (
-              <div className="flex justify-center pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDesktopModalOpen(true)}
-                  className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ArrowsOutSimple className="size-4" weight="bold" />
-                  <span>Expandir Palco Desktop (1280x800)</span>
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Rodapé Compacto de Compartilhamento & QR Code */}
-      <div className="border-t border-border/70 bg-card/90 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <span className="text-xs font-mono text-muted-foreground truncate min-w-0 max-w-full sm:max-w-md">
-          {appUrl}
-        </span>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleCopyUrl}
-            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {copied ? <Check className="size-4" weight="bold" /> : <Copy className="size-4" weight="bold" />}
-            <span>{copied ? "Copiado" : "Copiar"}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setQrOpen(true)}
-            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <QrCode className="size-4" weight="bold" />
-            <span>QR Code</span>
-          </Button>
-          <Button
-            asChild
-            variant="outline"
-            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <a href={appUrl} target="_blank" rel="noopener noreferrer">
-              <ArrowSquareOut className="size-4" weight="bold" />
-              <span>Abrir</span>
-            </a>
-          </Button>
+          )}
         </div>
       </div>
 
@@ -540,7 +555,7 @@ export function BrandedAppDeviceStage({
         <DialogContent className="max-w-6xl rounded-2xl p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">
-              Visualização Desktop (1280x800)
+              Visualização Desktop (1280×800)
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {appUrl}
@@ -572,40 +587,6 @@ export function BrandedAppDeviceStage({
                 />
               </div>
             </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
-        <DialogContent className="max-w-sm rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-semibold">
-              QR Code do Aplicativo
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Escaneie para abrir ou instalar o aplicativo.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col items-center gap-3 py-2">
-            <div className="p-3 rounded-2xl border border-border bg-background">
-              <img
-                src={generateQrCodeDataUri(appUrl)}
-                alt={`QR Code para instalar ${appUrl}`}
-                className="size-48"
-              />
-            </div>
-            <p className="text-xs font-mono text-muted-foreground text-center break-all">
-              {appUrl}
-            </p>
-            <Button
-              type="button"
-              variant="default"
-              onClick={handleCopyUrl}
-              className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Copy className="size-4" weight="bold" />
-              <span>Copiar Link Oficial</span>
-            </Button>
           </div>
         </DialogContent>
       </Dialog>

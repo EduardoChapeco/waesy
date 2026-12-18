@@ -1785,7 +1785,7 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
         onboardingProgress: 20,
         attribution: (data.attribution as Record<string, any>) || null,
       });
-    } catch {}
+    } catch (err) { console.warn("[company-mvp.functions] non-blocking operation failed:", err); }
 
     return {
       success: true,

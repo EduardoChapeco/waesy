@@ -5,6 +5,8 @@ import { Scissors, Clock, CalendarDots, CheckCircle, CircleNotch, Star, ShieldCh
 import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { Tag } from "lucide-react";
 import { listBookingServices, createAppointment, listMyPassesForService, getAvailableSlots } from "@/services/booking.functions";
+import { listPublicStorePackages } from "@/services/service-packages.functions";
+import { ServicePackagesRail } from "@/components/commerce/service-packages-rail";
 import { listActiveBanners } from "@/services/banner.functions";
 import { listHotpages } from "@/services/hotpage.functions";
 import { BannerHeroCarousel } from "@/components/commerce/banner-hero-carousel";
@@ -35,14 +37,15 @@ export const Route = createFileRoute("/_store/agendar/")({
   }),
   loader: async () => {
     try {
-      const [banners, hotpages] = await Promise.all([
+      const [banners, hotpages, packages] = await Promise.all([
         listActiveBanners({ data: { placement: "agenda" } }).catch(() => []),
         listHotpages({ data: { module: "agenda" } }).catch(() => []),
+        listPublicStorePackages().catch(() => []),
       ]);
-      return { banners, hotpages };
+      return { banners, hotpages, packages };
     } catch (err) {
       console.error("[loader:_store.agendar.index] Unhandled error:", err);
-      return { banners: [], hotpages: [] };
+      return { banners: [], hotpages: [], packages: [] };
     }
   },
   errorComponent: ({ error, reset }) => (
@@ -78,7 +81,7 @@ const CATEGORY_NAMES: Record<string, string> = {
 };
 
 function BookingIndexPage() {
-  const { banners, hotpages } = ((Route.useLoaderData?.() as any) || {});
+  const { banners, hotpages, packages } = ((Route.useLoaderData?.() as any) || {});
   const queryClient = useQueryClient();
 
   const [selectedCategory, setSelectedCategory] = useState("todos");
@@ -235,6 +238,7 @@ function BookingIndexPage() {
       {/* ── Banners Temáticos de Serviços (se configurados) ── */}
       {banners && banners.length > 0 && <BannerHeroCarousel banners={banners} />}
       {hotpages && hotpages.length > 0 && <HotpagesRail hotpages={hotpages} cleanMode={true} />}
+      {packages && packages.length > 0 && <ServicePackagesRail packages={packages} />}
 
       {/* ── BARRA DE CONTROLE CANÔNICA (DiscoveryControlBar) ── */}
       <DiscoveryControlBar

@@ -178,7 +178,7 @@ function GiftCardPurchaseStudioPage() {
           paymentId: `instant_pix_${Date.now()}`,
         },
       });
-      toast.success("Pagamento confirmado! O Vale-Presente foi emitido e ativado no Ledger.");
+      toast.success("Pagamento confirmado! Seu Vale-Presente já foi emitido e ativado.");
       setIsPaymentModalOpen(false);
       navigate({
         to: "/gift-card/$claimToken" as any,

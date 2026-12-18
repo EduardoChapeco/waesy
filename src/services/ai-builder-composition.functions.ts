@@ -853,6 +853,8 @@ export const generateAiBuilderArtifact = createServerFn({ method: "POST" })
       // 1. Gera o documento estruturado via IA Soberana com fallback determinístico de alta fidelidade
       let document: OmniPageDocument;
       let rubric: QualityRubricDimension;
+      let generationSource: "llm" | "deterministic" = "llm";
+      let aiFallbackReason: string | null = null;
 
       try {
         const aiRes = await executeUnifiedAiCall({
@@ -897,7 +899,9 @@ Público-alvo: "${input.targetAudience || 'Clientes exigentes'}"`,
         } else {
           throw new Error("Blocos não retornados ou inválidos pela IA.");
         }
-      } catch (aiErr) {
+      } catch (aiErr: any) {
+        generationSource = "deterministic";
+        aiFallbackReason = String(aiErr?.message || aiErr || "LLM fallback");
         console.warn("[ai-builder-composition] Fallback para blueprint determinístico:", aiErr);
         const fallback = composeAiArtifactDocument({
           briefing: input.briefing,
@@ -996,6 +1000,9 @@ Público-alvo: "${input.targetAudience || 'Clientes exigentes'}"`,
         rubric,
         previewUrl: `/workspace/builder?doc=${expDoc.id}`,
         canPublish,
+        source: generationSource,
+        usedAi: generationSource === "llm",
+        aiFallbackReason,
       };
     } catch (e: unknown) {
       if (e instanceof SupabaseUnconfiguredError) throw e;

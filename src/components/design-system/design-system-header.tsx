@@ -21,7 +21,7 @@ export function DesignSystemHeader({ currentMode, onSelectMode }: DesignSystemHe
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Design System Canônico
+            Sistema de Design Waesy
           </h1>
           <p className="text-sm text-muted-foreground">
             Catálogo de primitivas de interface e matriz completa de quatro estados.

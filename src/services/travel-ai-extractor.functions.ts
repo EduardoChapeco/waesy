@@ -9,6 +9,11 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
+import {
+  ocrNullishInt,
+  ocrNullishString,
+  ocrNullishStringArray,
+} from "@/lib/ai/ocr-payload-sanitizer";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
 import {
   extractJsonFromAiText,
@@ -29,32 +34,32 @@ import {
 // ============================================================
 
 export const ExtractedTravelAdSchema = z.object({
-  title: z.string(),
-  destination_city: z.string(),
-  destination_state: z.string().optional().nullable(),
-  destination_country: z.string().default("Brasil"),
-  departure_city: z.string().optional().nullable(),
-  departure_iata: z.string().optional().nullable(),
-  arrival_iata: z.string().optional().nullable(),
-  dates_text: z.string().optional().nullable(),
-  departure_date: z.string().optional().nullable(),
-  return_date: z.string().optional().nullable(),
-  duration_text: z.string().optional().nullable(),
-  hotel_name: z.string().optional().nullable(),
-  hotel_address: z.string().optional().nullable(),
-  hotel_cnpj: z.string().optional().nullable(),
-  room_name: z.string().optional().nullable(),
-  meal_plan: z.string().optional().nullable(),
+  title: ocrNullishString().transform((v) => v || "Pacote de Viagem"),
+  destination_city: ocrNullishString().transform((v) => v || "Destino"),
+  destination_state: ocrNullishString(),
+  destination_country: ocrNullishString().transform((v) => v || "Brasil"),
+  departure_city: ocrNullishString(),
+  departure_iata: ocrNullishString(),
+  arrival_iata: ocrNullishString(),
+  dates_text: ocrNullishString(),
+  departure_date: ocrNullishString(),
+  return_date: ocrNullishString(),
+  duration_text: ocrNullishString(),
+  hotel_name: ocrNullishString(),
+  hotel_address: ocrNullishString(),
+  hotel_cnpj: ocrNullishString(),
+  room_name: ocrNullishString(),
+  meal_plan: ocrNullishString(),
   hotels: z
     .array(
       z.object({
-        hotel_name: z.string(),
-        city: z.string().optional().nullable(),
-        checkin_date: z.string().optional().nullable(),
-        checkout_date: z.string().optional().nullable(),
-        nights_count: z.number().int().optional().nullable(),
-        room_type: z.string().optional().nullable(),
-        board_basis: z.string().optional().nullable(),
+        hotel_name: ocrNullishString().transform((v) => v || "Hotel"),
+        city: ocrNullishString(),
+        checkin_date: ocrNullishString(),
+        checkout_date: ocrNullishString(),
+        nights_count: ocrNullishInt(),
+        room_type: ocrNullishString(),
+        board_basis: ocrNullishString(),
       }),
     )
     .optional()
@@ -62,10 +67,10 @@ export const ExtractedTravelAdSchema = z.object({
   transfers: z
     .array(
       z.object({
-        name: z.string(),
-        kind: z.string().optional().nullable(),
-        date: z.string().optional().nullable(),
-        vehicle: z.string().optional().nullable(),
+        name: ocrNullishString().transform((v) => v || "Traslado"),
+        kind: ocrNullishString(),
+        date: ocrNullishString(),
+        vehicle: ocrNullishString(),
       }),
     )
     .optional()
@@ -73,20 +78,20 @@ export const ExtractedTravelAdSchema = z.object({
   itinerary_days: z
     .array(
       z.object({
-        day_number: z.coerce.number().int().min(1),
-        date: z.string().optional().nullable(),
-        city: z.string().optional().nullable(),
-        title: z.string(),
-        description: z.string().default(""),
-        hotel_name: z.string().optional().nullable(),
-        included_meals: z.array(z.string()).optional().default([]),
+        day_number: z.coerce.number().int().min(1).catch(1),
+        date: ocrNullishString(),
+        city: ocrNullishString(),
+        title: ocrNullishString().transform((v) => v || "Dia de Roteiro"),
+        description: ocrNullishString().transform((v) => v || ""),
+        hotel_name: ocrNullishString(),
+        included_meals: ocrNullishStringArray().transform((v) => v || []),
       }),
     )
     .optional()
     .default([]),
-  transport_type: z.enum(["airplane", "bus", "cruise", "combo", "car", "hotel_only"]).default("airplane"),
-  inclusions: z.array(z.string()).default([]),
-  highlights: z.array(z.string()).default([]),
+  transport_type: z.enum(["airplane", "bus", "cruise", "combo", "car", "hotel_only"]).catch("airplane").default("airplane"),
+  inclusions: ocrNullishStringArray().transform((v) => v || []),
+  highlights: ocrNullishStringArray().transform((v) => v || []),
   price_cents: z.number().int().nonnegative().optional().nullable(),
   max_installments: z.number().int().min(1).max(36).default(12),
   installment_cents: z.number().int().nonnegative().optional().nullable(),
@@ -119,16 +124,30 @@ export const ExtractedTravelAdSchema = z.object({
 export type ExtractedTravelAdDTO = z.infer<typeof ExtractedTravelAdSchema>;
 export type TravelParsedData = ExtractedTravelAdDTO;
 
+const TravelMediaBatchFileSchema = z.object({
+  fileBase64: z.string().max(12_000_000, "Arquivo de mídia excede o limite de 9 MB.").optional(),
+  fileMime: z.string().trim().max(120).optional(),
+  fileName: z.string().max(240).optional(),
+  rawText: z.string().max(100_000, "Texto de extração excede o limite permitido.").optional(),
+});
+
 export const ParseTravelMediaInputSchema = z.object({
   fileBase64: z.string().max(12_000_000, "Arquivo de mídia excede o limite de 9 MB.").optional(),
   fileMime: z.string().trim().max(120).optional(),
   fileName: z.string().max(240).optional(),
   rawText: z.string().max(100_000, "Texto de extração excede o limite permitido.").optional(),
+  files: z.array(TravelMediaBatchFileSchema).max(12).optional(),
   destinationHint: z.string().trim().max(160).optional(),
   packageId: z.string().uuid().optional().nullable(),
   visibility: z.enum(["public", "unlisted"]).optional().default("public"),
 }).refine(
-  (value) => Boolean(value.rawText?.trim() || (value.fileBase64 && value.fileMime)),
+  (value) =>
+    Boolean(
+      value.rawText?.trim() ||
+        (value.fileBase64 && value.fileMime) ||
+        (Array.isArray(value.files) &&
+          value.files.some((f) => Boolean(f.rawText?.trim() || f.fileBase64))),
+    ),
   { message: "Informe uma imagem com MIME ou um texto para extração." },
 );
 
@@ -219,50 +238,50 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
   "raw_notes": "Notas ou resumo"
 }`;
 
-    let extracted: any = null;
-    let resolvedRawText = data.rawText?.trim() || "";
-    const normalizedFlyerMedia = data.fileBase64
-      ? normalizeMultimodalMedia({
-          base64: data.fileBase64,
-          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "image/jpeg"),
-          filename: data.fileName,
-        })
-      : null;
-    let visionPayloads: Array<{ mimeType: string; base64: string }> = normalizedFlyerMedia
-      ? [{ mimeType: normalizedFlyerMedia.mimeType, base64: normalizedFlyerMedia.base64 }]
-      : [];
+    const { prepareHybridDocumentBatch } = await import("./hybrid-document-ocr.server");
+    const { mergeHybridOcrPayloads, sanitizeOcrPayloadDeep } = await import(
+      "@/lib/ai/ocr-payload-sanitizer"
+    );
 
-    if (normalizedFlyerMedia?.isPdf && !resolvedRawText) {
-      try {
-        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-        const mech = await extractDocumentMechanically({
-          base64: normalizedFlyerMedia.base64,
-          mimeType: "application/pdf",
-          name: data.fileName,
-        });
-        if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
-          resolvedRawText = mech.text.trim();
-          visionPayloads = [];
-        } else if (mech?.imagePages && mech.imagePages.length > 0) {
-          visionPayloads = mech.imagePages;
-        } else if (mech?.imageBase64) {
-          visionPayloads = [
-            {
-              mimeType: mech.imageMime || "image/jpeg",
-              base64: mech.imageBase64,
-            },
-          ];
+    const batchInputs: Array<{ base64?: string; mimeType?: string; fileName?: string; rawText?: string }> = [];
+    if (Array.isArray(data.files) && data.files.length > 0) {
+      for (const f of data.files.slice(0, 12)) {
+        if (f.fileBase64 || f.rawText?.trim()) {
+          batchInputs.push({
+            base64: f.fileBase64,
+            mimeType: f.fileMime,
+            fileName: f.fileName,
+            rawText: f.rawText,
+          });
         }
-      } catch (mechErr) {
-        console.warn("[parseTravelMediaAI] Extração mecânica de PDF indisponível:", mechErr);
       }
+    } else if (data.fileBase64 || data.rawText?.trim()) {
+      batchInputs.push({
+        base64: data.fileBase64,
+        mimeType: data.fileMime,
+        fileName: data.fileName,
+        rawText: data.rawText,
+      });
     }
 
-    if (resolvedRawText) {
+    const batch = await prepareHybridDocumentBatch(batchInputs, {
+      minCharsSinglePage: 40,
+      maxFiles: 12,
+    });
+
+    let extracted: any = null;
+    const resolvedRawText = [data.rawText?.trim(), batch.combinedMechanicalText]
+      .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+      .join("\n\n")
+      .trim();
+    const originalVisionPayloads = batch.allOriginalVisualPayloads;
+    const canUseFastText = Boolean(resolvedRawText) && !batch.preferVisionDirectly;
+
+    if (canUseFastText) {
       try {
         const aiRes = await executeUnifiedAiCall({
           systemPrompt,
-          userPrompt: `Analise o seguinte texto de promoção/cotação turística:\n\n${resolvedRawText.slice(0, 30000)}${data.destinationHint ? `\nDica de destino: ${data.destinationHint}` : ""}`,
+          userPrompt: `Analise o seguinte texto de promoção/cotação turística:\n\n${resolvedRawText.slice(0, 20000)}${data.destinationHint ? `\nDica de destino: ${data.destinationHint}` : ""}`,
           taskType: "fast_json",
           feature: "travel_text_extractor",
           storeId: identity.store_id || undefined,
@@ -277,19 +296,25 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
           aiRes?.parsedJson ??
           extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
         if (parsedText && typeof parsedText === "object") {
-          extracted = parsedText;
+          extracted = sanitizeOcrPayloadDeep(parsedText);
         }
       } catch (err: any) {
         console.warn("[parseTravelMediaAI] Falha no texto:", err?.message);
       }
     }
 
-    if (!extracted && visionPayloads.length > 0) {
-      try {
+    const flyerTextIncomplete =
+      !extracted ||
+      (!extracted.destination_city && !extracted.hotel_name && !extracted.price_cents);
+
+    if (flyerTextIncomplete && originalVisionPayloads.length > 0) {
+      const runFlyerVision = async (payloads: Array<{ mimeType: string; base64: string }>) => {
         const aiRes = await executeUnifiedAiCall({
           systemPrompt,
-          userPrompt: `Analise cuidadosamente esta imagem/print/PDF de viagem e extraia os dados com fidelidade absoluta.${data.destinationHint ? ` Dica de destino: ${data.destinationHint}` : ""}`,
-          images: visionPayloads,
+          userPrompt: `Analise cuidadosamente os arquivos/prints/PDFs de viagem anexados (${batch.fileNames.join(", ") || "mídia"}) e extraia os dados com fidelidade absoluta.${
+            data.destinationHint ? ` Dica de destino: ${data.destinationHint}` : ""
+          }${resolvedRawText ? `\n\nTexto auxiliar:\n${resolvedRawText.slice(0, 12000)}` : ""}`,
+          images: payloads.slice(0, 12),
           taskType: "ocr",
           feature: "travel_ocr_extractor",
           storeId: identity.store_id || undefined,
@@ -303,8 +328,24 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
         const parsedVision =
           aiRes?.parsedJson ??
           extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
-        if (parsedVision && typeof parsedVision === "object") {
-          extracted = parsedVision;
+        return parsedVision && typeof parsedVision === "object"
+          ? (sanitizeOcrPayloadDeep(parsedVision) as Record<string, any>)
+          : null;
+      };
+
+      try {
+        let parsedVision: Record<string, any> | null = null;
+        try {
+          parsedVision = await runFlyerVision(originalVisionPayloads);
+        } catch (primaryErr) {
+          if (batch.fallbackImagePages.length > 0) {
+            parsedVision = await runFlyerVision(batch.fallbackImagePages.slice(0, 8));
+          } else {
+            throw primaryErr;
+          }
+        }
+        if (parsedVision) {
+          extracted = mergeHybridOcrPayloads(extracted, parsedVision);
         }
       } catch (err: any) {
         console.warn("[parseTravelMediaAI] Falha na chamada de visão:", err?.message);
@@ -734,14 +775,17 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
       visibility,
       matched_destination_id,
       extracted_via_ocr: true,
+      hotels: Array.isArray(data.hotels) ? data.hotels : [],
+      transfers: Array.isArray(data.transfers) ? data.transfers : [],
+      itinerary_days: Array.isArray(data.itinerary_days) ? data.itinerary_days : [],
     };
 
     const effectiveListingTitle = title || `Pacote ${destination_city}`;
     const { data: existingOffer } = await supabase
       .from("classifieds")
-      .select("id, title, slug, city_name, price_cents")
+      .select("id, title, city, price_cents")
       .eq("store_id", identity.store_id)
-      .eq("category_slug", "turismo")
+      .eq("category", "turismo")
       .eq("status", "active")
       .eq("title", effectiveListingTitle)
       .limit(1)
@@ -772,7 +816,14 @@ export const publishExtractedTravelPackageToCatalogAndMatchRadar = createServerF
       if (insertError || !insertedOffer) {
         throw new Error(`Falha ao autopublicar pacote no catálogo: ${insertError?.message}`);
       }
-      createdOffer = insertedOffer;
+      createdOffer = {
+        ...insertedOffer,
+        city: insertedOffer.city_name,
+      };
+    }
+
+    if (!createdOffer) {
+      throw new Error("Falha ao resolver oferta publicada no catálogo.");
     }
 
     // 2. Dispara o motor de cruzamento de oportunidades (Travel Interests Radar)

@@ -140,11 +140,11 @@
   .waesy-toolbar-search {
     flex: 1 1 14rem;
     min-width: 12rem;
-    max-width: 20rem;
+    max-width: 24rem;
   }
 
   .waesy-toolbar-filters {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
   }
 
   .waesy-toolbar-actions {
@@ -2454,6 +2454,56 @@ u.copilot-underline {
   font-family: var(--brand-heading-font, var(--font-sans));
 }
 
+.waesy-app-font-shell[data-surface-style="flat"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="flat"] [data-app-surface="card"] {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.waesy-app-font-shell[data-surface-style="clean"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="clean"] [data-app-surface="card"] {
+  background-color: var(--card);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.waesy-app-font-shell[data-surface-style="outlined"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="outlined"] [data-app-surface="card"] {
+  background-color: var(--background);
+  border-color: var(--border);
+  border-width: 1.5px;
+}
+
+.waesy-app-font-shell[data-surface-style="elevated"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="elevated"] [data-app-surface="card"] {
+  background-color: var(--card);
+  border-color: var(--border);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.waesy-app-font-shell[data-surface-style="editorial"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="editorial"] [data-app-surface="card"] {
+  background-color: transparent;
+  border-color: transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.waesy-app-font-shell[data-surface-style="dark_luxury"] [data-app-surface="card"],
+[data-builder-canvas-isolated][data-surface-style="dark_luxury"] [data-app-surface="card"] {
+  background-color: var(--card);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+}
+
+.waesy-app-hero-scrim {
+  background-color: color-mix(in srgb, var(--color-neutral-950) 68%, transparent);
+}
+
+.waesy-app-glass-pill {
+  background-color: color-mix(in srgb, var(--card) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
 /* ── Waesy App Studio Fullpage Split (Estilo OmniBuilder: Rail + Inspector Espaçoso + Palco Full-Bleed) ── */
 .waesy-app-studio-split {
   display: flex;
@@ -2595,6 +2645,8 @@ u.copilot-underline {
 
 .waesy-doc-editor table {
   width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   margin-block: 1rem;
 }
@@ -2605,11 +2657,14 @@ u.copilot-underline {
   padding: 0.5rem;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .waesy-doc-editor th {
   background-color: color-mix(in oklab, var(--color-muted) 50%, transparent);
   font-weight: 600;
+  white-space: normal;
 }
 
 .waesy-doc-editor img {
@@ -2692,6 +2747,27 @@ u.copilot-underline {
 
 .waesy-doc-margin-wide {
   padding: 2.5rem 3rem;
+}
+
+/* ── Certificado Digital Holográfico de Auditoria (ContractAuditManifest) ── */
+.waesy-cert-frame {
+  position: relative;
+  border: 2px solid color-mix(in oklab, var(--color-primary) 30%, var(--color-border));
+  box-shadow: inset 0 0 0 4px var(--color-card), inset 0 0 0 5px color-mix(in oklab, var(--color-primary) 18%, transparent);
+}
+
+.waesy-holo-seal {
+  position: relative;
+  background: conic-gradient(
+    from 45deg,
+    color-mix(in oklab, var(--color-primary) 28%, transparent),
+    color-mix(in oklab, var(--color-accent) 32%, transparent),
+    color-mix(in oklab, var(--color-primary) 18%, transparent),
+    color-mix(in oklab, var(--color-accent) 26%, transparent),
+    color-mix(in oklab, var(--color-primary) 28%, transparent)
+  );
+  border: 1.5px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
+  box-shadow: inset 0 1px 4px color-mix(in oklab, var(--color-background) 60%, transparent);
 }
 
 @media print {

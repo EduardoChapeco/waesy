@@ -1,6 +1,7 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
-import { formatMoney } from "@/lib/money";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { useState, useMemo, useEffect } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { CurrencyField } from "@/components/ui/currency-field";
 import {
   CANONICAL_TRAVEL_OPERATORS,
@@ -24,6 +25,7 @@ import {
 import { reconcileOperatorReceivableFn } from "@/services/travel-operator-billing.functions";
 import {
   getAgencySalesAnalyticsDashboardFn,
+  listStoreSalesAgentsFn,
   recalculateMonthCommissionsFn,
 } from "@/services/travel-commissions-unified.functions";
 import { createOffPayrollAwardReceiptFn } from "@/services/travel-commission-payouts.functions";
@@ -75,7 +77,16 @@ import {
   History,
   Edit3,
   RefreshCw,
+  BarChart3,
 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
+import {
+  DEFAULT_STORE_COMMERCIAL_POLICY,
+  type StoreCommercialPolicy,
+} from "@/lib/commercial/commercial-policies";
+import { getCommercialGovernanceConfigFn } from "@/services/commercial-policies.functions";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/turismo/comissoes")({
@@ -90,7 +101,15 @@ export const Route = createFileRoute("/workspace/turismo/comissoes")({
       throw error;
     }
   },
-  component: TravelSalesFinancialCompositionPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Comissões & Fichas Financeiras"
+      toolDescription="O módulo de comissões, over e repasses de operadoras é exclusivo para agências de turismo."
+    >
+      <TravelSalesFinancialCompositionPage />
+    </NicheOperationalGuard>
+  ),
   errorComponent: FinancialSheetsError,
 });
 
@@ -259,10 +278,11 @@ function TravelSalesFinancialCompositionPage() {
 
   const handleRecordTaxShieldEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    const grossCents = Math.round((Number(tsForm.grossBrl.replace(",", ".")) || 0) * 100);
-    const costCents = Math.round((Number(tsForm.operatorCostBrl.replace(",", ".")) || 0) * 100);
+    const grossCents = parseReaisToCents(tsForm.grossBrl, true) ?? 0;
+    const costCents = parseReaisToCents(tsForm.operatorCostBrl, true) ?? 0;
     const takeRateCents = Math.max(0, grossCents - costCents);
-    const taxRate = Number(tsForm.taxRatePct.replace(",", ".")) || 6;
+    const parsedTaxRate = Number(tsForm.taxRatePct.replace(",", "."));
+    const taxRate = Number.isFinite(parsedTaxRate) && parsedTaxRate >= 0 ? parsedTaxRate : 0;
     if (!tsForm.entryCode.trim() || !tsForm.operatorName.trim() || !tsForm.operatorLocator.trim() || !tsForm.clientName.trim()) {
       toast.error("Preencha código, operadora, localizador e cliente.");
       return;
@@ -295,6 +315,7 @@ function TravelSalesFinancialCompositionPage() {
   };
 
   // Filtros Gerenciais
+  const [competenceFilter, setCompetenceFilter] = useState<string>("");
   const [operatorFilter, setOperatorFilter] = useState<string>("ALL");
   const [receivableFilter, setReceivableFilter] = useState<string>("ALL");
   const [invoiceFilter, setInvoiceFilter] = useState<string>("ALL");
@@ -304,12 +325,30 @@ function TravelSalesFinancialCompositionPage() {
   const [isSheetModalOpen, setIsSheetModalOpen] = useState(false);
   const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [storePolicy, setStorePolicy] = useState<StoreCommercialPolicy>(
+    DEFAULT_STORE_COMMERCIAL_POLICY,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    getCommercialGovernanceConfigFn({ data: {} })
+      .then((res) => {
+        if (!cancelled && res?.policy) setStorePolicy(res.policy);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Estado dos 8 Blocos no Formulário
   const [internalCode, setInternalCode] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientDocument, setClientDocument] = useState("");
+  const [sellerProfileId, setSellerProfileId] = useState<string>("");
   const [sellerName, setSellerName] = useState("");
+  const [leadOriginChannel, setLeadOriginChannel] = useState<string>("whatsapp");
+  const [salesAgents, setSalesAgents] = useState<Array<{ profileId: string; name: string; role: string }>>([]);
   const [agencyUnit, setAgencyUnit] = useState("Matriz");
   const [primaryOperator, setPrimaryOperator] = useState("");
   const [locatorCode, setLocatorCode] = useState("");
@@ -329,6 +368,10 @@ function TravelSalesFinancialCompositionPage() {
   const [nonCommissionableFees, setNonCommissionableFees] = useState<NonCommissionableFeeItem[]>([]);
 
   // Bloco 2: Comissão
+  const [commissionEnabled, setCommissionEnabled] = useState(true);
+  const [overEnabled, setOverEnabled] = useState(true);
+  const [sellerCommissionEnabled, setSellerCommissionEnabled] = useState(true);
+  const [lockManualEdits, setLockManualEdits] = useState(true);
   const [commissionMode, setCommissionMode] = useState<"percentage" | "amount">("percentage");
   const [commissionBaseType, setCommissionBaseType] = useState<"net_sale" | "gross_sale" | "custom">("net_sale");
   const [commissionCustomBaseReais, setCommissionCustomBaseReais] = useState("0");
@@ -366,25 +409,19 @@ function TravelSalesFinancialCompositionPage() {
 
   // Cálculo em Tempo Real no Editor dos 8 Blocos
   const liveCalc = useMemo(() => {
-    const grossCents = Math.round((parseFloat(grossSaleReais.replace(",", ".")) || 0) * 100);
-    const directFeeCents = Math.round(
-      (parseFloat(nonCommissionableDirectReais.replace(",", ".")) || 0) * 100
-    );
-    const customBaseCents = Math.round(
-      (parseFloat(commissionCustomBaseReais.replace(",", ".")) || 0) * 100
-    );
-    const commAmountCents = Math.round(
-      (parseFloat(commissionAmountReais.replace(",", ".")) || 0) * 100
-    );
+    const grossCents = parseReaisToCents(grossSaleReais, true) ?? 0;
+    const directFeeCents = parseReaisToCents(nonCommissionableDirectReais, true) ?? 0;
+    const customBaseCents = parseReaisToCents(commissionCustomBaseReais, true) ?? 0;
+    const commAmountCents = parseReaisToCents(commissionAmountReais, true) ?? 0;
     const commOverride =
       commissionOverrideReais.trim() !== ""
-        ? Math.round((parseFloat(commissionOverrideReais.replace(",", ".")) || 0) * 100)
+        ? (parseReaisToCents(commissionOverrideReais, true) ?? 0)
         : null;
 
-    const overGrossCents = Math.round((parseFloat(overGrossReais.replace(",", ".")) || 0) * 100);
+    const overGrossCents = parseReaisToCents(overGrossReais, true) ?? 0;
     const overOverride =
       overNetOverrideReais.trim() !== ""
-        ? Math.round((parseFloat(overNetOverrideReais.replace(",", ".")) || 0) * 100)
+        ? (parseReaisToCents(overNetOverrideReais, true) ?? 0)
         : null;
 
     return calculateSaleFinancials({
@@ -394,20 +431,22 @@ function TravelSalesFinancialCompositionPage() {
       commission_mode: commissionMode,
       commission_base_type: commissionBaseType,
       commission_custom_base_cents: customBaseCents,
-      commission_percentage: parseFloat(commissionPercentage.replace(",", ".")) || 0,
-      commission_amount_cents: commAmountCents,
-      commission_override_cents: commOverride,
+      commission_percentage: commissionEnabled ? (parseFloat(commissionPercentage.replace(",", ".")) || 0) : 0,
+      commission_amount_cents: commissionEnabled ? commAmountCents : 0,
+      commission_override_cents: commissionEnabled ? commOverride : null,
       over_mode: overMode,
-      over_percentage: parseFloat(overPercentage.replace(",", ".")) || 0,
-      over_gross_cents: overGrossCents,
-      over_deductions: overDeductions,
-      over_net_override_cents: overOverride,
+      over_percentage: overEnabled ? (parseFloat(overPercentage.replace(",", ".")) || 0) : 0,
+      over_gross_cents: overEnabled ? overGrossCents : 0,
+      over_deductions: overEnabled ? overDeductions : [],
+      over_net_override_cents: overEnabled ? overOverride : null,
       internal_costs: internalCosts,
     });
   }, [
     grossSaleReais,
     nonCommissionableDirectReais,
     nonCommissionableFees,
+    commissionEnabled,
+    overEnabled,
     commissionMode,
     commissionBaseType,
     commissionCustomBaseReais,
@@ -424,6 +463,7 @@ function TravelSalesFinancialCompositionPage() {
 
   const filteredSheets = useMemo(() => {
     return sheets.filter((s) => {
+      if (competenceFilter && String(s.sale_date || "").slice(0, 7) !== competenceFilter) return false;
       if (operatorFilter !== "ALL" && s.primary_operator !== operatorFilter) return false;
       if (receivableFilter !== "ALL" && s.receivable_status !== receivableFilter) return false;
       if (invoiceFilter !== "ALL" && s.invoice_status !== invoiceFilter) return false;
@@ -439,7 +479,7 @@ function TravelSalesFinancialCompositionPage() {
       }
       return true;
     });
-  }, [sheets, operatorFilter, receivableFilter, invoiceFilter, searchQuery]);
+  }, [sheets, competenceFilter, operatorFilter, receivableFilter, invoiceFilter, searchQuery]);
 
   // Totais Executivos Consolidados
   const totals = useMemo(() => {
@@ -477,7 +517,14 @@ function TravelSalesFinancialCompositionPage() {
     setInternalCode(`OP-${Date.now().toString().slice(-6)}`);
     setClientName("");
     setClientDocument("");
+    setSellerProfileId("");
     setSellerName("");
+    setLeadOriginChannel("whatsapp");
+    if (salesAgents.length === 0) {
+      listStoreSalesAgentsFn()
+        .then((res) => setSalesAgents(res?.agents || []))
+        .catch(() => {});
+    }
     setAgencyUnit("Matriz");
     setPrimaryOperator("");
     setLocatorCode("");
@@ -493,9 +540,23 @@ function TravelSalesFinancialCompositionPage() {
     setAgentFundedDiscountReais("0");
     setNonCommissionableDirectReais("0");
     setNonCommissionableFees([]);
+    setCommissionEnabled(
+      storePolicy.commissions_enabled && storePolicy.agency_commission_enabled,
+    );
+    setOverEnabled(
+      storePolicy.commissions_enabled && storePolicy.over_commission_enabled,
+    );
+    setSellerCommissionEnabled(
+      storePolicy.commissions_enabled && storePolicy.seller_commission_enabled,
+    );
+    setLockManualEdits(storePolicy.conflict_resolution_mode !== "api_wins");
     setCommissionMode("percentage");
     setCommissionBaseType("net_sale");
-    setCommissionPercentage("");
+    setCommissionPercentage(
+      storePolicy.default_agency_commission_pct > 0
+        ? String(storePolicy.default_agency_commission_pct)
+        : "",
+    );
     setCommissionOverrideReais("");
     setOverMode("amount");
     setOverGrossReais("0");
@@ -518,7 +579,14 @@ function TravelSalesFinancialCompositionPage() {
     setInternalCode(sheet.internal_code);
     setClientName(sheet.client_name);
     setClientDocument(sheet.client_document || "");
+    setSellerProfileId(String((sheet as any).seller_profile_id || ""));
     setSellerName(sheet.seller_name);
+    setLeadOriginChannel(String((sheet as any).lead_origin_channel || "whatsapp"));
+    if (salesAgents.length === 0) {
+      listStoreSalesAgentsFn()
+        .then((res) => setSalesAgents(res?.agents || []))
+        .catch(() => {});
+    }
     setAgencyUnit(sheet.agency_unit);
     setPrimaryOperator(sheet.primary_operator);
     setLocatorCode(sheet.locator_code);
@@ -544,6 +612,14 @@ function TravelSalesFinancialCompositionPage() {
     );
     setNonCommissionableDirectReais((sheet.non_commissionable_cents / 100).toFixed(2));
     setNonCommissionableFees(sheet.non_commissionable_fees || []);
+    setCommissionEnabled((sheet as any).commission_enabled !== false);
+    setOverEnabled((sheet as any).over_enabled !== false);
+    setSellerCommissionEnabled((sheet as any).seller_commission_enabled !== false);
+    setLockManualEdits(
+      Array.isArray((sheet as any).manual_locked_fields)
+        ? (sheet as any).manual_locked_fields.length > 0
+        : true,
+    );
     setCommissionMode(sheet.commission_mode);
     setCommissionBaseType(sheet.commission_base_type);
     setCommissionPercentage(String(sheet.commission_percentage));
@@ -586,7 +662,7 @@ function TravelSalesFinancialCompositionPage() {
     }
 
     setIsSaving(true);
-    const receivedCents = Math.round((parseFloat(receivedReais.replace(",", ".")) || 0) * 100);
+    const receivedCents = parseReaisToCents(receivedReais, true) ?? 0;
 
     const newRecord: SaleFinancialRecord = {
       id: editingSheetId || "",
@@ -663,7 +739,9 @@ function TravelSalesFinancialCompositionPage() {
           internal_code: newRecord.internal_code,
           client_name: newRecord.client_name,
           client_document: newRecord.client_document,
+          seller_profile_id: sellerProfileId || null,
           seller_name: newRecord.seller_name,
+          lead_origin_channel: leadOriginChannel || null,
           agency_unit: newRecord.agency_unit,
           primary_operator: newRecord.primary_operator,
           locator_code: newRecord.locator_code,
@@ -674,15 +752,19 @@ function TravelSalesFinancialCompositionPage() {
           booking_status: newRecord.booking_status,
           gross_sale_cents: newRecord.gross_sale_cents,
           operator_table_price_cents:
-            Math.round((parseFloat(operatorTablePriceReais.replace(",", ".")) || 0) * 100) || undefined,
+            parseReaisToCents(operatorTablePriceReais) || undefined,
           supplier_funded_discount_cents:
-            Math.round((parseFloat(supplierFundedDiscountReais.replace(",", ".")) || 0) * 100),
+            parseReaisToCents(supplierFundedDiscountReais, true) ?? 0,
           agency_funded_discount_cents:
-            Math.round((parseFloat(agencyFundedDiscountReais.replace(",", ".")) || 0) * 100),
+            parseReaisToCents(agencyFundedDiscountReais, true) ?? 0,
           agent_funded_discount_cents:
-            Math.round((parseFloat(agentFundedDiscountReais.replace(",", ".")) || 0) * 100),
+            parseReaisToCents(agentFundedDiscountReais, true) ?? 0,
           non_commissionable_cents_direct: newRecord.non_commissionable_cents,
           non_commissionable_fees: newRecord.non_commissionable_fees,
+          commission_enabled: commissionEnabled,
+          over_enabled: overEnabled,
+          seller_commission_enabled: sellerCommissionEnabled,
+          lock_manual_edits: lockManualEdits,
           commission_mode: newRecord.commission_mode,
           commission_base_type: newRecord.commission_base_type,
           commission_custom_base_cents: newRecord.commission_custom_base_cents,
@@ -813,16 +895,34 @@ function TravelSalesFinancialCompositionPage() {
 
   return (
     <div className="px-0 sm:px-6 py-4 sm:py-6 w-full space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-          Comissões
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <WorkspaceCanonicalToolbar
+        title="Comissões"
+        tabs={[
+          { id: "operacoes", label: "Operações" },
+          { id: "cobranca", label: "Operadoras" },
+          { id: "premiacoes", label: "Premiações" },
+          { id: "regras", label: "Regras" },
+          { id: "tributario", label: "Blindagem Fiscal" },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(next) => {
+          setActiveTab(next);
+          if (next === "premiacoes" && !agencyAnalytics) {
+            void loadAgencyAnalytics(competenceMonth);
+          }
+          if (next === "tributario" && !taxShieldLoaded) {
+            void loadTaxShieldAndClosings();
+          }
+        }}
+        searchPlaceholder="Buscar cliente, localizador, código..."
+        searchValue={activeTab === "operacoes" ? searchQuery : undefined}
+        onSearchChange={activeTab === "operacoes" ? setSearchQuery : undefined}
+        filterSlot={
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg tabular-nums text-xs"
             value={competenceMonth}
             onChange={(e) => {
               const nextMonth = e.target.value;
@@ -832,91 +932,20 @@ function TravelSalesFinancialCompositionPage() {
               }
             }}
           />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleRecalculateTiers}
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <RefreshCw className="size-4" />
-            <span>Recalcular Faixas</span>
-          </Button>
-          <Button
-            onClick={handleOpenNewSheet}
-            variant="default"
-            className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs sm:text-sm gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Plus className="size-4" />
-            <span>Nova Composição</span>
-          </Button>
-        </div>
-      </header>
-
-      {/* Faixa de Resumo Contábil (Linear/Stripe) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">Venda bruta</p>
-          <p className="text-xl font-semibold text-foreground tabular-nums">
-            {formatMoney(totals.grossSale)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Líquida: {formatMoney(totals.netSale)}
-          </p>
-        </div>
-
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">Receita agência</p>
-          <p
-            className={
-              totals.agencyRevenue > 0
-                ? "text-xl font-semibold text-primary tabular-nums"
-                : "text-xl font-semibold text-foreground tabular-nums"
-            }
-          >
-            {formatMoney(totals.agencyRevenue)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Comissão {formatMoney(totals.commission)} · Over {formatMoney(totals.overNet)}
-          </p>
-        </div>
-
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">Resultado líquido</p>
-          <p
-            className={
-              totals.netResult > 0
-                ? "text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums"
-                : totals.netResult < 0
-                  ? "text-xl font-semibold text-destructive tabular-nums"
-                  : "text-xl font-semibold text-foreground tabular-nums"
-            }
-          >
-            {formatMoney(totals.netResult)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Custos {formatMoney(totals.internalCosts)}
-            {totals.grossSale > 0
-              ? ` · ${((totals.netResult / totals.grossSale) * 100).toFixed(1)}%`
-              : ""}
-          </p>
-        </div>
-
-        <div className="py-4 px-3 sm:px-4 space-y-1">
-          <p className="text-xs text-muted-foreground">A receber</p>
-          <p
-            className={
-              Math.max(0, totals.expectedReceipt - totals.received) > 0
-                ? "text-xl font-semibold text-warning-strong tabular-nums"
-                : "text-xl font-semibold text-foreground tabular-nums"
-            }
-          >
-            {formatMoney(Math.max(0, totals.expectedReceipt - totals.received))}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Recebido: {formatMoney(totals.received)}
-          </p>
-        </div>
-      </div>
+        }
+        secondaryActions={[
+          {
+            label: "Recalcular Faixas",
+            icon: RefreshCw,
+            onClick: handleRecalculateTiers,
+          },
+        ]}
+        primaryAction={{
+          label: "Nova Composição",
+          icon: Plus,
+          onClick: handleOpenNewSheet,
+        }}
+      />
 
       <Tabs
         value={activeTab}
@@ -931,27 +960,77 @@ function TravelSalesFinancialCompositionPage() {
         }}
         className="space-y-4 motion-reduce:transition-none"
       >
-        <TabsList className="w-full sm:w-auto justify-start overflow-x-auto carousel h-auto p-1 gap-1">
-          <TabsTrigger value="operacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Operações
-          </TabsTrigger>
-          <TabsTrigger value="cobranca" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Operadoras
-          </TabsTrigger>
-          <TabsTrigger value="premiacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Premiações
-          </TabsTrigger>
-          <TabsTrigger value="regras" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Regras
-          </TabsTrigger>
-          <TabsTrigger value="tributario" className="h-11 min-h-11 px-4 text-xs font-semibold">
-            Blindagem Fiscal
-          </TabsTrigger>
-        </TabsList>
+        <TabsContent value="dashboard" className="space-y-4">
+          {/* Faixa de Resumo Contábil (Linear/Stripe) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Venda bruta</p>
+              <p className="text-xl font-semibold text-foreground tabular-nums">
+                {formatMoney(totals.grossSale)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Líquida: {formatMoney(totals.netSale)}
+              </p>
+            </div>
+
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Receita agência</p>
+              <p
+                className={
+                  totals.agencyRevenue > 0
+                    ? "text-xl font-semibold text-primary tabular-nums"
+                    : "text-xl font-semibold text-foreground tabular-nums"
+                }
+              >
+                {formatMoney(totals.agencyRevenue)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Comissão {formatMoney(totals.commission)} · Over {formatMoney(totals.overNet)}
+              </p>
+            </div>
+
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Resultado líquido</p>
+              <p
+                className={
+                  totals.netResult > 0
+                    ? "text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums"
+                    : totals.netResult < 0
+                      ? "text-xl font-semibold text-destructive tabular-nums"
+                      : "text-xl font-semibold text-foreground tabular-nums"
+                }
+              >
+                {formatMoney(totals.netResult)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Custos {formatMoney(totals.internalCosts)}
+                {totals.grossSale > 0
+                  ? ` · ${((totals.netResult / totals.grossSale) * 100).toFixed(1)}%`
+                  : ""}
+              </p>
+            </div>
+
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">A receber</p>
+              <p
+                className={
+                  Math.max(0, totals.expectedReceipt - totals.received) > 0
+                    ? "text-xl font-semibold text-warning-strong tabular-nums"
+                    : "text-xl font-semibold text-foreground tabular-nums"
+                }
+              >
+                {formatMoney(Math.max(0, totals.expectedReceipt - totals.received))}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Recebido: {formatMoney(totals.received)}
+              </p>
+            </div>
+          </div>
+        </TabsContent>
 
         <TabsContent value="operacoes" className="space-y-4">
 
-      {/* ── Barra Enxuta de Busca & Filtros Consolidados (Operadora, Recebimento, Nota Fiscal) ── */}
+      {/* ── Barra Enxuta de Filtros Consolidados (Operadora, Recebimento, Nota Fiscal) ── */}
       {(() => {
         const activeCommissionFiltersCount =
           (operatorFilter !== "ALL" ? 1 : 0) +
@@ -964,16 +1043,6 @@ function TravelSalesFinancialCompositionPage() {
         return (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-52 sm:max-w-sm">
-                <Search className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar cliente, localizador, código..."
-                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 pl-9 rounded-lg text-xs bg-card border-border/80"
-                />
-              </div>
-
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -1070,6 +1139,16 @@ function TravelSalesFinancialCompositionPage() {
                           ))}
                         </SelectContent>
                       </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Competência</span>
+                      <Input
+                        type="month"
+                        aria-label="Filtrar por competência"
+                        value={competenceFilter}
+                        onChange={(e) => setCompetenceFilter(e.target.value)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-mono"
+                      />
                     </div>
                   </div>
                 </PopoverContent>
@@ -1232,6 +1311,30 @@ function TravelSalesFinancialCompositionPage() {
                       <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                         Over Líq: {formatMoney(sheet.over_net_final_cents)}
                       </div>
+                      {((sheet as any).commission_enabled === false ||
+                        (sheet as any).over_enabled === false ||
+                        (sheet as any).seller_commission_enabled === false ||
+                        (Array.isArray((sheet as any).manual_locked_fields) &&
+                          (sheet as any).manual_locked_fields.length > 0)) && (
+                        <div className="flex flex-wrap justify-end gap-1 pt-1">
+                          {(sheet as any).commission_enabled === false && (
+                            <Badge variant="outline" className="text-2xs">
+                              Sem Com. Ag.
+                            </Badge>
+                          )}
+                          {(sheet as any).seller_commission_enabled === false && (
+                            <Badge variant="outline" className="text-2xs">
+                              Sem Com. Equipe
+                            </Badge>
+                          )}
+                          {Array.isArray((sheet as any).manual_locked_fields) &&
+                            (sheet as any).manual_locked_fields.length > 0 && (
+                              <Badge variant="secondary" className="text-2xs">
+                                Manual Travado
+                              </Badge>
+                            )}
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-4 px-4 text-right font-mono">
@@ -1421,7 +1524,13 @@ function TravelSalesFinancialCompositionPage() {
                                   Pagar
                                 </Button>
                               ) : (
-                                <span className="text-xs text-muted-foreground">—</span>
+                                <Button
+                                  asChild
+                                  variant="outline"
+                                  className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Link to="/workspace/turismo/minhas-vendas">Regras</Link>
+                                </Button>
                               )}
                             </td>
                           </tr>
@@ -1468,7 +1577,22 @@ function TravelSalesFinancialCompositionPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="regras" className="space-y-4">
+        <TabsContent value="regras" className="space-y-6">
+          <CommercialPoliciesPanel
+            title="Políticas de Comissão e Sincronização"
+            description="Ative ou desative comissões globais, over, faixas progressivas e sincronizações automáticas com operadoras e APIs."
+            sections={["comissoes", "sincronizacao"]}
+            defaultTab="comissoes"
+            initialPolicy={storePolicy}
+            onSaved={async (savedPolicy) => {
+              setStorePolicy(savedPolicy);
+              const refreshed = await listTravelSaleFinancialSheets({ data: {} }).catch(() => null);
+              if (refreshed) setSheets(refreshed as SaleFinancialRecord[]);
+              if (agencyAnalytics) {
+                await loadAgencyAnalytics(competenceMonth);
+              }
+            }}
+          />
           <InlineSalesSpreadsheetAndGoalsPanel />
         </TabsContent>
 
@@ -1510,6 +1634,7 @@ function TravelSalesFinancialCompositionPage() {
                   variant="outline"
                   disabled={loadingTaxShield}
                   onClick={loadTaxShieldAndClosings}
+                  aria-label="Atualizar blindagem tributária"
                   className="h-11 min-h-11 px-3 rounded-lg text-xs focus-visible:ring-2"
                 >
                   <RefreshCw className={loadingTaxShield ? "size-4 animate-spin" : "size-4"} />
@@ -1626,11 +1751,47 @@ function TravelSalesFinancialCompositionPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Vendedor Responsável</Label>
-                <Input
-                  value={sellerName}
-                  onChange={(e) => setSellerName(e.target.value)}
-                  className="h-11 rounded-lg text-xs bg-background"
-                />
+                {salesAgents.length > 0 ? (
+                  <select
+                    value={sellerProfileId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setSellerProfileId(pid);
+                      const found = salesAgents.find((a) => a.profileId === pid);
+                      if (found) setSellerName(found.name);
+                    }}
+                    className="w-full h-11 rounded-lg border border-border bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">{sellerName || "Selecionar consultor..."}</option>
+                    {salesAgents.map((ag) => (
+                      <option key={ag.profileId} value={ag.profileId}>
+                        {ag.name} ({ag.role})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <Input
+                    value={sellerName}
+                    onChange={(e) => setSellerName(e.target.value)}
+                    className="h-11 rounded-lg text-xs bg-background"
+                  />
+                )}
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Canal / Origem do Lead</Label>
+                <select
+                  value={leadOriginChannel}
+                  onChange={(e) => setLeadOriginChannel(e.target.value)}
+                  className="w-full h-11 rounded-lg border border-border bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="whatsapp">WhatsApp / Atendimento Direto</option>
+                  <option value="meta_ads">Meta Ads (Instagram / Facebook)</option>
+                  <option value="google_ads">Google Ads / Pesquisa</option>
+                  <option value="balcao_presencial">Balcão / Loja Física</option>
+                  <option value="indicacao">Indicação / Recorrência</option>
+                  <option value="vitrine_online">Vitrine Online / Site</option>
+                  <option value="corporativo">Corporativo / B2B</option>
+                </select>
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Operadora Principal *</Label>
@@ -1836,7 +1997,7 @@ function TravelSalesFinancialCompositionPage() {
 
           {/* BLOCO 2: Comissão */}
           <div className="p-4 rounded-lg border border-border/60 bg-card space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs sm:text-sm font-black text-foreground flex items-center gap-2">
                 <span className="size-6 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-mono text-xs">
                   2
@@ -1844,8 +2005,53 @@ function TravelSalesFinancialCompositionPage() {
                 <span>Bloco 2 — Comissão da Agência</span>
               </h3>
               <Badge className="bg-primary/10 text-primary border border-primary/25 font-mono text-xs">
-                Comissão Final = {formatMoney(liveCalc.commission_final_cents)}
+                {commissionEnabled
+                  ? `Comissão Final = ${formatMoney(liveCalc.commission_final_cents)}`
+                  : "Comissão Desativada"}
               </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 py-2 border-y border-border/50">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="sheet-comm-enabled" className="text-xs font-medium">
+                  Comissão Agência
+                </Label>
+                <Switch
+                  id="sheet-comm-enabled"
+                  checked={commissionEnabled}
+                  onCheckedChange={setCommissionEnabled}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="sheet-over-enabled" className="text-xs font-medium">
+                  Over Ativo
+                </Label>
+                <Switch
+                  id="sheet-over-enabled"
+                  checked={overEnabled}
+                  onCheckedChange={setOverEnabled}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="sheet-seller-comm-enabled" className="text-xs font-medium">
+                  Comissão Equipe
+                </Label>
+                <Switch
+                  id="sheet-seller-comm-enabled"
+                  checked={sellerCommissionEnabled}
+                  onCheckedChange={setSellerCommissionEnabled}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="sheet-lock-manual" className="text-xs font-medium">
+                  Travar p/ API
+                </Label>
+                <Switch
+                  id="sheet-lock-manual"
+                  checked={lockManualEdits}
+                  onCheckedChange={setLockManualEdits}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">

@@ -29,7 +29,10 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
+import { DateField } from "@/components/ui/date-time-field";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -438,21 +441,20 @@ export function EmployeeFullProfileModal({
 
                 <div className="space-y-1">
                   <Label className="text-2xs font-semibold text-muted-foreground">Salário Base Mensal (R$)</Label>
-                  <Input
-                    type="number"
-                    value={baseSalaryCents ? baseSalaryCents / 100 : ""}
-                    onChange={(e) => setBaseSalaryCents(Math.round(Number(e.target.value || 0) * 100))}
-                    placeholder="R$ 0,00"
+                  <CurrencyField
+                    entryMode="free"
+                    value={baseSalaryCents || undefined}
+                    onChange={(val) => setBaseSalaryCents(val ?? 0)}
+                    placeholder="0,00"
                     className="h-11 text-xs rounded-lg font-mono"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <Label className="text-2xs font-semibold text-muted-foreground">Data de Admissão</Label>
-                  <Input
-                    type="date"
+                  <DateField
                     value={hireDate}
-                    onChange={(e) => setHireDate(e.target.value)}
+                    onChange={setHireDate}
                     className="h-11 text-xs rounded-lg"
                   />
                 </div>
@@ -593,11 +595,11 @@ export function EmployeeFullProfileModal({
                       <Label className="text-2xs font-semibold text-muted-foreground">
                         Meta Mensal de Faturamento (R$)
                       </Label>
-                      <Input
-                        type="number"
-                        value={monthlyGoalCents ? monthlyGoalCents / 100 : ""}
-                        onChange={(e) => setMonthlyGoalCents(Math.round(Number(e.target.value || 0) * 100))}
-                        placeholder="R$ 50.000,00"
+                      <CurrencyField
+                        entryMode="free"
+                        value={monthlyGoalCents || undefined}
+                        onChange={(val) => setMonthlyGoalCents(val ?? 0)}
+                        placeholder="50.000,00"
                         className="h-11 text-xs rounded-lg font-mono"
                       />
                     </div>
@@ -655,9 +657,9 @@ export function EmployeeFullProfileModal({
                     <Label className="text-2xs font-semibold text-muted-foreground">
                       Código PIN para Ponto Eletrônico (4 a 6 dígitos)
                     </Label>
-                    <Input
-                      type="password"
+                    <PasswordField
                       maxLength={6}
+                      inputMode="numeric"
                       value={pinCode}
                       onChange={(e) => setPinCode(e.target.value)}
                       placeholder="PIN numérico do colaborador..."

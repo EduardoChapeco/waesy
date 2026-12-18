@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useCallback, useState, useEffect, useRef } from "react";
 import {
   X,
   Calendar,
@@ -36,6 +36,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -74,6 +75,7 @@ import {
   startTaskTimer,
   stopTaskTimer,
   resetTaskTimer,
+  searchTaskLinkableEntities,
 } from "@/services/tasks.functions";
 import { uploadStoreMedia } from "@/services/storage.functions";
 import { getBrowserClient } from "@/lib/supabase";
@@ -176,6 +178,41 @@ export function TaskDetailSheet({
         { stage_key: "review", title: "Em Revisão", purpose: "review" as const, color: "var(--warning)", sort_order: 2, is_visible: true },
         { stage_key: "done", title: "Concluído", purpose: "won" as const, color: "var(--success)", sort_order: 3, is_visible: true },
       ];
+
+  const [leadOptionCache, setLeadOptionCache] = useState<Record<string, SearchableOption>>({});
+  const [customerOptionCache, setCustomerOptionCache] = useState<Record<string, SearchableOption>>({});
+
+  const searchLeadsForDetail = useCallback(
+    async (query: string): Promise<SearchableOption[]> => {
+      if (!storeId) return [];
+      const rows = await searchTaskLinkableEntities({
+        data: { store_id: storeId, kind: "lead", query, limit: 25 },
+      });
+      setLeadOptionCache((prev) => {
+        const next = { ...prev };
+        for (const r of rows) next[r.value] = r;
+        return next;
+      });
+      return rows;
+    },
+    [storeId],
+  );
+
+  const searchCustomersForDetail = useCallback(
+    async (query: string): Promise<SearchableOption[]> => {
+      if (!storeId) return [];
+      const rows = await searchTaskLinkableEntities({
+        data: { store_id: storeId, kind: "customer", query, limit: 25 },
+      });
+      setCustomerOptionCache((prev) => {
+        const next = { ...prev };
+        for (const r of rows) next[r.value] = r;
+        return next;
+      });
+      return rows;
+    },
+    [storeId],
+  );
 
   const loadDetails = async (taskId: string) => {
     try {
@@ -817,6 +854,19 @@ export function TaskDetailSheet({
     }
   };
 
+  const handleRestoreArchived = async () => {
+    try {
+      await restoreWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, previous_status: "todo" },
+      });
+      toast.success("Tarefa restaurada");
+      onOpenChange(false);
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao restaurar tarefa");
+    }
+  };
+
   // Ação destrutiva reversível: arquivamento imediato com Desfazer via toast (AGENTS.md B.8)
   const handleArchiveWithUndo = async () => {
     const prevStatus: TaskStatus = activeTask.status || "todo";
@@ -862,7 +912,7 @@ export function TaskDetailSheet({
       <SheetContent
         side="right"
         size="2xl"
-        className="p-0 flex flex-col h-full bg-card border-l border-border/70 overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
+        className="p-0 gap-0 flex flex-col h-full overflow-hidden bg-card border-l border-border/70 overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
       >
         {/* Header com folga pr-16 e safe-area (zero colisão com botão <X>) */}
         <SheetHeader className="pl-6 pr-16 pt-4 pt-safe-modal pb-4 border-b border-border/60 bg-background flex flex-row items-center justify-between gap-3 shrink-0 space-y-0">
@@ -946,17 +996,31 @@ export function TaskDetailSheet({
               <Star className={cn("size-4", activeTask.is_my_day && "fill-warning")} />
             </Button>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="iconSm"
-              onClick={() => void handleArchiveWithUndo()}
-              title="Arquivar tarefa"
-              aria-label="Arquivar tarefa"
-              className="text-muted-foreground hover:text-warning-strong hover:bg-warning/10"
-            >
-              <Archive className="size-4" />
-            </Button>
+            {activeTask.status === "archived" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="iconSm"
+                onClick={() => void handleRestoreArchived()}
+                title="Restaurar tarefa"
+                aria-label="Restaurar tarefa"
+                className="text-primary hover:bg-primary/10"
+              >
+                <RotateCcw className="size-4" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="iconSm"
+                onClick={() => void handleArchiveWithUndo()}
+                title="Arquivar tarefa"
+                aria-label="Arquivar tarefa"
+                className="text-muted-foreground hover:text-warning-strong hover:bg-warning/10"
+              >
+                <Archive className="size-4" />
+              </Button>
+            )}
 
             {canPermanentDelete && (
               <Button
@@ -1035,10 +1099,10 @@ export function TaskDetailSheet({
             />
           </div>
         ) : (
-          /* Dossiê em 2 Colunas — Esquerda: Conteúdo & Colaboração | Direita: Metadados Planos */
-          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-12">
-            {/* COLUNA ESQUERDA (lg:col-span-8) */}
-            <div className="lg:col-span-8 px-6 py-5 space-y-6 lg:border-r lg:border-border/60">
+          /* Dossiê em 2 Colunas com Scroll Interno Independente por Coluna */
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden overscroll-contain scrollbar-waesy">
+            {/* COLUNA ESQUERDA (lg:w-8/12) */}
+            <div className="w-full lg:w-8/12 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-waesy px-6 py-5 pb-8 space-y-6 lg:border-r lg:border-border/60">
               {phaseError && (
                 <div
                   role="alert"
@@ -1486,8 +1550,8 @@ export function TaskDetailSheet({
               </div>
             </div>
 
-            {/* COLUNA DIREITA — Metadados Planos (lg:col-span-4, zero Containeritis DL-31) */}
-            <aside className="lg:col-span-4 px-6 py-5 divide-y divide-border/50 bg-muted/10">
+            {/* COLUNA DIREITA — Metadados Planos com Scroll Interno Independente */}
+            <aside className="w-full lg:w-4/12 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-waesy px-6 py-5 pb-8 divide-y divide-border/50 bg-muted/10">
               {/* Fase do Pipe & Prioridade */}
               <div className="pb-4 space-y-3">
                 <div className="space-y-1">
@@ -1673,67 +1737,94 @@ export function TaskDetailSheet({
                   <span>Vínculo CRM e Setor</span>
                 </span>
 
-                {(resources?.leads?.length || 0) > 0 && (
-                  <select
-                    aria-label="Lead CRM vinculado"
+                <div className="space-y-1">
+                  <span className="text-2xs font-medium text-muted-foreground block">
+                    Lead CRM
+                  </span>
+                  <SearchableSelect
+                    ariaLabel="Lead CRM vinculado"
                     value={activeTask.crm_lead_id || customFields.crm_lead_id || ""}
-                    onChange={async (e) => {
-                      const leadId = e.target.value || null;
-                      await updateWorkspaceTask({
-                        data: { store_id: storeId, task_id: task.id, crm_lead_id: leadId },
-                      });
-                      setCurrentTask((prev: any) => ({ ...(prev || activeTask), crm_lead_id: leadId }));
-                      onTaskUpdated();
+                    onChange={async (val) => {
+                      const leadId = val || null;
+                      try {
+                        await updateWorkspaceTask({
+                          data: { store_id: storeId, task_id: task.id, crm_lead_id: leadId },
+                        });
+                        setCurrentTask((prev: any) => ({ ...(prev || activeTask), crm_lead_id: leadId }));
+                        onTaskUpdated();
+                      } catch (err: any) {
+                        toast.error(err?.message || "Erro ao vincular lead CRM");
+                      }
                     }}
-                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">Sem lead CRM</option>
-                    {resources?.leads?.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.full_name}
-                        {l.destination ? ` · ${l.destination}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                    onSearch={searchLeadsForDetail}
+                    selectedOptionFallback={(() => {
+                      const curId = activeTask.crm_lead_id || customFields.crm_lead_id || "";
+                      if (!curId) return null;
+                      if (leadOptionCache[curId]) return leadOptionCache[curId];
+                      const found = resources?.leads?.find((l) => l.id === curId);
+                      if (found) {
+                        return { value: found.id, label: found.full_name, sublabel: found.destination || undefined };
+                      }
+                      return { value: curId, label: customFields.customer_name || "Lead vinculado" };
+                    })()}
+                    placeholder="Sem lead CRM"
+                    searchPlaceholder="Buscar lead por nome ou destino..."
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                  />
+                </div>
 
-                {(resources?.customers?.length || 0) > 0 && (
-                  <select
-                    aria-label="Cliente CRM vinculado"
+                <div className="space-y-1">
+                  <span className="text-2xs font-medium text-muted-foreground block">
+                    Cliente CRM
+                  </span>
+                  <SearchableSelect
+                    ariaLabel="Cliente CRM vinculado"
                     value={activeTask.customer_id || customFields.customer_id || ""}
-                    onChange={async (e) => {
-                      const nextCustId = e.target.value || null;
-                      const found = resources?.customers?.find((c) => c.id === nextCustId);
+                    onChange={async (val) => {
+                      const nextCustId = val || null;
+                      const cached = nextCustId ? customerOptionCache[nextCustId] : undefined;
+                      const found = nextCustId ? resources?.customers?.find((c) => c.id === nextCustId) : undefined;
+                      const resolvedName = cached?.label || found?.full_name || customFields.customer_name || null;
                       const nextCf = {
                         ...customFields,
                         customer_id: nextCustId,
-                        customer_name: found?.full_name || customFields.customer_name || null,
+                        customer_name: nextCustId ? resolvedName : customFields.customer_name || null,
                       };
-                      await updateWorkspaceTask({
-                        data: {
-                          store_id: storeId,
-                          task_id: task.id,
+                      try {
+                        await updateWorkspaceTask({
+                          data: {
+                            store_id: storeId,
+                            task_id: task.id,
+                            customer_id: nextCustId,
+                            custom_fields: nextCf,
+                          },
+                        });
+                        setCurrentTask((prev: any) => ({
+                          ...(prev || activeTask),
                           customer_id: nextCustId,
                           custom_fields: nextCf,
-                        },
-                      });
-                      setCurrentTask((prev: any) => ({
-                        ...(prev || activeTask),
-                        customer_id: nextCustId,
-                        custom_fields: nextCf,
-                      }));
-                      onTaskUpdated();
+                        }));
+                        onTaskUpdated();
+                      } catch (err: any) {
+                        toast.error(err?.message || "Erro ao vincular cliente CRM");
+                      }
                     }}
-                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">Sem cliente CRM</option>
-                    {resources?.customers?.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.full_name}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                    onSearch={searchCustomersForDetail}
+                    selectedOptionFallback={(() => {
+                      const curId = activeTask.customer_id || customFields.customer_id || "";
+                      if (!curId) return null;
+                      if (customerOptionCache[curId]) return customerOptionCache[curId];
+                      const found = resources?.customers?.find((c) => c.id === curId);
+                      if (found) {
+                        return { value: found.id, label: found.full_name, sublabel: found.phone || undefined };
+                      }
+                      return { value: curId, label: customFields.customer_name || "Cliente vinculado" };
+                    })()}
+                    placeholder="Sem cliente CRM"
+                    searchPlaceholder="Buscar cliente por nome ou telefone..."
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                  />
+                </div>
 
                 <select
                   aria-label="Setor responsável"
@@ -1753,11 +1844,15 @@ export function TaskDetailSheet({
                   value={activeTask.context_type || "general"}
                   onChange={async (e) => {
                     const nextCtx = e.target.value as TaskContextType;
-                    await updateWorkspaceTask({
-                      data: { store_id: storeId, task_id: task.id, context_type: nextCtx },
-                    });
-                    setCurrentTask((prev: any) => ({ ...(prev || activeTask), context_type: nextCtx }));
-                    onTaskUpdated();
+                    try {
+                      await updateWorkspaceTask({
+                        data: { store_id: storeId, task_id: task.id, context_type: nextCtx },
+                      });
+                      setCurrentTask((prev: any) => ({ ...(prev || activeTask), context_type: nextCtx }));
+                      onTaskUpdated();
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao atualizar contexto");
+                    }
                   }}
                   className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -1834,16 +1929,29 @@ export function TaskDetailSheet({
                   <CopyPlus className="size-4" />
                   <span>Duplicar Tarefa</span>
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void handleArchiveWithUndo()}
-                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                >
-                  <Archive className="size-4" />
-                  <span>Arquivar Tarefa</span>
-                </Button>
+                {activeTask.status === "archived" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleRestoreArchived()}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 text-primary hover:bg-primary/10 cursor-pointer"
+                  >
+                    <RotateCcw className="size-4" />
+                    <span>Restaurar Tarefa</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleArchiveWithUndo()}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                  >
+                    <Archive className="size-4" />
+                    <span>Arquivar Tarefa</span>
+                  </Button>
+                )}
               </div>
             </aside>
           </div>

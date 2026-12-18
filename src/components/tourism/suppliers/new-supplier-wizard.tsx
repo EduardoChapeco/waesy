@@ -3,6 +3,7 @@ import { Building2, X, ChevronRight, ChevronLeft, Check, Percent, Phone, Mail, M
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { SUPPLIER_KIND_LABELS, type SupplierKind, type TravelSupplierDTO } from '@/types/travel-suppliers';
@@ -31,7 +32,11 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  const [city, setCity] = useState('');
  const [state, setState] = useState('');
  const [country, setCountry] = useState('Brasil');
- const [commissionRate, setCommissionRate] = useState('10');
+ const [commissionRate, setCommissionRate] = useState('0');
+ const [commissionEnabled, setCommissionEnabled] = useState(true);
+ const [overEnabled, setOverEnabled] = useState(true);
+ const [autoSyncFinancialsEnabled, setAutoSyncFinancialsEnabled] = useState(true);
+ const [autoSyncCommissionsEnabled, setAutoSyncCommissionsEnabled] = useState(true);
  const [appMarkupPercent, setAppMarkupPercent] = useState('12');
  const [agencyMarkupPercent, setAgencyMarkupPercent] = useState('10');
  const [corporateMarkupPercent, setCorporateMarkupPercent] = useState('8');
@@ -60,7 +65,11 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
      setCity(initialSupplier.city || '');
      setState(initialSupplier.state || '');
      setCountry(initialSupplier.country || 'Brasil');
-     setCommissionRate(String(initialSupplier.commission_rate ?? 10));
+     setCommissionRate(String(initialSupplier.commission_rate ?? 0));
+     setCommissionEnabled(initialSupplier.commission_enabled !== false);
+     setOverEnabled(initialSupplier.over_enabled !== false);
+     setAutoSyncFinancialsEnabled(initialSupplier.auto_sync_financials_enabled !== false);
+     setAutoSyncCommissionsEnabled(initialSupplier.auto_sync_commissions_enabled !== false);
      setAppMarkupPercent(
        initialSupplier.app_markup_percent !== null && initialSupplier.app_markup_percent !== undefined
          ? String(initialSupplier.app_markup_percent)
@@ -69,7 +78,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
      setAgencyMarkupPercent(
        initialSupplier.agency_markup_percent !== null && initialSupplier.agency_markup_percent !== undefined
          ? String(initialSupplier.agency_markup_percent)
-         : String(initialSupplier.commission_rate ?? 10),
+         : String(initialSupplier.commission_rate ?? 0),
      );
      setCorporateMarkupPercent(
        initialSupplier.corporate_markup_percent !== null && initialSupplier.corporate_markup_percent !== undefined
@@ -105,7 +114,11 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
      setCity('');
      setState('');
      setCountry('Brasil');
-     setCommissionRate('10');
+     setCommissionRate('0');
+     setCommissionEnabled(true);
+     setOverEnabled(true);
+     setAutoSyncFinancialsEnabled(true);
+     setAutoSyncCommissionsEnabled(true);
      setAppMarkupPercent('12');
      setAgencyMarkupPercent('10');
      setCorporateMarkupPercent('8');
@@ -148,7 +161,11 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
    legal_name: legalName.trim() || null,
    kind,
    document: document.trim() || null,
-   commission_rate: parseFloat(commissionRate) || 0,
+   commission_rate: commissionEnabled ? (parseFloat(commissionRate) || 0) : 0,
+   commission_enabled: commissionEnabled,
+   over_enabled: overEnabled,
+   auto_sync_financials_enabled: autoSyncFinancialsEnabled,
+   auto_sync_commissions_enabled: autoSyncCommissionsEnabled,
    app_markup_percent: appMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(appMarkupPercent) || 0)),
    agency_markup_percent: agencyMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(agencyMarkupPercent) || 0)),
    corporate_markup_percent: corporateMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(corporateMarkupPercent) || 0)),
@@ -304,6 +321,25 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
 
  {step === 2 && (
  <div className="space-y-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2 border-y border-border/60">
+   <div className="flex items-center justify-between gap-2">
+     <span className="text-xs font-semibold text-foreground">Comissão Ativa</span>
+     <Switch checked={commissionEnabled} onCheckedChange={setCommissionEnabled} />
+   </div>
+   <div className="flex items-center justify-between gap-2">
+     <span className="text-xs font-semibold text-foreground">Over Ativo</span>
+     <Switch checked={overEnabled} onCheckedChange={setOverEnabled} />
+   </div>
+   <div className="flex items-center justify-between gap-2">
+     <span className="text-xs font-semibold text-foreground">Sync Financeiro (API)</span>
+     <Switch checked={autoSyncFinancialsEnabled} onCheckedChange={setAutoSyncFinancialsEnabled} />
+   </div>
+   <div className="flex items-center justify-between gap-2">
+     <span className="text-xs font-semibold text-foreground">Sync Comissões (API)</span>
+     <Switch checked={autoSyncCommissionsEnabled} onCheckedChange={setAutoSyncCommissionsEnabled} />
+   </div>
+ </div>
+
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div className="space-y-1">
  <label className="text-xs font-bold text-foreground flex items-center gap-1">
@@ -312,6 +348,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  </label>
  <Input
  type="number"
+ disabled={!commissionEnabled}
  value={commissionRate}
  onChange={(e) => setCommissionRate(e.target.value)}
  placeholder="Ex: 10, 12, 15"

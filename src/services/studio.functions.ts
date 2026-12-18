@@ -799,7 +799,7 @@ export const getBrandKit = createServerFn({ method: "GET" })
       .eq("store_id", identity.store_id)
       .maybeSingle();
 
-    if (error) throw new Error(`Falha ao carregar o Brand Kit da loja: ${error.message}`);
+    if (error) throw new Error(`Falha ao carregar a Identidade Visual da loja: ${error.message}`);
     if (data) return data as BrandKitDTO | null;
 
     // Fallback unificado para brand_dna_profiles (SSOT)
@@ -853,9 +853,9 @@ export const saveBrandKit = createServerFn({ method: "POST" })
       .select("name")
       .eq("id", identity.store_id)
       .maybeSingle();
-    if (storeError) throw new Error(`Falha ao ler a loja do Brand Kit: ${storeError.message}`);
+    if (storeError) throw new Error(`Falha ao ler a loja da Identidade Visual: ${storeError.message}`);
     const brandName = currentStore?.name?.trim();
-    if (!brandName) throw new Error("Informe o nome real da loja antes de salvar o Brand Kit.");
+    if (!brandName) throw new Error("Informe o nome real da loja antes de salvar a Identidade Visual.");
 
     const payload = {
       store_id: identity.store_id,
@@ -874,8 +874,8 @@ export const saveBrandKit = createServerFn({ method: "POST" })
       .upsert(payload, { onConflict: "store_id" })
       .select("*")
       .single();
-    if (saveError) throw new Error(`Falha ao salvar o Brand Kit: ${saveError.message}`);
-    if (!brandKitResult) throw new Error("O Brand Kit não foi persistido.");
+    if (saveError) throw new Error(`Falha ao salvar a Identidade Visual: ${saveError.message}`);
+    if (!brandKitResult) throw new Error("A Identidade Visual não foi persistida.");
 
     // Sincroniza logo com a loja e capa estritamente com o card do Places (directory_listings)
     if (data.logos && typeof data.logos === "object") {
@@ -906,7 +906,7 @@ export const saveBrandKit = createServerFn({ method: "POST" })
           .eq("id", identity.store_id);
         if (storeUpdateError)
           throw new Error(
-            `Brand Kit salvo, mas não foi possível sincronizar a logo da loja: ${storeUpdateError.message}`,
+            `Identidade Visual salva, mas não foi possível sincronizar a logo da loja: ${storeUpdateError.message}`,
           );
       }
 
@@ -918,7 +918,7 @@ export const saveBrandKit = createServerFn({ method: "POST" })
           .eq("store_id", identity.store_id);
         if (coverSyncError)
           throw new Error(
-            `Brand Kit salvo, mas não foi possível sincronizar a capa no Places: ${coverSyncError.message}`,
+            `Identidade Visual salva, mas não foi possível sincronizar a capa no Guia: ${coverSyncError.message}`,
           );
       }
     }
@@ -2048,7 +2048,7 @@ Retorne APENAS um objeto JSON no seguinte formato:
         error: err,
         payload: { niche: input.niche, targetTone },
       });
-    } catch {}
+    } catch (err) { console.warn("[studio.functions] non-blocking operation failed:", err); }
     throw new Error(
       `Falha ao refinar slide com IA: ${err?.message || "serviço de IA indisponível no momento."}`,
     );

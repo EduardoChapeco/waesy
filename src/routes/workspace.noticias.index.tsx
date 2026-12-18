@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useTransition, useMemo } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import {
   Newspaper,
   Plus,
@@ -104,7 +105,15 @@ export const Route = createFileRoute("/workspace/noticias/")({
       };
     }
   },
-  component: WorkspaceNoticiasIndexPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["news", "creator"]}
+      toolTitle="Redação & Portal de Notícias"
+      toolDescription="O módulo editorial de pautas, reportagens e revistas digitais é exclusivo para portais de notícias e criadores editoriais."
+    >
+      <WorkspaceNoticiasIndexPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceNoticiasIndexPage() {

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, QrCode, UserCheck, Shield, Newspaper, Users, Star, Briefcase, Download, Trash2, CheckCircle2, Clock, Printer, Search, Award, ArrowRight, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { listEventCredentials, upsertEventCredential, deleteEventCredential, validateCredentialCheckin } from "@/services/events.functions";
 
 interface EventoCredenciaisProps {
@@ -111,16 +112,17 @@ export function EventoCredenciais({ eventId, eventTitle }: EventoCredenciaisProp
     });
   };
 
-  const handleDeleteCredential = async (id: string) => {
-    if (!confirm("Tem certeza que deseja revogar esta credencial?")) return;
-    try {
-      await deleteEventCredential({ data: { credentialId: id } });
-      toast.success("Credencial revogada com sucesso.");
-      setCredentials((prev) => prev.filter((c) => c.id !== id));
-      if (selectedBadge?.id === id) setSelectedBadge(null);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao excluir credencial.");
-    }
+  const handleDeleteCredential = (id: string) => {
+    confirmActionToast("Tem certeza que deseja revogar esta credencial?", async () => {
+      try {
+        await deleteEventCredential({ data: { credentialId: id } });
+        toast.success("Credencial revogada com sucesso.");
+        setCredentials((prev) => prev.filter((c) => c.id !== id));
+        if (selectedBadge?.id === id) setSelectedBadge(null);
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao excluir credencial.");
+      }
+    });
   };
 
   const handleQuickCheckin = async (e: React.FormEvent) => {
@@ -456,7 +458,7 @@ export function EventoCredenciais({ eventId, eventTitle }: EventoCredenciaisProp
       {/* ── 5. Sheet Lateral de Emissão / Edição de Credencial ── */}
       <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
         <SheetContent side="right" className="w-full sm:max-w-md p-0 flex flex-col h-full bg-background border-l border-border">
-          <div className="p-6 pb-4 border-b border-border/40">
+          <div className="p-6 pr-16 pb-4 border-b border-border/40">
             <SheetTitle className="text-base font-bold">
               {formData.id ? "Editar Credencial" : "Provisionar Nova Credencial"}
             </SheetTitle>

@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
+import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,12 +36,12 @@ export default function LoyaltyDashboardPage() {
  const queryClient = useQueryClient();
 
  // Queries
- const { data: program, isLoading: loadingProgram } = useQuery({
+ const { data: program, isLoading: loadingProgram, isError: isProgramError, error: programError, refetch: refetchProgram } = useQuery({
  queryKey: ["loyalty-program"],
  queryFn: () => getStoreLoyaltyProgram(),
  });
 
- const { data: customers = [], isLoading: loadingCustomers } = useQuery({
+ const { data: customers = [], isLoading: loadingCustomers, isError: isCustomersError, error: customersError, refetch: refetchCustomers } = useQuery({
  queryKey: ["loyalty-customers"],
  queryFn: () => listStoreLoyaltyCustomers(),
  });
@@ -150,6 +151,20 @@ export default function LoyaltyDashboardPage() {
 
  return (
  <div className="w-full space-y-6">
+ {(isProgramError || isCustomersError) && (
+ <ErrorState
+ title="Falha ao carregar programa de fidelidade"
+ description={
+ (programError instanceof Error ? programError.message : null) ||
+ (customersError instanceof Error ? customersError.message : null) ||
+ "Não foi possível consultar os dados de fidelidade."
+ }
+ onRetry={() => {
+ void refetchProgram();
+ void refetchCustomers();
+ }}
+ />
+ )}
  <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
  title="Programa de Fidelidade Digital"
  actions={

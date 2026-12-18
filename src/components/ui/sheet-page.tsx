@@ -62,7 +62,7 @@ export function SheetPage({
  )}
  >
  {/* Header Fixo */}
- <SheetHeader className="px-6 py-4 text-left border-b border-border/40 shrink-0">
+ <SheetHeader className="pl-6 pr-20 py-4 text-left border-b border-border/40 shrink-0">
  <SheetTitle className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
  {title}
  </SheetTitle>
@@ -80,7 +80,7 @@ export function SheetPage({
 
  {/* Rodapé Fixo */}
  {footer && (
- <SheetFooter className="px-6 py-4 border-t border-border/40 flex items-center justify-end gap-2 shrink-0">
+ <SheetFooter className="px-6 py-4 border-t border-border/40 flex flex-wrap items-center justify-end gap-2 shrink-0">
  {footer}
  </SheetFooter>
  )}

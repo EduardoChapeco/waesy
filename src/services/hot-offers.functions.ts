@@ -451,7 +451,7 @@ async function internalDispatchHotOfferToWhatsAppGroups(params: {
   for (const requestedId of uniqueGroupIds) {
     if (!foundIds.has(requestedId)) {
       throw new Error(
-        `Acesso negado (Zero-Trust): O grupo ${requestedId} não pertence a esta agência.`
+        `Acesso negado: O grupo ${requestedId} não pertence a esta agência.`
       );
     }
   }
@@ -861,7 +861,7 @@ export const promoteProposalOrPackageToHotOfferFn = createServerFn({ method: "PO
     );
     if (!piiAudit.valid) {
       throw new Error(
-        `Bloqueio Zero-PII: Dados pessoais do cliente detectados na oferta pública (${piiAudit.violations.join(", ")}).`
+        `Dados pessoais do cliente detectados na oferta pública (${piiAudit.violations.join(", ")}).`
       );
     }
 

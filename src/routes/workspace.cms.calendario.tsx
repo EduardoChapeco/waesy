@@ -33,6 +33,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import {
   listScheduledPosts,
   getEditorialWorkspaceContext,
@@ -60,7 +61,7 @@ import {
   type EditorialComposerPrefill,
 } from "@/components/editorial/editorial-composer-dialog";
 import { formatDate } from "@/lib/datetime";
-import { cn } from "@/lib/utils";
+import { cn, formatDateKeyLocal } from "@/lib/utils";
 
 function CalendarioEditorialSkeleton() {
   return (
@@ -194,10 +195,6 @@ function getTypeConfigForNiche(niche: string): Record<
   };
 }
 
-function toDateKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 function CalendarioEditorialPage() {
   const router = useRouter();
   const loaderData = Route.useLoaderData() as any;
@@ -216,6 +213,7 @@ function CalendarioEditorialPage() {
   const [composerPrefill, setComposerPrefill] = useState<EditorialComposerPrefill | null>(null);
 
   const [viewMode, setViewMode] = useState<"month" | "week" | "kanban" | "list">("month");
+  const [search, setSearch] = useState("");
   const [calendarAnchor, setCalendarAnchor] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -340,6 +338,7 @@ function CalendarioEditorialPage() {
   };
 
   const visiblePosts = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return posts.filter((p) => {
       if (typeFilter !== "all" && p.type !== typeFilter) return false;
       if (statusFilter !== "all" && p.status !== statusFilter) return false;
@@ -349,9 +348,14 @@ function CalendarioEditorialPage() {
         );
         if (!hasGroup) return false;
       }
+      if (q) {
+        const matchesTitle = (p.title || "").toLowerCase().includes(q);
+        const matchesCaption = String((p as any).caption || (p as any).description || "").toLowerCase().includes(q);
+        if (!matchesTitle && !matchesCaption) return false;
+      }
       return true;
     });
-  }, [posts, typeFilter, statusFilter, channelGroupFilter]);
+  }, [posts, typeFilter, statusFilter, channelGroupFilter, search]);
 
   const seasonalOpportunities = useMemo(
     () =>
@@ -399,7 +403,7 @@ function CalendarioEditorialPage() {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
       return {
-        dateKey: toDateKey(d),
+        dateKey: formatDateKeyLocal(d),
         day: d.getDate(),
         weekdayLabel: d.toLocaleDateString("pt-BR", { weekday: "short" }),
         monthLabel: d.toLocaleDateString("pt-BR", { month: "short" }),
@@ -437,102 +441,106 @@ function CalendarioEditorialPage() {
     );
   }
 
-  const todayKey = toDateKey(new Date());
+  const todayKey = formatDateKeyLocal(new Date());
 
   return (
-    <div className="space-y-5 w-full pb-32 pb-safe">
-      {/* Cabeçalho Silencioso */}
-      <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 pb-4 border-b border-border/60">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-bold text-foreground">Calendário Editorial</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-              <Link to="/workspace/estudio" search={{ projectId: undefined, productId: undefined, mode: "graphic" }}>
-                <Palette className="size-3.5" />
-                <span>Estúdio</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-              <Link to="/workspace/marketing/brand-kit">
-                <Zap className="size-3.5" />
-                <span>Brand DNA</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-              <Link to="/workspace/marketing/publicacoes">
-                <Megaphone className="size-3.5" />
-                <span>Social</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-              <Link to="/workspace/whatsapp/automacoes">
-                <MessageSquare className="size-3.5" />
-                <span>WhatsApp</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-              <Link to="/workspace/tarefas">
-                <ClipboardList className="size-3.5" />
-                <span>Pipe</span>
-              </Link>
-            </Button>
-          </div>
-        </div>
+    <div className="space-y-5 w-full px-0 sm:px-4 pb-32 pb-safe">
+      <WorkspaceCanonicalToolbar
+        title="Calendário Editorial"
+        tabs={[
+          { id: "month", label: "Mensal", icon: LayoutGrid },
+          { id: "week", label: "Semanal", icon: CalendarRange },
+          { id: "kanban", label: "Kanban", icon: Kanban },
+          { id: "list", label: "Lista", icon: List },
+        ]}
+        activeTab={viewMode}
+        onTabChange={(id) => setViewMode(id as "month" | "week" | "kanban" | "list")}
+        searchPlaceholder="Buscar publicações..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        filters={[
+          {
+            id: "type",
+            label: "Tipo",
+            value: typeFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todos os tipos", value: "all" },
+              ...Object.entries(TYPE_CONFIG).map(([id, cfg]) => ({
+                label: cfg.label,
+                value: id,
+              })),
+            ],
+            onChange: setTypeFilter,
+          },
+          {
+            id: "channel",
+            label: "Canal",
+            value: channelGroupFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todos os canais", value: "all" },
+              { label: "Instagram", value: "instagram" },
+              { label: "WhatsApp", value: "whatsapp" },
+              { label: "App & Vitrine", value: "app" },
+              { label: "Google Meu Negócio", value: "google" },
+              { label: "E-mail Marketing", value: "email" },
+            ],
+            onChange: setChannelGroupFilter,
+          },
+          {
+            id: "status",
+            label: "Status",
+            value: statusFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todos os status", value: "all" },
+              ...(Object.entries(EDITORIAL_STATUS_META) as Array<[EditorialStatus, { label: string }]>).map(
+                ([stKey, meta]) => ({ label: meta.label, value: stKey }),
+              ),
+            ],
+            onChange: setStatusFilter,
+          },
+        ]}
+        primaryAction={{
+          label: "Nova Publicação",
+          icon: Plus,
+          onClick: () => openCreateModal(),
+        }}
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex flex-wrap items-center rounded-lg border border-border bg-muted/40 p-1 gap-1">
-            <Button
-              type="button"
-              variant={viewMode === "month" ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setViewMode("month")}
-              className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
-            >
-              <LayoutGrid className="size-3.5" />
-              <span>Mensal</span>
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === "week" ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setViewMode("week")}
-              className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
-            >
-              <CalendarRange className="size-3.5" />
-              <span>Semanal</span>
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === "kanban" ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setViewMode("kanban")}
-              className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
-            >
-              <Kanban className="size-3.5" />
-              <span>Kanban</span>
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === "list" ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setViewMode("list")}
-              className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2"
-            >
-              <List className="size-3.5" />
-              <span>Lista</span>
-            </Button>
-          </div>
-
-          <Button
-            type="button"
-            variant="default"
-            onClick={() => openCreateModal()}
-            className="h-11 px-4 rounded-lg font-semibold text-xs gap-2"
-          >
-            <Plus className="size-4" />
-            <span>Nova Publicação</span>
-          </Button>
-        </div>
+      {/* Atalhos Editoriais */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
+          <Link to="/workspace/estudio" search={{ projectId: undefined, productId: undefined, mode: "graphic" }}>
+            <Palette className="size-3.5" />
+            <span>Estúdio</span>
+          </Link>
+        </Button>
+        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
+          <Link to="/workspace/marketing/brand-kit">
+            <Zap className="size-3.5" />
+            <span>Perfil da Marca</span>
+          </Link>
+        </Button>
+        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
+          <Link to="/workspace/marketing/publicacoes">
+            <Megaphone className="size-3.5" />
+            <span>Social</span>
+          </Link>
+        </Button>
+        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
+          <Link to="/workspace/whatsapp/automacoes">
+            <MessageSquare className="size-3.5" />
+            <span>WhatsApp</span>
+          </Link>
+        </Button>
+        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
+          <Link to="/workspace/tarefas">
+            <ClipboardList className="size-3.5" />
+            <span>Pipe</span>
+          </Link>
+        </Button>
       </div>
 
       {/* Oportunidades Sazonais do Mês & Próximas Datas */}
@@ -563,162 +571,6 @@ function CalendarioEditorialPage() {
                 </Button>
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {/* Barra de Filtros (Tipo, Canal, Status) */}
-      {posts.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: "all", label: `Todos (${posts.length})` },
-              ...Object.entries(TYPE_CONFIG).map(([id, cfg]) => ({
-                id,
-                label: `${cfg.label} (${posts.filter((p) => p.type === id).length})`,
-              })),
-            ].map((chip) => (
-              <Button
-                key={chip.id}
-                type="button"
-                variant={typeFilter === chip.id ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => setTypeFilter(chip.id)}
-                className={cn(
-                  "h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold",
-                  typeFilter === chip.id && "border-primary bg-primary/10 text-primary",
-                )}
-              >
-                {chip.label}
-              </Button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {(() => {
-              const editorialFilterCount =
-                (channelGroupFilter !== "all" ? 1 : 0) + (statusFilter !== "all" ? 1 : 0);
-              const channelLabels: Record<string, string> = {
-                instagram: "Instagram",
-                whatsapp: "WhatsApp",
-                app: "App & Vitrine",
-                google: "Google Meu Negócio",
-                email: "E-mail Marketing",
-              };
-              const statusLabel =
-                statusFilter !== "all"
-                  ? EDITORIAL_STATUS_META[statusFilter as EditorialStatus]?.label || statusFilter
-                  : null;
-              return (
-                <>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant={editorialFilterCount > 0 ? "secondary" : "outline"}
-                        size="sm"
-                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <SlidersHorizontal className="size-3.5 text-muted-foreground" />
-                        <span>Filtros</span>
-                        {editorialFilterCount > 0 && (
-                          <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
-                            {editorialFilterCount}
-                          </span>
-                        )}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="end" className="w-72 p-4 space-y-3">
-                      <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                        <span className="text-xs font-semibold text-foreground">Filtros</span>
-                        {editorialFilterCount > 0 && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setChannelGroupFilter("all");
-                              setStatusFilter("all");
-                            }}
-                            className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            Limpar
-                          </Button>
-                        )}
-                      </div>
-
-                      <div className="space-y-3">
-                        <div className="space-y-1">
-                          <span className="text-2xs font-medium text-muted-foreground">Canal</span>
-                          <Select value={channelGroupFilter} onValueChange={setChannelGroupFilter}>
-                            <SelectTrigger
-                              aria-label="Filtrar por canal"
-                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <SelectValue placeholder="Todos os canais" />
-                            </SelectTrigger>
-                            <SelectContent className="rounded-lg">
-                              <SelectItem value="all" className="text-xs">Todos os canais</SelectItem>
-                              <SelectItem value="instagram" className="text-xs">Instagram</SelectItem>
-                              <SelectItem value="whatsapp" className="text-xs">WhatsApp</SelectItem>
-                              <SelectItem value="app" className="text-xs">App & Vitrine</SelectItem>
-                              <SelectItem value="google" className="text-xs">Google Meu Negócio</SelectItem>
-                              <SelectItem value="email" className="text-xs">E-mail Marketing</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <span className="text-2xs font-medium text-muted-foreground">Status</span>
-                          <Select value={statusFilter} onValueChange={setStatusFilter}>
-                            <SelectTrigger
-                              aria-label="Filtrar por status"
-                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <SelectValue placeholder="Todos os status" />
-                            </SelectTrigger>
-                            <SelectContent className="rounded-lg">
-                              <SelectItem value="all" className="text-xs">Todos os status</SelectItem>
-                              {(Object.entries(EDITORIAL_STATUS_META) as Array<[EditorialStatus, { label: string }]>).map(
-                                ([stKey, meta]) => (
-                                  <SelectItem key={stKey} value={stKey} className="text-xs">
-                                    {meta.label}
-                                  </SelectItem>
-                                ),
-                              )}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-
-                  {channelGroupFilter !== "all" && (
-                    <button
-                      type="button"
-                      onClick={() => setChannelGroupFilter("all")}
-                      aria-label={`Remover filtro Canal: ${channelLabels[channelGroupFilter] || channelGroupFilter}`}
-                      className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span>Canal: {channelLabels[channelGroupFilter] || channelGroupFilter}</span>
-                      <X className="size-3 text-muted-foreground" />
-                    </button>
-                  )}
-
-                  {statusLabel && (
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter("all")}
-                      aria-label={`Remover filtro Status: ${statusLabel}`}
-                      className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span>Status: {statusLabel}</span>
-                      <X className="size-3 text-muted-foreground" />
-                    </button>
-                  )}
-                </>
-              );
-            })()}
           </div>
         </div>
       )}

@@ -1,5 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import {
+  ocrNullishNumber,
+  ocrNullishString,
+  ocrNullishStringArray,
+  sanitizeOcrPayloadDeep,
+} from "@/lib/ai/ocr-payload-sanitizer";
 import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
@@ -59,35 +65,36 @@ export const SearchUnifiedDestinationsSchema = z.object({
 });
 
 const AiExtractionOutputSchema = z.object({
-  fullName: z.string().trim().nullable().optional(),
-  whatsapp: z.string().trim().nullable().optional(),
-  email: z.string().trim().nullable().optional(),
-  originCity: z.string().trim().nullable().optional(),
-  originIata: z.string().trim().nullable().optional(),
-  destinations: z.array(z.string().trim()).optional(),
-  startDate: z.string().trim().nullable().optional(),
-  endDate: z.string().trim().nullable().optional(),
-  targetMonths: z.array(z.string().trim()).optional(),
-  seasonTags: z.array(z.string().trim()).optional(),
-  flexibilityDays: z.number().int().min(0).max(60).nullable().optional(),
+  fullName: ocrNullishString(),
+  whatsapp: ocrNullishString(),
+  email: ocrNullishString(),
+  originCity: ocrNullishString(),
+  originIata: ocrNullishString(),
+  destinations: ocrNullishStringArray(),
+  startDate: ocrNullishString(),
+  endDate: ocrNullishString(),
+  targetMonths: ocrNullishStringArray(),
+  seasonTags: ocrNullishStringArray(),
+  flexibilityDays: ocrNullishNumber(),
   flexibleAnytime: z.boolean().nullable().optional(),
   rooms: z
     .array(
       z.object({
-        adultsCount: z.number().int().min(1).max(10).default(2),
-        childrenAges: z.array(z.number().int().min(0).max(17)).default([]),
+        adultsCount: z.number().int().min(1).max(10).catch(2),
+        childrenAges: z.array(z.number().int().min(0).max(17)).catch([]),
       })
     )
+    .nullable()
     .optional(),
-  maxTotalBudgetCents: z.number().nonnegative().nullable().optional(),
-  maxInstallmentCents: z.number().nonnegative().nullable().optional(),
-  preferredInstallments: z.number().int().min(1).max(36).nullable().optional(),
-  productType: z.string().trim().nullable().optional(),
-  inclusionsWanted: z.array(z.string().trim()).optional(),
-  minHotelStars: z.number().int().min(1).max(5).nullable().optional(),
-  mealPlan: z.string().trim().nullable().optional(),
-  summaryTitle: z.string().trim().nullable().optional(),
-  confidenceScore: z.number().min(0).max(100).optional(),
+  maxTotalBudgetCents: ocrNullishNumber(),
+  maxInstallmentCents: ocrNullishNumber(),
+  preferredInstallments: ocrNullishNumber(),
+  productType: ocrNullishString(),
+  inclusionsWanted: ocrNullishStringArray(),
+  minHotelStars: ocrNullishNumber(),
+  mealPlan: ocrNullishString(),
+  summaryTitle: ocrNullishString(),
+  confidenceScore: ocrNullishNumber(),
 });
 
 // ============================================================================
@@ -357,7 +364,8 @@ ${rawText}
           ? aiRes.parsedJson
           : JSON.parse(String(aiRes.text || aiRes.content || "{}").replace(/```json|```/g, "").trim());
 
-      const parsed = AiExtractionOutputSchema.safeParse(rawObj);
+      const sanitizedRawObj = sanitizeOcrPayloadDeep(rawObj);
+      const parsed = AiExtractionOutputSchema.safeParse(sanitizedRawObj);
       if (!parsed.success) {
         return {
           ...deterministic,

@@ -112,6 +112,7 @@ export function AppHotOfferDetailSheet({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        hideCloseButton
         data-testid="app-hot-offer-detail-sheet"
         className="max-w-3xl max-h-dvh overflow-y-auto p-0 pt-safe-modal bg-background text-foreground z-50"
       >

@@ -119,7 +119,7 @@ export function WaesyCloudIntegrationPanel({
       });
       setGeneratedAnon(res.anonKey);
       setGeneratedService(res.serviceRoleKey);
-      toast.success("Par de chaves gerado com algoritmo HMAC-SHA256!");
+      toast.success("Par de chaves de segurança gerado com sucesso!");
     } catch (err: any) {
       toast.error(err.message || "Falha ao gerar chaves.");
     } finally {
@@ -142,7 +142,7 @@ export function WaesyCloudIntegrationPanel({
           baseUrl: autoBindUrl,
           jwtSecret: autoBindJwtSecret,
           databaseUrl: autoBindDbUrl,
-          clusterName: "Waesy Cloud Soberano Local",
+          clusterName: "Waesy Cloud Próprio Local",
         },
       });
 
@@ -184,7 +184,7 @@ export function WaesyCloudIntegrationPanel({
               </span>
               <div>
                 <h2 className="text-base font-bold tracking-tight">
-                  Waesy Cloud — Infraestrutura Soberana & BaaS
+                  Waesy Cloud — Infraestrutura Própria
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Camada nativa de banco de dados, APIs PostgREST, Autenticação GoTrue, Storage S3 e Realtime CDC.
@@ -243,7 +243,7 @@ export function WaesyCloudIntegrationPanel({
             </p>
           </button>
 
-          {/* Opção 2: Waesy Cloud Soberano */}
+          {/* Opção 2: Waesy Cloud Próprio */}
           <button
             type="button"
             onClick={() => handleSwitchTarget("waesy_cloud_sovereign")}
@@ -256,7 +256,7 @@ export function WaesyCloudIntegrationPanel({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold flex items-center gap-2">
                 <Database className="size-3.5 text-primary" />
-                Waesy Cloud Soberano
+                Waesy Cloud Próprio
               </span>
               {activeTarget === "waesy_cloud_sovereign" ? (
                 <Badge variant="secondary" className="text-xs bg-primary/10 text-primary border-primary/20">Ativo</Badge>
@@ -391,7 +391,7 @@ export function WaesyCloudIntegrationPanel({
           <div>
             <h3 className="text-sm font-bold tracking-tight flex items-center gap-2">
               <KeyRound className="size-4 text-primary" />
-              Gerador Canônico de Chaves JWT (HS256)
+              Gerador de Chaves de Segurança (JWT)
             </h3>
             <p className="text-xs text-muted-foreground mt-1">
               Gere instantaneamente chaves `anon` e `service_role` perfeitamente válidas para o PostgREST a partir do seu `JWT_SECRET`.
@@ -470,7 +470,7 @@ export function WaesyCloudIntegrationPanel({
           <div>
             <h3 className="text-sm font-bold tracking-tight flex items-center gap-2">
               <Layers className="size-4 text-primary" />
-              Waesy Cloud BaaS — Monetização e Multi-Tenant
+              Waesy Cloud — Monetização e Empresas
             </h3>
             <p className="text-xs text-muted-foreground mt-1">
               Comercialize instâncias de banco de dados e APIs relacionais para seus clientes e lojistas com faturamento integrado.

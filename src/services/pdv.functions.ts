@@ -19,6 +19,7 @@ export const listKdsStations = createServerFn({ method: "GET" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "waiter", "seller"]);
  await requireStoreVerticalAccess("gastronomy", identity.store_id);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const { data, error } = await supabase
  .from("kds_stations")
@@ -49,6 +50,7 @@ export const saveKdsStation = createServerFn({ method: "POST" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const payload = {
  store_id: identity.store_id,
@@ -101,6 +103,7 @@ export const listKdsActiveOrders = createServerFn({ method: "GET" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "waiter", "seller"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  let query = supabase
  .from("kds_orders")
@@ -137,6 +140,7 @@ export const updateKdsOrderStatus = createServerFn({ method: "POST" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const updates: Record<string, unknown> = {
  status: data.status,
@@ -174,6 +178,7 @@ export const updateKdsItemStatus = createServerFn({ method: "POST" })
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const updates: Record<string, unknown> = {
  status: data.status,
@@ -287,13 +292,19 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
  // 1. Validar Pedido
  const { data: order, error: orderErr } = await supabase
  .from("orders")
- .select("id, store_id, total_cents, status")
+ .select("id, store_id, total_cents, subtotal_cents, discount_cents, seller_id, status")
  .eq("id", data.orderId)
  .eq("store_id", identity.store_id)
  .single();
 
  if (orderErr || !order) {
  throw new Error("Pedido não encontrado no workspace.");
+ }
+ const totalPaidInputCents = data.payments.reduce((acc, p) => acc + p.amountCents, 0);
+ if (totalPaidInputCents < Number(order.total_cents || 0)) {
+ throw new Error(
+   `Valor pago (${totalPaidInputCents} centavos) é inferior ao total do pedido (${order.total_cents} centavos).`,
+ );
  }
  if (order.status === "paid") {
  const { data: existingPayments } = await supabase
@@ -377,8 +388,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
         if (!item.variant_sku) continue;
         const { data: variant } = await supabase
           .from("product_variants")
-          .select("id, product_id, stock_on_hand")
+          .select("id, product_id, stock_on_hand, products!inner(store_id)")
           .eq("sku", item.variant_sku)
+          .eq("products.store_id", identity.store_id)
           .maybeSingle();
 
         if (variant) {
@@ -448,9 +460,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                   if (rawVariantId && typeof rawVariantId === "string") {
                     const { data: matchedVar } = await supabase
                       .from("product_variants")
-                      .select("id, stock_on_hand")
+                      .select("id, stock_on_hand, products!inner(store_id)")
                       .eq("id", rawVariantId)
-                      .eq("store_id", identity.store_id)
+                      .eq("products.store_id", identity.store_id)
                       .maybeSingle();
                     if (matchedVar) {
                       targetVariantId = matchedVar.id;
@@ -462,9 +474,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                   if (!targetVariantId && bomItem.sku && typeof bomItem.sku === "string") {
                     const { data: matchedVar } = await supabase
                       .from("product_variants")
-                      .select("id, stock_on_hand")
+                      .select("id, stock_on_hand, products!inner(store_id)")
                       .eq("sku", bomItem.sku.trim())
-                      .eq("store_id", identity.store_id)
+                      .eq("products.store_id", identity.store_id)
                       .maybeSingle();
                     if (matchedVar) {
                       targetVariantId = matchedVar.id;
@@ -477,9 +489,9 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                   if (!targetVariantId && rawProdId && typeof rawProdId === "string") {
                     const { data: matchedVar } = await supabase
                       .from("product_variants")
-                      .select("id, stock_on_hand")
+                      .select("id, stock_on_hand, products!inner(store_id)")
                       .eq("product_id", rawProdId)
-                      .eq("store_id", identity.store_id)
+                      .eq("products.store_id", identity.store_id)
                       .limit(1)
                       .maybeSingle();
                     if (matchedVar) {
@@ -523,8 +535,7 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
                     await supabase
                       .from("product_variants")
                       .update({ stock_on_hand: newIngStock, updated_at: new Date().toISOString() })
-                      .eq("id", targetVariantId)
-                      .eq("store_id", identity.store_id);
+                      .eq("id", targetVariantId);
 
                     if (activeLocationId) {
                       const { data: locInv } = await supabase
@@ -573,12 +584,11 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
     console.warn("[processPosMultiPayment] Baixa de estoque PDV ignorada ou falhou:", stockErr);
   }
 
-  // 5. Atualizar Pedido para 'paid' e atribuir canal de origem e margem limpa
+  // 5. Atualizar Pedido para 'processing' e atribuir canal de origem e margem limpa
   const totalPaidCents = data.payments.reduce((acc, p) => acc + p.amountCents, 0);
-  await supabase
+  const { error: orderUpdateErr } = await supabase
     .from("orders")
     .update({
-      payment_status: "paid",
       status: "processing",
       channel_origin: data.tableId ? "table" : "pdv",
       origin_channel: "pdv",
@@ -594,6 +604,33 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
     })
     .eq("id", data.orderId)
     .eq("store_id", identity.store_id);
+
+  if (orderUpdateErr) {
+    throw new Error("Erro ao atualizar status do pedido PDV: " + orderUpdateErr.message);
+  }
+
+  // 5B. Propagação idempotente de comissão de venda PDV conforme política SSOT
+  try {
+    const sellerId = (order as any).seller_id || identity.id;
+    if (sellerId) {
+      const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+      await recordTransactionalCommissionServer(supabase, {
+        storeId: identity.store_id,
+        employeeId: sellerId,
+        sourceType: "pdv",
+        sourceId: data.orderId,
+        orderId: data.orderId,
+        grossBaseCents: Number((order as any).subtotal_cents ?? totalPaidCents),
+        discountCents: Number((order as any).discount_cents ?? 0),
+        actorId: identity.id,
+        actorRole: identity.role ?? "cashier",
+        idempotencyKey: `pdv:${data.orderId}:${sellerId}`,
+        metadata: { channel: data.tableId ? "table" : "pdv" },
+      });
+    }
+  } catch (commErr) {
+    console.warn("[processPosMultiPayment] Falha ao registrar comissão PDV:", commErr);
+  }
 
  // 5. Liberar mesa caso informada
  if (data.tableId) {

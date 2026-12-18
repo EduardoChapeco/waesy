@@ -206,7 +206,7 @@ export function TravelQuoteModal({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg sm:w-full sm:rounded-lg p-0 overflow-hidden bg-card border-border max-h-dvh flex flex-col pt-safe-modal">
-        <div className="bg-card border-b border-border text-foreground px-5 py-4 shrink-0">
+        <div className="bg-card border-b border-border text-foreground pl-5 pr-16 py-4 shrink-0">
           <div className="flex items-center justify-between pr-10">
             <DialogTitle className="text-base font-bold tracking-tight text-foreground">
               {step === 1 && "Origem e Destino"}

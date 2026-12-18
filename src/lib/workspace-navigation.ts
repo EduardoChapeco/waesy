@@ -99,8 +99,8 @@ const GROUP_MARKET_INTELLIGENCE: NavGroup = {
   items: [
     { path: "/workspace/inteligencia/radar", label: "Radar", icon: Target },
     { path: "/workspace/viabilidade", label: "Viabilidade", icon: Target },
-    { path: "/workspace/simlab/focus-group", label: "SimLab", icon: Users },
-    { path: "/workspace/simulacao", label: "Simulações", icon: Sliders },
+    { path: "/workspace/simlab/focus-group", label: "Grupo Focal IA", icon: Users },
+    { path: "/workspace/simulacao", label: "Simulador de Mercado", icon: Sliders },
     { path: "/workspace/mining", label: "Mineração de Oportunidades", icon: Layers },
   ],
 };
@@ -131,7 +131,7 @@ const GROUP_TALK_CRM: NavGroup = {
   items: [
     { path: "/workspace/crm", label: "Funil & Negócios (CRM)", icon: Kanban },
     { path: "/workspace/clientes", label: "Carteira de Contatos", icon: Users },
-    { path: "/workspace/avaliacoes", label: "Avaliações & NPS", icon: Star },
+    { path: "/workspace/avaliacoes", label: "Avaliações de Clientes", icon: Star },
   ],
 };
 
@@ -475,10 +475,10 @@ const GROUP_TURISMO_STRATEGY: NavGroup = {
   icon: Target,
   section: "corporate",
   items: [
-    { path: "/workspace/marketing/canvas-bmc", label: "Modelo BMC", icon: Layers },
-    { path: "/workspace/marketing/canvas-pecados", label: "Canvas Pecados", icon: Layers },
+    { path: "/workspace/marketing/canvas-bmc", label: "Plano de Negócio", icon: Layers },
+    { path: "/workspace/marketing/canvas-pecados", label: "Argumentos de Venda", icon: Layers },
     { path: "/workspace/marketing/swot", label: "Matriz SWOT", icon: Target },
-    { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
+    { path: "/workspace/marketing/briefing", label: "Perfil da Marca", icon: Bot },
     { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
   ],
 };
@@ -489,10 +489,10 @@ const GROUP_STRATEGY_PLANNING: NavGroup = {
   icon: Target,
   section: "corporate",
   items: [
-    { path: "/workspace/marketing/canvas-bmc", label: "Modelo BMC", icon: Layers },
-    { path: "/workspace/marketing/canvas-pecados", label: "Canvas Pecados", icon: Layers },
+    { path: "/workspace/marketing/canvas-bmc", label: "Plano de Negócio", icon: Layers },
+    { path: "/workspace/marketing/canvas-pecados", label: "Argumentos de Venda", icon: Layers },
     { path: "/workspace/marketing/swot", label: "Matriz SWOT", icon: Target },
-    { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
+    { path: "/workspace/marketing/briefing", label: "Perfil da Marca", icon: Bot },
     { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
   ],
 };
@@ -504,12 +504,12 @@ const GROUP_TURISMO_MARKETING: NavGroup = {
   section: "corporate",
   items: [
     { path: "/workspace/configuracoes/pwa", label: "App Oficial", icon: LayoutGrid },
-    { path: "/workspace/builder", label: "Páginas (OmniBuilder)", icon: LayoutTemplate },
+    { path: "/workspace/builder", label: "Construtor de Páginas", icon: LayoutTemplate },
     { path: "/workspace/marketing/vitrine", label: "Páginas e Vitrines", icon: LayoutTemplate },
-    { path: "/workspace/marketing/hotpages", label: "Hotpages", icon: LayoutTemplate },
-    { path: "/workspace/cms/bio", label: "Bio Link", icon: Link2 },
-    { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
-    { path: "/workspace/cms/paginas", label: "Páginas CMS", icon: FileText },
+    { path: "/workspace/marketing/hotpages", label: "Páginas de Campanha", icon: LayoutTemplate },
+    { path: "/workspace/cms/bio", label: "Link na Bio", icon: Link2 },
+    { path: "/workspace/marketing/brand-kit", label: "Identidade Visual", icon: Palette },
+    { path: "/workspace/cms/paginas", label: "Páginas do Site", icon: FileText },
     { path: "/workspace/cms/navegacao", label: "Navegação", icon: Navigation },
   ],
 };
@@ -535,7 +535,7 @@ const GROUP_TURISMO_CAMPAIGNS: NavGroup = {
   items: [
     { path: "/workspace/marketing/anuncios", label: "Marketing & Anúncios", icon: Megaphone },
     { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
-    { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
+    { path: "/workspace/marketing/telemetria", label: "Métricas de Anúncios", icon: Target },
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
     { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
@@ -764,12 +764,12 @@ const GROUP_MARKETING_VITRINE: NavGroup = {
   items: [
     { path: "/workspace/configuracoes/pwa", label: "App Oficial & Catálogo", icon: LayoutGrid },
     { path: "/workspace/marketing/vitrine", label: "Páginas & Vitrines", icon: LayoutTemplate },
-    { path: "/workspace/builder", label: "Construtor Avançado (Omni)", icon: LayoutTemplate },
-    { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
+    { path: "/workspace/builder", label: "Construtor de Páginas", icon: LayoutTemplate },
+    { path: "/workspace/marketing/brand-kit", label: "Identidade Visual", icon: Palette },
     { path: "/workspace/cms/paginas", label: "Páginas", icon: FileText },
     { path: "/workspace/cms/navegacao", label: "Navegação", icon: Navigation },
-    { path: "/workspace/marketing/hotpages", label: "Hotpages", icon: LayoutTemplate },
-    { path: "/workspace/cms/bio", label: "Link Bio", icon: Link2 },
+    { path: "/workspace/marketing/hotpages", label: "Páginas de Campanha", icon: LayoutTemplate },
+    { path: "/workspace/cms/bio", label: "Link na Bio", icon: Link2 },
   ],
 };
 
@@ -781,7 +781,7 @@ const GROUP_MARKETING_CAMPAIGNS: NavGroup = {
   items: [
     { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
     { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
-    { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
+    { path: "/workspace/marketing/telemetria", label: "Métricas de Anúncios", icon: Target },
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
     { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
@@ -798,7 +798,7 @@ const GROUP_BEAUTY_MARKETING_CAMPAIGNS: NavGroup = {
   items: [
     { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
     { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
-    { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
+    { path: "/workspace/marketing/telemetria", label: "Métricas de Anúncios", icon: Target },
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
     { path: "/workspace/marketing/afiliados", label: "Indicações", icon: Coins },
@@ -1095,7 +1095,7 @@ const GROUP_SETTINGS: NavGroup = {
     { path: "/workspace/configuracoes/pwa", label: "Domínios & App", icon: Smartphone },
     { path: "/workspace/configuracoes/privacidade-loja", label: "Privacidade", icon: Lock },
     { path: "/workspace/configuracoes/conformidade", label: "Conformidade Fiscal", icon: ShieldCheck },
-    { path: "/workspace/configuracoes/ai", label: "Chaves IA (BYOK)", icon: Zap },
+    { path: "/workspace/configuracoes/ai", label: "Chaves de IA", icon: Zap },
     { path: "/workspace/configuracoes/inteligencia-artificial", label: "Agentes de IA", icon: Bot },
     { path: "/workspace/configuracoes/sessoes", label: "Sessões e Acessos", icon: ShieldCheck },
     { path: "/workspace/automacoes", label: "Automações", icon: Zap },
@@ -2545,7 +2545,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "clientes",
     label: "Clientes & Suporte",
     shortLabel: "Clientes",
-    description: "Carteira 360º, tickets de suporte, avaliações e qualidade",
+    description: "Carteira de clientes, chamados de suporte, avaliações e qualidade",
     icon: Users,
     groupIds: ["crm-clients", "tourism-crm", "support-desk", "governance-audit"],
   },
@@ -2561,7 +2561,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "financeiro",
     label: "Financeiro & Docs",
     shortLabel: "Financeiro",
-    description: "Caixa, contratos (SignFlow), faturas, comissões e fiscal",
+    description: "Caixa, contratos digitais, faturas, comissões e fiscal",
     icon: Banknote,
     groupIds: [
       "finance",
@@ -2583,7 +2583,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "vitrine",
     label: "Vitrine & Marca",
     shortLabel: "Vitrine",
-    description: "App Oficial, OmniBuilder, Bio Link, Brand Kit e anúncios",
+    description: "App Oficial, Construtor de Páginas, Link na Bio, Identidade Visual e anúncios",
     icon: LayoutTemplate,
     groupIds: ["tourism-marketing", "marketing", "vitrine-content"],
   },
@@ -2591,7 +2591,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "marketing",
     label: "Marketing",
     shortLabel: "Marketing",
-    description: "Estratégia (BMC/SWOT), Campanhas, Estúdio, Ofertas, Fidelidade e Pixels",
+    description: "Planejamento, Campanhas, Estúdio, Ofertas, Fidelidade e Pixels",
     icon: TrendingUp,
     groupIds: [
       "tourism-strategy",
@@ -2607,9 +2607,9 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
   },
   {
     id: "inteligencia",
-    label: "IA & Copilot",
-    shortLabel: "Copilot",
-    description: "Copilot, Squads & Skills, Radar, Viabilidade, SimLab e Créditos",
+    label: "Assistente IA",
+    shortLabel: "IA",
+    description: "Assistente IA, Equipes IA, Radar, Viabilidade, Simulador e Créditos",
     icon: Bot,
     groupIds: ["intelligence-squads", "market-intelligence", "tourism-intelligence"],
   },
@@ -2655,11 +2655,11 @@ const NICHE_MASTER_PILLAR_CONFIG: Record<
       overview: { label: "Início", shortLabel: "Início", description: "Visão geral da agência, relatórios e tarefas" },
       comercial: { label: "Comercial", shortLabel: "Comercial", description: "Funil CRM, cotações, propostas, orçamentos, metas e comissões", icon: Kanban },
       operacao: { label: "Viagens & Embarques", shortLabel: "Viagens", description: "Viagens, grupos, embarques, vouchers, malha aérea, frota e operadoras", icon: Plane },
-      clientes: { label: "Viajantes & Suporte", shortLabel: "Viajantes", description: "Carteira de viajantes 360º, tickets, avaliações e qualidade", icon: Users },
+      clientes: { label: "Viajantes & Suporte", shortLabel: "Viajantes", description: "Carteira de viajantes, chamados, avaliações e qualidade", icon: Users },
       atendimento: { label: "Atendimento", shortLabel: "Chat", description: "Chat, WhatsApp, grupos, filas, atendentes e automações", icon: MessageSquare },
       financeiro: { label: "Financeiro & Docs", shortLabel: "Financeiro", description: "Caixa, contratos de viagem, comissões, faturas e fiscal", icon: DollarSign },
-      vitrine: { label: "Vitrine & Marca", shortLabel: "Vitrine", description: "App Oficial, OmniBuilder, Bio Link, Brand Kit, pacotes e anúncios", icon: LayoutTemplate },
-      inteligencia: { label: "IA & Copilot", shortLabel: "Copilot", description: "Copilot, Squads & Skills, Radar Turístico, SimLab e Créditos IA", icon: Bot },
+      vitrine: { label: "Vitrine & Marca", shortLabel: "Vitrine", description: "App Oficial, Construtor de Páginas, Link na Bio, Identidade Visual e pacotes", icon: LayoutTemplate },
+      inteligencia: { label: "Assistente IA", shortLabel: "IA", description: "Assistente IA, Equipes IA, Radar Turístico, Simulador e Créditos IA", icon: Bot },
       configuracoes: { label: "Configurações", shortLabel: "Ajustes", description: "Dados da agência, planos, integrações, domínio e sessões", icon: Settings },
     },
   },

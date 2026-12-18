@@ -570,13 +570,23 @@ export function normalizeCanonicalSubsystemId(slugOrId?: string | null): string 
   return LEGACY_SUBSYSTEM_SLUG_ALIASES[clean] || clean;
 }
 
+function normalizeSubsystemHost(rawHost?: string | null): string {
+  if (!rawHost || typeof rawHost !== "string") return "";
+  return rawHost
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "")
+    .replace(/\.$/, "");
+}
+
 /**
  * Resolve o subsistema vertical a partir do Host da requisicao HTTP.
  * Preserva hosts de desenvolvimento local sem rewrite automatico.
  */
 export function resolveSubsystemFromHost(host?: string | null): VerticalSubsystemDescriptor | null {
-  if (!host || typeof host !== "string") return null;
-  const cleanHost = host.trim().toLowerCase().replace(/:\d+$/, "");
+  const cleanHost = normalizeSubsystemHost(host);
   if (!cleanHost) return null;
 
   const specialized = CANONICAL_VERTICAL_SUBSYSTEMS.filter((s) => s.id !== "waesy");
@@ -638,7 +648,7 @@ export function resolveSubsystemHref(
   subsystem: Pick<VerticalSubsystemDescriptor, "canonicalDomain" | "targetPath">,
   currentHostname?: string,
 ): { href: string; external: boolean } {
-  const host = (currentHostname || "").trim().toLowerCase().replace(/:\d+$/, "");
+  const host = normalizeSubsystemHost(currentHostname);
   if (host && (host === "waesy.com.br" || host.endsWith(".waesy.com.br"))) {
     return {
       href: `https://${subsystem.canonicalDomain}`,

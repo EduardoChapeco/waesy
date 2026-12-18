@@ -1,12 +1,16 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, Phone, Mail, Percent, MapPin, Layers, Globe, SlidersHorizontal, Loader2, ShieldCheck } from 'lucide-react';
+import { Building2, Plus, Phone, Mail, Percent, MapPin, Layers, Globe, SlidersHorizontal, Loader2, ShieldCheck, List, LayoutGrid } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CurrencyField } from '@/components/ui/currency-field';
 import { Input } from '@/components/ui/input';
+import { NumericField } from '@/components/ui/numeric-field';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { WorkspaceDashboardSheet, type MetricCardItem } from '@/components/workspace/workspace-dashboard-sheet';
 import { toast } from 'sonner';
@@ -16,6 +20,7 @@ import { notifyOnboardingProgressUpdated } from '@/lib/onboarding-sync';
 import {
   listTravelSuppliers,
   createTravelSupplier,
+  updateTravelSupplier,
   deleteTravelSupplier,
   getAgencyDefaultChannelMarkupsFn,
   saveAgencyDefaultChannelMarkupsFn,
@@ -29,6 +34,7 @@ import { formatMoney } from '@/lib/money';
 import { SUPPLIER_KIND_LABELS, type TravelSupplierDTO } from '@/types/travel-suppliers';
 import { NewSupplierWizard } from '@/components/tourism/suppliers/new-supplier-wizard';
 import { InfotravelIntegrationPanel } from '@/components/admin/infotravel-integration-panel';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 export const Route = createFileRoute('/workspace/turismo/fornecedores')({
  head: () => ({ meta: [{ title: 'Fornecedores & Tarifários de DMCs | Workspace' }] }),
@@ -41,7 +47,15 @@ export const Route = createFileRoute('/workspace/turismo/fornecedores')({
      return { store: null };
    }
  },
- component: WorkspaceSuppliersPage,
+ component: () => (
+   <NicheOperationalGuard
+     targetNiche="tourism"
+     toolTitle="Fornecedores & Operadoras"
+     toolDescription="O hub de operadoras, tarifários de DMCs e integração InfoTravel é exclusivo para agências de turismo."
+   >
+     <WorkspaceSuppliersPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 function WorkspaceSuppliersPage() {
@@ -51,6 +65,18 @@ function WorkspaceSuppliersPage() {
 
  const [search, setSearch] = useState('');
  const [selectedKind, setSelectedKind] = useState('all');
+ const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
+   if (typeof window !== 'undefined') {
+     const saved = window.localStorage.getItem('waesy.fornecedores.viewMode');
+     if (saved === 'list' || saved === 'grid') return saved;
+   }
+   return 'list';
+ });
+ useEffect(() => {
+   if (typeof window !== 'undefined') {
+     window.localStorage.setItem('waesy.fornecedores.viewMode', viewMode);
+   }
+ }, [viewMode]);
  const [wizardOpen, setWizardOpen] = useState(false);
  const [editingSupplier, setEditingSupplier] = useState<TravelSupplierDTO | null>(null);
  const [defaultPolicyOpen, setDefaultPolicyOpen] = useState(false);
@@ -160,6 +186,10 @@ function WorkspaceSuppliersPage() {
      kind: s.kind,
      document: s.document || null,
      commission_rate: s.commission_rate ?? 0,
+     commission_enabled: s.commission_enabled !== false,
+     over_enabled: s.over_enabled !== false,
+     auto_sync_financials_enabled: s.auto_sync_financials_enabled !== false,
+     auto_sync_commissions_enabled: s.auto_sync_commissions_enabled !== false,
      app_markup_percent: s.app_markup_percent ?? null,
      agency_markup_percent: s.agency_markup_percent ?? null,
      corporate_markup_percent: s.corporate_markup_percent ?? null,
@@ -186,6 +216,42 @@ function WorkspaceSuppliersPage() {
  } catch (err: any) {
  toast.error('Erro ao duplicar fornecedor: ' + err?.message);
  }
+ };
+
+ const handleQuickToggleSupplier = async (
+  s: TravelSupplierDTO,
+  patch: Partial<
+    Pick<
+      TravelSupplierDTO,
+      "commission_enabled" | "over_enabled" | "auto_sync_financials_enabled" | "auto_sync_commissions_enabled"
+    >
+  >,
+ ) => {
+  try {
+    await updateTravelSupplier({
+      data: {
+        id: s.id,
+        patch: {
+          ...(patch.commission_enabled !== undefined
+            ? { commission_enabled: Boolean(patch.commission_enabled) }
+            : {}),
+          ...(patch.over_enabled !== undefined
+            ? { over_enabled: Boolean(patch.over_enabled) }
+            : {}),
+          ...(patch.auto_sync_financials_enabled !== undefined
+            ? { auto_sync_financials_enabled: Boolean(patch.auto_sync_financials_enabled) }
+            : {}),
+          ...(patch.auto_sync_commissions_enabled !== undefined
+            ? { auto_sync_commissions_enabled: Boolean(patch.auto_sync_commissions_enabled) }
+            : {}),
+        },
+      },
+    });
+    toast.success(`Política do fornecedor "${s.name}" atualizada.`);
+    refetch();
+  } catch (err: any) {
+    toast.error(err?.message || 'Erro ao atualizar fornecedor.');
+  }
  };
 
  const handleDelete = async (id: string, name?: string) => {
@@ -263,6 +329,20 @@ function WorkspaceSuppliersPage() {
         tabs={supplierTabs}
         activeTab={selectedKind}
         onTabChange={(id) => setSelectedKind(id)}
+        viewModes={
+          selectedKind !== 'infotravel_sync'
+            ? [
+                { id: 'list', label: 'Lista', icon: List },
+                { id: 'grid', label: 'Grade', icon: LayoutGrid },
+              ]
+            : undefined
+        }
+        activeViewMode={selectedKind !== 'infotravel_sync' ? viewMode : undefined}
+        onViewModeChange={
+          selectedKind !== 'infotravel_sync'
+            ? (mode) => setViewMode(mode === 'grid' ? 'grid' : 'list')
+            : undefined
+        }
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Buscar fornecedor por nome, razão social ou cidade..."
@@ -366,6 +446,109 @@ function WorkspaceSuppliersPage() {
                 Cadastrar Fornecedor
               </Button>
             </div>
+          ) : viewMode === 'list' ? (
+            <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+              <div className="overflow-x-auto scroll-area-carousel native-scroll">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead>Fornecedor</TableHead>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead>Comissão</TableHead>
+                      <TableHead>Markups (App / Ag. / Corp.)</TableHead>
+                      <TableHead>Contato</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filtered.map((s) => {
+                      const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 12;
+                      const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 14;
+                      const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 8;
+                      const isGross = (s.fare_pricing_mode || agencyDefaultPolicy?.fare_pricing_mode) === 'gross';
+                      return (
+                        <TableRow key={s.id} className="hover:bg-muted/30 transition-colors">
+                          <TableCell className="align-middle py-3">
+                            <div className="space-y-1">
+                              <div className="font-semibold text-sm text-foreground">{s.name}</div>
+                              {s.city && (
+                                <div className="text-xs text-muted-foreground">
+                                  {s.city}{s.state ? `/${s.state}` : ''}
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-middle">
+                            <Badge variant="outline" className="text-xs">
+                              {SUPPLIER_KIND_LABELS[s.kind as keyof typeof SUPPLIER_KIND_LABELS] || s.kind}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="align-middle font-mono tabular-nums text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex items-center gap-2">
+                                <Switch
+                                  aria-label={`Ativar comissão do fornecedor ${s.name}`}
+                                  checked={s.commission_enabled !== false}
+                                  onCheckedChange={(checked) =>
+                                    void handleQuickToggleSupplier(s, { commission_enabled: checked })
+                                  }
+                                />
+                                {s.commission_enabled === false ? (
+                                  <Badge variant="outline" className="text-2xs text-muted-foreground font-sans">
+                                    Comissão Off
+                                  </Badge>
+                                ) : (
+                                  <span>
+                                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                      {s.commission_rate}%
+                                    </span>{' '}
+                                    <span className="text-muted-foreground">({isGross ? 'Gross' : 'Net'})</span>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 border-l border-border/50 pl-2">
+                                <Switch
+                                  aria-label={`Ativar sincronização API do fornecedor ${s.name}`}
+                                  checked={s.auto_sync_financials_enabled !== false}
+                                  onCheckedChange={(checked) =>
+                                    void handleQuickToggleSupplier(s, {
+                                      auto_sync_financials_enabled: checked,
+                                      auto_sync_commissions_enabled: checked,
+                                    })
+                                  }
+                                />
+                                <span className="text-2xs text-muted-foreground font-sans">
+                                  {s.auto_sync_financials_enabled === false ? 'Sync Off' : 'Sync API'}
+                                </span>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-middle font-mono tabular-nums text-xs text-foreground">
+                            {isGross ? 'Incluso' : `${effApp}% / ${effAgency}% / ${effCorp}%`}
+                          </TableCell>
+                          <TableCell className="align-middle text-xs text-muted-foreground font-mono">
+                            {s.phone || s.email || '—'}
+                          </TableCell>
+                          <TableCell className="align-middle text-right">
+                            <CrudActionsMenu
+                              entityName="Fornecedor"
+                              onEdit={() => {
+                                setEditingSupplier(s);
+                                setWizardOpen(true);
+                              }}
+                              onDuplicate={() => handleDuplicate(s)}
+                              onDelete={() => handleDelete(s.id, s.name)}
+                              deleteConfirmTitle={`Excluir fornecedor "${s.name}"?`}
+                              deleteConfirmDescription="Esta ação removerá permanentemente o fornecedor cadastrado e seus dados de comissionamento."
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filtered.map((s) => {
@@ -392,12 +575,23 @@ function WorkspaceSuppliersPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold text-2xs flex items-center gap-1 tabular-nums">
-                          <Percent className="size-3" /> {s.commission_rate}% Com.
-                        </span>
+                        {s.commission_enabled === false ? (
+                          <Badge variant="outline" className="text-2xs text-muted-foreground">
+                            Comissão Desativada
+                          </Badge>
+                        ) : (
+                          <span className="px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold text-2xs flex items-center gap-1 tabular-nums">
+                            <Percent className="size-3" /> {s.commission_rate}% Com.
+                          </span>
+                        )}
                         <Badge variant="secondary" className="text-2xs tabular-nums">
                           {isGross ? 'Gross' : 'Net'}
                         </Badge>
+                        {s.auto_sync_financials_enabled === false && (
+                          <Badge variant="outline" className="text-2xs text-muted-foreground">
+                            Sync Manual
+                          </Badge>
+                        )}
                         {s.city && (
                           <span className="text-xs text-muted-foreground flex items-center gap-1">
                             <MapPin className="size-3" /> {s.city}
@@ -503,16 +697,19 @@ function WorkspaceSuppliersPage() {
             {policyForm.fare_pricing_mode === 'gross_plus_over' && (
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Over Padrão sobre Gross (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.over_markup_percent ?? 0}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      over_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      over_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -523,16 +720,19 @@ function WorkspaceSuppliersPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">App Oficial (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.app_markup_percent}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      app_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      app_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -540,16 +740,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Agência (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.agency_markup_percent}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      agency_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      agency_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -557,16 +760,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Corporativo (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={policyForm.corporate_markup_percent}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setPolicyForm((prev) => ({
                       ...prev,
-                      corporate_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      corporate_markup_percent: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -612,16 +818,19 @@ function WorkspaceSuppliersPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Teto Desconto Consultor (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={commercialPolicyForm.consultant_max_discount_pct}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      consultant_max_discount_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      consultant_max_discount_pct: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -629,16 +838,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Teto Desconto Gerente (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={commercialPolicyForm.manager_max_discount_pct}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      manager_max_discount_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      manager_max_discount_pct: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -646,16 +858,19 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Piso Margem Líquida (%)</Label>
-                <Input
-                  type="number"
+                <NumericField
                   min={0}
                   max={100}
-                  step="0.5"
+                  step={0.5}
+                  allowDecimal
+                  precision={2}
+                  fallbackValue={0}
+                  suffix="%"
                   value={commercialPolicyForm.min_agency_margin_pct}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      min_agency_margin_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      min_agency_margin_pct: val,
                     }))
                   }
                   className="h-11 tabular-nums"
@@ -663,15 +878,13 @@ function WorkspaceSuppliersPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Piso Margem Mínima (R$)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="1"
-                  value={Math.round((commercialPolicyForm.min_agency_margin_cents || 0) / 100)}
-                  onChange={(e) =>
+                <CurrencyField
+                  entryMode="free"
+                  value={commercialPolicyForm.min_agency_margin_cents || 0}
+                  onChange={(val) =>
                     setCommercialPolicyForm((prev) => ({
                       ...prev,
-                      min_agency_margin_cents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)),
+                      min_agency_margin_cents: Math.max(0, val ?? 0),
                     }))
                   }
                   className="h-11 tabular-nums"

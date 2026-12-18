@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { maskCpfProgressive, formatPhone } from "@/lib/document-validator";
+import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { getPublicPassengerForm, submitPassengerForm } from "@/services/group-tour-tokens.functions";
 
 export const Route = createFileRoute("/m/excursao/$token")({
@@ -46,8 +47,8 @@ function PublicPassengerRegistrationPage() {
  if (!formData || formData.error) {
  return (
  <div className="min-h-dvh bg-background flex items-center justify-center p-4">
- <div className="max-w-md w-full p-6 rounded-lg bg-card border border-border/80 text-center space-y-4">
- <div className="size-12 rounded-lg bg-rose-500/10 text-rose-600 flex items-center justify-center mx-auto">
+ <div className="max-w-md w-full p-6 rounded-2xl bg-card border border-border/70 text-center space-y-4">
+ <div className="size-12 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center mx-auto">
  <AlertCircle className="size-6" />
  </div>
  <h1 className="text-base font-bold text-foreground">Link Indisponível</h1>
@@ -100,8 +101,8 @@ function PublicPassengerRegistrationPage() {
  if (submitted) {
  return (
  <div className="min-h-dvh bg-background flex items-center justify-center p-4">
- <div className="max-w-md w-full p-8 rounded-lg bg-card border border-border/80 text-center space-y-4 ">
- <div className="size-16 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-500/20">
+ <div className="max-w-md w-full p-8 rounded-2xl bg-card border border-border/70 text-center space-y-4">
+ <div className="size-16 rounded-2xl bg-success/15 text-success flex items-center justify-center mx-auto border border-success/30">
  <CheckCircle2 className="size-8" />
  </div>
 
@@ -129,7 +130,7 @@ function PublicPassengerRegistrationPage() {
  Destino: <strong className="text-foreground">{formData.tour.destination}</strong>
  </p>
  <p className="text-muted-foreground">
- Saída: {formData.tour.departure_date} às {formData.tour.departure_time} ({formData.tour.departure_city})
+ Saída: {formatIsoDatePtBr(formData.tour.departure_date)} às {formData.tour.departure_time} ({formData.tour.departure_city})
  </p>
  </div>
  </div>
@@ -141,7 +142,7 @@ function PublicPassengerRegistrationPage() {
  <div className="min-h-dvh bg-muted/20 py-8 px-4 flex justify-center">
  <div className="max-w-lg w-full space-y-6">
  {/* Header da Viagem */}
- <div className="p-6 rounded-lg bg-card border border-border/70 space-y-3 shadow-xs">
+ <div className="p-6 rounded-2xl bg-card border border-border/70 space-y-3">
  <div className="flex items-center justify-between">
  <Badge variant="outline" className="text-2xs font-mono gap-1 text-primary border-primary/30">
  <Bus className="size-3" /> Ficha de Embarque
@@ -164,7 +165,7 @@ function PublicPassengerRegistrationPage() {
  </p>
  <p className="text-xs text-muted-foreground flex items-center gap-2 font-mono">
  <Calendar className="size-3.5 text-muted-foreground shrink-0" />
- Saída: {formData.tour.departure_date} às {formData.tour.departure_time}
+ Saída: {formatIsoDatePtBr(formData.tour.departure_date)} às {formData.tour.departure_time}
  </p>
  </div>
  </div>
@@ -172,7 +173,7 @@ function PublicPassengerRegistrationPage() {
  {/* Formulário de Passageiro */}
  <form
  onSubmit={handleSubmit}
- className="p-6 rounded-lg bg-card border border-border/70 space-y-5 shadow-xs"
+ className="p-6 rounded-2xl bg-card border border-border/70 space-y-5"
  >
  <div className="border-b border-border/60 pb-3">
  <h2 className="text-sm font-bold text-foreground">Identificação do Passageiro</h2>
@@ -237,7 +238,7 @@ function PublicPassengerRegistrationPage() {
  {/* Contato de Emergência */}
  <div className="border-t border-border/60 pt-4 space-y-3">
  <div className="flex items-center gap-2 text-xs font-bold text-foreground">
- <HeartPulse className="size-4 text-rose-500" />
+ <HeartPulse className="size-4 text-destructive" />
  <span>Contato de Emergência</span>
  </div>
 

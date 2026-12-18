@@ -6,6 +6,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
@@ -96,7 +97,10 @@ export const listPublicTenders = createServerFn({ method: "GET" })
     }
 
     if (input.query) {
-      query = query.or(`title.ilike.%${input.query}%,description.ilike.%${input.query}%,agency_name.ilike.%${input.query}%`);
+      const safeQuery = sanitizePostgrestFilterValue(input.query);
+      if (safeQuery) {
+        query = query.or(`title.ilike.%${safeQuery}%,description.ilike.%${safeQuery}%,agency_name.ilike.%${safeQuery}%`);
+      }
     }
 
     if (input.onlyUnlocked && currentStoreId) {

@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { Plus, GripVertical, Image as ImageIcon, Video, Pencil, Trash2, Loader2 } from "lucide-react";
 
 import { PageHeader } from "@/components/commerce/page-header";
@@ -128,15 +129,16 @@ function AdminOnboardingManager() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Deseja realmente remover este passo do onboarding?")) return;
-    try {
-      await deleteSystemOnboardingStep({ data: { id } });
-      toast.success("Passo removido com sucesso.");
-      router.invalidate();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao remover passo.");
-    }
+  const handleDelete = (id: string) => {
+    confirmActionToast("Deseja realmente remover este passo do onboarding?", async () => {
+      try {
+        await deleteSystemOnboardingStep({ data: { id } });
+        toast.success("Passo removido com sucesso.");
+        router.invalidate();
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao remover passo.");
+      }
+    });
   };
 
   return (

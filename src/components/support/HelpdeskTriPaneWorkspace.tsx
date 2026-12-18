@@ -402,10 +402,10 @@ export function HelpdeskTriPaneWorkspace({
         },
       });
       setActiveTicket(updated);
-      toast.success(shouldPause ? "SLA pausado" : "SLA retomado com compensação");
+      toast.success(shouldPause ? "Prazo pausado" : "Prazo retomado com compensação");
       onTicketsChanged();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao alternar SLA");
+      toast.error(err?.message || "Erro ao alternar prazo");
     } finally {
       setTogglingSla(false);
     }
@@ -492,7 +492,7 @@ export function HelpdeskTriPaneWorkspace({
     { key: "all", label: "Todos", icon: Inbox, count: queueCounts.all },
     { key: "mine", label: "Meus Tickets", icon: UserCheck, count: queueCounts.mine },
     { key: "unassigned", label: "Não Atribuídos", icon: UserX, count: queueCounts.unassigned },
-    { key: "sla_critical", label: "SLA Crítico", icon: AlertTriangle, count: queueCounts.sla_critical },
+    { key: "sla_critical", label: "Prazo Crítico", icon: AlertTriangle, count: queueCounts.sla_critical },
     { key: "waiting_customer", label: "Aguardando Cliente", icon: Clock, count: queueCounts.waiting_customer },
     { key: "resolved", label: "Resolvidos", icon: CheckCircle2, count: queueCounts.resolved },
   ];
@@ -622,7 +622,7 @@ export function HelpdeskTriPaneWorkspace({
                       </span>
                       {sla.resolution.status === "breached" && (
                         <span className="px-1 py-0 rounded text-3xs font-semibold bg-destructive/15 text-destructive">
-                          SLA
+                          Atrasado
                         </span>
                       )}
                       {sla.isPaused && (

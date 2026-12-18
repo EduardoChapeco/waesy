@@ -211,7 +211,7 @@ export default function WorkspaceMarketingStoriesPage() {
             initialPriceBrl={Math.round((priceCents / 100) * 100) / 100}
             sourceEntityType="social_story"
             creativeMediaUrl={imageUrl || null}
-            triggerLabel="Simular no SimLab"
+            triggerLabel="Simular Reação"
             onApplyOptimalPrice={(optimalPrice) => setPriceCents(Math.round(optimalPrice * 100))}
           />
         </div>

@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { getAffiliateLink, getMyCommissionProfile } from "@/services/affiliates.functions";
 import { listStoreAccountants, inviteAccountantToStore, revokeAccountantAccess } from "@/services/b2b-partners.functions";
 import { toast } from "sonner";
@@ -34,8 +36,17 @@ function ConfigParceirosPage() {
   const [baseUrl] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
   const queryClient = useQueryClient();
 
+  const [activeTab, setActiveTab] = useState<"contabilidade" | "afiliado">("contabilidade");
+  const [search, setSearch] = useState("");
+
   // Affiliate Profile
-  const { data: profile, isLoading: isLoadingProfile } = useQuery({
+  const {
+    data: profile,
+    isLoading: isLoadingProfile,
+    isError: isErrorProfile,
+    error: errorProfile,
+    refetch: refetchProfile,
+  } = useQuery({
     queryKey: ["my-commission-profile"],
     queryFn: () => getMyCommissionProfile(),
     initialData: initialProfile,
@@ -43,7 +54,13 @@ function ConfigParceirosPage() {
   });
 
   // B2B Accountants
-  const { data: accountants = [], isLoading: isLoadingAccountants } = useQuery({
+  const {
+    data: accountants = [],
+    isLoading: isLoadingAccountants,
+    isError: isErrorAccountants,
+    error: errorAccountants,
+    refetch: refetchAccountants,
+  } = useQuery({
     queryKey: ["store-accountants"],
     queryFn: () => listStoreAccountants(),
     initialData: initialAccountants,
@@ -122,17 +139,44 @@ function ConfigParceirosPage() {
     );
   }
 
-  return (
-    <div className="flex flex-col gap-8 w-full">
-      {/* ── 1. Meu Perfil de Parceiro & Afiliado ── */}
-      <div className="space-y-4">
-        <div>
-          <h1 className="text-lg font-semibold text-foreground">Parceiros</h1>
-          <p className="text-sm text-muted-foreground">
-            Link de divulgação e comissões da conta.
-          </p>
-        </div>
+  const q = search.trim().toLowerCase();
+  const filteredAccountants = q
+    ? (accountants || []).filter((acc: any) =>
+        [acc.accountant_profile?.full_name, acc.accountant_email, acc.accountant_crc].some((v) =>
+          String(v || "").toLowerCase().includes(q),
+        ),
+      )
+    : accountants || [];
 
+  return (
+    <div className="flex flex-col gap-6 w-full pb-20">
+      <WorkspaceCanonicalToolbar
+        title="Parceiros"
+        tabs={[
+          { id: "contabilidade", label: "Contabilidade B2B", icon: Building2, count: accountants.length },
+          { id: "afiliado", label: "Afiliado & Comissões", icon: Link2 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tabId) => setActiveTab(tabId as "contabilidade" | "afiliado")}
+        searchValue={activeTab === "contabilidade" ? search : undefined}
+        onSearchChange={activeTab === "contabilidade" ? setSearch : undefined}
+        searchPlaceholder="Buscar contador por nome, e-mail ou CRC..."
+        primaryAction={{
+          label: "Convidar Contador",
+          icon: Plus,
+          onClick: () => setIsAccountantModalOpen(true),
+        }}
+      />
+
+      {/* ── 1. Meu Perfil de Parceiro & Afiliado ── */}
+      {activeTab === "afiliado" && (
+        isErrorProfile ? (
+          <ErrorState
+            title="Não foi possível carregar o perfil de afiliado"
+            description={(errorProfile as any)?.message || "Verifique sua conexão e tente novamente."}
+            onRetry={() => void refetchProfile()}
+          />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-surface-paper rounded-lg p-5 flex flex-col items-start gap-4 border border-border/70 shadow-xs">
             <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -148,7 +192,7 @@ function ConfigParceirosPage() {
                   variant="default"
                   onClick={() => generateLink.mutate()}
                   disabled={generateLink.isPending}
-                  className="rounded-lg text-xs font-bold gap-2"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2"
                 >
                   {generateLink.isPending ? (
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
@@ -170,7 +214,7 @@ function ConfigParceirosPage() {
               <div className="mt-4 space-y-3 text-xs">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Taxa Base:</span>
-                  <span className="font-mono font-medium">{profile?.commissionRate || 10}%</span>
+                  <span className="font-mono font-medium">{profile?.commissionRate ?? 0}%</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Pendente:</span>
@@ -188,48 +232,29 @@ function ConfigParceirosPage() {
             </div>
           </div>
         </div>
-      </div>
+        )
+      )}
 
       {/* ── 2. Acesso Contábil & Fiscal B2B ── */}
-      <div className="space-y-4 border-t border-border/60 pt-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
-              <Building2 className="size-5 text-primary" />
-              Contabilidade e Acesso Fiscal B2B
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Delegue acesso seguro de leitura para o seu contador consultar DRE, baixar XMLs de venda e auditar liquidações financeiras.
-            </p>
-          </div>
-          <Button
-            onClick={() => setIsAccountantModalOpen(true)}
-            className="rounded-lg text-xs font-bold gap-2 shrink-0 self-start sm:self-auto"
-          >
-            <Plus className="size-4" />
-            Convidar Escritório Contábil
-          </Button>
-        </div>
-
-        {accountants.length === 0 ? (
-          <div className="bg-surface-paper rounded-lg p-6 border border-dashed border-border/80 text-center space-y-2">
-            <FileSpreadsheet className="size-8 text-muted-foreground/60 mx-auto" />
-            <h3 className="text-sm font-bold text-foreground">Nenhum escritório contábil vinculado</h3>
-            <p className="text-xs text-muted-foreground max-w-md mx-auto">
-              Ao convidar seu contador, ele poderá acessar um painel dedicado com resumo do faturamento, exportação de XMLs e extrato de liquidações sem ter acesso a configurações restritas da sua empresa.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsAccountantModalOpen(true)}
-              className="rounded-lg text-xs mt-2"
-            >
-              Convidar Contador Agora
-            </Button>
-          </div>
+      {activeTab === "contabilidade" && (
+      <div className="space-y-4">
+        {isErrorAccountants ? (
+          <ErrorState
+            title="Não foi possível carregar os escritórios contábeis"
+            description={(errorAccountants as any)?.message || "Verifique sua conexão e tente novamente."}
+            onRetry={() => void refetchAccountants()}
+          />
+        ) : filteredAccountants.length === 0 ? (
+          <EmptyState
+            icon={FileSpreadsheet}
+            title="Nenhum escritório contábil vinculado"
+            description="Ao convidar seu contador, ele poderá acessar um painel dedicado com resumo do faturamento, exportação de XMLs e extrato de liquidações sem ter acesso a configurações restritas da sua empresa."
+            actionLabel={!q ? "Convidar Contador Agora" : undefined}
+            onAction={!q ? () => setIsAccountantModalOpen(true) : undefined}
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {accountants.map((acc: any) => {
+            {filteredAccountants.map((acc: any) => {
               const perms = acc.permissions || {};
               return (
                 <div
@@ -295,6 +320,7 @@ function ConfigParceirosPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* ── Dialog Convidar Escritório Contábil ── */}
       <Dialog open={isAccountantModalOpen} onOpenChange={setIsAccountantModalOpen}>

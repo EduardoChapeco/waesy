@@ -19,6 +19,7 @@ import {
   MessageCircle,
   PenSquare,
   Plane,
+  RotateCcw,
   Send,
   Users,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import {
   formatProposalDateRange,
   formatProposalPaxSummary,
   formatProposalTotalAndRange,
+  getProposalApprovalProvenance,
   getProposalStatusMeta,
   getProposalValidityLabel,
   getProposalVisibilityMeta,
@@ -70,6 +72,7 @@ export function ProposalGridCard({
   onExportPng,
   onExportJson,
   onConvertToTrip,
+  onRevokeApproval,
   onDelete,
 }: Omit<ProposalActionHandlers, "selectedIds" | "onToggleSelectAll" | "isAllSelected"> & {
   proposal: TravelProposalDTO;
@@ -79,6 +82,7 @@ export function ProposalGridCard({
     typeof window !== "undefined" ? window.location.origin : "",
   );
   const statusMeta = getProposalStatusMeta(proposal);
+  const approvalProvenance = getProposalApprovalProvenance(proposal);
   const visibilityMeta = getProposalVisibilityMeta(proposal);
   const priceInfo = formatProposalTotalAndRange(proposal);
   const validity = getProposalValidityLabel(proposal);
@@ -139,6 +143,14 @@ export function ProposalGridCard({
       variant: "primary",
       onClick: () => onConvertToTrip(proposal),
     });
+    if (onRevokeApproval) {
+      customMenuActions.push({
+        id: "revoke-approval",
+        label: "Reabrir Proposta (Revogar Aprovação)",
+        icon: RotateCcw,
+        onClick: () => onRevokeApproval(proposal),
+      });
+    }
   }
 
   return (
@@ -259,6 +271,16 @@ export function ProposalGridCard({
             >
               {statusMeta.label}
             </Badge>
+            {proposal.converted_trip_id && (
+              <Link
+                to="/workspace/turismo/viagens/$id"
+                params={{ id: proposal.converted_trip_id }}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plane className="size-3" aria-hidden />
+                <span>Viagem</span>
+              </Link>
+            )}
             <Badge
               variant="outline"
               className={cn("text-xs font-medium", visibilityMeta.toneClassName)}
@@ -279,6 +301,15 @@ export function ProposalGridCard({
             initialTitle={proposal.title}
             onSaveTitle={onRenameTitle}
           />
+
+          {approvalProvenance.isApproved && approvalProvenance.summaryLine && (
+            <div className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs space-y-1">
+              <div className="font-medium text-foreground">{approvalProvenance.summaryLine}</div>
+              {approvalProvenance.reasonLabel && (
+                <div className="text-muted-foreground">{approvalProvenance.reasonLabel}</div>
+              )}
+            </div>
+          )}
 
           {/* Cliente & Metadados */}
           <div className="space-y-2 text-xs text-muted-foreground">

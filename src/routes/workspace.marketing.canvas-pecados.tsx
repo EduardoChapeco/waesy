@@ -129,13 +129,13 @@ export function SevenSinsCanvasPage() {
       });
       setFeedback({
         type: "success",
-        message: res.message || "Gatilho salvo no Brand DNA da loja com sucesso!",
+        message: res.message || "Gatilho salvo no Perfil da Marca com sucesso!",
       });
     } catch (err) {
-      console.error("Erro ao salvar no Brand DNA:", err);
+      console.error("Erro ao salvar no Perfil da Marca:", err);
       setFeedback({
         type: "error",
-        message: "Falha ao salvar gatilho no Brand DNA da loja.",
+        message: "Falha ao salvar argumento no perfil da marca.",
       });
     } finally {
       setSavingDna(false);
@@ -160,7 +160,7 @@ export function SevenSinsCanvasPage() {
       console.error("Erro ao simular com personas:", err);
       setFeedback({
         type: "error",
-        message: "Falha ao rodar simulação no SimLab V2.",
+        message: "Falha ao executar a simulação.",
       });
     } finally {
       setSimulating(false);
@@ -197,14 +197,14 @@ export function SevenSinsCanvasPage() {
                   Lente criativa • requer revisão humana
                 </span>
                 <span className="text-xs text-muted-foreground font-mono">
-                  SimLab qualitativo
+                  Teste qualitativo IA
                 </span>
               </div>
               <h1 className="text-2xl font-semibold tracking-tight mt-1 text-foreground">
-                Canvas de campanha e gatilhos criativos
+                Argumentos de Venda e Campanhas
               </h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Gere rascunhos com diferentes lentes criativas. Reações sintéticas são exploratórias e não preveem conversões.
+                Gere rascunhos com diferentes abordagens criativas e simule reações iniciais antes de publicar.
               </p>
             </div>
 
@@ -442,7 +442,7 @@ export function SevenSinsCanvasPage() {
                     className="w-full sm:w-1/2 h-11 inline-flex items-center justify-center gap-2 rounded-lg text-xs font-medium border border-border/60 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <BookmarkCheck className={`w-4 h-4 ${savingDna ? "animate-spin motion-reduce:animate-none text-primary" : "text-emerald-500"}`} />
-                    {savingDna ? "Salvando..." : "Salvar no Brand DNA"}
+                    {savingDna ? "Salvando..." : "Salvar no Perfil da Marca"}
                   </button>
 
                   <button
@@ -480,11 +480,11 @@ export function SevenSinsCanvasPage() {
           <div className="lg:col-span-6 min-w-0 space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                Reações qualitativas sintéticas
+                Reações simuladas
               </h2>
               {personaResults.length > 0 && (
                 <span className="text-xs text-muted-foreground font-mono">
-                  {personaResults.length} respostas hipotéticas · sem forecast
+                  {personaResults.length} respostas simuladas
                 </span>
               )}
             </div>
@@ -507,7 +507,7 @@ export function SevenSinsCanvasPage() {
                         </div>
                       </div>
 
-                      <span className="rounded-full border border-border px-2 py-1 text-2xs">IA · resposta sintética</span>
+                      <span className="rounded-full border border-border px-2 py-1 text-2xs">Simulado por IA</span>
                     </div>
 
                     <div className="p-3 rounded-lg bg-muted/20 border border-border/30 text-xs text-foreground italic leading-relaxed">
@@ -536,7 +536,7 @@ export function SevenSinsCanvasPage() {
                 <Users className="w-8 h-8 mx-auto text-muted-foreground mb-2 opacity-50" />
                 <p className="text-sm font-medium">Nenhuma exploração qualitativa executada</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Após redigir a copy, gere respostas hipotéticas de perfis sintéticos. O resultado não estima conversão nem representa clientes reais.
+                  Após redigir o texto, simule reações de perfis de consumidores para identificar dúvidas e objeções.
                 </p>
               </div>
             )}

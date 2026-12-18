@@ -122,7 +122,7 @@ export function CurriculoGeneratorModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-6xl w-full h-full max-h-screen sm:max-h-sheet p-0 flex flex-col bg-background overflow-hidden rounded-lg border border-border">
         {/* ── TopBar do Gerador ── */}
-        <div className="px-6 py-4 border-b border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 shrink-0">
+        <div className="pl-6 pr-20 py-4 border-b border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 shrink-0">
           <div>
             <DialogTitle className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
               <FileText className="size-5 text-primary" />

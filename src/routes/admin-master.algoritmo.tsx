@@ -21,7 +21,7 @@ export const Route = createFileRoute("/admin-master/algoritmo")({
  return {
  params: {
  id: "00000000-0000-0000-0000-000000000001",
- name: "Algoritmo Oficial Waesy Pulse v1",
+ name: "Regras de Ranqueamento Waesy v1",
  weight_geo: 0.25,
  weight_open_status: 0.20,
  weight_user_affinity: 0.20,
@@ -115,7 +115,7 @@ export default function AdminAlgorithmSettingsPage() {
  });
  toast.success(res.message);
  } catch (err: any) {
- toast.error(err.message || "Erro ao salvar pesos do algoritmo.");
+ toast.error(err.message || "Erro ao salvar pesos de ranqueamento.");
  } finally {
  setIsSaving(false);
  }
@@ -127,10 +127,10 @@ export default function AdminAlgorithmSettingsPage() {
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
  <div>
  <h1 className="text-xl font-bold tracking-tight text-foreground">
- Algoritmo e Recomendações
+ Ranqueamento e Recomendações
  </h1>
  <p className="text-xs text-muted-foreground mt-1">
- Controle central dos pesos do algoritmo de ranking (Waesy Pulse). Ajustes entram em vigor imediatamente na vitrine pública.
+ Controle central dos pesos de recomendação e destaque. Ajustes entram em vigor imediatamente na vitrine pública.
  </p>
  </div>
 

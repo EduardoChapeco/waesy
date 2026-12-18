@@ -1,13 +1,10 @@
 import React, { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  Archive,
   ArchiveRestore,
   Briefcase,
   CheckCircle2,
   Copy,
-  Download,
-  ExternalLink,
   Eye,
   EyeOff,
   FileCode2,
@@ -20,8 +17,8 @@ import {
   MessageCircle,
   PenSquare,
   Plane,
+  RotateCcw,
   Send,
-  ShieldCheck,
   Users,
 } from "lucide-react";
 import {
@@ -35,14 +32,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { CrudActionsMenu, type CustomActionItem } from "@/components/ui/crud-actions-menu";
 import type { TravelProposalDTO } from "@/services/travel-proposal.functions";
 import { ProposalInlineTitle } from "./ProposalInlineTitle";
@@ -51,6 +40,7 @@ import {
   formatProposalDateRange,
   formatProposalPaxSummary,
   formatProposalTotalAndRange,
+  getProposalApprovalProvenance,
   getProposalStatusMeta,
   getProposalValidityLabel,
   getProposalVisibilityMeta,
@@ -76,6 +66,7 @@ export interface ProposalActionHandlers {
   onExportPng: (proposal: TravelProposalDTO) => void;
   onExportJson: (proposal: TravelProposalDTO) => void;
   onConvertToTrip: (proposal: TravelProposalDTO) => void;
+  onRevokeApproval?: (proposal: TravelProposalDTO) => void;
   onDelete: (id: string) => Promise<void> | void;
 }
 
@@ -104,6 +95,7 @@ export function ProposalsSheetTable({
   onExportPng,
   onExportJson,
   onConvertToTrip,
+  onRevokeApproval,
   onDelete,
 }: ProposalActionHandlers & { proposals: TravelProposalDTO[] }) {
   const [originUrl] = useState(() =>
@@ -123,19 +115,19 @@ export function ProposalsSheetTable({
                   aria-label="Selecionar todas as propostas"
                 />
               </TableHead>
-              <TableHead className="w-14 text-center">Lâmina</TableHead>
-              <TableHead>Proposta &amp; Roteiro (duplo clique edita)</TableHead>
+              <TableHead>Proposta</TableHead>
               <TableHead>Cliente</TableHead>
-              <TableHead>Valor &amp; Validade</TableHead>
-              <TableHead>Acesso &amp; Privacidade</TableHead>
+              <TableHead>Valor</TableHead>
+              <TableHead>Acesso</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Ações &amp; Exportar</TableHead>
+              <TableHead className="text-right">Ações</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {proposals.map((proposal) => {
               const isSelected = selectedIds.includes(proposal.id);
               const statusMeta = getProposalStatusMeta(proposal);
+              const approvalProvenance = getProposalApprovalProvenance(proposal);
               const visibilityMeta = getProposalVisibilityMeta(proposal);
               const priceInfo = formatProposalTotalAndRange(proposal);
               const validity = getProposalValidityLabel(proposal);
@@ -202,6 +194,14 @@ export function ProposalsSheetTable({
                   variant: "primary",
                   onClick: () => onConvertToTrip(proposal),
                 });
+                if (onRevokeApproval) {
+                  customMenuActions.push({
+                    id: "revoke-approval",
+                    label: "Reabrir Proposta (Revogar Aprovação)",
+                    icon: RotateCcw,
+                    onClick: () => onRevokeApproval(proposal),
+                  });
+                }
               }
 
               return (
@@ -222,57 +222,55 @@ export function ProposalsSheetTable({
                     />
                   </TableCell>
 
-                  {/* 2. Ícone / Miniatura -> Visualização Rápida ao Clicar */}
-                  <TableCell className="text-center align-middle">
-                    <button
-                      type="button"
-                      onClick={() => onPreview(proposal)}
-                      title="Visualizar proposta rapidamente"
-                      aria-label={`Visualizar rapidamente ${proposal.title}`}
-                      className="size-11 min-h-11 min-w-11 rounded-xl overflow-hidden border border-border/70 bg-muted/50 hover:border-primary/50 hover:bg-primary/10 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {proposal.cover_image_url ? (
-                        <img
-                          src={proposal.cover_image_url}
-                          alt=""
-                          className="size-11 object-cover"
+                  {/* 2. Proposta (Miniatura clicável + Título inline + Metadados) */}
+                  <TableCell className="max-w-md align-middle py-3">
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onPreview(proposal)}
+                        title="Visualizar proposta rapidamente"
+                        aria-label={`Visualizar rapidamente ${proposal.title}`}
+                        className="size-11 min-h-11 min-w-11 shrink-0 rounded-xl overflow-hidden border border-border/70 bg-muted/50 hover:border-primary/50 hover:bg-primary/10 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {proposal.cover_image_url ? (
+                          <img
+                            src={proposal.cover_image_url}
+                            alt=""
+                            className="size-11 object-cover"
+                          />
+                        ) : (
+                          <Plane className="size-4 text-primary" aria-hidden />
+                        )}
+                      </button>
+                      <div className="space-y-1 min-w-0">
+                        <ProposalInlineTitle
+                          proposalId={proposal.id}
+                          initialTitle={proposal.title}
+                          onSaveTitle={onRenameTitle}
                         />
-                      ) : (
-                        <Plane className="size-4 text-primary" aria-hidden />
-                      )}
-                    </button>
-                  </TableCell>
-
-                  {/* 3. Título Inline Editável & Contexto de Viagem */}
-                  <TableCell className="max-w-sm align-middle py-3">
-                    <div className="space-y-1">
-                      <ProposalInlineTitle
-                        proposalId={proposal.id}
-                        initialTitle={proposal.title}
-                        onSaveTitle={onRenameTitle}
-                      />
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className="font-medium text-foreground">
-                          {proposal.destination_city || "Destino a definir"}
-                        </span>
-                        <span aria-hidden>·</span>
-                        <span className="font-mono tabular-nums">{dateRange}</span>
-                        <span aria-hidden>·</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="size-3" aria-hidden />
-                          {paxLabel}
-                        </span>
-                        {proposal.options && proposal.options.length > 1 && (
-                          <Badge variant="secondary" className="text-xs px-2 py-0 font-mono">
-                            <Layers className="size-3 mr-1" aria-hidden />
-                            {proposal.options.length} opções
-                          </Badge>
-                        )}
-                        {proposal.quote_id && proposal.quote_id !== proposal.id && (
-                          <Badge variant="outline" className="text-xs px-2 py-0">
-                            Cotação vinculada
-                          </Badge>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground">
+                            {proposal.destination_city || "Destino a definir"}
+                          </span>
+                          <span aria-hidden>·</span>
+                          <span className="font-mono tabular-nums">{dateRange}</span>
+                          <span aria-hidden>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="size-3" aria-hidden />
+                            {paxLabel}
+                          </span>
+                          {proposal.options && proposal.options.length > 1 && (
+                            <Badge variant="secondary" className="text-xs px-2 py-0 font-mono">
+                              <Layers className="size-3 mr-1" aria-hidden />
+                              {proposal.options.length} opções
+                            </Badge>
+                          )}
+                          {proposal.quote_id && proposal.quote_id !== proposal.id && (
+                            <Badge variant="outline" className="text-xs px-2 py-0">
+                              Cotação vinculada
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </TableCell>
@@ -389,7 +387,7 @@ export function ProposalsSheetTable({
                     </div>
                   </TableCell>
 
-                  {/* 7. Status & Acessos */}
+                  {/* 7. Status, Proveniência & Acessos */}
                   <TableCell className="align-middle">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -399,6 +397,16 @@ export function ProposalsSheetTable({
                         >
                           {statusMeta.label}
                         </Badge>
+                        {proposal.converted_trip_id && (
+                          <Link
+                            to="/workspace/turismo/viagens/$id"
+                            params={{ id: proposal.converted_trip_id }}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Plane className="size-3" aria-hidden />
+                            <span>Viagem</span>
+                          </Link>
+                        )}
                         {(isPrivate || isPassword || proposal.visibility_mode === "link_only") && (
                           <Badge
                             variant="outline"
@@ -408,22 +416,34 @@ export function ProposalsSheetTable({
                           </Badge>
                         )}
                       </div>
+                      {approvalProvenance.isApproved && approvalProvenance.summaryLine && (
+                        <div className="text-xs text-foreground/80 leading-snug">
+                          {approvalProvenance.summaryLine}
+                        </div>
+                      )}
+                      {approvalProvenance.isApproved &&
+                        !approvalProvenance.isClientVerified &&
+                        approvalProvenance.reasonLabel && (
+                          <div className="text-xs text-muted-foreground leading-snug">
+                            {approvalProvenance.reasonLabel}
+                          </div>
+                        )}
                       <div className="text-xs text-muted-foreground font-mono tabular-nums">
                         {(proposal.views_count || 0) > 0
-                          ? `${proposal.views_count} acessos`
-                          : "Sem acessos ainda"}
+                          ? `${proposal.views_count} acessos no link`
+                          : "0 acessos no link"}
                       </div>
                     </div>
                   </TableCell>
 
-                  {/* 8. Ações Rápidas & Exportação */}
+                  {/* 7. Ações Essenciais (Preview, Copiar Link, Studio, Menu Completo) */}
                   <TableCell className="align-middle text-right">
                     <div className="inline-flex items-center justify-end gap-1">
                       <Button
                         type="button"
                         variant="ghost"
                         onClick={() => onPreview(proposal)}
-                        title="Visualização rápida sem sair da página"
+                        title="Visualizar proposta"
                         aria-label={`Visualizar ${proposal.title}`}
                         className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -434,7 +454,7 @@ export function ProposalsSheetTable({
                         type="button"
                         variant="ghost"
                         onClick={() => onCopyLink(proposal)}
-                        title="Copiar link da proposta"
+                        title="Copiar link público"
                         aria-label={`Copiar link de ${proposal.title}`}
                         className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -443,73 +463,16 @@ export function ProposalsSheetTable({
 
                       <Button
                         asChild
-                        variant="ghost"
-                        title="Abrir página própria do cliente em nova aba"
-                        className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <a
-                          href={publicHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Abrir página pública de ${proposal.title}`}
-                        >
-                          <ExternalLink className="size-4" />
-                        </a>
-                      </Button>
-
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            disabled={isExporting}
-                            title="Exportar rápido (PDF / PNG / JSON)"
-                            aria-label={`Exportar ${proposal.title}`}
-                            className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <Download className="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52 rounded-xl">
-                          <DropdownMenuLabel className="text-xs text-muted-foreground">
-                            Exportação Rápida
-                          </DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onClick={() => onExportPdf(proposal)}
-                            className="min-h-11 cursor-pointer gap-2"
-                          >
-                            <FileText className="size-4 text-rose-600 dark:text-rose-400" />
-                            <span>Baixar PDF (Lâmina)</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => onExportPng(proposal)}
-                            className="min-h-11 cursor-pointer gap-2"
-                          >
-                            <ImageIcon className="size-4 text-primary" />
-                            <span>Baixar PNG (Imagem)</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => onExportJson(proposal)}
-                            className="min-h-11 cursor-pointer gap-2"
-                          >
-                            <FileCode2 className="size-4 text-muted-foreground" />
-                            <span>Baixar JSON Estruturado</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      <Button
-                        asChild
                         variant="outline"
-                        title="Editar layout e itens no Studio completo"
+                        disabled={isExporting}
+                        title="Editar no Studio"
                         className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Link
                           to="/workspace/turismo/propostas/$id"
                           params={{ id: proposal.id }}
                         >
-                          <PenSquare className="size-3.5" />
+                          <PenSquare className="size-4" />
                           <span className="hidden xl:inline">Studio</span>
                         </Link>
                       </Button>

@@ -7,7 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 
 export const compileArtifactSchema = z.object({
   threadId: z.string().uuid().optional(),
@@ -106,6 +106,23 @@ export const listAiArtifactVersions = createServerFn({ method: "GET" })
     const identity = await getServerIdentity().catch(() => null);
 
     if (!identity?.id) return [];
+
+    const { data: artifact } = await db
+      .from("ai_artifacts")
+      .select("id, user_id, workspace_id")
+      .eq("id", data.artifactId)
+      .maybeSingle();
+
+    if (!artifact) return [];
+
+    if (artifact.user_id !== identity.id) {
+      if (!artifact.workspace_id) return [];
+      try {
+        await assertStoreAccess(identity, undefined, artifact.workspace_id);
+      } catch {
+        return [];
+      }
+    }
 
     const { data: versions, error } = await db
       .from("ai_artifact_versions")

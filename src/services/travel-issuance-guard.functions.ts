@@ -16,6 +16,12 @@ import {
   normalizeMultimodalMedia,
   parseSupabaseStorageUrl,
 } from "@/lib/ai/multimodal-payload";
+export {
+  evaluateContractBeforeIssuancePolicy,
+  resolveEffectiveUnitPolicy,
+  type ContractBeforeIssuanceDecision,
+  type EffectiveUnitPolicy,
+} from "@/lib/tourism/unit-policy-and-approvals";
 
 // ─── 1. Comparador Fonético e de Divergência de Grafia (Anti-Erro Aéreo) ────
 
@@ -236,52 +242,102 @@ export const verifyTravelerDocumentMatch = createServerFn({ method: "POST" })
     mimeType = normalizedMedia.mimeType;
 
     let mechanicalText = "";
-    let effectiveImages: Array<{ mimeType: string; base64: string }> = [
-      { mimeType, base64: base64Image },
-    ];
-    try {
-      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-      const mech = await extractDocumentMechanically({
+    const { prepareHybridDocument, LARGE_FAST_TEXT_THRESHOLD_CHARS } = await import(
+      "./hybrid-document-ocr.server"
+    );
+    const { mergeHybridOcrPayloads, sanitizeOcrPayloadDeep } = await import(
+      "@/lib/ai/ocr-payload-sanitizer"
+    );
+
+    const prepared = await prepareHybridDocument(
+      {
         base64: base64Image,
         mimeType,
-        name: normalizedMedia.filename,
-      });
-      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 25) {
-        mechanicalText = mech.text.trim();
-        effectiveImages = [];
-      } else if (mech?.imagePages && mech.imagePages.length > 0) {
-        effectiveImages = mech.imagePages;
-      }
-    } catch {
-      // prossegue com envio multimodal direto
-    }
+        fileName: normalizedMedia.filename,
+      },
+      { minCharsSinglePage: 25 },
+    );
+    mechanicalText = prepared.mechanicalText;
+    const originalDocImages = prepared.primaryVisionPayloads;
+    const useFastText =
+      prepared.hasReliableMechanicalText &&
+      mechanicalText.length <= LARGE_FAST_TEXT_THRESHOLD_CHARS;
 
     const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
-    const aiRes = await executeUnifiedAiCall({
-      feature: "traveler_kyc_document_match",
-      taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
-      preferredProvider: effectiveImages.length === 0 ? "groq" : "gemini",
-      responseFormat: "json_object",
-      expectJson: true,
-      temperature: 0.0,
-      images: effectiveImages,
-      systemPrompt: `Extraia ESTRITAMENTE os dados impressos no documento oficial com foto (RG, CNH, CNH Digital PDF ou Passaporte).
+    const kycSystemPrompt = `Extraia ESTRITAMENTE os dados impressos no documento oficial com foto (RG, CNH, CNH Digital PDF ou Passaporte).
 NUNCA invente ou presuma dados não visíveis na imagem/documento. Se ilegível, retorne null.
-JSON: {"full_name": string|null, "cpf": string|null, "birth_date": "YYYY-MM-DD"|null}`,
-      userPrompt: mechanicalText
-        ? `Leia o nome completo, CPF e data de nascimento diretamente do texto extraído do documento oficial:\n\n${mechanicalText.slice(0, 15000)}`
-        : "Leia o nome completo, CPF e data de nascimento diretamente do documento oficial anexado.",
-    });
+JSON: {"full_name": string|null, "cpf": string|null, "birth_date": "YYYY-MM-DD"|null}`;
 
-    const rawParsed =
-      aiRes?.parsedJson && typeof aiRes.parsedJson === "object"
-        ? aiRes.parsedJson
-        : extractJsonFromAiText(String(aiRes?.content || aiRes?.text || ""));
-    const parsedDoc = (rawParsed && typeof rawParsed === "object" ? rawParsed : {}) as {
+    let parsedDoc: {
       full_name?: string | null;
       cpf?: string | null;
       birth_date?: string | null;
-    };
+    } = {};
+
+    if (useFastText) {
+      try {
+        const textRes = await executeUnifiedAiCall({
+          feature: "traveler_kyc_document_match_fast_text",
+          taskType: "fast_json",
+          preferredProvider: "groq",
+          responseFormat: "json_object",
+          expectJson: true,
+          temperature: 0.0,
+          images: [],
+          systemPrompt: kycSystemPrompt,
+          userPrompt: `Leia o nome completo, CPF e data de nascimento diretamente do texto extraído do documento oficial:\n\n${mechanicalText.slice(0, 15000)}`,
+        });
+        const rawText =
+          textRes?.parsedJson && typeof textRes.parsedJson === "object"
+            ? textRes.parsedJson
+            : extractJsonFromAiText(String(textRes?.content || textRes?.text || ""));
+        if (rawText && typeof rawText === "object") {
+          parsedDoc = sanitizeOcrPayloadDeep(rawText) as typeof parsedDoc;
+        }
+      } catch (textErr) {
+        console.warn("[travel-issuance-guard] Camada texto KYC falhou, escalando para Visão IA:", textErr);
+      }
+    }
+
+    if (!(typeof parsedDoc?.full_name === "string" && parsedDoc.full_name.trim()) && originalDocImages.length > 0) {
+      const runKycVision = async (payloads: Array<{ mimeType: string; base64: string }>) => {
+        const aiRes = await executeUnifiedAiCall({
+          feature: "traveler_kyc_document_match",
+          taskType: "ocr",
+          preferredProvider: "gemini",
+          responseFormat: "json_object",
+          expectJson: true,
+          temperature: 0.0,
+          images: payloads,
+          systemPrompt: kycSystemPrompt,
+          userPrompt: mechanicalText
+            ? `Leia visualmente o nome completo, CPF e data de nascimento do documento oficial anexado (texto auxiliar: ${mechanicalText.slice(0, 8000)}).`
+            : "Leia o nome completo, CPF e data de nascimento diretamente do documento oficial anexado.",
+        });
+
+        const rawParsed =
+          aiRes?.parsedJson && typeof aiRes.parsedJson === "object"
+            ? aiRes.parsedJson
+            : extractJsonFromAiText(String(aiRes?.content || aiRes?.text || ""));
+        return rawParsed && typeof rawParsed === "object"
+          ? (sanitizeOcrPayloadDeep(rawParsed) as Record<string, any>)
+          : null;
+      };
+
+      let visionParsed: Record<string, any> | null = null;
+      try {
+        visionParsed = await runKycVision(originalDocImages);
+      } catch (primaryErr) {
+        if (prepared.fallbackImagePages.length > 0) {
+          visionParsed = await runKycVision(prepared.fallbackImagePages.slice(0, 8));
+        } else {
+          throw primaryErr;
+        }
+      }
+      if (visionParsed) {
+        parsedDoc = mergeHybridOcrPayloads(parsedDoc, visionParsed) as typeof parsedDoc;
+      }
+    }
 
     const extractedDocName = typeof parsedDoc?.full_name === "string" ? parsedDoc.full_name.trim() : "";
     if (!extractedDocName) {

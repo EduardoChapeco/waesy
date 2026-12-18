@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { getPublicBrandedAppBySlugFn } from "@/services/branded-app.functions";
 import { BrandedAppShell } from "@/components/branded-app/branded-app-shell";
 import { EmptyState } from "@/components/state/states";
+import { BRIDGE_PROTOCOL_CHANNEL } from "@/features/branded-app/bridge/protocol";
 import type {
   BrandedAppRuntimeBundleDTO,
   BrandedAppSelectedTarget,
@@ -19,7 +20,10 @@ export type PreviewSectionQuickAction =
   | "move_down"
   | "duplicate"
   | "toggle_active"
-  | "delete";
+  | "delete"
+  | "insert_after"
+  | "apply_recommended_template"
+  | "open_section_picker";
 
 export interface PreviewStatePayload {
   bundle?: BrandedAppRuntimeBundleDTO | null;
@@ -38,6 +42,10 @@ export const Route = createFileRoute("/app/preview/$slug")({
       return null;
     }
   },
+  headers: () => ({
+    "Cache-Control": "no-store, private",
+    "X-Robots-Tag": "noindex, nofollow",
+  }),
   head: ({ params }) => ({
     meta: [
       { title: `Prévia do App | ${params.slug}` },
@@ -56,6 +64,7 @@ function BrandedAppPreviewRoute() {
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<BrandedAppSelectedTarget>(null);
   const [interactionMode, setInteractionMode] = useState<"builder" | "preview">("builder");
+  const sessionNonceRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialData && !liveBundle) {
@@ -68,8 +77,17 @@ function BrandedAppPreviewRoute() {
 
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
+      if (window.parent && window.parent !== window && event.source !== window.parent) return;
       const msg = event.data;
       if (!msg || typeof msg !== "object") return;
+      if (msg.channel !== undefined && msg.channel !== BRIDGE_PROTOCOL_CHANNEL) return;
+      if (typeof msg.nonce === "string" && msg.nonce.trim()) {
+        if (sessionNonceRef.current === null) {
+          sessionNonceRef.current = msg.nonce;
+        } else if (sessionNonceRef.current !== msg.nonce) {
+          return;
+        }
+      }
       if (msg.type === WAESY_APP_PREVIEW_STATE && msg.payload) {
         const payload = msg.payload as PreviewStatePayload;
         if (payload.bundle) {
@@ -191,11 +209,18 @@ function BrandedAppPreviewRoute() {
       return;
     }
 
+    const childNodeEl = target.closest<HTMLElement>("[data-node-id]");
+    const childNodeId = childNodeEl?.getAttribute("data-node-id") || null;
+
     const sectionEl = target.closest<HTMLElement>("[data-section-id]");
     const sectionId = sectionEl?.getAttribute("data-section-id");
     if (!sectionId) return;
 
-    const nextTarget: BrandedAppSelectedTarget = { kind: "section", id: sectionId };
+    const nextTarget: BrandedAppSelectedTarget = {
+      kind: "section",
+      id: sectionId,
+      childNodeId: childNodeId && childNodeId !== sectionId ? childNodeId : null,
+    };
     setSelectedSectionId(sectionId);
     setSelectedTarget(nextTarget);
     postToParent({
@@ -206,6 +231,7 @@ function BrandedAppPreviewRoute() {
     postToParent({
       type: WAESY_APP_PREVIEW_SELECT_SECTION,
       sectionId,
+      childNodeId: nextTarget.childNodeId,
       slug,
     });
   };
@@ -221,6 +247,7 @@ function BrandedAppPreviewRoute() {
   return (
     <div
       data-builder-mode={interactionMode}
+      data-selected-node-id={selectedTarget?.kind === "section" ? selectedTarget.childNodeId || "" : ""}
       onClickCapture={handleBuilderClickCapture}
       onSubmitCapture={handleBuilderInteractionBlock}
       onFocusCapture={(e) => {

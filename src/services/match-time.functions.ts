@@ -50,7 +50,7 @@ export const startMatchTimeSession = createServerFn({ method: "POST" }).handler(
  return { status: "success" as const, data: { sessionId: newSession.id } };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao iniciar sessão.");
  }
 });
@@ -70,7 +70,7 @@ export const endMatchTimeSession = createServerFn({ method: "POST" })
  return { status: "success" as const };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao encerrar sessão.");
  }
  });
@@ -127,7 +127,7 @@ export const getNextProductsForSwipe = createServerFn({ method: "GET" }).handler
  return products || [];
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao buscar produtos.");
  }
 });
@@ -236,7 +236,7 @@ export const recordSwipe = createServerFn({ method: "POST" })
  return { status: "success" as const };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao registrar swipe.");
  }
  });
@@ -347,7 +347,7 @@ export const getCustomerAffinityRecommendations = createServerFn({ method: "GET"
  };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error(
  (e instanceof Error ? e.message : String(e)) || "Erro ao calcular recomendações.",
  );
@@ -377,13 +377,24 @@ export const getMatchTimeReport = createServerFn({ method: "GET" }).handler(asyn
  action,
  product_id,
  customer_id,
- product:products(title, slug),
- profile:profiles(id, full_name)
+ product:products(title, slug)
  `,
  )
  .eq("store_id", store.id);
 
  if (error) throw error;
+
+ const customerIds = Array.from(
+ new Set((swipes || []).map((r: any) => r.customer_id).filter(Boolean)),
+ ) as string[];
+ const profilesMap = new Map<string, { id: string; full_name: string | null }>();
+ if (customerIds.length > 0) {
+ const { data: profs } = await db
+ .from("profiles")
+ .select("id, full_name")
+ .in("id", customerIds);
+ (profs || []).forEach((p: any) => profilesMap.set(p.id, p));
+ }
 
  // 2. Mapeamento de categorias de todos os produtos
  const { data: catMappings } = await db.from("product_categories").select(`
@@ -431,7 +442,7 @@ export const getMatchTimeReport = createServerFn({ method: "GET" }).handler(asyn
 
  // Cliente ranking/engajamento
  const custId = row.customer_id;
- const customerName = row.profile?.full_name || `Cliente #${custId.split("-")[0]}`;
+ const customerName = profilesMap.get(custId)?.full_name || `Cliente #${custId.split("-")[0]}`;
  if (!customerReport[custId]) {
  customerReport[custId] = { name: customerName, likes: 0, dislikes: 0 };
  }
@@ -464,7 +475,7 @@ export const getMatchTimeReport = createServerFn({ method: "GET" }).handler(asyn
  };
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError)
- return { status: "unconfigured" as const, message: "Supabase não configurado." };
+ return { status: "unconfigured" as const, message: "Serviço temporariamente indisponível." };
  throw new Error((e instanceof Error ? e.message : String(e)) || "Erro ao buscar relatório.");
  }
 });

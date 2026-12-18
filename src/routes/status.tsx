@@ -206,7 +206,7 @@ function StatusPage() {
       <footer className="border-t border-border bg-card/30 mt-auto">
         <div className="max-w-5xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
           <span>Waesy Ecosystem Platform — Release {report.release}</span>
-          <span>Atualização contínua via Cloudflare Edge & Postgres Multi-Tenant</span>
+          <span>Monitoramento contínuo da plataforma em tempo real</span>
         </div>
       </footer>
     </div>

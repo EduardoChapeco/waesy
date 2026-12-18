@@ -6,6 +6,7 @@ import {
 } from "@/services/hot-offers.functions";
 import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useCallback, useEffect, useRef } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Download, Image as ImageIcon, Send, Check, Loader2, Copy, FileCheck2, Compass, SlidersHorizontal, ExternalLink, FileText, Globe, Monitor, Smartphone, Flame, TrendingDown, Save, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,15 @@ export const Route = createFileRoute("/workspace/turismo/propostas/$id")({
       return { proposal: null };
     }
   },
-  component: WorkspaceProposalStudioPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Estúdio de Propostas"
+      toolDescription="O editor visual de propostas de viagem é exclusivo para agências de turismo."
+    >
+      <WorkspaceProposalStudioPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceProposalStudioPage() {
@@ -189,6 +198,11 @@ function WorkspaceProposalStudioPage() {
      pendingProposalPatchRef.current = {};
      pendingWebPageRef.current = null;
      setProposal(initialProposal || null);
+     setContractTemplateId("template-turismo-pacote-viagem");
+     setContractCustomTitle("");
+     setContractClientDocument(
+       String(((initialProposal as any)?.pricing?.client_document as string) || ""),
+     );
      setSaveStatus("saved");
      setLastSaveError(null);
    }
@@ -515,24 +529,46 @@ function WorkspaceProposalStudioPage() {
    publishMutation.mutate();
  };
 
+ const contractDocDigits = contractClientDocument.replace(/\D/g, "");
+ const isContractDocInvalid =
+   contractDocDigits.length > 0 &&
+   contractDocDigits.length !== 11 &&
+   contractDocDigits.length !== 14;
+
+ const tourismContractTemplates = ADVANCED_CONTRACT_TEMPLATES.filter(
+   (tpl) =>
+     tpl.id.includes("turismo") ||
+     tpl.id.includes("excursao") ||
+     tpl.category === "tourism_package",
+ );
+ const otherContractTemplates = ADVANCED_CONTRACT_TEMPLATES.filter(
+   (tpl) => !tourismContractTemplates.some((t) => t.id === tpl.id),
+ );
+
  const handleGenerateContract = async () => {
  if (!proposal) return;
+ if (isContractDocInvalid) {
+   toast.error("CPF ou CNPJ inválido. Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco.");
+   return;
+ }
  setIsCreatingContract(true);
  try {
- await flushPendingSaves();
+ const savedOk = await flushPendingSaves();
+ if (!savedOk) return;
  const res = await createContractFromProposal({
  data: {
  proposalId: proposal.id,
- clientDocument: contractClientDocument.trim() || undefined,
+ clientDocument: contractDocDigits || undefined,
+ customTitle: contractCustomTitle.trim() || undefined,
  allowAdminOverride: true,
  },
  });
- if (res?.success) {
+ if (res?.success && res.id) {
+ setProposal((curr) => (curr ? { ...curr, status: "approved" } : curr));
  setIsContractDialogOpen(false);
- toast.success("Contrato oficial gerado com sucesso! Redirecionando para contratos...");
- if (typeof window !== "undefined") {
- window.location.href = `/workspace/turismo/contratos`;
- }
+ void syncProposalCaches();
+ toast.success("Contrato emitido com sucesso. Abrindo editor...");
+ navigate({ to: "/workspace/contratos/$id/editor", params: { id: res.id } });
  }
  } catch (err: any) {
  toast.error(err?.message || "Erro ao emitir contrato da proposta.");
@@ -543,22 +579,29 @@ function WorkspaceProposalStudioPage() {
 
  const handleGenerateCustomizedContract = async () => {
    if (!proposal) return;
+   if (isContractDocInvalid) {
+     toast.error("CPF ou CNPJ inválido. Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco.");
+     return;
+   }
    setIsCreatingContract(true);
    try {
-     await flushPendingSaves();
+     const savedOk = await flushPendingSaves();
+     if (!savedOk) return;
      const res = await issueCustomizedContractFromProposal({
        data: {
          proposalId: proposal.id,
          allowAdminOverride: true,
          templateId: contractTemplateId || undefined,
          customTitle: contractCustomTitle.trim() || undefined,
-         clientDocument: contractClientDocument.trim() || undefined,
+         clientDocument: contractDocDigits || undefined,
          sectionConfig: contractSections,
        },
      });
-     if (res?.success) {
+     if (res?.success && res.contractId) {
+       setProposal((curr) => (curr ? { ...curr, status: "approved" } : curr));
        setIsContractDialogOpen(false);
-       toast.success(`Contrato tabular gerado (${res.templateTitle})! Abrindo editor...`);
+       void syncProposalCaches();
+       toast.success(`Contrato tabular emitido (${res.templateTitle}). Abrindo editor...`);
        navigate({ to: "/workspace/contratos/$id/editor", params: { id: res.contractId } });
      }
    } catch (err: any) {
@@ -572,7 +615,8 @@ function WorkspaceProposalStudioPage() {
  if (!proposal) return;
  setIsConvertingTrip(true);
  try {
- await flushPendingSaves();
+ const savedOk = await flushPendingSaves();
+ if (!savedOk) return;
  const res = await convertProposalToTrip({
  data: {
  proposalId: proposal.id,
@@ -580,10 +624,12 @@ function WorkspaceProposalStudioPage() {
  },
  });
  if (res?.success && res.tripId) {
+ setProposal((curr) =>
+   curr ? { ...curr, status: "approved", converted_trip_id: res.tripId } : curr,
+ );
+ void syncProposalCaches();
  toast.success(`Viagem gerada (${res.tripNumber})! Aguardando emissões, uploads e assinatura de contrato.`);
- if (typeof window !== "undefined") {
- window.location.href = `/workspace/turismo/viagens/${res.tripId}`;
- }
+ navigate({ to: "/workspace/turismo/viagens/$id", params: { id: res.tripId } });
  }
  } catch (err: any) {
  toast.error(err?.message || "Erro ao converter proposta em viagem.");
@@ -825,7 +871,7 @@ function WorkspaceProposalStudioPage() {
  />
 
  {stageViewMode === "canvas" ? (
- <div className="inline-flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border/70 h-11 min-h-11 sm:h-9 sm:min-h-9">
+ <div className="inline-flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border/70 h-11 min-h-11">
  <Button
    type="button"
    variant="ghost"
@@ -872,45 +918,22 @@ function WorkspaceProposalStudioPage() {
  )}
  </div>
 
- {/* Direita: Ações de Exportação, Contrato, WhatsApp */}
- <div className="flex items-center gap-2">
+ {/* Direita: Ações Padronizadas (Uniformidade Visual + 1 CTA Primário) */}
+ <div className="flex flex-wrap items-center gap-2">
  <Button
  type="button"
  size="sm"
- variant={saveStatus === "dirty" || saveStatus === "error" ? "default" : "outline"}
+ variant="outline"
  disabled={isSaving}
  onClick={() => void flushPendingSaves({ showSuccessToast: true })}
- className="rounded-lg text-xs font-bold gap-2 h-11 px-3 cursor-pointer"
+ className={cn(
+   "rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer",
+   (saveStatus === "dirty" || saveStatus === "error") && "border-warning text-warning-strong",
+ )}
  title="Salvar alterações agora (Ctrl+S)"
  >
  {isSaving ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Save className="size-3.5" />}
  <span className="hidden waesy-expanded-flex">{isSaving ? "Salvando..." : "Salvar"}</span>
- </Button>
-
- <Button
- type="button"
- size="sm"
- variant="outline"
- disabled={isExportingImage}
- onClick={handleExportImage}
- className="rounded-lg text-xs font-bold gap-2 h-11 px-3 cursor-pointer"
- title="Exportar Imagem PNG"
- >
- <ImageIcon className="size-3.5" />
- <span className="hidden waesy-expanded-flex">{isExportingImage ? "Exportando..." : "PNG"}</span>
- </Button>
-
- <Button
- type="button"
- size="sm"
- variant="outline"
- disabled={isExportingPdf}
- onClick={handleExportPdf}
- className="rounded-lg text-xs font-bold gap-2 h-11 px-3 cursor-pointer"
- title="Exportar Documento PDF"
- >
- <Download className="size-3.5" />
- <span className="hidden waesy-expanded-flex">{isExportingPdf ? "Gerando..." : "PDF"}</span>
  </Button>
 
  <DocumentExportMenu
@@ -931,39 +954,13 @@ function WorkspaceProposalStudioPage() {
  <Button
  type="button"
  size="sm"
- disabled={isConvertingTrip}
- onClick={handleConvertToTrip}
- className="rounded-lg text-xs font-bold gap-2 h-11 px-3 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
- >
- {isConvertingTrip ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none motion-reduce:transition-none" /> : <Compass className="size-3.5" />}
- <span className="hidden waesy-expanded-flex">Converter em Viagem</span>
- </Button>
-
- {proposal.status === "draft" || proposal.status === "rejected" || proposal.status === "expired" ? (
-   <Button
-     type="button"
-     size="sm"
-     variant="outline"
-     disabled={publishMutation.isPending}
-     onClick={handlePublishForAcceptance}
-     className="rounded-lg text-xs font-bold gap-2 h-11 px-3 cursor-pointer"
-     title="Publicar a versão atual para aceite do cliente"
-   >
-     {publishMutation.isPending ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none motion-reduce:transition-none" /> : <Check className="size-3.5" />}
-     <span className="hidden waesy-expanded-flex">Publicar para aceite</span>
-   </Button>
- ) : null}
-
- <Button
- type="button"
- size="sm"
  variant="outline"
  disabled={isCreatingContract}
  onClick={() => setIsContractDialogOpen(true)}
- className="rounded-lg text-xs font-bold gap-2 h-11 px-3 cursor-pointer"
+ className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer"
  title="Configurar e Emitir Contrato Tabular"
  >
- {isCreatingContract ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none motion-reduce:transition-none" /> : <FileCheck2 className="size-3.5" />}
+ {isCreatingContract ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <FileCheck2 className="size-3.5" />}
  <span className="hidden waesy-expanded-flex">Contrato</span>
  </Button>
 
@@ -972,11 +969,11 @@ function WorkspaceProposalStudioPage() {
  type="button"
  size="sm"
  variant="outline"
- className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 cursor-pointer"
+ className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer"
  title="Abrir Página Web da Proposta"
  >
    <a href={`/proposta/${proposal.public_token}`} target="_blank" rel="noreferrer">
-     <ExternalLink className="size-3.5 text-primary" />
+     <ExternalLink className="size-3.5" />
      <span className="hidden waesy-expanded-flex">Ver Web</span>
    </a>
  </Button>
@@ -984,10 +981,12 @@ function WorkspaceProposalStudioPage() {
  <Button
  type="button"
  size="sm"
+ variant="outline"
  disabled={publishMutation.isPending}
  onClick={handleCopyLink}
- className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 bg-foreground text-background hover:bg-foreground/90 cursor-pointer"
+ className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer"
  title={proposal.status === "draft" ? "Publicar e copiar link público da proposta" : "Copiar link público da proposta"}
+ aria-label="Copiar link público da proposta"
  >
  <Copy className="size-3.5" />
  </Button>
@@ -996,6 +995,7 @@ function WorkspaceProposalStudioPage() {
  <Button
  type="button"
  size="sm"
+ variant="outline"
  onClick={async () => {
    if (proposal.status === "draft") {
      try {
@@ -1006,10 +1006,10 @@ function WorkspaceProposalStudioPage() {
    }
    setWhatsappModalOpen(true);
  }}
- className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
+ className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer"
  title="Enviar Proposta WhatsApp"
  >
- <Send className="size-3.5" />
+ <Send className="size-3.5 text-success" />
  <span className="hidden waesy-expanded-flex">WhatsApp</span>
  </Button>
  )}
@@ -1019,11 +1019,22 @@ function WorkspaceProposalStudioPage() {
  size="sm"
  variant="outline"
  onClick={() => setIsHotOfferDialogOpen(true)}
- className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 cursor-pointer"
+ className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer"
  title="Transformar em Oferta Pública / Story Hot"
  >
  <Flame className="size-3.5 text-primary" />
  <span className="hidden waesy-expanded-flex">Oferta Hot</span>
+ </Button>
+
+ <Button
+ type="button"
+ size="sm"
+ disabled={isConvertingTrip}
+ onClick={handleConvertToTrip}
+ className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+ >
+ {isConvertingTrip ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none motion-reduce:transition-none" /> : <Compass className="size-3.5" />}
+ <span className="hidden waesy-expanded-flex">Converter em Viagem</span>
  </Button>
 
  <CrudActionsMenu
@@ -1098,6 +1109,7 @@ function WorkspaceProposalStudioPage() {
          proposal={proposal}
          webPage={proposal.web_page}
          compactPreview={webViewport === "mobile"}
+         isStudioPreview={true}
        />
      </div>
    </div>
@@ -1170,11 +1182,20 @@ function WorkspaceProposalStudioPage() {
            onChange={(e) => setContractTemplateId(e.target.value)}
            className="w-full h-11 min-h-11 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
          >
-           {ADVANCED_CONTRACT_TEMPLATES.map((tpl) => (
-             <option key={tpl.id} value={tpl.id}>
-               {tpl.title}
-             </option>
-           ))}
+           <optgroup label="Turismo e Viagens">
+             {tourismContractTemplates.map((tpl) => (
+               <option key={tpl.id} value={tpl.id}>
+                 {tpl.title}
+               </option>
+             ))}
+           </optgroup>
+           <optgroup label="Outros Modelos">
+             {otherContractTemplates.map((tpl) => (
+               <option key={tpl.id} value={tpl.id}>
+                 {tpl.title}
+               </option>
+             ))}
+           </optgroup>
          </select>
        </div>
 
@@ -1196,8 +1217,14 @@ function WorkspaceProposalStudioPage() {
              value={contractClientDocument}
              onChange={(e) => setContractClientDocument(e.target.value)}
              placeholder="Somente números ou deixe em branco"
+             aria-invalid={isContractDocInvalid}
              className="h-11 min-h-11"
            />
+           {isContractDocInvalid ? (
+             <p className="text-xs text-destructive">
+               Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco.
+             </p>
+           ) : null}
          </div>
        </div>
 
@@ -1239,7 +1266,7 @@ function WorkspaceProposalStudioPage() {
        <Button
          type="button"
          variant="outline"
-         disabled={isCreatingContract}
+         disabled={isCreatingContract || isContractDocInvalid}
          onClick={handleGenerateContract}
          className="h-11 min-h-11"
        >
@@ -1247,7 +1274,7 @@ function WorkspaceProposalStudioPage() {
        </Button>
        <Button
          type="button"
-         disabled={isCreatingContract}
+         disabled={isCreatingContract || isContractDocInvalid}
          onClick={handleGenerateCustomizedContract}
          className="h-11 min-h-11 gap-2"
        >

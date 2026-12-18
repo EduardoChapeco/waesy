@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/state/states';
 import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { listTourismIncidents, createTourismIncident, getIncidentDetail, addIncidentEvent, updateIncidentStatus, INCIDENT_TYPE_LABELS, INCIDENT_STATUS_LABELS, type TourismIncidentItem, type TourismIncidentEvent, type TourismIncidentType, type TourismIncidentPriority, type TourismIncidentStatus, type TourismEventType } from '@/services/tourism-incidents.functions';
 import { useWorkspaceStore } from '@/lib/store-context';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 export const Route = createFileRoute('/workspace/turismo/incidentes')({
   head: () => ({
@@ -27,7 +28,15 @@ export const Route = createFileRoute('/workspace/turismo/incidentes')({
       return { store: null };
     }
   },
-  component: TourismIncidentsPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Incidentes Turísticos"
+      toolDescription="A central de incidentes em voos, hospedagens e viagens é exclusiva para agências de turismo."
+    >
+      <TourismIncidentsPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 // ── Icon por tipo de incidente ──
