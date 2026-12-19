@@ -174,15 +174,44 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
     return out;
   }
 
+  function internRepeatedClassNames(src) {
+    let sym = "__wc";
+    while (src.includes(sym)) sym += "_";
+    const re = /([{,])className:"([^"\\$\r\n]{18,})"/g;
+    const freq = new Map();
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      freq.set(m[2], (freq.get(m[2]) || 0) + 1);
+    }
+    const winners = [];
+    for (const [val, count] of freq.entries()) {
+      const saved = count * (val.length + 2) - ((val.length + 3) + count * (sym.length + 5));
+      if (saved > 40) winners.push({ val, saved });
+    }
+    if (winners.length === 0) return src;
+    winners.sort((a, b) => b.saved - a.saved);
+    const indexMap = new Map();
+    const table = winners.map((w, idx) => {
+      indexMap.set(w.val, idx);
+      return JSON.stringify(w.val);
+    });
+    const replaced = src.replace(re, (full, prefix, val) => {
+      const idx = indexMap.get(val);
+      return idx === undefined ? full : `${prefix}className:${sym}[${idx}]`;
+    });
+    return `const ${sym}=[${table.join(",")}];\n${replaced}`;
+  }
+
   const { transformSync } = await import("esbuild");
   const strippedCode = stripUnusedPhosphorWeights(rawBundledCode);
-  const bundledCode = transformSync(strippedCode, {
+  const minifiedCode = transformSync(strippedCode, {
     minify: true,
     charset: "utf8",
     legalComments: "none",
     target: "es2022",
     format: "esm",
   }).code;
+  const bundledCode = internRepeatedClassNames(minifiedCode);
   fs.writeFileSync(bundledFile, envHeader + bundledCode);
 
   const workerDir = path.join(process.cwd(), "dist/_worker.js");

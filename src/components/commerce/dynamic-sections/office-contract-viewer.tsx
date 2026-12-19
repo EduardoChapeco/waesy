@@ -38,7 +38,7 @@ export function OfficeContractViewer({
 
  return (
  <section className="w-full max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
- <div className="p-6 rounded-lg bg-card border border-border shadow-overlay space-y-6">
+ <div className="p-6 rounded-lg bg-card border border-border shadow-overlay space-y-6 print:border-none print:shadow-none">
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
  <div className="flex items-center gap-3">
  <div className="p-3 rounded-lg bg-primary/10 text-primary">
@@ -84,7 +84,7 @@ export function OfficeContractViewer({
  </div>
  </div>
 
- <div className="p-6 rounded-lg bg-muted/20 border border-border/50 text-xs leading-relaxed font-serif text-foreground/90 max-h-88 overflow-y-auto no-scrollbar">
+ <div className="p-6 rounded-lg bg-muted/20 border border-border/50 text-xs leading-relaxed font-serif text-foreground/90 max-h-88 overflow-y-auto no-scrollbar print:max-h-none print:overflow-visible">
    <ContractMarkdownRenderer content={content} />
  </div>
 

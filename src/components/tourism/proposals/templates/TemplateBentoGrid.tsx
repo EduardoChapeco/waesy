@@ -302,7 +302,7 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
                           {h.city && <p className="text-xs p-text-muted">{h.city}</p>}
                         </div>
                         {h.meal_plan && (
-                          <span className="px-3 py-1 rounded-full text-xs font-bold p-surface-brand-soft border p-border-brand p-text-brand">
+                          <span className="px-3 py-1 rounded-full text-xs font-bold p-surface-brand-soft border p-border-brand p-text-brand shrink-0 whitespace-nowrap">
                             {h.meal_plan}
                           </span>
                         )}
@@ -527,13 +527,13 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
 
         {/* INVESTIMENTO + POR ADULTO + POR QUARTO */}
         {theme.isSectionVisible("financial") && (
-          <section className="p-surface-subtle border p-border-main rounded-2xl p-6 break-inside-avoid">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b p-border-subtle">
-              <div>
+          <section className="pt-6 border-t-2 p-border-main break-inside-avoid">
+            <div className="flex flex-wrap flex-col md:flex-row md:items-end justify-between gap-4 pb-5">
+              <div className="min-w-0">
                 <span className="text-xs font-bold uppercase tracking-widest p-text-brand block mb-1">
                   {nc.financialTitle}
                 </span>
-                <p className="text-4xl font-bold tracking-tight p-text-ink">
+                <p className="text-3xl sm:text-4xl font-bold tracking-tight p-text-ink tabular-nums whitespace-nowrap">
                   {formatCurrency(vm.totals.totalPix, p.currency)}
                 </p>
                 {vm.totals.descontoPixPercentual > 0 && (
@@ -543,15 +543,15 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
                 )}
               </div>
 
-              <div className="text-left md:text-right">
+              <div className="text-left md:text-right min-w-0">
                 <span className="block text-xs font-bold uppercase p-text-faint">
                   Parcelamento no Cartão
                 </span>
-                <span className="text-lg font-bold p-text-ink">
+                <span className="text-lg font-bold p-text-ink tabular-nums whitespace-nowrap">
                   {vm.totals.parcelasCartao}x de{" "}
                   {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
                 </span>
-                <span className="block text-xs p-text-muted">
+                <span className="block text-xs p-text-muted tabular-nums whitespace-nowrap">
                   Total parcelado: {formatCurrency(vm.totals.total, p.currency)}
                 </span>
               </div>
@@ -564,52 +564,55 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
               currency={p.currency}
               raw={raw}
             />
-            <ProposalExtraServicesCanvasBlock raw={raw} />
-            <ProposalPoliciesCanvasBlock
-              policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
-            />
           </section>
         )}
 
+        <ProposalExtraServicesCanvasBlock raw={raw} />
+        <ProposalPoliciesCanvasBlock
+          policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
+        />
+
         {/* REGRAS & OBSERVAÇÕES */}
         {theme.isSectionVisible("conditions") && hasConditions && (
-          <section className="p-surface-card border p-border-main rounded-2xl p-5 break-inside-avoid space-y-3">
-            <h3 className="text-sm font-bold p-text-ink flex items-center gap-2">
+          <section className="pt-6 border-t p-border-main break-inside-avoid space-y-4">
+            <h3 className="text-base font-bold p-text-ink flex items-center gap-2 p-heading-font">
               <FileText className="size-4 p-text-brand" /> {nc.conditionsTitle}
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              {raw.boarding_requirements && (
-                <div className="p-surface-subtle border p-border-subtle rounded-xl p-4">
-                  <span className="font-bold uppercase tracking-wider p-text-ink block mb-1 flex items-center gap-2">
-                    <ShieldCheck className="size-3.5 p-text-brand" /> {nc.boardingReqLabel}
-                  </span>
-                  <p className="p-text-muted whitespace-pre-line">{raw.boarding_requirements}</p>
-                </div>
-              )}
-              {raw.cancellation_policy && (
-                <div className="p-surface-subtle border p-border-subtle rounded-xl p-4">
-                  <span className="font-bold uppercase tracking-wider p-text-ink block mb-1">
-                    Política de Cancelamento / Rescisão
-                  </span>
-                  <p className="p-text-muted whitespace-pre-line">{raw.cancellation_policy}</p>
-                </div>
-              )}
-            </div>
+            {(raw.boarding_requirements || raw.cancellation_policy) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 text-xs">
+                {raw.boarding_requirements && (
+                  <div className="pt-3 border-t p-border-subtle space-y-1">
+                    <span className="font-bold uppercase tracking-wider p-text-ink flex items-center gap-2">
+                      <ShieldCheck className="size-3.5 p-text-brand" /> {nc.boardingReqLabel}
+                    </span>
+                    <p className="p-text-muted whitespace-pre-line leading-relaxed">{raw.boarding_requirements}</p>
+                  </div>
+                )}
+                {raw.cancellation_policy && (
+                  <div className="pt-3 border-t p-border-subtle space-y-1">
+                    <span className="font-bold uppercase tracking-wider p-text-ink block">
+                      Política de Cancelamento / Rescisão
+                    </span>
+                    <p className="p-text-muted whitespace-pre-line leading-relaxed">{raw.cancellation_policy}</p>
+                  </div>
+                )}
+              </div>
+            )}
             {customEntries.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                 {customEntries.map((entry) => (
                   <div
                     key={entry.key}
-                    className="p-surface-subtle p-3 rounded-xl border p-border-subtle"
+                    className="pt-3 border-t p-border-subtle"
                   >
-                    <div className="text-xs uppercase font-bold p-text-faint">{entry.label}</div>
+                    <div className="text-2xs uppercase font-bold tracking-wider p-text-faint">{entry.label}</div>
                     <div className="text-xs font-semibold p-text-ink mt-1 whitespace-pre-line">{entry.value}</div>
                   </div>
                 ))}
               </div>
             )}
             {p.terms && (
-              <p className="text-xs p-text-muted whitespace-pre-line leading-relaxed pt-2 border-t p-border-subtle">
+              <p className="text-xs p-text-muted whitespace-pre-line leading-relaxed pt-3 border-t p-border-subtle">
                 {p.terms}
               </p>
             )}

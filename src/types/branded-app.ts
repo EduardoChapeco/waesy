@@ -32,7 +32,8 @@ export type AppSectionSourceType =
   | "jobs"
   | "news"
   | "magazine"
-  | "reviews";
+  | "reviews"
+  | "cms_collection";
 
 export type BrandedAppSectionType =
   // 1. Heros & Destaques
@@ -104,6 +105,10 @@ export type BrandedAppSectionType =
   | "social_stream"
   | "community_feed"
   | "gallery_grid"
+  | "media_gallery_carousel"
+  | "mixed_media_spotlight"
+  | "editorial_slider"
+  | "video_story_reel"
   | "news_feed"
   | "magazine_issues_rail"
   | "magazine_next_issue_promo"
@@ -125,7 +130,32 @@ export type BrandedAppSectionType =
   | "location_map_card"
   | "custom_text_block"
   | "highlight_cards"
-  | "custom_domain_cta";
+  | "custom_domain_cta"
+  | "cms_collection_view"
+  // Onda 7
+  | "tinted_channel_rail"
+  | "price_benchmark_meter"
+  | "offer_ribbon_countdown"
+  // Onda 8
+  | "schedule_capacity_list"
+  | "calendar_dots_view"
+  | "membership_pricing_cards"
+  | "programs_challenges_grid"
+  | "on_demand_video_library"
+  // Onda 9
+  | "quick_shopping_list"
+  | "installment_radio_list"
+  // Onda 10
+  | "map_split_results"
+  // Onda 11
+  | "qr_pin_pass_card"
+  // Onda 12
+  | "two_line_color_buttons"
+  | "invite_code_qr_row"
+  | "coupon_hero_copy"
+  | "web_to_app_sms_qr"
+  // Onda 14
+  | "ai_prompt_bar_footer";
 
 export type BrandedAppSectionCategory =
   | "hero"
@@ -166,7 +196,21 @@ export type AppHeaderStyle =
   | "editorial_typo"
   | "compact"
   | "minimal_detail";
-export type AppBottomNavStyle = "floating_pill" | "solid" | "minimal";
+export const APP_BOTTOM_NAV_STYLE_LIST = [
+  "floating_pill",
+  "solid",
+  "minimal",
+  "chatgpt_dock",
+  "instagram_bar",
+  "center_fab",
+  "glass_morphism",
+  "pill_indicator",
+  "split_island",
+  "underline_modern",
+  "vertical_notch",
+  "compact_icons",
+] as const;
+export type AppBottomNavStyle = (typeof APP_BOTTOM_NAV_STYLE_LIST)[number];
 
 export type BrandedAppSelectedTarget =
   | { kind: "section"; id: string; childNodeId?: string | null }
@@ -243,6 +287,7 @@ export interface BrandedAppChromeOverrides {
   showSearchTrigger?: boolean;
   showShareAction?: boolean;
   showBottomNavLabels?: boolean;
+  bottomNavCenterAction?: "tab" | "ai_assistant" | "search" | "whatsapp" | "cart" | "account";
 }
 
 export interface BrandedAppCustomCard {
@@ -454,6 +499,7 @@ export interface BrandedAppRuntimeBundleDTO {
   nextMagazineIssue?: any | null;
   subscriptionPlans?: any[];
   sponsors?: any[];
+  cmsCollections?: any[];
   leadForms: any[];
   stories?: any[];
   hotOffers?: any[];

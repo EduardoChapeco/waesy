@@ -53,6 +53,7 @@ export interface BrandedAppSectionInspectorProps {
   layoutModeOptions: Array<{ value: AppSectionLayoutMode; label: string }>;
   categories: any[];
   collections: any[];
+  cmsCollections?: any[];
   forms: any[];
   resolveDefaultSourceForSectionType: (
     sectionType: BrandedAppSectionType,
@@ -89,6 +90,7 @@ export function BrandedAppSectionInspector({
   layoutModeOptions,
   categories,
   collections,
+  cmsCollections = [],
   forms,
   resolveDefaultSourceForSectionType,
   onUpdateSection,
@@ -645,6 +647,7 @@ export function BrandedAppSectionInspector({
                   <SelectItem value="offers">Em Oferta</SelectItem>
                   <SelectItem value="category">Categoria</SelectItem>
                   <SelectItem value="collection">Coleção</SelectItem>
+                  <SelectItem value="cms_collection">Coleção CMS Dinâmica</SelectItem>
                   <SelectItem value="services">Serviços</SelectItem>
                   <SelectItem value="tourism">Turismo</SelectItem>
                   <SelectItem value="events">Eventos</SelectItem>
@@ -722,6 +725,111 @@ export function BrandedAppSectionInspector({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+
+          {(section.source_type === "cms_collection" ||
+            section.section_type === "cms_collection_view" ||
+            section.section_type === "programs_challenges_grid" ||
+            section.section_type === "on_demand_video_library") && (
+            <div className="space-y-3 pt-2 border-t border-border/60">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Coleção CMS Vinculada</Label>
+                <Select
+                  value={String(section.config?.collectionSlug || section.source_id || "")}
+                  onValueChange={(val) =>
+                    onUpdateSection((prev) => ({
+                      ...prev,
+                      source_type: "cms_collection",
+                      source_id: val,
+                      config: { ...(prev.config || {}), collectionSlug: val },
+                    }))
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue placeholder="Escolha uma coleção CMS pública" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cmsCollections.map((col: any) => (
+                      <SelectItem key={col.id} value={String(col.slug || col.id)}>
+                        {col.name} ({col.item_count ?? col.items?.length ?? 0} itens)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {section.section_type === "cms_collection_view" && (
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Modo de Exibição CMS</Label>
+                  <Select
+                    value={String(section.config?.viewMode || "cards_grid")}
+                    onValueChange={(val) => updateConfig({ viewMode: val })}
+                  >
+                    <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="cards_grid">Grade de Cards</SelectItem>
+                      <SelectItem value="carousel">Carrossel Horizontal</SelectItem>
+                      <SelectItem value="list">Lista Detalhada</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {section.section_type === "installment_radio_list" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Valor Base (centavos)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={Number(section.config?.totalCents || 0)}
+                  onChange={(e) => updateConfig({ totalCents: Math.max(0, Number(e.target.value) || 0) })}
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Máx. Parcelas (1–12)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={Number(section.config?.maxInstallments || 6)}
+                  onChange={(e) =>
+                    updateConfig({
+                      maxInstallments: Math.min(12, Math.max(1, Number(e.target.value) || 6)),
+                    })
+                  }
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+            </div>
+          )}
+
+          {section.section_type === "invite_code_qr_row" && (
+            <div className="space-y-1 pt-2 border-t border-border/60">
+              <Label className="text-xs font-semibold">Código de Convite</Label>
+              <Input
+                value={String(section.config?.inviteCode || "")}
+                onChange={(e) => updateConfig({ inviteCode: e.target.value })}
+                placeholder="Ex: BEMVINDO10"
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
+              />
+            </div>
+          )}
+
+          {section.section_type === "qr_pin_pass_card" && (
+            <div className="space-y-1 pt-2 border-t border-border/60">
+              <Label className="text-xs font-semibold">Rótulo do Passe / Credencial</Label>
+              <Input
+                value={String(section.config?.passCode || "")}
+                onChange={(e) => updateConfig({ passCode: e.target.value })}
+                placeholder="Deixe vazio para exigir autenticação do cliente"
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
+              />
             </div>
           )}
 

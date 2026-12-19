@@ -289,7 +289,7 @@ export function BrandedAppWorkspaceEditor({
   });
 
   // Form states
-  const [appName, setAppName] = useState("Meu App Oficial");
+  const [appName, setAppName] = useState("Meu App");
   const [shortName, setShortName] = useState("App");
   const [description, setDescription] = useState("");
   const [templateId, setTemplateId] = useState<BrandedAppTemplateId>("standard_catalog");
@@ -623,7 +623,7 @@ export function BrandedAppWorkspaceEditor({
       setLocalDraftSavedAt(null);
       setRestorableDraft(null);
       toast.success(
-        `App Oficial publicado e sincronizado (versão ${res.cacheVersion})! Os clientes recebem as mudanças automaticamente.`,
+        `App publicado e sincronizado (versão ${res.cacheVersion})! Os clientes recebem as mudanças automaticamente.`,
       );
       queryClient.invalidateQueries({ queryKey: ["workspace-branded-app-setup"] });
       void notifyOnboardingProgressUpdated(setup?.store?.id);
@@ -697,7 +697,7 @@ export function BrandedAppWorkspaceEditor({
               storeName: setup.store.name,
               appConfig: {
                 ...setup.appConfig,
-                app_name: appName.trim() || "Meu App Oficial",
+                app_name: appName.trim() || "Meu App",
                 short_name: shortName.trim() || "App",
                 template_id: templateId,
                 theme_color: themeColor,
@@ -1636,7 +1636,7 @@ export function BrandedAppWorkspaceEditor({
           </div>
 
           <h1 className="text-sm font-bold tracking-tight text-foreground truncate max-w-40 sm:max-w-64">
-            {appName || "App Oficial"}
+            {appName || "Aplicativo"}
           </h1>
 
           <div className="hidden md:flex items-center gap-2 px-2 py-1 rounded-md bg-muted/40 border border-border/50 text-xs font-medium shrink-0">
@@ -1741,7 +1741,7 @@ export function BrandedAppWorkspaceEditor({
                 <Button
                   type="button"
                   variant="outline"
-                  aria-label="Compartilhar e abrir App Oficial"
+                  aria-label="Compartilhar e abrir aplicativo"
                   className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Share2 className="size-4" />
@@ -1750,7 +1750,7 @@ export function BrandedAppWorkspaceEditor({
               </PopoverTrigger>
               <PopoverContent align="end" className="w-80 rounded-2xl p-4 space-y-4">
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-foreground">Link Oficial do App</p>
+                  <p className="text-xs font-bold text-foreground">Link do App</p>
                   <p className="text-xs font-mono text-muted-foreground break-all bg-muted/50 rounded-lg px-3 py-2 border border-border/60">
                     {resolvedPublicUrl}
                   </p>
@@ -1772,7 +1772,7 @@ export function BrandedAppWorkspaceEditor({
                     variant="outline"
                     onClick={() => {
                       navigator.clipboard.writeText(resolvedPublicUrl);
-                      toast.success("Link do App Oficial copiado!");
+                      toast.success("Link do aplicativo copiado!");
                     }}
                     className="h-11 min-h-11 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -2225,7 +2225,7 @@ export function BrandedAppWorkspaceEditor({
                   <div className="py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-foreground truncate">
-                        App Oficial (/app/{storeSlug})
+                        Link público (/app/{storeSlug})
                       </p>
                     </div>
                     <Switch checked={isAppEnabled} onCheckedChange={setIsAppEnabled} />
@@ -3093,6 +3093,7 @@ export function BrandedAppWorkspaceEditor({
             onSelectSection={handlePreviewSectionSelected}
             onSelectTarget={handleStageTargetSelected}
             onSectionQuickAction={handleStageSectionQuickAction}
+            onActiveTabChange={setActivePreviewTabId}
           />
         </section>
 
@@ -3116,6 +3117,7 @@ export function BrandedAppWorkspaceEditor({
               layoutModeOptions={LAYOUT_MODE_OPTIONS}
               categories={setup?.categories || []}
               collections={setup?.collections || []}
+              cmsCollections={setup?.previewData?.cmsCollections || []}
               forms={setup?.forms || []}
               selectedChildNodeId={
                 selectedTarget?.kind === "section" ? selectedTarget.childNodeId ?? null : null

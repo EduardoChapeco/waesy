@@ -678,7 +678,7 @@ function LiveCountdownHero({
       <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
         <span className="inline-flex items-center gap-2 text-xs font-semibold opacity-90">
           <Tag className="size-4" weight="bold" />
-          <span>Condições válidas pelo aplicativo oficial</span>
+          <span>Condições válidas pelo aplicativo</span>
         </span>
         <Button
           type="button"

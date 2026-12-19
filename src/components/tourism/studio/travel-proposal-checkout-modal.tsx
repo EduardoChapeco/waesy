@@ -7,8 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { PhoneField } from "@/components/ui/phone-field";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, ExternalLink, Info, Loader2, MessageCircle, ShieldAlert, ShieldCheck, Users, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, ExternalLink, Gift, Info, Loader2, MessageCircle, ShieldAlert, ShieldCheck, Users, Wallet } from "lucide-react";
 import { approveTravelProposal, type TravelProposalDTO } from "@/services/travel-proposal.functions";
+import {
+  allocatePublicProposalAcceptedGifts,
+  getPublicProposalGiftPreview,
+} from "@/services/gift-campaigns.functions";
 import { cn } from "@/lib/utils";
 import { resolveMaxInstallmentsFromOptions } from "@/lib/tourism/payment-policy";
 
@@ -53,10 +57,13 @@ export function TravelProposalCheckoutModal({
         36,
         Math.max(
           1,
-          resolveMaxInstallmentsFromOptions(proposal.options as any, 36)?.maxInstallments || 36,
+          resolveMaxInstallmentsFromOptions(
+            (proposal.pricing?.installments_options ?? proposal.options) as any,
+            1,
+          )?.maxInstallments || 1,
         ),
       ),
-    [proposal.options],
+    [proposal.pricing?.installments_options, proposal.options],
   );
   const [paymentInstallments, setPaymentInstallments] = useState(
     Math.min(maxAllowedInstallments, Math.max(1, initialInstallments || 1)),
@@ -65,6 +72,36 @@ export function TravelProposalCheckoutModal({
   const [acceptanceProtocol, setAcceptanceProtocol] = useState<string | null>(null);
   const [signingUrl, setSigningUrl] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [eligibleGiftTiers, setEligibleGiftTiers] = useState<
+    Array<{
+      campaignName: string;
+      tierLabel: string;
+      requiresCustomerChoice: boolean;
+      options: Array<{ giftItemId: string; name: string; quantity: number }>;
+    }>
+  >([]);
+  const [giftClaims, setGiftClaims] = useState<
+    Array<{ claimToken: string; claimUrl: string; campaignName: string; tierLabel: string; requiresChoice: boolean }>
+  >([]);
+
+  React.useEffect(() => {
+    if (!isOpen || !proposal.public_token) return;
+    let cancelled = false;
+    getPublicProposalGiftPreview({
+      data: { token: proposal.public_token, selectedOptionId },
+    })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.eligibleTiers)) {
+          setEligibleGiftTiers(res.eligibleTiers);
+        }
+      })
+      .catch(() => {
+        // Non-blocking gift preview
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, proposal.public_token, selectedOptionId]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -153,6 +190,24 @@ export function TravelProposalCheckoutModal({
       if (!result.success || !result.acceptanceId) throw new Error("O aceite não foi confirmado no sistema.");
       setAcceptanceProtocol(String(result.acceptanceId).slice(0, 8).toUpperCase());
       setSigningUrl(result.signingUrl || null);
+      if (proposal.public_token) {
+        try {
+          const giftRes = await allocatePublicProposalAcceptedGifts({
+            data: {
+              token: proposal.public_token,
+              selectedOptionId,
+              customerName: leadName.trim(),
+              customerPhone: leadPhone.trim() || null,
+              customerEmail: leadEmail.trim() || null,
+            },
+          });
+          if (Array.isArray(giftRes?.claims) && giftRes.claims.length > 0) {
+            setGiftClaims(giftRes.claims);
+          }
+        } catch {
+          // Non-blocking gift allocation; staff can still allocate manually in workspace
+        }
+      }
       setStep("success");
       toast.success(result.message);
       onSuccess?.();
@@ -511,6 +566,28 @@ export function TravelProposalCheckoutModal({
               </div>
             </div>
 
+            {/* Brindes Elegíveis Validados no Servidor (Zero-Trust) */}
+            {eligibleGiftTiers.length > 0 && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  <Gift className="size-4 shrink-0" />
+                  <span>Brinde Exclusivo Incluso nesta Compra</span>
+                </div>
+                <div className="space-y-2">
+                  {eligibleGiftTiers.map((tier, idx) => (
+                    <div key={`${tier.campaignName}-${idx}`} className="text-xs text-foreground">
+                      <span className="font-semibold">{tier.tierLabel}:</span>{" "}
+                      <span className="text-muted-foreground">
+                        {tier.requiresCustomerChoice
+                          ? `Você poderá escolher entre ${tier.options.map((o) => `${o.quantity}x ${o.name}`).join(" ou ")} logo após o aceite.`
+                          : tier.options.map((o) => `${o.quantity}x ${o.name}`).join(", ")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Aviso Legal de Simulação Orçamentária */}
             {proposal.web_page?.show_simulation_disclaimer !== false && (
               <div className="rounded-xl border border-warning/50 bg-warning/10 p-4 space-y-3">
@@ -580,6 +657,32 @@ export function TravelProposalCheckoutModal({
                 A agência recebeu seus dados e já iniciou o processo de bloqueio e confirmação com os fornecedores parceiros.
               </p>
             </div>
+
+            {giftClaims.length > 0 && (
+              <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/5 space-y-3 max-w-md mx-auto text-left">
+                <div className="flex items-center gap-2 text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                  <Gift className="size-4 shrink-0" /> Seu Brinde Foi Liberado
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Escolha sua opção ou informe o endereço de entrega / retirada diretamente na página oficial do brinde:
+                </p>
+                <div className="space-y-2">
+                  {giftClaims.map((claim) => (
+                    <Button
+                      key={claim.claimToken}
+                      asChild
+                      variant="outline"
+                      className="w-full h-11 min-h-11 rounded-lg font-bold gap-2 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <a href={claim.claimUrl} target="_blank" rel="noopener noreferrer">
+                        <span>{claim.requiresChoice ? `Escolher Brinde (${claim.tierLabel})` : `Confirmar Entrega (${claim.tierLabel})`}</span>
+                        <ExternalLink className="size-4 shrink-0" />
+                      </a>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {signingUrl && (
               <div className="p-4 rounded-xl border border-primary/40 bg-primary/5 space-y-3 max-w-md mx-auto text-left">

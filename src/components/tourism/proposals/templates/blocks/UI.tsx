@@ -196,16 +196,16 @@ export function ProposalMultiNicheSpecsBlock({
           {theme.nicheCopy.label}
         </span>
       </div>
-      <div className={`grid ${colsClass} gap-3`}>
+      <div className={`grid ${colsClass} gap-x-6 gap-y-4`}>
         {entries.map((entry) => (
           <div
             key={entry.key}
-            className="p-surface-subtle border p-border-subtle rounded-xl p-4 flex flex-col justify-between"
+            className="pt-3 border-t p-border-subtle flex flex-col justify-between min-w-0"
           >
-            <span className="text-xs font-bold uppercase tracking-wider p-text-faint mb-1">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-faint mb-1">
               {entry.label}
             </span>
-            <span className="text-sm font-bold p-text-ink break-words">
+            <span className="text-sm font-semibold p-text-ink break-words">
               {entry.value}{entry.unit && !entry.value.includes(entry.unit) ? ` ${entry.unit}` : ""}
             </span>
           </div>
@@ -247,7 +247,7 @@ export function ProposalItineraryMediaGrid({
 
   if (validImages.length === 2) {
     return (
-      <div className={`mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 h-48 ${className}`}>
+      <div className={`mt-3 grid grid-cols-2 gap-3 h-48 overflow-hidden ${className}`}>
         {validImages.slice(0, 2).map((img, idx) => (
           <div key={idx} className="rounded-xl overflow-hidden border p-border-subtle h-full">
             <ProposalAdaptiveImage
@@ -386,19 +386,19 @@ export function ProposalDestinationGallerySection({
           />
         </div>
       ) : validImages.length === 2 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 h-60">
+        <div className="grid grid-cols-2 gap-3 h-60 overflow-hidden">
           {validImages.map((img, idx) => (
-            <div key={idx} className="rounded-2xl overflow-hidden border p-border-main h-full">
+            <div key={idx} className="rounded-2xl overflow-hidden border p-border-main h-full min-w-0">
               <ProposalAdaptiveImage src={img} alt={`${title} ${idx + 1}`} className="w-full h-full" />
             </div>
           ))}
         </div>
       ) : validImages.length === 3 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 h-64">
-          <div className="sm:col-span-2 rounded-2xl overflow-hidden border p-border-main h-full">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 h-64 overflow-hidden">
+          <div className="col-span-1 sm:col-span-2 rounded-2xl overflow-hidden border p-border-main h-full min-w-0">
             <ProposalAdaptiveImage src={validImages[0]} alt={`${title} 1`} className="w-full h-full" />
           </div>
-          <div className="sm:col-span-1 flex flex-col gap-3 h-full">
+          <div className="col-span-1 flex flex-col gap-3 h-full min-w-0">
             {validImages.slice(1, 3).map((img, idx) => (
               <div key={idx} className="flex-1 rounded-2xl overflow-hidden border p-border-main min-h-0">
                 <ProposalAdaptiveImage src={img} alt={`${title} ${idx + 2}`} className="w-full h-full" />
@@ -462,43 +462,71 @@ export function ProposalPricingBreakdownBlock({
 
   const isTourism = theme.nicheId === "tourism";
 
+  const financialPartsCount =
+    (pBase > 0 ? 1 : 0) + (pTaxes > 0 ? 1 : 0) + (pFees > 0 ? 1 : 0) + (pExRate ? 1 : 0);
+  const financialPartsGridClass =
+    financialPartsCount <= 1
+      ? "grid-cols-1"
+      : financialPartsCount === 2
+        ? "grid-cols-2"
+        : financialPartsCount === 3
+          ? "grid-cols-1 sm:grid-cols-3"
+          : "grid-cols-2 sm:grid-cols-4";
+  const showPerAdultCard =
+    showPerPerson &&
+    theme.pricingDisplay.showPerAdult &&
+    totals.adultosTotal > 0 &&
+    Math.abs(totals.valorPorAdulto - totals.valorPorPessoa) >= 1;
+  const formatRoomHeading = (label: string) =>
+    String(label || "")
+      .replace(/^(Quarto\s+\d+)\s*[—–-]\s*\1\s*[—–-]\s*/i, "$1 — ")
+      .replace(/^(Quarto\s+\d+)\s*[—–-]\s*\1\b/i, "$1")
+      .trim();
+
   return (
-    <div className={`mt-5 space-y-4 break-inside-avoid ${className}`}>
+    <div className={`mt-6 space-y-6 break-inside-avoid ${className}`}>
       {hasFinancialParts && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className={`grid ${financialPartsGridClass} gap-x-6 gap-y-3 pt-4 border-t p-border-subtle`}>
           {pBase > 0 && (
-            <div className="p-surface-card border p-border-main rounded-xl p-3">
+            <div className="min-w-0">
               <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Tarifa</p>
-              <p className="text-sm font-bold font-mono p-text-ink mt-1">{formatCurrency(pBase / 100, currency)}</p>
+              <p className="text-sm font-bold font-mono tabular-nums p-text-ink mt-1 whitespace-nowrap">
+                {formatCurrency(pBase / 100, currency)}
+              </p>
             </div>
           )}
           {pTaxes > 0 && (
-            <div className="p-surface-card border p-border-main rounded-xl p-3">
+            <div className="min-w-0">
               <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Taxas</p>
-              <p className="text-sm font-bold font-mono p-text-ink mt-1">{formatCurrency(pTaxes / 100, currency)}</p>
+              <p className="text-sm font-bold font-mono tabular-nums p-text-ink mt-1 whitespace-nowrap">
+                {formatCurrency(pTaxes / 100, currency)}
+              </p>
             </div>
           )}
           {pFees > 0 && (
-            <div className="p-surface-card border p-border-main rounded-xl p-3">
+            <div className="min-w-0">
               <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Impostos</p>
-              <p className="text-sm font-bold font-mono p-text-ink mt-1">{formatCurrency(pFees / 100, currency)}</p>
+              <p className="text-sm font-bold font-mono tabular-nums p-text-ink mt-1 whitespace-nowrap">
+                {formatCurrency(pFees / 100, currency)}
+              </p>
             </div>
           )}
           {pExRate && (
-            <div className="p-surface-card border p-border-main rounded-xl p-3">
+            <div className="min-w-0">
               <p className="text-2xs font-bold uppercase tracking-wider p-text-faint">Câmbio ref.</p>
-              <p className="text-sm font-bold font-mono p-text-ink mt-1">
+              <p className="text-sm font-bold font-mono tabular-nums p-text-ink mt-1 whitespace-nowrap">
                 R$ {Number(pExRate).toFixed(2).replace(".", ",")}
               </p>
             </div>
           )}
         </div>
       )}
+
       {showPerPerson && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="p-surface-card border p-border-main rounded-xl p-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-widest p-text-faint">
+        <div className="divide-y p-border-subtle border-t border-b p-border-subtle">
+          <div className="py-3 flex flex-wrap items-baseline justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold uppercase tracking-wider p-text-faint break-words">
                 {isTourism ? "Valor por Pessoa / Viajante" : "Valor Unitário / Por Participante"}
               </p>
               <p className="text-xs p-text-muted mt-1">
@@ -508,56 +536,52 @@ export function ProposalPricingBreakdownBlock({
                   : ""}
               </p>
             </div>
-            <p className="text-xl font-bold p-text-brand shrink-0">
+            <p className="text-lg font-bold p-text-brand shrink-0 tabular-nums whitespace-nowrap">
               {formatCurrency(totals.valorPorPessoa, currency)}
             </p>
           </div>
 
-          {theme.pricingDisplay.showPerAdult &&
-            totals.adultosTotal > 0 &&
-            Math.abs(totals.valorPorAdulto - totals.valorPorPessoa) >= 1 && (
-              <div className="p-surface-card border p-border-main rounded-xl p-4 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-widest p-text-faint">
-                    {isTourism ? "Média por Adulto Pagante" : "Referência por Titular"}
-                  </p>
-                  <p className="text-xs p-text-muted mt-1">
-                    Cálculo proporcional para {totals.adultosTotal} adulto{totals.adultosTotal > 1 ? "s" : ""}
-                  </p>
-                </div>
-                <p className="text-lg font-bold p-text-ink shrink-0">
-                  {formatCurrency(totals.valorPorAdulto, currency)}
+          {showPerAdultCard && (
+            <div className="py-3 flex flex-wrap items-baseline justify-between gap-3 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold uppercase tracking-wider p-text-faint break-words">
+                  {isTourism ? "Média por Adulto Pagante" : "Referência por Titular"}
+                </p>
+                <p className="text-xs p-text-muted mt-1">
+                  Cálculo proporcional para {totals.adultosTotal} adulto{totals.adultosTotal > 1 ? "s" : ""}
                 </p>
               </div>
-            )}
+              <p className="text-base font-bold p-text-ink shrink-0 tabular-nums whitespace-nowrap">
+                {formatCurrency(totals.valorPorAdulto, currency)}
+              </p>
+            </div>
+          )}
         </div>
       )}
 
       {rooms.length > 0 && (
-        <div className="p-surface-card border p-border-main rounded-xl p-4">
-          <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b p-border-subtle">
-            <h4 className="text-xs font-bold uppercase tracking-widest p-text-ink">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b p-border-main">
+            <h4 className="text-xs font-bold uppercase tracking-widest p-text-ink min-w-0 break-words">
               {isTourism ? "Valores por Quarto / Acomodação" : "Detalhamento por Unidade / Lote"}
             </h4>
-            <span className="text-xs font-bold px-3 py-1 rounded-full p-surface-brand-soft border p-border-brand p-text-brand">
+            <span className="text-xs font-semibold p-text-muted shrink-0 whitespace-nowrap">
               {rooms.length} {rooms.length === 1 ? (isTourism ? "Quarto" : "Unidade") : isTourism ? "Quartos" : "Unidades"}
             </span>
           </div>
 
-          <div
-            className={`grid gap-3 ${
-              rooms.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
-            }`}
-          >
+          <div className="divide-y p-border-subtle border-b p-border-subtle">
             {rooms.map((room) => (
               <div
                 key={room.id}
-                className="p-surface-subtle border p-border-subtle rounded-xl p-4 flex flex-col justify-between gap-2"
+                className="py-3 flex flex-col gap-2 min-w-0 break-inside-avoid"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold p-text-ink">{room.label}</p>
-                    <p className="text-xs p-text-muted mt-1">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold p-text-ink break-words">
+                      {formatRoomHeading(room.label)}
+                    </p>
+                    <p className="text-xs p-text-muted mt-1 break-words">
                       {room.adults} Adulto{room.adults > 1 ? "s" : ""}
                       {room.children > 0
                         ? ` + ${room.children} Criança${room.children > 1 ? "s" : ""}`
@@ -566,18 +590,18 @@ export function ProposalPricingBreakdownBlock({
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-base font-bold p-text-brand">
+                    <p className="text-base font-bold p-text-ink tabular-nums whitespace-nowrap">
                       {formatCurrency(room.totalReais, currency)}
                     </p>
                     {room.adults + room.children > 1 && (
-                      <p className="text-xs font-semibold p-text-muted">
+                      <p className="text-xs p-text-muted tabular-nums whitespace-nowrap">
                         {formatCurrency(room.perPersonReais, currency)} / pessoa
                       </p>
                     )}
                   </div>
                 </div>
                 {room.notes && (
-                  <p className="text-xs p-text-muted pt-2 border-t p-border-subtle">
+                  <p className="text-xs p-text-faint break-words">
                     {room.notes}
                   </p>
                 )}
@@ -624,7 +648,7 @@ export function DocumentPage({
 
   return (
     <div
-      className={`relative p-canvas-root flex flex-col shrink-0 overflow-hidden box-border ${pageClass} ${className}`}
+      className={`relative p-canvas-root flex flex-col shrink-0 overflow-hidden box-border min-w-0 ${pageClass} ${className}`}
       style={pageStyle}
     >
       {children}
@@ -682,61 +706,44 @@ export function ProposalTransferListBlock({
   if (!Array.isArray(transfers) || transfers.length === 0) return null;
 
   return (
-    <div className={`w-full flex flex-col gap-4 ${className}`}>
+    <div className={`w-full divide-y p-border-subtle border-t border-b p-border-subtle ${className}`}>
       {transfers.map((t, idx) => {
         const title = getTransferTitle(t, idx);
         const metaLine = getTransferMetaLine(t, formatDateFn);
         const seq = String(t.sequence_number ?? idx + 1).padStart(2, "0");
         const badgeLabel = getTransferBadgeLabel(t.type, t.kind);
         const hasImg = Boolean(t.image_url);
+        const tags = [
+          badgeLabel,
+          t.is_private !== undefined ? (t.is_private ? "Privativo" : "Regular") : null,
+          t.included !== false ? "Incluso no pacote" : "Opcional",
+        ].filter(Boolean);
 
         return (
           <div
             key={t.id || idx}
-            className="w-full p-4 sm:p-5 rounded-2xl border p-border-main p-surface-card break-inside-avoid flex flex-col sm:flex-row sm:items-start justify-between gap-4 transition-colors"
+            className="w-full py-4 break-inside-avoid flex flex-col sm:flex-row sm:items-start justify-between gap-4"
           >
-            {/* Lado Esquerdo: Conteúdo textual completo em largura total */}
-            <div className="flex-1 space-y-3 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-bold px-2 py-1 rounded-md p-surface-brand-soft p-text-brand border p-border-brand shrink-0">
+            <div className="flex-1 space-y-2 min-w-0">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono text-xs font-bold p-text-brand shrink-0">
                   {seq}
                 </span>
-                <span className="p-2 rounded-lg p-surface-subtle p-text-brand shrink-0">
-                  <Car className="size-4" />
-                </span>
-                <h3 className="text-base font-bold p-text-ink break-words leading-tight">
+                <Car className="size-3.5 p-text-brand shrink-0 self-center" />
+                <h3 className="text-sm font-bold p-text-ink break-words leading-snug">
                   {title}
                 </h3>
-              </div>
-
-              {/* Badges de categoria e modalidade */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider p-surface-brand-soft border p-border-brand p-text-brand shrink-0">
-                  {badgeLabel}
-                </span>
-                {t.vehicle && (
-                  <span className="px-3 py-1 rounded-full text-xs font-medium p-surface-subtle border p-border-subtle p-text-muted shrink-0">
-                    Veículo: {t.vehicle}
-                  </span>
-                )}
-                {t.is_private !== undefined && (
-                  <span className="px-3 py-1 rounded-full text-xs font-medium p-surface-subtle border p-border-subtle p-text-muted shrink-0">
-                    {t.is_private ? "Privativo" : "Regular"}
-                  </span>
-                )}
-                <span className="px-3 py-1 rounded-full text-xs font-semibold p-surface-subtle border p-border-subtle p-text-muted shrink-0">
-                  {t.included !== false ? "Incluso no pacote" : "Opcional"}
+                <span className="text-xs font-medium p-text-muted">
+                  · {tags.join(" · ")}
                 </span>
               </div>
 
-              {/* Metadados detalhados em linha */}
               {metaLine && (
-                <p className="text-xs p-text-muted leading-relaxed font-medium">
+                <p className="text-xs p-text-muted leading-relaxed">
                   {metaLine}
                 </p>
               )}
 
-              {/* Ponto de encontro ou bagagem */}
               {(t.meeting_point || t.luggage_notes) && (
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs p-text-faint">
                   {t.meeting_point && <span>Ponto de Encontro: {t.meeting_point}</span>}
@@ -744,17 +751,15 @@ export function ProposalTransferListBlock({
                 </div>
               )}
 
-              {/* Observações completas sem truncamento */}
               {t.notes && (
-                <p className="text-xs p-text-faint whitespace-pre-line leading-relaxed pt-1 border-t p-border-subtle">
+                <p className="text-xs p-text-faint whitespace-pre-line leading-relaxed pt-1">
                   {t.notes}
                 </p>
               )}
             </div>
 
-            {/* Lado Direito: Imagem opcional do veículo / receptivo sem comprimir textos */}
             {hasImg && (
-              <div className="w-full sm:w-44 h-28 rounded-xl overflow-hidden border p-border-subtle shrink-0">
+              <div className="w-full sm:w-40 h-24 rounded-lg overflow-hidden border p-border-subtle shrink-0">
                 <img
                   src={t.image_url}
                   alt={title}
@@ -840,29 +845,37 @@ export function ProposalPoliciesCanvasBlock({
   if (items.length === 0) return null;
 
   return (
-    <div className="p-surface-card rounded-2xl p-5 space-y-3 break-inside-avoid">
-      <h2 className="text-base font-bold p-heading-font">
-        Políticas da Agência & Regras Gerais
+    <section className="pt-6 border-t p-border-main space-y-4 min-w-0 w-full">
+      <h2 className="text-base font-bold p-text-ink p-heading-font break-inside-avoid">
+        Políticas da Agência &amp; Regras Gerais
       </h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 grid-flow-dense">
+      <div
+        className={
+          items.length === 1
+            ? "space-y-2"
+            : "grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 grid-flow-dense"
+        }
+      >
         {items.map((item, idx) => {
-          const isOddLast = items.length % 2 === 1 && idx === items.length - 1;
+          const isOddLast = items.length > 1 && items.length % 2 === 1 && idx === items.length - 1;
           return (
             <div
               key={item.label}
-              className={`p-3 rounded-xl bg-muted/40 space-y-1 ${isOddLast ? "sm:col-span-2" : ""}`}
+              className={`space-y-1 min-w-0 break-inside-avoid ${
+                items.length > 1 ? "pt-3 border-t p-border-subtle" : ""
+              } ${isOddLast ? "sm:col-span-2" : ""}`}
             >
-              <span className="text-xs font-bold uppercase tracking-wider p-text-muted block">
+              <span className="text-xs font-bold uppercase tracking-wider p-text-faint block">
                 {item.label}
               </span>
-              <p className="text-xs leading-relaxed whitespace-pre-line break-words">
+              <p className="text-xs p-text-muted leading-relaxed whitespace-pre-line break-words">
                 {item.text}
               </p>
             </div>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -891,59 +904,59 @@ export function ProposalExtraServicesCanvasBlock({
   }
 
   return (
-    <div className="p-surface-card rounded-2xl p-5 space-y-4 break-inside-avoid">
-      <h2 className="text-base font-bold p-heading-font">
+    <section className="pt-6 border-t p-border-main space-y-4 break-inside-avoid">
+      <h2 className="text-base font-bold p-text-ink p-heading-font">
         Serviços Complementares
       </h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
         {tickets.map((t: any, idx: number) => (
-          <div key={t.id || `tkt-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
-            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+          <div key={t.id || `tkt-${idx}`} className="pt-3 border-t p-border-subtle space-y-1 min-w-0">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-faint block">
               Ingresso
             </span>
-            <p className="text-xs font-bold p-text-ink">{t.title}</p>
+            <p className="text-xs font-bold p-text-ink break-words">{t.title}</p>
             {(t.venue || t.ticket_type) && (
-              <p className="text-xs p-text-muted">{[t.venue, t.ticket_type].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs p-text-muted break-words">{[t.venue, t.ticket_type].filter(Boolean).join(" · ")}</p>
             )}
           </div>
         ))}
         {insurances.map((ins: any, idx: number) => (
-          <div key={ins.id || `ins-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
-            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+          <div key={ins.id || `ins-${idx}`} className="pt-3 border-t p-border-subtle space-y-1 min-w-0">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-faint block">
               Seguro Viagem
             </span>
-            <p className="text-xs font-bold p-text-ink">{ins.provider} · {ins.plan_name}</p>
+            <p className="text-xs font-bold p-text-ink break-words">{ins.provider} · {ins.plan_name}</p>
             {(ins.coverage_medical || ins.coverage_baggage) && (
-              <p className="text-xs p-text-muted">
+              <p className="text-xs p-text-muted break-words">
                 {[ins.coverage_medical && `Médica: ${ins.coverage_medical}`, ins.coverage_baggage && `Bagagem: ${ins.coverage_baggage}`].filter(Boolean).join(" · ")}
               </p>
             )}
           </div>
         ))}
         {carRentals.map((car: any, idx: number) => (
-          <div key={car.id || `car-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
-            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+          <div key={car.id || `car-${idx}`} className="pt-3 border-t p-border-subtle space-y-1 min-w-0">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-faint block">
               Locação de Veículo
             </span>
-            <p className="text-xs font-bold p-text-ink">{car.company} · {car.category}</p>
+            <p className="text-xs font-bold p-text-ink break-words">{car.company} · {car.category}</p>
             {(car.pickup_location || car.protection_included) && (
-              <p className="text-xs p-text-muted">{[car.pickup_location, car.protection_included].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs p-text-muted break-words">{[car.pickup_location, car.protection_included].filter(Boolean).join(" · ")}</p>
             )}
           </div>
         ))}
         {busSegments.map((bus: any, idx: number) => (
-          <div key={bus.id || `bus-${idx}`} className="p-3 rounded-xl bg-muted/40 space-y-1">
-            <span className="text-2xs font-bold uppercase tracking-wider p-text-muted block">
+          <div key={bus.id || `bus-${idx}`} className="pt-3 border-t p-border-subtle space-y-1 min-w-0">
+            <span className="text-2xs font-bold uppercase tracking-wider p-text-faint block">
               Rodoviário
             </span>
-            <p className="text-xs font-bold p-text-ink">{bus.origin} → {bus.destination}</p>
+            <p className="text-xs font-bold p-text-ink break-words">{bus.origin} → {bus.destination}</p>
             {(bus.company || bus.seat_class) && (
-              <p className="text-xs p-text-muted">{[bus.company, bus.seat_class].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs p-text-muted break-words">{[bus.company, bus.seat_class].filter(Boolean).join(" · ")}</p>
             )}
           </div>
         ))}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -959,25 +972,41 @@ export function ProposalFlightLegsList({
 }) {
   if (!Array.isArray(legs) || legs.length <= 1) return null;
   const fmtDate = formatDateFn || ((d: string) => d.slice(0, 10).split("-").reverse().join("/"));
+  const stopsCount = legs.length - 1;
   return (
-    <div className="px-4 pb-3 pt-2 border-t p-border-subtle space-y-1">
+    <div className="pt-3 border-t p-border-subtle space-y-2">
       <span className="text-2xs font-bold uppercase tracking-wider p-text-faint block">
-        Conexões ({legs.length} pernas)
+        Voos detalhados ({legs.length} pernas · {stopsCount} {stopsCount === 1 ? "parada" : "paradas"})
       </span>
-      {legs.map((lg: any, idx: number) => (
-        <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono p-text-muted">
-          <span>
-            {lg.from_iata} → {lg.to_iata}
-            {lg.flight_number ? ` · Voo ${lg.flight_number}` : ""}
-            {lg.airline ? ` (${lg.airline})` : ""}
-          </span>
-          <span>
-            {lg.departure_date ? fmtDate(lg.departure_date) : ""} {lg.departure_time || ""} →{" "}
-            {lg.arrival_date && lg.arrival_date !== lg.departure_date ? `${fmtDate(lg.arrival_date)} ` : ""}
-            {lg.arrival_time || ""}
-          </span>
-        </div>
-      ))}
+      <div className="divide-y p-border-subtle">
+        {legs.map((lg: any, idx: number) => {
+          const isLast = idx === legs.length - 1;
+          return (
+            <div key={idx} className="py-2 space-y-1 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                <span className="p-text-ink font-semibold">
+                  {idx + 1}. {lg.from_iata} → {lg.to_iata}
+                  {lg.airline ? ` · ${lg.airline}` : ""}
+                  {lg.flight_number ? ` (${lg.flight_number})` : ""}
+                </span>
+                <span className="p-text-muted tabular-nums">
+                  {lg.departure_date ? `${fmtDate(lg.departure_date)} ` : ""}
+                  {lg.departure_time || "--:--"} →{" "}
+                  {lg.arrival_date && lg.arrival_date !== lg.departure_date ? `${fmtDate(lg.arrival_date)} ` : ""}
+                  {lg.arrival_time || "--:--"}
+                  {lg.duration_text ? ` (${lg.duration_text})` : ""}
+                </span>
+              </div>
+              {!isLast && (lg.layover_duration_after || lg.to_iata) && (
+                <div className="text-2xs p-text-faint">
+                  Conexão em {lg.to_city ? `${lg.to_city} (${lg.to_iata})` : lg.to_iata}
+                  {lg.layover_duration_after ? ` · Espera: ${lg.layover_duration_after}` : ""}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

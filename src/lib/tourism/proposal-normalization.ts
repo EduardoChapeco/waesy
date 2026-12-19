@@ -134,6 +134,7 @@ export interface ProposalWebPolicyConfig {
   minor_travel_policy?: string | null;
   booking_emission_deadline?: string | null;
   agency_penalty_pct?: number | null;
+  default_collapsed?: boolean | null;
   penalty_tiers?: Array<{
     label: string;
     scope?: string | null;
@@ -1605,7 +1606,7 @@ export function mapQuoteBundleToTravelProposal(bundle: any): any {
         total_price_cents: totalPriceCents,
         total_cents: totalPriceCents,
         per_adult_cents: Math.round(totalPriceCents / adultsCount),
-        installments: Number(attrs.max_installments || 10),
+        installments: Math.max(1, Number(attrs.max_installments || 1)),
       },
     };
   });

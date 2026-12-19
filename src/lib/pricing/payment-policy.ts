@@ -151,11 +151,11 @@ export function buildDefaultChannelMethods(
     enableDeposit?: boolean;
   },
 ): Record<PaymentMethodCode, MethodRule> {
-  const maxInst = Math.min(36, Math.max(1, Math.round(legacy?.maxInstallments ?? 12)));
-  const freeInst = Math.min(maxInst, Math.max(0, Math.round(legacy?.interestFreeInstallments ?? Math.min(3, maxInst))));
+  const maxInst = Math.min(36, Math.max(1, Math.round(legacy?.maxInstallments ?? 1)));
+  const freeInst = Math.min(maxInst, Math.max(0, Math.round(legacy?.interestFreeInstallments ?? 0)));
   const interestBps = Math.min(2000, Math.max(0, Math.round((legacy?.monthlyInterestRatePct ?? 0) * 100)));
   const pixDiscountBps = Math.min(5000, Math.max(0, Math.round((legacy?.pixDiscountPct ?? 0) * 100)));
-  const depositBps = Math.min(9000, Math.max(500, Math.round((legacy?.depositPct ?? 10) * 100)));
+  const depositBps = Math.min(9000, Math.max(0, Math.round((legacy?.depositPct ?? 0) * 100)));
   const isInPerson = channel === "pdv";
   const isProposal = channel === "proposal_crm";
 
@@ -244,7 +244,7 @@ export function createDefaultGlobalPaymentPolicy(
     customFields?: Array<z.infer<typeof OnboardingCustomFieldSchema>>;
   },
 ): GlobalPaymentPolicy {
-  const depositBps = Math.min(9000, Math.max(500, Math.round((legacy?.depositPct ?? 10) * 100)));
+  const depositBps = Math.min(9000, Math.max(0, Math.round((legacy?.depositPct ?? 0) * 100)));
   return {
     version: 2,
     processing_mode: legacy?.processingMode === "direct_store" ? "direct_store" : "platform_gateway",
@@ -317,11 +317,11 @@ export function resolveStorePaymentPolicy(storeLike: any): GlobalPaymentPolicy {
     processingMode: settings.payment_processing_mode === "direct_store" ? "direct_store" : "platform_gateway",
     pixKey: storeLike?.pix_key || legacyPay.pix_key || null,
     paymentInstructions: storeLike?.payment_instructions || legacyPay.payment_instructions || null,
-    maxInstallments: Number(legacyPay.max_installments) || 12,
-    interestFreeInstallments: Number(legacyPay.interest_free_installments ?? 3),
+    maxInstallments: Number(legacyPay.max_installments) || 1,
+    interestFreeInstallments: Number(legacyPay.interest_free_installments ?? 0),
     monthlyInterestRatePct: Number(legacyPay.installment_interest_rate ?? 0),
     pixDiscountPct: Number(legacyPay.pix_discount_percentage ?? 0),
-    depositPct: Number(settings.service_deposit_percentage ?? 10),
+    depositPct: Number(settings.service_deposit_percentage ?? 0),
     enableDeposit: settings.service_payment_policy === "deposit_and_balance",
     fullPaymentBeforeDeparture: settings.service_full_payment_before_departure ?? true,
     balanceDeadlineDays: Number(settings.service_balance_deadline_days ?? 0),

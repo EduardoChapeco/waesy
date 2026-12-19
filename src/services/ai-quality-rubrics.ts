@@ -98,7 +98,7 @@ export const CANONICAL_QUALITY_CRITERIA: Record<QualityCriterionKey, QualityCrit
       2: "Tom aceitável, mas com frases introdutórias ou conclusivas vazias.",
       3: "Direto, mas com 1 expressão de transição clichê menor.",
       4: "Conciso, profissional, respeitando a sobriedade e o silêncio visual.",
-      5: "Padrão Apple HIG absoluto: direto, silencioso, elegante, sem introduções vazias nem emojis.",
+      5: "Padrão editorial absoluto: direto, silencioso, elegante, sem introduções vazias nem emojis.",
     },
   },
   estrutura: {

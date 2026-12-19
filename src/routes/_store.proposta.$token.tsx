@@ -17,11 +17,13 @@ import {
   type ProposalStatus,
 } from "@/services/travel-proposal.functions";
 import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-canvas-renderer";
+import { CanvasArtboard } from "@/components/tourism/studio/studio-frame";
 import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
 import { TravelProposalCheckoutModal } from "@/components/tourism/studio/travel-proposal-checkout-modal";
 import { TourismProposalAiDrawer } from "@/components/tourism/shared/TourismProposalAiDrawer";
 import type { CommercialPaymentPreference } from "@/components/tourism/shared/ProposalCommercialPanel";
 import { normalizeProposalOptionsAndHotels } from "@/lib/tourism/proposal-normalization";
+import { resolveMaxInstallmentsFromOptions } from "@/lib/tourism/payment-policy";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 import { sanitizeProposalFilename } from "@/lib/tourism/proposal-export";
@@ -469,8 +471,18 @@ function PublicTravelProposalPage() {
             {options.map((opt, idx) => {
               const isSelected = selectedOptionIndex === idx;
               const optPrice = opt.pricing?.total_price_cents || 0;
-              const installmentsCount = opt.pricing?.installments_options?.[1]?.installments_count || 10;
-              const installmentVal = opt.pricing?.installments_options?.[1]?.installment_value_cents || (optPrice > 0 ? Math.round(optPrice / installmentsCount) : 0);
+              const optCardInstallments = resolveMaxInstallmentsFromOptions(opt.pricing?.installments_options, 1).maxCardInstallments;
+              const optCardOption = (opt.pricing?.installments_options || []).find((item) => {
+                const method = String(item?.method || "").toLowerCase();
+                return method === "credit_card" || method === "card" || method.includes("cart");
+              });
+              const installmentsCount = Math.max(1, optCardInstallments);
+              const installmentVal =
+                optCardOption && Number(optCardOption.installment_value_cents) > 0
+                  ? Number(optCardOption.installment_value_cents)
+                  : optPrice > 0
+                    ? Math.round(optPrice / installmentsCount)
+                    : 0;
 
               return (
                 <button
@@ -664,19 +676,26 @@ function PublicTravelProposalPage() {
         />
       ) : null}
 
-      {/* Mantém a lâmina A4 sempre montada para visualização Studio ou exportação PDF em alta fidelidade */}
-      <div
-        id="public-proposal-canvas"
-        aria-hidden={viewMode === "web" ? true : undefined}
-        className={
-          viewMode === "studio"
-            ? "max-w-4xl mx-auto rounded-lg border border-border overflow-hidden bg-card"
-            : "fixed top-0 pointer-events-none w-full max-w-4xl"
-        }
-        style={viewMode === "web" ? { left: "-10000px", opacity: 1, zIndex: -50 } : undefined}
-      >
-        <ProposalCanvasRenderer proposal={effectiveProposal} />
-      </div>
+      {/* Mantém a lâmina A4 sempre montada na largura canônica do formato para visualização Studio ou exportação PDF em alta fidelidade */}
+      {viewMode === "studio" ? (
+        <div className="w-full overflow-auto px-2 sm:px-4">
+          <CanvasArtboard
+            id="public-proposal-canvas"
+            format={effectiveProposal.canvas_format || "a4-portrait"}
+            className="rounded-lg border border-border overflow-hidden bg-card"
+          >
+            <ProposalCanvasRenderer proposal={effectiveProposal} />
+          </CanvasArtboard>
+        </div>
+      ) : (
+        <CanvasArtboard
+          id="public-proposal-canvas"
+          format={effectiveProposal.canvas_format || "a4-portrait"}
+          offscreen
+        >
+          <ProposalCanvasRenderer proposal={effectiveProposal} />
+        </CanvasArtboard>
+      )}
 
       {/* ── 4. BARRA FIXA MOBILE (Z-30 ABAIXO DOS MODAIS Z-50) ── */}
       <div className="sm:hidden fixed bottom-0 left-0 right-0 p-3 pb-safe bg-background border-t border-border/70 z-30 flex items-center gap-2">

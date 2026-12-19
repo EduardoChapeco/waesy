@@ -105,9 +105,11 @@ export function LegalDocumentViewer({ document }: LegalDocumentProps) {
 
  if (trimmed.startsWith("- ")) {
  return (
- <li key={idx} className="text-sm text-muted-foreground ml-4 list-disc">
+ <ul key={idx} className="list-disc pl-5">
+ <li className="text-sm text-muted-foreground leading-relaxed">
  {trimmed.replace("- ", "")}
  </li>
+ </ul>
  );
  }
 
@@ -123,21 +125,21 @@ export function LegalDocumentViewer({ document }: LegalDocumentProps) {
  })}
  </article>
 
- {/* Confirmação de Consentimento */}
- <div className="mt-12 p-4 sm:p-5 rounded-lg border border-primary/20 bg-primary/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
- <div className="flex items-center gap-3">
+ {/* Aviso Institucional de Privacidade (sem falsa confirmação de consentimento B.33) */}
+ <div className="mt-12 p-4 sm:p-5 rounded-lg border border-border bg-muted/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+ <div className="flex items-center gap-3 min-w-0">
  <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
  <ShieldCheck className="size-4" />
  </div>
- <div>
- <p className="font-bold text-foreground">Seu Consentimento Está Registrado</p>
- <p className="text-muted-foreground">
- Suas preferências de privacidade foram salvas com segurança e podem ser alteradas a qualquer momento nas configurações da sua conta.
+ <div className="min-w-0">
+ <p className="font-bold text-foreground">Documento Legal Oficial</p>
+ <p className="text-muted-foreground break-words">
+ Suas preferências de privacidade e consentimentos podem ser consultados e gerenciados nas configurações da sua conta.
  </p>
  </div>
  </div>
- <Badge variant="outline" className="bg-background text-foreground font-mono text-2xs shrink-0">
- Salvo com Segurança
+ <Badge variant="outline" className="bg-background text-foreground font-mono text-2xs shrink-0 whitespace-nowrap">
+ LGPD · Waesy
  </Badge>
  </div>
  </div>

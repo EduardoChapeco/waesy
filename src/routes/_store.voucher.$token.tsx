@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { getPublicVoucherByToken } from "@/services/travel-lifecycle.functions";
 import { VoucherWebShowcase } from "@/components/tourism/vouchers/VoucherWebShowcase";
 import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
+import { CanvasArtboard } from "@/components/tourism/studio/studio-frame";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 
@@ -231,9 +232,16 @@ function PublicTravelVoucherPage() {
         </main>
       ) : (
         <main className="flex-1 bg-muted/40 py-6 px-4 overflow-auto">
-          <div className="max-w-4xl mx-auto rounded-2xl overflow-hidden border border-border/80 bg-card print:border-none print:rounded-none">
+          <CanvasArtboard
+            format={
+              voucher.template === "story-916"
+                ? "story-916"
+                : voucher.studio_config?.canvas_format || "a4-portrait"
+            }
+            className="rounded-2xl overflow-hidden border border-border/80 bg-card print:border-none print:rounded-none"
+          >
             <VoucherCanvasRenderer voucher={voucher} trip={trip} store={store} />
-          </div>
+          </CanvasArtboard>
         </main>
       )}
     </div>

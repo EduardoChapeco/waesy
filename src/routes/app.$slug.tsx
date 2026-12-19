@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getPublicBrandedAppBySlugFn } from "@/services/branded-app.functions";
 import { BrandedAppShell } from "@/components/branded-app/branded-app-shell";
 import { AppSplashScreen } from "@/components/branded-app/app-splash-screen";
-import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { useStoreAppRealtime } from "@/components/branded-app/use-store-app-realtime";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,13 +37,13 @@ export const Route = createFileRoute("/app/$slug")({
       bundle?.store?.seo_title?.trim() ||
       bundle?.appConfig?.app_name ||
       bundle?.store?.name ||
-      "App Oficial";
+      "Aplicativo";
     const shortName = bundle?.appConfig?.short_name || bundle?.store?.name || "App";
     const seoDescription =
       bundle?.store?.seo_description?.trim() ||
       bundle?.appConfig?.description ||
       bundle?.store?.description ||
-      `Acesse o aplicativo oficial e catálogo digital de ${appTitle}.`;
+      `Acesse o catálogo digital e atendimento de ${appTitle}.`;
     const seoKeywords = bundle?.store?.seo_keywords?.trim() || "";
     const faviconUrl =
       typeof bundle?.appConfig?.settings?.faviconUrl === "string" &&
@@ -178,7 +177,6 @@ function BrandedAppRoutePage() {
 
   return (
     <>
-      <StoreAnalyticsInjector storeId={bundle.store.id} pageContext="storefront" />
       <AppSplashScreen
         storeId={bundle.store.id}
         appName={bundle.appConfig.app_name}

@@ -517,6 +517,222 @@ export function renderNativeShowcaseView({
     );
   }
 
+  // Galeria em Carrossel / Slider horizontal com legendas e lightbox
+  if (type === "media_gallery_carousel") {
+    const items = cards.filter((c) => Boolean(c.imageUrl));
+    const display =
+      items.length > 0
+        ? items
+        : mediaUrl
+          ? [{ id: `${section.id}-mg0`, title: section.title || "Imagem", imageUrl: mediaUrl }]
+          : cards;
+    if (display.length === 0) return null;
+    return (
+      <section aria-label={section.title || "Galeria"} data-native-widget="media_gallery_carousel" className="space-y-3">
+        <SectionHeading title={section.title} subtitle={cfg.subtitle} showHeader={showHeader} />
+        <div className="flex gap-3 overflow-x-auto scroll-area-carousel snap-x snap-mandatory pb-2 -mx-1 px-1">
+          {display.map((item, idx) => (
+            <figure
+              key={item.id || idx}
+              className="snap-start shrink-0 w-72 sm:w-80 rounded-2xl border border-border bg-card overflow-hidden"
+            >
+              {item.imageUrl ? (
+                <div className={cn("w-full bg-muted overflow-hidden", aspectCls || "aspect-video")}>
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title || `Slide ${idx + 1}`}
+                    loading="lazy"
+                    className="size-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div className={cn("w-full bg-muted/60 flex items-center justify-center text-xs text-muted-foreground", aspectCls || "aspect-video")}>
+                  Adicione uma imagem
+                </div>
+              )}
+              {(item.title || item.subtitle) && (
+                <figcaption className="p-3 space-y-1">
+                  {item.title && <p className="text-xs font-bold text-foreground truncate">{item.title}</p>}
+                  {item.subtitle && <p className="text-2xs text-muted-foreground line-clamp-2">{item.subtitle}</p>}
+                </figcaption>
+              )}
+            </figure>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  // Bloco Misto (Vídeo ou Imagem + Título + Texto + Botão)
+  if (type === "mixed_media_spotlight") {
+    const isVideo = Boolean(mediaUrl && /\.(mp4|webm|mov)(\?|$)/i.test(mediaUrl));
+    return (
+      <section
+        aria-label={section.title || "Destaque"}
+        data-native-widget="mixed_media_spotlight"
+        className={cn(
+          "rounded-2xl border border-border bg-card overflow-hidden grid grid-cols-1 sm:grid-cols-2 gap-0",
+          surfaceBox,
+        )}
+      >
+        {mediaUrl ? (
+          <div className="aspect-video sm:aspect-auto bg-muted overflow-hidden">
+            {isVideo ? (
+              <video
+                src={mediaUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="size-full object-cover"
+              />
+            ) : (
+              <img
+                src={mediaUrl}
+                alt={section.title || "Mídia em destaque"}
+                loading="lazy"
+                className="size-full object-cover"
+              />
+            )}
+          </div>
+        ) : null}
+        <div className={cn("p-5 flex flex-col justify-center gap-3", !mediaUrl && "sm:col-span-2")}>
+          {cfg.badge && (
+            <Badge variant="secondary" className="w-fit text-2xs font-bold">
+              {cfg.badge}
+            </Badge>
+          )}
+          {section.title && (
+            <h2 className="text-lg font-extrabold text-foreground tracking-tight leading-snug">
+              {section.title}
+            </h2>
+          )}
+          {cfg.subtitle && (
+            <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
+              {cfg.subtitle}
+            </p>
+          )}
+          {cfg.ctaLabel && (
+            <div className="pt-1">
+              <Button
+                type="button"
+                onClick={onTriggerDefault}
+                className="h-11 min-h-11 px-5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>{cfg.ctaLabel}</span>
+                <ArrowRight className="size-4" />
+              </Button>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  // Slider Editorial (Slides com mídia, selo, título, texto e CTA individual)
+  if (type === "editorial_slider") {
+    const slides = cards.length > 0 ? cards : [];
+    if (slides.length === 0) return null;
+    return (
+      <section aria-label={section.title || "Slider"} data-native-widget="editorial_slider" className="space-y-3">
+        <SectionHeading title={section.title} subtitle={cfg.subtitle} showHeader={showHeader} />
+        <div className="flex gap-3 overflow-x-auto scroll-area-carousel snap-x snap-mandatory pb-2 -mx-1 px-1">
+          {slides.map((slide, idx) => (
+            <article
+              key={slide.id || idx}
+              className="snap-start shrink-0 w-80 sm:w-96 rounded-2xl border border-border bg-card overflow-hidden flex flex-col"
+            >
+              {slide.imageUrl && (
+                <div className="aspect-video bg-muted overflow-hidden">
+                  <img
+                    src={slide.imageUrl}
+                    alt={slide.title || `Slide ${idx + 1}`}
+                    loading="lazy"
+                    className="size-full object-cover"
+                  />
+                </div>
+              )}
+              <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  {slide.tag && (
+                    <Badge variant="secondary" className="text-2xs font-bold">
+                      {slide.tag}
+                    </Badge>
+                  )}
+                  <h3 className="text-sm font-extrabold text-foreground leading-snug">
+                    {slide.title}
+                  </h3>
+                  {slide.subtitle && (
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {slide.subtitle}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onTriggerDefault}
+                  className="w-fit h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>{cfg.ctaLabel || "Explorar"}</span>
+                  <ArrowRight className="size-4" />
+                </Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  // Carrossel de Vídeos Verticais (Reels / Stories nativo com <video>)
+  if (type === "video_story_reel") {
+    const items = cards.length > 0 ? cards : [];
+    if (items.length === 0) return null;
+    return (
+      <section aria-label={section.title || "Vídeos"} data-native-widget="video_story_reel" className="space-y-3">
+        <SectionHeading title={section.title} subtitle={cfg.subtitle} showHeader={showHeader} />
+        <div className="flex gap-3 overflow-x-auto scroll-area-carousel snap-x snap-mandatory pb-2 -mx-1 px-1">
+          {items.map((item, idx) => {
+            const url = item.imageUrl || "";
+            const isVideo = Boolean(url && /\.(mp4|webm|mov)(\?|$)/i.test(url));
+            return (
+              <div
+                key={item.id || idx}
+                className="snap-start shrink-0 w-44 rounded-2xl border border-border bg-card overflow-hidden flex flex-col"
+              >
+                <div className="aspect-square bg-muted overflow-hidden flex items-center justify-center">
+                  {isVideo ? (
+                    <video
+                      src={url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="size-full object-cover"
+                    />
+                  ) : url ? (
+                    <img
+                      src={url}
+                      alt={item.title || `Vídeo ${idx + 1}`}
+                      loading="lazy"
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-2xs text-muted-foreground text-center px-3">
+                      Adicione uma URL de vídeo
+                    </span>
+                  )}
+                </div>
+                <div className="p-3">
+                  <p className="text-xs font-bold text-foreground truncate">{item.title}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
   // 10A. TOURISM SERVICES GRID (P0 CVC / Uber Dock com ServiceTileView e imagem individual por item)
   if (type === "tourism_services_grid") {
     const items: Array<BrandedAppCustomCard & { icon?: string | null }> =

@@ -1807,7 +1807,7 @@ export function EditorialShowcaseView({
                   {(Number(attrs.price_per_person_cents) > 0 ||
                     Number(attrs.price_per_adult_cents) > 0 ||
                     (Array.isArray(attrs.rooms) && attrs.rooms.length > 0) ||
-                    (attrs.room_rates && typeof attrs.room_rates === "object")) && (
+                    (attrs.room_rates && typeof attrs.room_rates === "object" && !Array.isArray(attrs.room_rates))) && (
                     <div className="pt-3 mt-2 border-t border-border/50 space-y-3">
                       {(Number(attrs.price_per_person_cents) > 0 || Number(attrs.price_per_adult_cents) > 0) && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1865,7 +1865,7 @@ export function EditorialShowcaseView({
                             ))}
                           </div>
                         </div>
-                      ) : attrs.room_rates && typeof attrs.room_rates === "object" ? (
+                      ) : attrs.room_rates && typeof attrs.room_rates === "object" && !Array.isArray(attrs.room_rates) ? (
                         (() => {
                           const rateItems = [
                             { label: "Individual (Single)", value: Number(attrs.room_rates.single_cents) },

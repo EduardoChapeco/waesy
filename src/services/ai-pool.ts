@@ -15,16 +15,20 @@ import {
 
 export const AiMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant"]),
-  content: z.string().min(1),
+  content: z.string().min(1).max(8000),
 });
 export type AiChatMessage = z.infer<typeof AiMessageSchema>;
 
 export const AiChatRequestSchema = z.object({
   provider: TextProviderSchema.default("openrouter"),
-  model: z.string().optional(),
-  messages: z.array(AiMessageSchema).min(1),
+  model: z
+    .string()
+    .regex(/^[a-zA-Z0-9._:/-]{1,120}$/, "Modelo inválido")
+    .refine((m) => !m.includes(".."), "Modelo inválido")
+    .optional(),
+  messages: z.array(AiMessageSchema).min(1).max(40),
   temperature: z.number().min(0).max(2).optional().default(0.7),
-  maxTokens: z.number().int().positive().optional().default(1024),
+  maxTokens: z.number().int().positive().max(4096).optional().default(1024),
   storeId: z.string().uuid().optional(),
 });
 export type AiChatRequest = z.infer<typeof AiChatRequestSchema>;
@@ -186,6 +190,19 @@ export const executeAiCrawl = createServerFn({ method: "POST" })
     if (data.storeId) {
       assertStoreAccess(identity, STAFF_ROLES, data.storeId);
     }
+    if (data.url) {
+      const parsedBrowseUrl = new URL(data.url);
+      const browseHost = parsedBrowseUrl.hostname.toLowerCase();
+      const isPrivateOrLocal =
+        parsedBrowseUrl.protocol !== "https:" ||
+        browseHost === "localhost" ||
+        browseHost.endsWith(".local") ||
+        browseHost.endsWith(".internal") ||
+        /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(browseHost);
+      if (isPrivateOrLocal) {
+        return { url: data.url, content: "", provider: data.provider, status: "error", errorMessage: "URL bloqueada por política anti-SSRF (exige HTTPS público)." };
+      }
+    }
     const resolvedStoreId = data.storeId || identity.store_id || undefined;
     const apiKey = await getActiveSecretForProvider("firecrawl", identity.id, resolvedStoreId);
     if (!apiKey) return { url: data.url, content: "", provider: "firecrawl", status: "error", errorMessage: "Chave Firecrawl ausente no cofre." };
@@ -213,6 +230,19 @@ export const executeAiBrowse = createServerFn({ method: "POST" })
     }
     if (data.storeId) {
       assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    if (data.url) {
+      const parsedBrowseUrl = new URL(data.url);
+      const browseHost = parsedBrowseUrl.hostname.toLowerCase();
+      const isPrivateOrLocal =
+        parsedBrowseUrl.protocol !== "https:" ||
+        browseHost === "localhost" ||
+        browseHost.endsWith(".local") ||
+        browseHost.endsWith(".internal") ||
+        /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(browseHost);
+      if (isPrivateOrLocal) {
+        return { task: data.task, result: "URL bloqueada por política anti-SSRF (exige HTTPS público).", provider: data.provider, status: "failed" };
+      }
     }
     const resolvedStoreId = data.storeId || identity.store_id || undefined;
     if (!data.url) {

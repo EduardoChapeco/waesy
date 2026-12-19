@@ -194,8 +194,8 @@ function WorkspaceSuppliersPage() {
      agency_markup_percent: s.agency_markup_percent ?? null,
      corporate_markup_percent: s.corporate_markup_percent ?? null,
      fare_pricing_mode: s.fare_pricing_mode || 'net',
-     max_card_installments: s.max_card_installments ?? 12,
-     max_boleto_installments: s.max_boleto_installments ?? 12,
+     max_card_installments: s.max_card_installments ?? 1,
+     max_boleto_installments: s.max_boleto_installments ?? 1,
      card_interest_free: s.card_interest_free ?? true,
      boleto_requires_downpayment: s.boleto_requires_downpayment ?? false,
      boleto_downpayment_pct: s.boleto_downpayment_pct ?? 0,
@@ -375,19 +375,19 @@ function WorkspaceSuppliersPage() {
               <span className="text-muted-foreground tabular-nums">
                 App Oficial{' '}
                 <strong className="text-foreground">
-                  {agencyDefaultPolicy?.app_markup_percent ?? 12}%
+                  {agencyDefaultPolicy?.app_markup_percent ?? 0}%
                 </strong>
               </span>
               <span className="text-muted-foreground tabular-nums">
                 Agência{' '}
                 <strong className="text-foreground">
-                  {agencyDefaultPolicy?.agency_markup_percent ?? 14}%
+                  {agencyDefaultPolicy?.agency_markup_percent ?? 0}%
                 </strong>
               </span>
               <span className="text-muted-foreground tabular-nums">
                 Corporativo{' '}
                 <strong className="text-foreground">
-                  {agencyDefaultPolicy?.corporate_markup_percent ?? 8}%
+                  {agencyDefaultPolicy?.corporate_markup_percent ?? 0}%
                 </strong>
               </span>
               <Badge variant="outline" className="text-2xs">
@@ -462,9 +462,9 @@ function WorkspaceSuppliersPage() {
                   </TableHeader>
                   <TableBody>
                     {filtered.map((s) => {
-                      const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 12;
-                      const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 14;
-                      const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 8;
+                      const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 0;
+                      const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 0;
+                      const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 0;
                       const isGross = (s.fare_pricing_mode || agencyDefaultPolicy?.fare_pricing_mode) === 'gross';
                       return (
                         <TableRow key={s.id} className="hover:bg-muted/30 transition-colors">
@@ -552,9 +552,9 @@ function WorkspaceSuppliersPage() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filtered.map((s) => {
-                const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 12;
-                const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 14;
-                const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 8;
+                const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 0;
+                const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 0;
+                const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 0;
                 const isGross = (s.fare_pricing_mode || agencyDefaultPolicy?.fare_pricing_mode) === 'gross';
                 return (
                   <div

@@ -10,10 +10,12 @@ import type {
 } from "@/types/branded-app";
 
 export const WAESY_APP_PREVIEW_READY = "WAESY_APP_PREVIEW_READY";
+export const WAESY_APP_PREVIEW_PING = "WAESY_APP_PREVIEW_PING";
 export const WAESY_APP_PREVIEW_STATE = "WAESY_APP_PREVIEW_STATE";
 export const WAESY_APP_PREVIEW_SELECT_SECTION = "WAESY_APP_PREVIEW_SELECT_SECTION";
 export const WAESY_APP_PREVIEW_SELECT_TARGET = "WAESY_APP_PREVIEW_SELECT_TARGET";
 export const WAESY_APP_PREVIEW_SECTION_ACTION = "WAESY_APP_PREVIEW_SECTION_ACTION";
+export const WAESY_APP_PREVIEW_TAB_CHANGE = "WAESY_APP_PREVIEW_TAB_CHANGE";
 
 export type PreviewSectionQuickAction =
   | "move_up"
@@ -65,6 +67,9 @@ function BrandedAppPreviewRoute() {
   const [selectedTarget, setSelectedTarget] = useState<BrandedAppSelectedTarget>(null);
   const [interactionMode, setInteractionMode] = useState<"builder" | "preview">("builder");
   const sessionNonceRef = useRef<string | null>(null);
+  const lastParentTabIdRef = useRef<string | undefined>(undefined);
+  const interactionModeRef = useRef<"builder" | "preview">(interactionMode);
+  interactionModeRef.current = interactionMode;
 
   useEffect(() => {
     if (initialData && !liveBundle) {
@@ -75,14 +80,36 @@ function BrandedAppPreviewRoute() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    const notifyReady = () => {
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(
+            { type: WAESY_APP_PREVIEW_READY, slug },
+            window.location.origin,
+          );
+        }
+      } catch {
+        // Ambiente sem frame pai acessível
+      }
+    };
+
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       if (window.parent && window.parent !== window && event.source !== window.parent) return;
       const msg = event.data;
       if (!msg || typeof msg !== "object") return;
       if (msg.channel !== undefined && msg.channel !== BRIDGE_PROTOCOL_CHANNEL) return;
+
+      if (msg.type === WAESY_APP_PREVIEW_PING) {
+        if (typeof msg.nonce === "string" && msg.nonce.trim()) {
+          sessionNonceRef.current = msg.nonce;
+        }
+        notifyReady();
+        return;
+      }
+
       if (typeof msg.nonce === "string" && msg.nonce.trim()) {
-        if (sessionNonceRef.current === null) {
+        if (sessionNonceRef.current === null || msg.forceSync === true) {
           sessionNonceRef.current = msg.nonce;
         } else if (sessionNonceRef.current !== msg.nonce) {
           return;
@@ -90,11 +117,20 @@ function BrandedAppPreviewRoute() {
       }
       if (msg.type === WAESY_APP_PREVIEW_STATE && msg.payload) {
         const payload = msg.payload as PreviewStatePayload;
+        const nextMode =
+          payload.interactionMode === "builder" || payload.interactionMode === "preview"
+            ? payload.interactionMode
+            : interactionModeRef.current;
+
         if (payload.bundle) {
           setLiveBundle(payload.bundle);
         }
         if (typeof payload.activeTabId === "string" && payload.activeTabId.trim()) {
-          setControlledTabId(payload.activeTabId);
+          const parentTabChanged = payload.activeTabId !== lastParentTabIdRef.current;
+          lastParentTabIdRef.current = payload.activeTabId;
+          if (parentTabChanged || nextMode === "builder") {
+            setControlledTabId(payload.activeTabId);
+          }
         }
         if (payload.activeCity !== undefined) {
           setControlledCity(payload.activeCity);
@@ -117,17 +153,7 @@ function BrandedAppPreviewRoute() {
     };
 
     window.addEventListener("message", handleMessage);
-
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage(
-          { type: WAESY_APP_PREVIEW_READY, slug },
-          window.location.origin,
-        );
-      }
-    } catch {
-      // Ambiente sem frame pai acessível
-    }
+    notifyReady();
 
     return () => {
       window.removeEventListener("message", handleMessage);
@@ -135,14 +161,14 @@ function BrandedAppPreviewRoute() {
   }, [slug]);
 
   useEffect(() => {
-    if (!selectedSectionId || typeof document === "undefined") return;
+    if (interactionMode !== "builder" || !selectedSectionId || typeof document === "undefined") return;
     const escaped =
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(selectedSectionId)
         : selectedSectionId.replace(/["\\]/g, "\\$&");
     const targetEl = document.querySelector<HTMLElement>(`[data-section-id="${escaped}"]`);
     targetEl?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [selectedSectionId]);
+  }, [interactionMode, selectedSectionId]);
 
   if (!liveBundle) {
     return (
@@ -264,7 +290,15 @@ function BrandedAppPreviewRoute() {
         isPreview
         builderMode={interactionMode === "builder"}
         controlledTabId={controlledTabId}
-        onTabChange={setControlledTabId}
+        onTabChange={(nextTabId) => {
+          setControlledTabId(nextTabId);
+          lastParentTabIdRef.current = nextTabId;
+          postToParent({
+            type: WAESY_APP_PREVIEW_TAB_CHANGE,
+            tabId: nextTabId,
+            slug,
+          });
+        }}
         controlledCity={controlledCity}
         selectedSectionId={selectedSectionId}
         selectedTarget={selectedTarget}

@@ -385,13 +385,13 @@ function WorkspaceConfiguracoesContent({
     Number(initialPaymentSettings?.pix_discount_percentage ?? 0),
   );
   const [maxInstallments, setMaxInstallments] = useState<number>(
-    Number(initialPaymentSettings?.max_installments ?? 12),
+    Number(initialPaymentSettings?.max_installments ?? 1),
   );
   const [interestFreeInstallments, setInterestFreeInstallments] = useState<number>(
-    Number(initialPaymentSettings?.interest_free_installments ?? 3),
+    Number(initialPaymentSettings?.interest_free_installments ?? 0),
   );
   const [installmentInterestRate, setInstallmentInterestRate] = useState<number>(
-    Number(initialPaymentSettings?.installment_interest_rate ?? 2.99),
+    Number(initialPaymentSettings?.installment_interest_rate ?? 0),
   );
   const [isSavingPaymentRules, setIsSavingPaymentRules] = useState(false);
 
@@ -2659,7 +2659,7 @@ function WorkspaceConfiguracoesContent({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               { id: "auto", title: "Adaptativo por Nicho", desc: "Recomendado (Zero-Config). Ajusta automaticamente conforme o segmento." },
-              { id: "one_page", title: "One-Page Fluido", desc: "Todas as seções em página contínua de alta conversão (padrão Yampi/Shopify)." },
+              { id: "one_page", title: "One-Page Fluido", desc: "Todas as seções em página contínua de alta conversão." },
               { id: "multi_step", title: "Multi-Step Wizard", desc: "Etapas sequenciais com avanço guiado (1. Dados -> 2. Entrega -> 3. Pagamento)." },
             ].map((opt) => (
               <button

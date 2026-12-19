@@ -260,7 +260,10 @@ export const listHotpages = createServerFn({ method: "GET" })
         : null;
 
     if (cleanCity) {
-      query = query.or(`city_filter.eq."${cleanCity}",city_filter.is.null,city_filter.eq.all`);
+      const safeCity = cleanCity.replace(/["\\,()]/g, "").trim();
+      if (safeCity) {
+        query = query.or(`city_filter.eq."${safeCity}",city_filter.is.null,city_filter.eq.all`);
+      }
     }
 
     const { data: records, error } = await query.order("sort_order", { ascending: true });

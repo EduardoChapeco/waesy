@@ -73,7 +73,7 @@ export const generateViralCarouselContent = createServerFn({ method: "POST" })
  headline: `Passo 0${i - 1}: Dominando ${data.topic}`,
  subheadline: `Dica prática de execução rápida para ${data.niche}.`,
  bodyText: `Ao invés de repetir fórmulas genéricas, aplique a técnica do ecossistema Waesy focada em alta conversão e consistência.`,
- visualPrompt: `Card limpo estilo Apple HIG com contraste refinado`,
+ visualPrompt: `Card limpo minimalista com contraste refinado`,
  suggestedColors: { background: TOKEN_HEX.neutral800, text: TOKEN_HEX.neutral50, accent: TOKEN_HEX.blue500 },
  layers: [
  { id: `bg-${i}`, type: 'background', content: TOKEN_HEX.neutral800, zIndex: 1, style: { width: '100%', height: '100%' } },

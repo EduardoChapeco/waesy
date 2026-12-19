@@ -178,7 +178,13 @@ export const listIntranetMessages = createServerFn({ method: "GET" })
   .handler(async ({ data: { channelId } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+    const { data: channel } = await supabase
+      .from("intranet_channels")
+      .select("store_id")
+      .eq("id", channelId)
+      .maybeSingle();
+    if (!channel?.store_id) return [];
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], channel.store_id);
 
     const { data: messages, error } = await supabase
       .from("intranet_messages")
@@ -215,9 +221,8 @@ export const sendIntranetMessage = createServerFn({ method: "POST" })
   .handler(async ({ data: input }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
-    // Busca o canal para herdar store_id
+    // Busca o canal para herdar store_id e validar tenant antes da escrita
     const { data: channel } = await supabase
       .from("intranet_channels")
       .select("store_id")
@@ -225,6 +230,7 @@ export const sendIntranetMessage = createServerFn({ method: "POST" })
       .single();
 
     if (!channel) throw new Error("Canal não encontrado");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], channel.store_id);
 
     const { data: message, error } = await supabase
       .from("intranet_messages")
@@ -266,12 +272,15 @@ export const toggleIntranetMilestone = createServerFn({ method: "POST" })
   .handler(async ({ data: { milestoneId, done } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+    const activeStoreId = identity.store_id;
+    if (!activeStoreId) throw new Error("Loja ativa não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], activeStoreId);
 
     const { data, error } = await supabase
       .from("intranet_milestones")
       .update({ done })
       .eq("id", milestoneId)
+      .eq("store_id", activeStoreId)
       .select()
       .single();
 
@@ -317,7 +326,7 @@ export const getStoreIntranetSalesSpreadsheet = createServerFn({ method: "GET" }
       };
     }
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], storeId);
 
     try {
       const { data: orders, error } = await supabase

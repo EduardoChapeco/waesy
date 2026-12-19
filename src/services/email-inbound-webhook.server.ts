@@ -1,4 +1,5 @@
 import { hasValidWorkerToken } from "@/lib/ai/worker-auth";
+import { timingSafeCompare } from "@/lib/crypto-vault.server";
 import { getServerClient } from "@/lib/supabase";
 import { ingestInboundCorporateEmail } from "@/services/corporate-email.functions";
 
@@ -50,7 +51,7 @@ async function verifySvixHmacSignature(
         : btoa(String.fromCharCode(...new Uint8Array(sigBuf)));
 
     const signatures = svixSignature.split(" ").map((s) => s.replace(/^v1,/, "").trim());
-    return signatures.includes(expectedB64);
+    return signatures.some((sig) => Boolean(sig) && timingSafeCompare(sig, expectedB64));
   } catch {
     return false;
   }
@@ -64,7 +65,7 @@ export async function handleInboundEmailWebhook(request: Request): Promise<Respo
   const headerSecret = request.headers.get("x-waesy-email-secret")?.trim() || "";
   const rawBodyText = await request.text().catch(() => "");
 
-  const hasStaticAuth = Boolean(secretToken && headerSecret === secretToken);
+  const hasStaticAuth = Boolean(secretToken && headerSecret && timingSafeCompare(headerSecret, secretToken));
   const hasWorkerAuth = hasValidWorkerToken(request);
   const hasSvixAuth = svixSecret ? await verifySvixHmacSignature(request, rawBodyText, svixSecret) : false;
   const hasConfiguredWebhookSecret = Boolean(secretToken || svixSecret);

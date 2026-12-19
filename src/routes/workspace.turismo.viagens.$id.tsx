@@ -35,6 +35,7 @@ import { importInfotravelBookingToTrip, syncInfotravelTrip } from "@/services/in
 import { processBoletoOcr } from "@/services/travel-operator-ocr.functions";
 import { formatUserFacingOcrError } from "@/lib/ai/ocr-payload-sanitizer";
 import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
+import { CanvasArtboard } from "@/components/tourism/studio/studio-frame";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
@@ -165,7 +166,7 @@ function WorkspaceTripDetailPage() {
     ssotSheet?.agent_funded_discount_cents ?? tripFinancialDetails.agent_funded_discount_cents ?? 0
   );
   const [financialAgencyPct, setFinancialAgencyPct] = useState<number>(
-    Number(ssotSheet?.commission_percentage ?? tripFinancialDetails.agency_commission_pct ?? 10)
+    Number(ssotSheet?.commission_percentage ?? tripFinancialDetails.agency_commission_pct ?? 0)
   );
   const [financialFareMode, setFinancialFareMode] = useState<"gross" | "net" | "gross_plus_over">(
     (ssotSheet?.fare_pricing_mode || tripFinancialDetails.fare_pricing_mode) === "net"
@@ -1315,9 +1316,16 @@ function WorkspaceTripDetailPage() {
             </div>
           </div>
 
-          {/* Cartão de Embarque A4 Renderizado */}
-          <div id="voucher-printable-area" className="flex justify-center">
-            <div className="w-full max-w-4xl rounded-2xl overflow-hidden border border-border/80 bg-card">
+          {/* Cartão de Embarque A4 Renderizado na largura canônica do formato */}
+          <div id="voucher-printable-area" className="w-full overflow-auto flex justify-center">
+            <CanvasArtboard
+              format={
+                mainVoucher?.template === "story" || (mainVoucher?.template as string) === "story-916"
+                  ? "story-916"
+                  : (mainVoucher as any)?.studio_config?.canvas_format || "a4-portrait"
+              }
+              className="rounded-2xl overflow-hidden border border-border/80 bg-card"
+            >
               <VoucherCanvasRenderer
                 trip={trip}
                 voucher={mainVoucher}
@@ -1327,7 +1335,7 @@ function WorkspaceTripDetailPage() {
                   whatsapp_phone: store?.whatsapp_phone || null,
                 }}
               />
-            </div>
+            </CanvasArtboard>
           </div>
         </div>
       )}

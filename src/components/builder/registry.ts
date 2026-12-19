@@ -995,7 +995,7 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     id: "tourism_car_rental_rail",
     name: "Aluguel de Carros 3 Dias (InfoTravel / Wooba)",
     category: "tourism",
-    description: "Trilho de locação de veículos padrão Decolar com cálculo dinâmico de 3 dias, KM livre, proteção inclusa e pagamento na retirada.",
+    description: "Trilho de locação de veículos com cálculo dinâmico de 3 dias, KM livre, proteção inclusa e pagamento na retirada.",
     component: CarRentalShowcaseRail as any,
     defaultProps: {
       title: "Precisa de um carro?",
@@ -2276,7 +2276,7 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     name: "Mosaico Bento & Tetris Bidirecional",
     category: "vitrine_app",
     description:
-      "Grade densa inteligente estilo Apple e Waesy App com controle de colunas e linhas por card, imagens mobile/desktop e fechamento automático sem lacunas.",
+      "Grade densa inteligente editorial Waesy com controle de colunas e linhas por card, imagens mobile/desktop e fechamento automático sem lacunas.",
     capabilities: ["responsive", "media"],
     component: VitrineBentoTetrisBlock as any,
     defaultProps: {

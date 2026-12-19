@@ -624,7 +624,7 @@ export default function WorkspaceMarketingEncartesPage() {
                     <div>
                       <h4 className="text-xs font-bold">Clean e Editorial</h4>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Bordas finas, superfícies neutras, minimalismo padrão Apple HIG e alta nitidez.
+                        Bordas finas, superfícies neutras, minimalismo editorial e alta nitidez.
                       </p>
                     </div>
                   </div>

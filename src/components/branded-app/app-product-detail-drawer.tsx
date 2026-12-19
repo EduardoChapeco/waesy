@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/sheet";
 import { ProductQuickOrderDialog } from "@/components/commerce/product-quick-order-dialog";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
+import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { formatMoney } from "@/lib/money";
@@ -314,6 +315,17 @@ export function AppProductDetailDrawer({
                       </div>
                     ))}
                 </div>
+              </div>
+            )}
+
+            {product.id && (
+              <div className="pt-2 border-t border-border/60">
+                <EntityFormBindingsSlot
+                  storeId={store.id}
+                  entityKind="product"
+                  entityId={String(product.id)}
+                  entityTitle={product.title}
+                />
               </div>
             )}
 

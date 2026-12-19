@@ -13451,3 +13451,30 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   2. Limpeza de `dist` e `node_modules/.nitro` e execução completa de `npm.cmd run build` (`build-extensions-bundle.mjs` + `vite build` client/SSR/Nitro + `check-client-server-leak.mjs` + `wrap-worker.js`) com Exit Code `0`.
 - **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25), `DEC-673`.
 - **Consequências:** `npm.cmd run build` aprovado gerando `dist/_worker.js/index.js` e `dist/_routes.json`; `lint:design` com `0` violações em `2734` arquivos; `check:bff` com `0` tabelas ausentes (`744` migrations / `922` tabelas); `check:bff:columns` com `0` divergências (`470` BFFs × `911` tabelas); guardas Vitest `nomenclature-anti-jargon` e `statistical-forecast` `4/4` PASS.
+
+---
+
+### DEC-677: Erradicação de Containeritis (Card dentro de Card) nos 10 Templates de Proposta PDF/Imagem e Showcase Web
+- **Data (ISO):** `2026-12-19`
+- **ID da Decisão:** DEC-677
+- **Contexto:** Na visualização A4 das propostas comerciais (`/workspace/turismo/propostas/$id`), a folha A4 (já delimitada) envolvia seções financeiras em caixas arredondadas com borda que por sua vez envolviam `ProposalPricingBreakdownBlock`, `ProposalExtraServicesCanvasBlock` e `ProposalPoliciesCanvasBlock` (cada um com caixas arredondadas internas para tarifas, quartos, serviços e políticas), gerando até 4 níveis de cards aninhados (violação direta de DL-31 em `AGENTS.md`). O mesmo padrão ocorria em `ProposalRegulatoryNoticesSection` e na vitrine web (`proposal-web-showcase.tsx`).
+- **Decisão Adotada:**
+  1. **Blocos Compartilhados (`src/components/tourism/proposals/templates/blocks/UI.tsx`):** `ProposalPricingBreakdownBlock`, `ProposalPoliciesCanvasBlock`, `ProposalExtraServicesCanvasBlock`, `ProposalMultiNicheSpecsBlock` e `ProposalTransferListBlock` foram refatorados para hierarquia editorial plana (tipografia, alinhamento tabular e divisores hairline 1px `border-t`/`divide-y`, eliminando 100% das caixas arredondadas aninhadas).
+  2. **10 Templates PDF (`TemplateBentoGrid`, `TemplateDarkPremium`, `TemplateEditorialFlat`, `TemplateExecutivo`, `TemplateGroupCatalog`, `TemplateLandscape`, `TemplateVerticalPremium`, `TemplateMagazineSplit`, `TemplateResortLuxury`, `TemplateMinimalInvoice`):** `ProposalExtraServicesCanvasBlock` e `ProposalPoliciesCanvasBlock` promovidos a seções irmãs de topo (nunca mais aninhados dentro da caixa financeira); seções financeiras, condições comerciais e metadados de hospedagem planificados sem sub-cards.
+  3. **Avisos Regulatórios & Showcase Web (`ProposalRegulatoryNoticesSection.tsx`, `proposal-web-showcase.tsx`):** eliminados os sub-cards `bg-muted/30` e `surface.subtleClassName` dentro de seções-card, substituídos por divisores hairline limpos em `printMode` e modo web.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4 DL-31, B.8 Anti-Containeritis), `anti-ai-design/SKILL.md`.
+- **Consequências:** Máximo de 1 nível de superfície sobre a folha A4 em todos os 10 templates, 0 violações no `design-lint --ratchet`, 22/22 testes de proposta aprovados e build limpo.
+
+---
+
+### DEC-678: Paradas Reais (0 a 6+), Construtor de Pernas (`legs[]`), Resumo Expansível e OCR Multi-Perna
+- **Data (ISO):** `2026-12-19`
+- **ID da Decisão:** DEC-678
+- **Contexto:** Os seletores de paradas nos editores de propostas e vouchers truncavam `stops_count` em `Math.min(2, ...)` ("2+ Paradas"), mascarando voos com 3, 4 ou mais conexões. Além disso, faltava um construtor rápido de pernas individuais (`legs[]`) no `studio-sidebar-editor.tsx` e no `unified-proposal-workspace.tsx`, o card web `TravelFlightItineraryCard` abria o trecho 0 expandido por padrão sem resumir a contagem de voos no botão, e o normalizador OCR não consolidava pernas soltas da mesma direção retornadas em sequência pelo modelo.
+- **Decisão Adotada:**
+  1. **Motor & Contratos (`src/lib/tourism/flight-connections.ts`, `src/services/travel-proposal.functions.ts`):** adicionados `FlightLegScaffoldItem`, `getFlightStopsOptions` (0 a 6+ dinâmico), `buildFlightLegsScaffold` e `deriveFlightPatchFromLegs`; expandidos `FlightSegmentDTO` com `locator`, `gds_locator`, `airline_locator`, `operating_airline`, `aircraft`, `terminal_from`, `terminal_to`, `baggage_rules`, `departure_date`, `arrival_date`.
+  2. **Editores (`studio-sidebar-editor.tsx`, `unified-proposal-workspace.tsx`, `operator-voucher-import-sheet.tsx`):** removidos os truncamentos `Math.min(2, ...)` e `"2+ Paradas"`; adicionado construtor expansível de voos por perna com recálculo automático de paradas, aeroportos de conexão e tempos de espera.
+  3. **Vitrine Web & PDF (`travel-flight-itinerary-card.tsx`, `templates/blocks/UI.tsx`):** resumo compacto fechado por padrão (`Ver X voos (Y paradas)`) que expande cada perna individual com data, terminal, companhia operadora, aeronave, bagagem e conexão; `ProposalFlightLegsList` atualizado para exibir cabeçalho de pernas/paradas e conexões com divisores hairline.
+  4. **OCR / Normalizador (`travel-operator-ocr.functions.ts`, `quote-ocr-normalizer.ts`):** schema Zod e prompt atualizados para extração integral de pernas (incluindo terminais, aeronave, companhia operadora e bagagem por perna) sem truncar em 2 paradas; adicionada consolidação automática de pernas encadeadas da mesma direção (ex.: XAP→GRU, GRU→LIS, LIS→MAD, MAD→FCO).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.25, B.33).
+- **Consequências:** 37/37 testes Vitest aprovados em 6 suítes e `design-lint --ratchet` com 0 violações em 2.738 arquivos.

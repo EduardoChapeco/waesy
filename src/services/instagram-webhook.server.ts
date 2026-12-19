@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getServerClient } from "@/lib/supabase";
 import { verifyMetaWebhookSignature } from "@/lib/webhook-signature";
-import { decryptJsonSecret } from "@/lib/crypto-vault.server";
+import { decryptJsonSecret, timingSafeCompare } from "@/lib/crypto-vault.server";
 import { firstNonEmptyString as firstString, noStoreJsonResponse as jsonResponse } from "@/lib/utils";
 import { getPlatformMetaSecretsServerInternal } from "@/services/master.functions";
 import { dispatchWhatsAppInboundFlows, resolveWhatsAppIdentity } from "@/services/whatsapp-automation-runtime.server";
@@ -49,6 +49,7 @@ async function resolveInstagramAccountBinding(
 } | null> {
   if (!recipientEntryId) return null;
   const cleanId = recipientEntryId.trim();
+  if (!/^[0-9a-zA-Z_-]{1,128}$/.test(cleanId)) return null;
 
   const { data: inst } = await db
     .from("whatsapp_channel_instances")
@@ -110,7 +111,7 @@ export async function handleInstagramWebhookGet(request: Request): Promise<Respo
     platformSecrets.verifyToken ||
     "";
 
-  let matched = Boolean(envToken && token === envToken);
+  let matched = Boolean(envToken && timingSafeCompare(token, envToken));
   if (!matched) {
     const db = getServerClient();
     const { data: igInstances } = await db
@@ -122,7 +123,7 @@ export async function handleInstagramWebhookGet(request: Request): Promise<Respo
     for (const row of igInstances || []) {
       const sec = decryptJsonSecret((row as any).secret_payload_encrypted);
       const perStoreToken = firstString(sec.webhook_verify_token, sec.verify_token);
-      if (perStoreToken && perStoreToken === token) {
+      if (perStoreToken && timingSafeCompare(perStoreToken, token)) {
         matched = true;
         break;
       }
@@ -161,10 +162,10 @@ export async function handleInstagramWebhookPost(request: Request): Promise<Resp
     const platformSecrets = await getPlatformMetaSecretsServerInternal().catch(() => ({ verifyToken: "", appSecret: "" }));
     const firstEntryId = String(entries[0]?.id || "");
     const firstBinding = firstEntryId ? await resolveInstagramAccountBinding(db, firstEntryId) : null;
-    const appSecret =
-      firstBinding?.appSecret ||
+    const fallbackPlatformSecret =
       platformSecrets.appSecret ||
       (typeof process !== "undefined" ? process.env?.INSTAGRAM_APP_SECRET || process.env?.META_APP_SECRET : undefined);
+    const appSecret = firstBinding?.appSecret || fallbackPlatformSecret;
 
     const verification = verifyMetaWebhookSignature(rawBody, request.headers, appSecret);
     if (!verification.ok) {
@@ -181,6 +182,10 @@ export async function handleInstagramWebhookPost(request: Request): Promise<Resp
           ? firstBinding
           : await resolveInstagramAccountBinding(db, entryAccountId);
       if (!binding) continue;
+      const entryExpectedSecret = binding.appSecret || fallbackPlatformSecret;
+      if (!entryExpectedSecret || !appSecret || !timingSafeCompare(entryExpectedSecret, appSecret)) {
+        continue;
+      }
 
       const messagingList = Array.isArray(entry.messaging) ? entry.messaging : [];
       for (const evt of messagingList) {

@@ -269,7 +269,7 @@ export function WixVisualSitemapModal({
               <DialogTitle className="text-sm font-bold text-foreground flex flex-wrap items-center gap-2">
                 <span>Mapa Visual do Site (Visual Sitemap) & SEO / GEO</span>
                 <Badge variant="outline" className="text-xs font-semibold shrink-0">
-                  Wix Studio Parity
+                  Studio Avançado
                 </Badge>
               </DialogTitle>
               <p className="text-xs text-muted-foreground">
@@ -2176,10 +2176,10 @@ export interface WixBrandedAppAndHoppPanelProps {
 const HOPP_7_LAYOUTS = [
   { id: "classic_list", label: "1. Lista Clássica", desc: "Empilhamento vertical limpo" },
   { id: "grid_2x2", label: "2. Grid 2x2 Quadrado", desc: "Cards visuais lado a lado" },
-  { id: "grid_3x3", label: "3. Grid 3x3 Compacto", desc: "Ícones estilo Dock iFood/Noor" },
+  { id: "grid_3x3", label: "3. Grid 3x3 Compacto", desc: "Ícones estilo Dock compacto" },
   { id: "featured_card", label: "4. Card Destaque Full", desc: "Hero card expandido 16:9" },
   { id: "horizontal_carousel", label: "5. Carrossel Contínuo", desc: "Swipe horizontal elástico" },
-  { id: "bento_mosaic", label: "6. Mosaico Bento", desc: "Tetris assimétrico Apple" },
+  { id: "bento_mosaic", label: "6. Mosaico Bento", desc: "Mosaico assimétrico modular" },
   { id: "compact_pills", label: "7. Pílulas Compactas", desc: "Chips densos de ação rápida" },
 ];
 
@@ -2751,7 +2751,7 @@ export function WixScrollAnimationsAndDockingInspector({
         <div className="flex items-center justify-between">
           <Label className="text-xs font-bold text-foreground flex items-center gap-2">
             <Move className="size-3.5 text-primary" />
-            <span>Animações de Rolagem (12 Efeitos Wix)</span>
+            <span>Animações de Rolagem (12 Efeitos)</span>
           </Label>
           <Badge variant="outline" className="text-xs font-mono uppercase">
             {activeAnim}

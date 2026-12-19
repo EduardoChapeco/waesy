@@ -196,12 +196,12 @@ export const APP_HEADER_STYLE_OPTIONS: ReadonlyArray<{
   {
     id: "discovery_greeting",
     label: "Descoberta & Saudação",
-    description: "Saudação leve + título protagonista sem caixas extras (padrão CVC/SuperApp)",
+    description: "Saudação leve + título protagonista sem caixas extras",
   },
   {
     id: "cover_profile",
     label: "Capa & Logo Sobreposto",
-    description: "Capa cheia com logo sobreposto na emenda e CTA pílula (padrão Wix)",
+    description: "Capa cheia com logo sobreposto na emenda e CTA pílula",
   },
   {
     id: "immersive_bleed",
@@ -279,6 +279,51 @@ export const APP_BOTTOM_NAV_STYLE_OPTIONS: ReadonlyArray<{
     id: "minimal",
     label: "Minimalista",
     description: "Ícones limpos com ponto ativo discreto",
+  },
+  {
+    id: "chatgpt_dock",
+    label: "Cápsula Minimal (Estilo Chat)",
+    description: "Dock compacto em cápsula de alto contraste com foco central",
+  },
+  {
+    id: "instagram_bar",
+    label: "Barra Social (Estilo Feed)",
+    description: "Borda fina superior, ícones limpos e destaque no item ativo",
+  },
+  {
+    id: "center_fab",
+    label: "Ação Central Elevada",
+    description: "Botão principal central circular destacado acima da barra",
+  },
+  {
+    id: "glass_morphism",
+    label: "Vidro Translúcido",
+    description: "Superfície translúcida flutuante com desfoque suave",
+  },
+  {
+    id: "pill_indicator",
+    label: "Pílula no Item Ativo",
+    description: "Fundo arredondado destacando a aba selecionada",
+  },
+  {
+    id: "split_island",
+    label: "Ilha Dividida",
+    description: "Grupo principal separado com último atalho em ilha própria",
+  },
+  {
+    id: "underline_modern",
+    label: "Linha Inferior",
+    description: "Barra limpa com sublinhado fino abaixo da aba ativa",
+  },
+  {
+    id: "vertical_notch",
+    label: "Anel de Destaque",
+    description: "Ícone ativo destacado dentro de anel circular suave",
+  },
+  {
+    id: "compact_icons",
+    label: "Somente Ícones",
+    description: "Visual ultra-limpo focado em ícones sem rótulos",
   },
 ];
 
@@ -457,12 +502,11 @@ export function resolveRuntimeAppThemeTokens(
   const rawBottomNavStyle = String(
     settings.bottomNavStyle || curatedPreset?.bottomNavStyle || "floating_pill",
   ).trim();
-  const bottomNavStyle: AppBottomNavStyle =
-    rawBottomNavStyle === "solid" ||
-    rawBottomNavStyle === "minimal" ||
-    rawBottomNavStyle === "floating_pill"
-      ? rawBottomNavStyle
-      : "floating_pill";
+  const bottomNavStyle: AppBottomNavStyle = APP_BOTTOM_NAV_STYLE_OPTIONS.some(
+    (opt) => opt.id === rawBottomNavStyle,
+  )
+    ? (rawBottomNavStyle as AppBottomNavStyle)
+    : "floating_pill";
 
   const faviconUrl =
     typeof settings.faviconUrl === "string" && settings.faviconUrl.trim()

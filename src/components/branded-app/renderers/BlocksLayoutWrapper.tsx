@@ -81,7 +81,7 @@ export function BlocksLayoutWrapper({
     >
       {isSelectedInPreview && (
         <div
-          className="absolute -top-6 inset-x-1 z-20 flex items-center justify-between gap-1 rounded-full border border-primary/40 bg-card px-2 py-1 max-w-full"
+          className="mb-2 flex items-center justify-between gap-1 rounded-full border border-primary/40 bg-card px-2 py-1 max-w-full"
           role="toolbar"
           aria-label="Ações rápidas da seção"
         >

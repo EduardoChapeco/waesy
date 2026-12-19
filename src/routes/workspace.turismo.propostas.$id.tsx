@@ -233,7 +233,7 @@ function WorkspaceProposalStudioPage() {
        returnDate: proposal.travel_end_date || null,
        adultsCount: Math.max(1, proposal.adults_count || 2),
        totalPriceCents: totalCents,
-       installmentsMax: Math.max(1, Number(proposal.pricing?.installments_options?.[0]?.installments_count || (proposal.pricing as any)?.installments_max || 10)),
+       installmentsMax: Math.max(1, Number(proposal.pricing?.installments_options?.[0]?.installments_count || (proposal.pricing as any)?.installments_max || 1)),
        hotelHeadline: proposal.hotels?.[0]?.hotel_name || null,
        includesHeadline: proposal.includes || [],
        excludeLeadId: proposal.lead_id || null,

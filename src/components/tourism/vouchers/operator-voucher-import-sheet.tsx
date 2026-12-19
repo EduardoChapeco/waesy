@@ -22,6 +22,7 @@ import {
   reconcileVoucherParties,
 } from "@/lib/travel/voucher-parties-reconciler";
 import { VoucherPartiesReviewSection } from "./voucher-parties-review-section";
+import { getFlightStopsOptions, resolveFlightStopsCount } from "@/lib/tourism/flight-connections";
 
 function inferVoucherDocCategory(fileName: string): string {
   const lower = fileName.toLowerCase();
@@ -1160,10 +1161,10 @@ export function OperatorVoucherImportSheet({
                             </label>
                             <select
                               aria-label={`Paradas do voo ${index + 1}`}
-                              value={Math.min(2, Number(flight.stops_count ?? (Array.isArray(flight.connection_airports) ? flight.connection_airports.length : 0)) || 0)}
+                              value={resolveFlightStopsCount(flight as any)}
                               onChange={(e) => {
                                 const updated = [...parsedData.flights];
-                                const nextStops = Number(e.target.value) || 0;
+                                const nextStops = Math.max(0, Number(e.target.value) || 0);
                                 updated[index].stops_count = nextStops;
                                 if (nextStops === 0) {
                                   updated[index].connection_airports = [];
@@ -1173,9 +1174,11 @@ export function OperatorVoucherImportSheet({
                               }}
                               className="w-full text-xs h-11 sm:h-8 rounded-md border border-border bg-background px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              <option value={0}>Voo Direto</option>
-                              <option value={1}>1 Parada</option>
-                              <option value={2}>2+ Paradas</option>
+                              {getFlightStopsOptions(resolveFlightStopsCount(flight as any)).map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
                             </select>
                           </div>
                           <div>

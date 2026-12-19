@@ -10,6 +10,8 @@ import type { VoucherPdfTemplateId } from "@/types/travel-vouchers";
 import { cn } from "@/lib/utils";
 import { formatBrDate as formatDateBr } from "@/lib/datetime";
 import { sanitizePlaceholderCode } from "@/lib/ai/ocr-payload-sanitizer";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
+import { ProposalFlightLegsList } from "@/components/tourism/proposals/templates/blocks/UI";
 
 export interface VoucherCanvasRendererProps {
   voucher: any;
@@ -101,10 +103,10 @@ export function VoucherCanvasRenderer({
       <div className="space-y-6">
         {/* ── Cabeçalho Editorial / Corporativo ── */}
         <div
-          className="flex items-start justify-between gap-6 pb-6 border-b"
+          className="flex flex-wrap items-start justify-between gap-6 pb-6 border-b"
           style={{ borderColor }}
         >
-          <div className="space-y-2">
+          <div className="space-y-2 min-w-0">
             {agencyLogo ? (
               <img
                 src={agencyLogo}
@@ -114,8 +116,8 @@ export function VoucherCanvasRenderer({
               />
             ) : (
               <div className="flex items-center gap-2">
-                <Compass className="size-5" style={{ color: theme.accentHex }} />
-                <span className="text-lg font-black tracking-tight">{agencyName}</span>
+                <Compass className="size-5 shrink-0" style={{ color: theme.accentHex }} />
+                <span className="text-lg font-black tracking-tight break-words">{agencyName}</span>
               </div>
             )}
             <p className="text-xs font-mono uppercase tracking-wider" style={{ color: mutedText }}>
@@ -123,25 +125,25 @@ export function VoucherCanvasRenderer({
             </p>
           </div>
 
-          <div className="flex items-center gap-4 text-right">
-            <div className="space-y-1">
+          <div className="flex items-center gap-4 text-right min-w-0">
+            <div className="space-y-1 min-w-0">
               <div className="flex items-center justify-end gap-2 flex-wrap">
                 <div
-                  className="inline-block px-3 py-1 rounded-md text-xs font-mono font-bold"
+                  className="inline-block px-3 py-1 rounded-md text-xs font-mono font-bold shrink-0 whitespace-nowrap"
                   style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
                 >
                   {voucherCode}
                 </div>
                 {generalLocator && (
                   <div
-                    className="inline-block px-3 py-1 rounded-md text-xs font-mono font-bold border"
+                    className="inline-block px-3 py-1 rounded-md text-xs font-mono font-bold border shrink-0 whitespace-nowrap"
                     style={{ borderColor, color: primaryText }}
                   >
                     LOC: {generalLocator}
                   </div>
                 )}
               </div>
-              <h1 className="text-2xl font-black tracking-tight">{destination}</h1>
+              <h1 className="text-2xl font-black tracking-tight break-words">{destination}</h1>
               {(trip?.travel_start_date || studioConfig?.subtitle) && (
                 <p className="text-xs" style={{ color: mutedText }}>
                   {studioConfig?.subtitle ||
@@ -187,19 +189,19 @@ export function VoucherCanvasRenderer({
               {passengers.map((p: any, i: number) => (
                 <div
                   key={i}
-                  className="p-3 rounded-xl border text-xs flex items-center justify-between gap-2"
+                  className="p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 min-w-0"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
                   }}
                 >
-                  <div>
-                    <div className="font-bold text-sm">{p.name || p}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-sm break-words">{p.name || p}</div>
                     {p.document && (
-                      <div style={{ color: mutedText }}>Doc: {p.document}</div>
+                      <div className="break-words" style={{ color: mutedText }}>Doc: {p.document}</div>
                     )}
                   </div>
-                  {p.seat && <span className="font-mono font-bold">Assento {p.seat}</span>}
+                  {p.seat && <span className="font-mono tabular-nums font-bold shrink-0 whitespace-nowrap">Assento {p.seat}</span>}
                 </div>
               ))}
             </div>
@@ -214,14 +216,14 @@ export function VoucherCanvasRenderer({
                 <Plane className="size-4" style={{ color: theme.accentHex }} />
                 <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos & Check-in Aéreo</span>
               </div>
-              <div className="flex items-center gap-2 text-2xs font-bold">
+              <div className="flex items-center gap-2 text-2xs font-bold shrink-0">
                 {classifiedFlights.outbound.length > 0 && (
-                  <span className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
+                  <span className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 whitespace-nowrap shrink-0">
                     Ida ({classifiedFlights.outbound.length})
                   </span>
                 )}
                 {classifiedFlights.inbound.length > 0 && (
-                  <span className="px-2 py-1 rounded bg-sky-500/15 text-sky-700 border border-sky-500/30">
+                  <span className="px-2 py-1 rounded bg-sky-500/15 text-sky-700 border border-sky-500/30 whitespace-nowrap shrink-0">
                     Volta ({classifiedFlights.inbound.length})
                   </span>
                 )}
@@ -313,6 +315,13 @@ export function VoucherCanvasRenderer({
                       </span>
                     </div>
                   </div>
+                  {(Array.isArray(f.legs) && f.legs.length > 1) ? (
+                    <ProposalFlightLegsList legs={f.legs} formatDateFn={formatDateBr} />
+                  ) : (
+                    <div className="text-2xs opacity-80 pt-1">
+                      {formatFlightStopsSummary(f)}
+                    </div>
+                  )}
                 </div>
                 );
               })}
@@ -338,30 +347,30 @@ export function VoucherCanvasRenderer({
                     borderColor,
                   }}
                 >
-                  <div className="flex items-center justify-between font-bold text-sm">
-                    <span>{h.hotel_name || h.name || h.hotelName || "Hotel"}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-sm">
+                    <span className="min-w-0 break-words">{h.hotel_name || h.name || h.hotelName || "Hotel"}</span>
                     {(h.confirmation || h.confirmation_id || h.confirmationCode) && (
-                      <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
+                      <span className="font-mono text-xs shrink-0 whitespace-nowrap" style={{ color: theme.accentHex }}>
                         Reserva: {h.confirmation || h.confirmation_id || h.confirmationCode}
                       </span>
                     )}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <span className="block opacity-70">Check-in</span>
-                      <span className="font-semibold">{formatDateBr(h.checkin_date || h.checkin || h.checkInDate) || "—"}</span>
+                      <span className="font-semibold break-words">{formatDateBr(h.checkin_date || h.checkin || h.checkInDate) || "—"}</span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block opacity-70">Check-out</span>
-                      <span className="font-semibold">{formatDateBr(h.checkout_date || h.checkout || h.checkOutDate) || "—"}</span>
+                      <span className="font-semibold break-words">{formatDateBr(h.checkout_date || h.checkout || h.checkOutDate) || "—"}</span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block opacity-70">Acomodação</span>
-                      <span className="font-semibold">{h.room_type || h.room_category || h.roomType || "Conforme reserva"}</span>
+                      <span className="font-semibold break-words">{h.room_type || h.room_category || h.roomType || "Conforme reserva"}</span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block opacity-70">Regime</span>
-                      <span className="font-semibold">{h.meal_plan || h.board_basis || h.boardBasis || "Conforme reserva"}</span>
+                      <span className="font-semibold break-words">{h.meal_plan || h.board_basis || h.boardBasis || "Conforme reserva"}</span>
                     </div>
                   </div>
                 </div>
@@ -372,25 +381,25 @@ export function VoucherCanvasRenderer({
 
         {/* Transfers & Passeios */}
         {(transfers.length > 0 || tours.length > 0) && (
-          <div className={cn("grid gap-3", isStory ? "grid-cols-1" : "grid-cols-2")}>
+          <div className={cn("grid gap-3", isStory || !(transfers.length > 0 && tours.length > 0) ? "grid-cols-1" : "grid-cols-2")}>
             {transfers.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0">
                 <div className="flex items-center gap-2">
-                  <Car className="size-4" style={{ color: theme.accentHex }} />
+                  <Car className="size-4 shrink-0" style={{ color: theme.accentHex }} />
                   <span className="text-xs font-mono font-bold uppercase tracking-wider">Transfers</span>
                 </div>
                 {transfers.map((t: any, i: number) => (
                   <div
                     key={i}
-                    className="p-3 rounded-xl border text-xs space-y-1"
+                    className="p-3 rounded-xl border text-xs space-y-1 break-inside-avoid min-w-0"
                     style={{
                       backgroundColor: cardSurfaceBg,
                       borderColor,
                     }}
                   >
-                    <div className="font-bold">{t.title || t.name || t.type || "Transfer"}</div>
+                    <div className="font-bold break-words">{t.title || t.name || t.type || "Transfer"}</div>
                     {(t.route || t.origin || t.pickup_location || t.pickupLocation || t.destination || t.dropoff_location || t.dropoffLocation) && (
-                      <div className="opacity-80">
+                      <div className="opacity-80 break-words">
                         {t.route ||
                           [
                             t.origin || t.pickup_location || t.pickupLocation,
@@ -400,7 +409,7 @@ export function VoucherCanvasRenderer({
                             .join(" → ")}
                       </div>
                     )}
-                    <div className="font-mono opacity-75">
+                    <div className="font-mono opacity-75 break-words">
                       {[formatDateBr(t.service_date || t.date), t.pickup_time || t.pickupTime, t.supplier].filter(Boolean).join(" · ")}
                     </div>
                   </div>
@@ -409,22 +418,22 @@ export function VoucherCanvasRenderer({
             )}
 
             {tours.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0">
                 <div className="flex items-center gap-2">
-                  <Ticket className="size-4" style={{ color: theme.accentHex }} />
+                  <Ticket className="size-4 shrink-0" style={{ color: theme.accentHex }} />
                   <span className="text-xs font-mono font-bold uppercase tracking-wider">Passeios</span>
                 </div>
                 {tours.map((tour: any, i: number) => (
                   <div
                     key={i}
-                    className="p-3 rounded-xl border text-xs space-y-1"
+                    className="p-3 rounded-xl border text-xs space-y-1 break-inside-avoid min-w-0"
                     style={{
                       backgroundColor: cardSurfaceBg,
                       borderColor,
                     }}
                   >
-                    <div className="font-bold">{tour.title || "Passeio"}</div>
-                    <div className="opacity-75">
+                    <div className="font-bold break-words">{tour.title || "Passeio"}</div>
+                    <div className="opacity-75 break-words">
                       {[formatDateBr(tour.date), tour.duration, tour.location].filter(Boolean).join(" · ")}
                     </div>
                   </div>
@@ -438,14 +447,14 @@ export function VoucherCanvasRenderer({
         {!hiddenSections.has("itinerary") && itinerary.length > 0 && !isStory && (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Calendar className="size-4" style={{ color: theme.accentHex }} />
+              <Calendar className="size-4 shrink-0" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Roteiro</span>
             </div>
             <div className="space-y-2">
               {itinerary.slice(0, 8).map((day: any, i: number) => (
                 <div
                   key={i}
-                  className="p-3 rounded-lg border text-xs"
+                  className="p-3 rounded-lg border text-xs break-inside-avoid min-w-0"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
@@ -495,7 +504,7 @@ export function VoucherCanvasRenderer({
               {emergencyGroups.agencyContacts.slice(0, 4).map((c, idx) => (
                 <div
                   key={`ag-${idx}`}
-                  className="p-3 rounded-xl border border-l-4"
+                  className="p-3 rounded-xl border border-l-4 min-w-0 break-inside-avoid"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
@@ -503,22 +512,22 @@ export function VoucherCanvasRenderer({
                   }}
                 >
                   <div className="text-2xs font-bold uppercase opacity-70">{c.category || "Agência"}</div>
-                  <div className="font-bold">{c.name}</div>
-                  <div className="font-mono font-semibold">{c.phone}</div>
+                  <div className="font-bold break-words">{c.name}</div>
+                  <div className="font-mono font-semibold break-words">{c.phone}</div>
                 </div>
               ))}
               {emergencyGroups.localContacts.slice(0, isStory ? 3 : 6).map((c, idx) => (
                 <div
                   key={`loc-${idx}`}
-                  className="p-3 rounded-xl border"
+                  className="p-3 rounded-xl border min-w-0 break-inside-avoid"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
                   }}
                 >
                   <div className="text-2xs font-bold uppercase opacity-70">{c.category || "Local"}</div>
-                  <div className="font-bold">{c.name}</div>
-                  <div className="font-mono font-semibold">{c.phone}</div>
+                  <div className="font-bold break-words">{c.name}</div>
+                  <div className="font-mono font-semibold break-words">{c.phone}</div>
                 </div>
               ))}
             </div>
@@ -553,14 +562,14 @@ export function VoucherCanvasRenderer({
 
       {/* Rodapé Oficial */}
       <div
-        className="pt-4 mt-6 border-t flex items-center justify-between text-xs"
+        className="pt-4 mt-6 border-t flex flex-wrap items-center justify-between gap-3 text-xs break-inside-avoid"
         style={{
           borderColor,
           color: mutedText,
         }}
       >
-        <span>Emitido por {agencyName}</span>
-        <span className="font-mono">
+        <span className="min-w-0 break-words">Emitido por {agencyName}</span>
+        <span className="font-mono shrink-0 whitespace-nowrap">
           {emergencyGroups.agencyContacts[0]?.phone || store?.whatsapp_phone
             ? `Plantão: ${emergencyGroups.agencyContacts[0]?.phone || store?.whatsapp_phone}`
             : `Código: ${voucherCode}`}

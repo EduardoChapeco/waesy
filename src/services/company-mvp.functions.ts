@@ -1702,7 +1702,10 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
           },
           credit_card: {
             name: "Cartão de Crédito",
-            instructions: `Parcelamento em até ${data.paymentConfig.maxInstallments || 6}x.`,
+            instructions:
+              Number(data.paymentConfig.maxInstallments) > 1
+                ? `Parcelamento em até ${Number(data.paymentConfig.maxInstallments)}x.`
+                : "Pagamento no cartão de crédito.",
           },
           debit_card: { name: "Cartão de Débito", instructions: "Débito presencial ou link." },
           boleto: { name: "Boleto / Carnê", instructions: "Emissão com vencimento programado." },

@@ -638,7 +638,7 @@ export function resolveProposalCommercialOffer(params: {
   const inferredMaxCard =
     cardOpts.length > 0
       ? cardOpts.reduce((acc, o) => Math.max(acc, Number(o.installments_count || 1)), 1)
-      : 10;
+      : 1;
   const configuredMaxCard =
     typeof payCfg.max_installments === "number" && payCfg.max_installments > 0
       ? Math.round(payCfg.max_installments)
@@ -650,7 +650,7 @@ export function resolveProposalCommercialOffer(params: {
         ? inferredMaxCard
         : configuredMaxCard
       : inferredMaxCard;
-  const maxInstallments = Math.max(1, Math.min(36, effectiveCardMax || 10));
+  const maxInstallments = Math.max(1, Math.min(36, effectiveCardMax || 1));
 
   const inferredBoletoMax =
     typeof payCfg.boleto_max_installments === "number" && payCfg.boleto_max_installments > 0
@@ -676,9 +676,6 @@ export function resolveProposalCommercialOffer(params: {
   if (pixDiscountPercent > 50) pixDiscountPercent = 50;
   if (pixDiscountPercent === 0 && pixOpt?.installment_value_cents && safeTotal > 0 && pixOpt.installment_value_cents < safeTotal) {
     pixDiscountPercent = Math.round(((safeTotal - pixOpt.installment_value_cents) / safeTotal) * 100);
-  } else if (pixDiscountPercent === 0 && (params.discountCents || 0) > 0 && safeTotal > 0) {
-    const gross = safeTotal + (params.discountCents || 0);
-    pixDiscountPercent = Math.round(((params.discountCents || 0) / gross) * 100);
   }
 
   const pixEnabled = payCfg.show_pix !== false;

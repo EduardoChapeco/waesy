@@ -52,8 +52,8 @@ const SEGMENT_FILTERS: SegmentFilterOption[] = [
   },
   {
     id: "services",
-    label: "Serviços",
-    matcher: (t) => t.niche === "services" || /clinic|salao|estetica|servic/i.test(`${t.title} ${t.tags.join(" ")}`),
+    label: "Serviços & Academia",
+    matcher: (t) => t.niche === "services" || /clinic|salao|estetica|servic|academ|fitness/i.test(`${t.title} ${t.tags.join(" ")}`),
   },
   {
     id: "commerce",
@@ -158,7 +158,7 @@ export function BrandedAppTemplateGallery({
       const hay = `${tpl.title} ${tpl.niche} ${tpl.badge} ${tpl.description || ""} ${tpl.tags.join(" ")} ${secLabels}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [activeList, librarySource, segment, search]);
+  }, [activeList, librarySource, segment, scopedSegmentId, search]);
 
   return (
     <section

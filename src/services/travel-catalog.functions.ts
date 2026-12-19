@@ -714,7 +714,7 @@ export const createHotel = createServerFn({ method: "POST" })
  google_maps_url: data.google_maps_url?.trim() || null,
  location_lat: data.location_lat ?? null,
  location_lng: data.location_lng ?? null,
- max_installments: data.max_installments ?? 12,
+ max_installments: data.max_installments ?? 1,
  room_categories: data.room_categories || [],
  policies: data.policies || {},
  structure: data.structure || {},

@@ -923,10 +923,10 @@ export function CommercialBudgetPadSheet({
                           </SelectTrigger>
                           <SelectContent>
                             {Array.from(
-                              { length: storePaymentConfig?.maxInstallments || 12 },
+                              { length: Math.max(1, storePaymentConfig?.maxInstallments || 1) },
                               (_, i) => i + 1,
                             ).map((n) => {
-                              const isInterestFree = n <= (storePaymentConfig?.interestFreeInstallments || 1);
+                              const isInterestFree = n <= (storePaymentConfig?.interestFreeInstallments || 0);
                               return (
                                 <SelectItem key={n} value={String(n)}>
                                   {n === 1

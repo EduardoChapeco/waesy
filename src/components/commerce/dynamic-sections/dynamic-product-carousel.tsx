@@ -79,6 +79,12 @@ export const DynamicProductCarousel: React.FC<DynamicProductCarouselProps> = ({
         `Olá! Vi o pacote *${pkg.title}* (${pkg.destination}) por ${formatMoney(pkg.priceCents)} e gostaria de saber mais informações e disponibilidade.`
       );
       window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank");
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      const targetQuery = encodeURIComponent(pkg.destination || pkg.title || "");
+      window.location.assign(targetQuery ? `/turismo?q=${targetQuery}` : "/turismo");
     }
   };
 

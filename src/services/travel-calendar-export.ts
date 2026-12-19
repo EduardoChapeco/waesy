@@ -144,20 +144,3 @@ export function generateTripIcsContent(data: TripCalendarExportData): string {
   lines.push("END:VCALENDAR");
   return lines.join("\r\n");
 }
-
-/**
- * Dispara o download do arquivo .ics no navegador do viajante
- */
-export function downloadTripIcsFile(data: TripCalendarExportData): void {
-  const content = generateTripIcsContent(data);
-  const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  const safeCode = (data.reservationCode || "reserva").replace(/[^a-zA-Z0-9_-]/g, "");
-  link.download = `viagem-${safeCode}.ics`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}

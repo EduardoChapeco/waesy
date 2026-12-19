@@ -91,7 +91,7 @@ export function AppSplashScreen({
 
         <div className="space-y-1">
           <p className="text-lg font-extrabold tracking-tight text-foreground">{appName}</p>
-          <p className="text-xs text-muted-foreground">Sincronizando catálogo oficial...</p>
+          <p className="text-xs text-muted-foreground">Carregando experiências...</p>
         </div>
 
         <div className="flex items-center gap-2 pt-2">

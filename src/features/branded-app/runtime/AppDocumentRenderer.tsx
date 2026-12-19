@@ -22,6 +22,215 @@ import {
   resolveAssetUrlFromMap,
 } from "./primitives/AppPrimitives";
 
+export type AppActionCategory = "none" | "navigation" | "ui_local" | "read" | "mutation" | "external";
+
+export function classifyAppAction(action: AppAction): AppActionCategory {
+  switch (action.type) {
+    case "none":
+      return "none";
+    case "navigate_screen":
+    case "navigate_detail":
+    case "go_back":
+    case "open_cms_item":
+      return "navigation";
+    case "open_sheet":
+    case "toggle_privacy":
+    case "copy":
+    case "share":
+      return "ui_local";
+    case "filter_dataset":
+    case "open_qr_pass":
+    case "open_map_route":
+      return "read";
+    case "invoke_capability":
+    case "open_form":
+    case "add_to_cart":
+      return "mutation";
+    case "external_url":
+    case "whatsapp":
+    case "tel":
+    case "mailto":
+      return "external";
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
+  }
+}
+
+function CompositionalCapabilityPlaceholder({
+  nodeId,
+  nodeType,
+  label,
+  isSelected,
+  builderMode,
+}: {
+  nodeId: string;
+  nodeType: string;
+  label: string;
+  isSelected: boolean;
+  builderMode: boolean;
+}) {
+  if (!builderMode) return null;
+  return (
+    <div
+      key={nodeId}
+      data-node-id={nodeId}
+      data-node-type={nodeType}
+      data-capability-state="requires_dataset"
+      className={cn(
+        "p-4 rounded-2xl border border-dashed border-border bg-muted/40 text-xs text-muted-foreground space-y-1",
+        isSelected && "ring-2 ring-primary",
+      )}
+    >
+      <p className="font-semibold text-foreground">{label}</p>
+      <p>Conecte uma fonte de dados real para exibir este bloco no app publicado.</p>
+    </div>
+  );
+}
+
+function TabsVisualNode({
+  node,
+  doc,
+  ctx,
+  depth,
+  isSelected,
+}: {
+  node: Extract<VisualNode, { type: "tabs" }>;
+  doc: AppDocument;
+  ctx: Parameters<typeof renderVisualNode>[2];
+  depth: number;
+  isSelected: boolean;
+}) {
+  const initialId =
+    (node.props.initialTabId && node.props.tabs.some((t) => t.id === node.props.initialTabId)
+      ? node.props.initialTabId
+      : node.props.tabs[0]?.id) || "";
+  const [activeTabId, setActiveTabId] = React.useState(initialId);
+  const activeTab = node.props.tabs.find((t) => t.id === activeTabId) || node.props.tabs[0];
+
+  return (
+    <div
+      data-node-id={node.id}
+      data-node-type="tabs"
+      className={cn("space-y-3", isSelected && "ring-2 ring-primary rounded-2xl p-2")}
+    >
+      <div
+        role="tablist"
+        aria-label={node.name || "Abas"}
+        className={cn(
+          "flex items-center gap-2 overflow-x-auto scroll-area-rail",
+          node.props.style === "underline" && "border-b border-border",
+        )}
+      >
+        {node.props.tabs.map((tab) => {
+          const active = tab.id === activeTab?.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTabId(tab.id)}
+              className={cn(
+                "h-11 min-h-11 px-3 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                node.props.style === "underline"
+                  ? active
+                    ? "border-b-2 border-primary text-foreground"
+                    : "border-b-2 border-transparent text-muted-foreground hover:text-foreground"
+                  : active
+                    ? "rounded-full bg-primary text-primary-foreground"
+                    : "rounded-full bg-muted text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" className="space-y-3">
+        {(activeTab?.childNodeIds || []).map((cid) => renderVisualNode(cid, doc, ctx, depth + 1))}
+      </div>
+    </div>
+  );
+}
+
+function AccordionVisualNode({
+  node,
+  doc,
+  ctx,
+  depth,
+  isSelected,
+}: {
+  node: Extract<VisualNode, { type: "accordion" }>;
+  doc: AppDocument;
+  ctx: Parameters<typeof renderVisualNode>[2];
+  depth: number;
+  isSelected: boolean;
+}) {
+  const [openIds, setOpenIds] = React.useState<string[]>(() => node.props.defaultOpenIds || []);
+  const toggle = (id: string) => {
+    setOpenIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      return node.props.allowMultiple ? [...prev, id] : [id];
+    });
+  };
+
+  return (
+    <div
+      data-node-id={node.id}
+      data-node-type="accordion"
+      className={cn(
+        "divide-y divide-border rounded-2xl border border-border bg-card overflow-hidden",
+        isSelected && "ring-2 ring-primary",
+      )}
+    >
+      {node.props.items.map((item, idx) => {
+        const isOpen = node.props.variant === "list" || openIds.includes(item.id);
+        return (
+          <div key={item.id} className="px-4">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => node.props.variant !== "list" && toggle(item.id)}
+              className="w-full min-h-11 py-3 flex items-center justify-between gap-3 text-left text-sm font-semibold text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>
+                {node.props.variant === "numbered" ? `${idx + 1}. ` : ""}
+                {item.title}
+              </span>
+              {node.props.variant !== "list" && (
+                <span aria-hidden="true" className="text-muted-foreground text-xs">
+                  {isOpen ? "−" : "+"}
+                </span>
+              )}
+            </button>
+            {isOpen && (
+              <div className="pb-4 space-y-2 text-sm text-muted-foreground">
+                {item.body && <p className="whitespace-pre-line break-words">{item.body}</p>}
+                {(item.childNodeIds || []).map((cid) => renderVisualNode(cid, doc, ctx, depth + 1))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface AppDocumentRuntimeData {
+  datasets?: Record<string, Array<Record<string, any>>>;
+  metrics?: Record<string, number | string | null | undefined>;
+  coupons?: Array<{
+    id?: string;
+    code: string;
+    discount_type?: string;
+    discount_value?: number;
+    expires_at?: string | null;
+  }>;
+  forms?: Array<{ id: string; title?: string; slug?: string }>;
+}
+
 export interface AppDocumentRendererProps {
   document: AppDocument;
   activeScreenId?: string;
@@ -40,6 +249,8 @@ export interface AppDocumentRendererProps {
   onOpenCart?: () => void;
   onOpenSearch?: () => void;
   onGoBack?: () => void;
+  /** Datasets, métricas, cupons e formulários reais hidratados para nós composicionais */
+  runtimeData?: AppDocumentRuntimeData;
   /** Delegação para módulos de negócio com datasets reais (produtos, pacotes, cotador OTA, portal) */
   renderBusinessSection?: (node: Extract<VisualNode, { type: "section" }>, screen: ScreenDefinition) => React.ReactNode;
 }
@@ -52,6 +263,7 @@ function renderVisualNode(
     builderMode: boolean;
     selectedNodeId: string | null;
     onAction?: (action: AppAction) => void;
+    runtimeData?: AppDocumentRuntimeData;
     renderBusinessSection?: AppDocumentRendererProps["renderBusinessSection"];
   },
   depth = 0,
@@ -332,15 +544,359 @@ function renderVisualNode(
       );
     }
 
+    // ── Onda 1: 9 novos VisualNodeTypes composicionais (sem dados fictícios) ──
+    case "tabs":
+      return (
+        <TabsVisualNode
+          key={node.id}
+          node={node}
+          doc={doc}
+          ctx={ctx}
+          depth={depth}
+          isSelected={isSelected}
+        />
+      );
+
+    case "accordion":
+      return (
+        <AccordionVisualNode
+          key={node.id}
+          node={node}
+          doc={doc}
+          ctx={ctx}
+          depth={depth}
+          isSelected={isSelected}
+        />
+      );
+
+    case "repeater":
+      return (
+        <CompositionalCapabilityPlaceholder
+          key={node.id}
+          nodeId={node.id}
+          nodeType="repeater"
+          label={`Lista dinâmica (${node.props.datasetRef})`}
+          isSelected={isSelected}
+          builderMode={ctx.builderMode}
+        />
+      );
+
+    case "map_split": {
+      const rows = ctx.runtimeData?.datasets?.[node.props.datasetRef] || [];
+      if (rows.length === 0) {
+        return (
+          <CompositionalCapabilityPlaceholder
+            key={node.id}
+            nodeId={node.id}
+            nodeType="map_split"
+            label={`Mapa e lista (${node.props.datasetRef})`}
+            isSelected={isSelected}
+            builderMode={ctx.builderMode}
+          />
+        );
+      }
+      return (
+        <div
+          key={node.id}
+          data-node-id={node.id}
+          data-node-type="map_split"
+          className={cn(
+            "rounded-2xl border border-border bg-card p-4 space-y-3",
+            isSelected && "ring-2 ring-primary",
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-bold text-foreground">
+              {node.name || "Mapa e Resultados"}
+            </span>
+            <span className="text-xs text-muted-foreground">{rows.length} locais</span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {rows.slice(0, 6).map((item: any, idx: number) => (
+              <button
+                key={String(item.id || idx)}
+                type="button"
+                onClick={() =>
+                  item.id &&
+                  ctx.onAction?.({
+                    type: "navigate_detail",
+                    entityKind: "tourism",
+                    entityId: String(item.id),
+                  })
+                }
+                className="min-h-11 rounded-xl border border-border bg-background p-3 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <p className="text-xs font-bold text-foreground truncate">
+                  {String(item.title || item.name || "Local")}
+                </p>
+                {(item.destination || item.city || item.location) && (
+                  <p className="text-xs text-muted-foreground truncate">
+                    {String(item.destination || item.city || item.location)}
+                  </p>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    case "kpi_card": {
+      const rawMetric = ctx.runtimeData?.metrics?.[node.props.metricKey];
+      if (rawMetric === undefined || rawMetric === null) {
+        return (
+          <CompositionalCapabilityPlaceholder
+            key={node.id}
+            nodeId={node.id}
+            nodeType="kpi_card"
+            label={node.props.label}
+            isSelected={isSelected}
+            builderMode={ctx.builderMode}
+          />
+        );
+      }
+      const formatted =
+        typeof rawMetric === "number"
+          ? node.props.unit === "currency"
+            ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
+                rawMetric / 100,
+              )
+            : node.props.unit === "percent"
+              ? `${rawMetric.toFixed(1)}%`
+              : node.props.unit === "duration"
+                ? `${rawMetric} min`
+                : rawMetric.toLocaleString("pt-BR")
+          : String(rawMetric);
+      return (
+        <div
+          key={node.id}
+          data-node-id={node.id}
+          data-node-type="kpi_card"
+          className={cn(
+            "rounded-2xl border border-border bg-card p-4 space-y-1",
+            isSelected && "ring-2 ring-primary",
+          )}
+        >
+          <span className="text-xs text-muted-foreground block">{node.props.label}</span>
+          <p className="text-2xl font-extrabold text-foreground tabular-nums">{formatted}</p>
+        </div>
+      );
+    }
+
+    case "coupon_box": {
+      const coupons = ctx.runtimeData?.coupons || [];
+      const target =
+        (node.props.couponId
+          ? coupons.find((c) => c.id === node.props.couponId || c.code === node.props.couponId)
+          : coupons[0]) || null;
+      const isExpired = Boolean(
+        target?.expires_at && node.props.hideWhenExpired && Date.parse(target.expires_at) < Date.now(),
+      );
+      if (!target || isExpired) {
+        return (
+          <CompositionalCapabilityPlaceholder
+            key={node.id}
+            nodeId={node.id}
+            nodeType="coupon_box"
+            label={node.props.title}
+            isSelected={isSelected}
+            builderMode={ctx.builderMode}
+          />
+        );
+      }
+      return (
+        <div
+          key={node.id}
+          data-node-id={node.id}
+          data-node-type="coupon_box"
+          className={cn(
+            "rounded-2xl border border-border bg-card p-4 flex items-center justify-between gap-3",
+            isSelected && "ring-2 ring-primary",
+          )}
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-bold text-foreground truncate">{node.props.title}</p>
+            <p className="text-sm font-mono font-extrabold text-primary truncate">{target.code}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              ctx.onAction?.({
+                type: "copy",
+                value: target.code,
+                feedbackLabel: `Cupom ${target.code} copiado`,
+              })
+            }
+            className="h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {node.props.copyButtonLabel}
+          </button>
+        </div>
+      );
+    }
+
+    case "timeline": {
+      const rows = (ctx.runtimeData?.datasets?.[node.props.datasetRef] || []).slice(
+        0,
+        node.props.limit || 20,
+      );
+      if (rows.length === 0) {
+        return (
+          <CompositionalCapabilityPlaceholder
+            key={node.id}
+            nodeId={node.id}
+            nodeType="timeline"
+            label={`Linha do tempo (${node.props.datasetRef})`}
+            isSelected={isSelected}
+            builderMode={ctx.builderMode}
+          />
+        );
+      }
+      return (
+        <ol
+          key={node.id}
+          data-node-id={node.id}
+          data-node-type="timeline"
+          className={cn(
+            "space-y-3 border-l-2 border-border pl-4",
+            isSelected && "ring-2 ring-primary rounded-xl p-3",
+          )}
+        >
+          {rows.map((item: any, idx: number) => (
+            <li key={String(item.id || idx)} className="space-y-1">
+              {item[node.props.dateField] && (
+                <span className="text-xs font-semibold text-primary block">
+                  {String(item[node.props.dateField])}
+                </span>
+              )}
+              <p className="text-sm font-bold text-foreground">
+                {String(item[node.props.titleField] || item.title || `Etapa ${idx + 1}`)}
+              </p>
+              {node.props.subtitleField && item[node.props.subtitleField] && (
+                <p className="text-xs text-muted-foreground">
+                  {String(item[node.props.subtitleField])}
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+      );
+    }
+
+    case "form_embed": {
+      const form =
+        (node.props.formId
+          ? ctx.runtimeData?.forms?.find((f) => f.id === node.props.formId)
+          : ctx.runtimeData?.forms?.[0]) || null;
+      if (!form && !node.props.bindingId) {
+        return (
+          <CompositionalCapabilityPlaceholder
+            key={node.id}
+            nodeId={node.id}
+            nodeType="form_embed"
+            label="Formulário vinculado"
+            isSelected={isSelected}
+            builderMode={ctx.builderMode}
+          />
+        );
+      }
+      return (
+        <div
+          key={node.id}
+          data-node-id={node.id}
+          data-node-type="form_embed"
+          className={cn(
+            "rounded-2xl border border-border bg-card p-4 flex items-center justify-between gap-3",
+            isSelected && "ring-2 ring-primary",
+          )}
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-bold text-foreground truncate">
+              {form?.title || "Formulário"}
+            </p>
+            {node.props.isRequiredBeforeAction && (
+              <p className="text-xs text-muted-foreground">Preenchimento obrigatório</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              ctx.onAction?.({
+                type: "open_form",
+                bindingId: node.props.bindingId || undefined,
+                formId: form?.id || node.props.formId || undefined,
+              })
+            }
+            className="h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {node.props.submitLabel || "Preencher"}
+          </button>
+        </div>
+      );
+    }
+
+    case "calendar_picker": {
+      const slots = ctx.runtimeData?.datasets?.[node.props.sourceRef] || [];
+      if (slots.length === 0) {
+        return (
+          <CompositionalCapabilityPlaceholder
+            key={node.id}
+            nodeId={node.id}
+            nodeType="calendar_picker"
+            label={`Agenda (${node.props.sourceRef})`}
+            isSelected={isSelected}
+            builderMode={ctx.builderMode}
+          />
+        );
+      }
+      return (
+        <div
+          key={node.id}
+          data-node-id={node.id}
+          data-node-type="calendar_picker"
+          className={cn(
+            "rounded-2xl border border-border bg-card p-4 space-y-3",
+            isSelected && "ring-2 ring-primary",
+          )}
+        >
+          <p className="text-sm font-bold text-foreground">{node.name || "Agenda"}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {slots.slice(0, 8).map((slot: any, idx: number) => (
+              <button
+                key={String(slot.id || idx)}
+                type="button"
+                onClick={() =>
+                  ctx.onAction?.({
+                    type: "open_sheet",
+                    sheetId: "booking",
+                    prefill: slot.id ? { resourceId: String(slot.id) } : undefined,
+                  })
+                }
+                className="min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <p className="text-xs font-bold text-foreground truncate">
+                  {String(slot.title || slot.name || "Horário")}
+                </p>
+                {node.props.showCapacity && typeof slot.capacity === "number" && (
+                  <p className="text-xs text-muted-foreground">Vagas: {slot.capacity}</p>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
     default: {
+      const _exhaustive: never = node;
       // Exaustividade estrita: tipo desconhecido NUNCA renderiza card genérico disfarçado!
       return ctx.builderMode ? (
         <div
-          key={(node as any).id || nodeId}
+          key={(_exhaustive as any).id || nodeId}
           data-node-error="unknown_type"
           className="p-3 rounded-xl border border-destructive bg-destructive/10 text-xs font-semibold text-destructive"
         >
-          Tipo de bloco desconhecido: {String((node as any).type)}
+          Tipo de bloco desconhecido: {String((_exhaustive as any).type)}
         </div>
       ) : null;
     }
@@ -365,6 +921,7 @@ export function AppDocumentRenderer({
   onOpenCart,
   onOpenSearch,
   onGoBack,
+  runtimeData,
   renderBusinessSection,
 }: AppDocumentRendererProps) {
   const screen =
@@ -481,6 +1038,7 @@ export function AppDocumentRenderer({
               builderMode,
               selectedNodeId,
               onAction: handleResolvedAction,
+              runtimeData,
               renderBusinessSection,
             }),
           )

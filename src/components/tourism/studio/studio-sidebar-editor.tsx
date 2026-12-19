@@ -58,9 +58,13 @@ import { searchGlobalAirports } from "@/services/tourism-airports.functions";
 import { CruiseRouteSvgMap } from "@/components/tourism/shared/CruiseRouteSvgMap";
 import { CURATED_AIRPORT_COORDINATES, normalizeIataCode, resolveCruisePortCoordinates } from "@/lib/tourism/flight-route-geometry";
 import {
+  buildFlightLegsScaffold,
+  deriveFlightPatchFromLegs,
+  getFlightStopsOptions,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
   type FlightConnectionDetail,
+  type FlightLegScaffoldItem,
 } from "@/lib/tourism/flight-connections";
 import { StudioMapWidget } from "./StudioMapWidget";
 import {
@@ -2569,13 +2573,38 @@ export function StudioSidebarEditor({
      <label className="text-3xs font-mono uppercase text-muted-foreground">Paradas / Conexões</label>
      <select
        aria-label="Paradas e conexões do voo"
-       value={Math.min(2, resolvedStops)}
-       onChange={(e) => handleFlightChange(f.id, "stops_count", Number(e.target.value))}
+       value={resolvedStops}
+       onChange={(e) => {
+         const nextStops = Math.max(0, Number(e.target.value) || 0);
+         if (nextStops === 0) {
+           handleFlightPatch(f.id, {
+             stops_count: 0,
+             stops: 0,
+             connection_airports: [],
+             connection_details: [],
+             connection_wait: "",
+             layover_duration: "",
+             legs: undefined,
+           });
+         } else {
+           const existingLegs = Array.isArray(f.legs) && f.legs.length > 0 ? f.legs : undefined;
+           const nextLegs = existingLegs
+             ? buildFlightLegsScaffold(f, nextStops)
+             : undefined;
+           handleFlightPatch(f.id, {
+             stops_count: nextStops,
+             stops: nextStops,
+             ...(nextLegs ? deriveFlightPatchFromLegs(nextLegs, f.connection_details) : {}),
+           });
+         }
+       }}
        className="w-full h-11 sm:h-8 text-xs rounded-lg bg-background border border-border px-2 mt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
      >
-       <option value={0}>Voo Direto</option>
-       <option value={1}>1 Parada / Conexão</option>
-       <option value={2}>2+ Paradas</option>
+       {getFlightStopsOptions(resolvedStops).map((opt) => (
+         <option key={opt.value} value={opt.value}>
+           {opt.label}
+         </option>
+       ))}
      </select>
    </div>
  </div>
@@ -4986,6 +5015,8 @@ function FlightConnectionEditorField({
   onPatchFlight: (patch: Partial<FlightSegmentDTO>) => void;
 }) {
   const [query, setQuery] = useState("");
+  const currentLegs: FlightLegScaffoldItem[] = Array.isArray(flight.legs) ? flight.legs : [];
+  const [legsOpen, setLegsOpen] = useState(currentLegs.length > 1);
   const currentConnections: string[] = Array.isArray(flight.connection_airports)
     ? flight.connection_airports
     : [];
@@ -5168,6 +5199,179 @@ function FlightConnectionEditorField({
               <span className="font-mono font-bold text-primary shrink-0">{ap.iata_code}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Detalhamento Individual por Perna / Voo de Conexão */}
+      {(resolvedStops > 0 || currentLegs.length > 0) && (
+        <div className="pt-2 border-t border-border/50 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-3xs font-mono uppercase text-muted-foreground">
+              {currentLegs.length > 1
+                ? `Voos do Trecho (${currentLegs.length} pernas · ${currentLegs.length - 1} ${currentLegs.length - 1 === 1 ? "parada" : "paradas"})`
+                : `Detalhar Voos (${resolvedStops + 1} pernas)`}
+            </span>
+            {currentLegs.length === 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const scaffold = buildFlightLegsScaffold(flight, Math.max(1, resolvedStops));
+                  onPatchFlight(deriveFlightPatchFromLegs(scaffold, currentDetails));
+                  setLegsOpen(true);
+                }}
+                className="h-11 sm:h-7 px-2 text-2xs rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3 mr-1" /> Detalhar {resolvedStops + 1} voos
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setLegsOpen((prev) => !prev)}
+                className="h-11 sm:h-7 px-2 text-2xs rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {legsOpen ? "Recolher voos" : `Editar ${currentLegs.length} voos`}
+              </Button>
+            )}
+          </div>
+
+          {legsOpen && currentLegs.length > 0 && (
+            <div className="divide-y divide-border/50 border-t border-b border-border/50">
+              {currentLegs.map((lg, lIdx) => {
+                const isLastLeg = lIdx === currentLegs.length - 1;
+                const updateLeg = (patch: Partial<FlightLegScaffoldItem>) => {
+                  const nextLegs = currentLegs.map((item, idx) =>
+                    idx === lIdx ? { ...item, ...patch } : item,
+                  );
+                  onPatchFlight(deriveFlightPatchFromLegs(nextLegs, currentDetails));
+                };
+                return (
+                  <div key={lIdx} className="py-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-3xs font-mono font-bold uppercase text-primary">
+                        Voo {lIdx + 1} de {currentLegs.length}
+                      </span>
+                      {currentLegs.length > 2 && (
+                        <button
+                          type="button"
+                          aria-label={`Remover voo ${lIdx + 1}`}
+                          onClick={() => {
+                            const nextLegs = currentLegs.filter((_, idx) => idx !== lIdx);
+                            onPatchFlight(deriveFlightPatchFromLegs(nextLegs, currentDetails));
+                          }}
+                          className="min-h-11 sm:min-h-6 px-2 text-2xs text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        aria-label={`Origem IATA voo ${lIdx + 1}`}
+                        placeholder="Orig (XAP)"
+                        value={lg.from_iata || ""}
+                        onChange={(e) => updateLeg({ from_iata: e.target.value.toUpperCase().slice(0, 3) })}
+                        className="h-11 sm:h-7 text-xs font-mono uppercase rounded-md"
+                      />
+                      <Input
+                        aria-label={`Destino IATA voo ${lIdx + 1}`}
+                        placeholder="Dest (GRU)"
+                        value={lg.to_iata || ""}
+                        onChange={(e) => updateLeg({ to_iata: e.target.value.toUpperCase().slice(0, 3) })}
+                        className="h-11 sm:h-7 text-xs font-mono uppercase rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        aria-label={`Companhia voo ${lIdx + 1}`}
+                        placeholder="Cia (Ex: Latam)"
+                        value={lg.airline || ""}
+                        onChange={(e) => updateLeg({ airline: e.target.value })}
+                        className="h-11 sm:h-7 text-xs rounded-md"
+                      />
+                      <Input
+                        aria-label={`Número voo ${lIdx + 1}`}
+                        placeholder="Nº Voo (LA3241)"
+                        value={lg.flight_number || ""}
+                        onChange={(e) => updateLeg({ flight_number: e.target.value })}
+                        className="h-11 sm:h-7 text-xs font-mono rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        aria-label={`Saída voo ${lIdx + 1}`}
+                        placeholder="Saída 19:35"
+                        value={lg.departure_time || ""}
+                        onChange={(e) => updateLeg({ departure_time: e.target.value })}
+                        className="h-11 sm:h-7 text-xs font-mono rounded-md"
+                      />
+                      <Input
+                        aria-label={`Chegada voo ${lIdx + 1}`}
+                        placeholder="Chegada 21:05"
+                        value={lg.arrival_time || ""}
+                        onChange={(e) => updateLeg({ arrival_time: e.target.value })}
+                        className="h-11 sm:h-7 text-xs font-mono rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        type="date"
+                        aria-label={`Data saída voo ${lIdx + 1}`}
+                        value={(lg.departure_date || "").slice(0, 10)}
+                        onChange={(e) => updateLeg({ departure_date: e.target.value })}
+                        className="h-11 sm:h-7 text-2xs font-mono rounded-md"
+                      />
+                      <Input
+                        aria-label={`Duração voo ${lIdx + 1}`}
+                        placeholder="Duração (Ex: 1h 30m)"
+                        value={lg.duration_text || ""}
+                        onChange={(e) => updateLeg({ duration_text: e.target.value })}
+                        className="h-11 sm:h-7 text-xs rounded-md"
+                      />
+                    </div>
+                    {!isLastLeg && (
+                      <Input
+                        aria-label={`Espera após voo ${lIdx + 1}`}
+                        placeholder={`Espera em ${lg.to_iata || "conexão"} (Ex: 2h 15m)`}
+                        value={lg.layover_duration_after || ""}
+                        onChange={(e) => updateLeg({ layover_duration_after: e.target.value })}
+                        className="h-11 sm:h-7 text-xs rounded-md"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              <div className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const last = currentLegs[currentLegs.length - 1];
+                    const nextLegs: FlightLegScaffoldItem[] = [
+                      ...currentLegs,
+                      {
+                        from_iata: last?.to_iata || "",
+                        to_iata: "",
+                        departure_date: last?.arrival_date || last?.departure_date || "",
+                        departure_time: "",
+                        arrival_time: "",
+                        airline: flight.airline || "",
+                        flight_number: "",
+                      },
+                    ];
+                    onPatchFlight(deriveFlightPatchFromLegs(nextLegs, currentDetails));
+                  }}
+                  className="w-full h-11 sm:h-7 text-2xs rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus className="size-3 mr-1" /> Adicionar mais uma conexão / voo
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

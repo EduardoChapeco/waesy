@@ -24,6 +24,7 @@ import { formatMoney } from "@/lib/money";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getPublicExperienceDocumentBySlug } from "@/services/builder.functions";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
+import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
 import { addToCart } from "@/services/cart.functions";
 import { registerStorefrontProductInterest } from "@/services/tourism.functions";
 import { getIdentity } from "@/services/identity.functions";
@@ -1121,6 +1122,13 @@ function ProductContent({
       ) : (
         <ProductDetailMobile {...viewProps} />
       )}
+
+      <EntityFormBindingsSlot
+        storeId={product.store_id || (product as any)?.storeId || (product as any)?.store?.id}
+        entityKind="product"
+        entityId={product.id}
+        entityTitle={product.title}
+      />
 
       {/* Sheets & Modais Globais */}
       <SizeGuideSheet open={sizeGuideOpen} onOpenChange={setSizeGuideOpen} />

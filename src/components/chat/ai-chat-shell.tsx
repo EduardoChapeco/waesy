@@ -437,7 +437,7 @@ export function AIChatShell({
     },
     {
       id: "studio",
-      label: "Canva Studio",
+      label: "Estúdio Criativo",
       icon: Palette,
       isActive: sidebarSection === "studio",
       action: () => {
@@ -846,7 +846,7 @@ export function AIChatShell({
         setActiveArtifact({
           id: String(payload.artifact_id || `inline-artifact-${Date.now()}`),
           type: (payload.type || "creative_post") as any,
-          title: String(payload.title || "Arte Estúdio Canva"),
+          title: String(payload.title || "Arte Estúdio Criativo"),
           version: 1,
           authorName: "Estúdio Canva Waesy",
           authorRole: "Tempo Real",
@@ -3342,7 +3342,7 @@ function BuildersSidebarSection({
   }> = [
     {
       id: "creative_post",
-      title: "Post & Story Canva",
+      title: "Post & Story",
       subtitle: "Canvas em tempo real 1:1, 4:5 e 9:16 com exportação PNG/PDF/HTML",
       icon: Palette,
     },

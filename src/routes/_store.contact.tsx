@@ -3,6 +3,7 @@ import { Mail, Phone, MapPin, Clock, ShieldCheck, MessageSquare, Code2 } from "l
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { WAESY_CANONICAL_ORIGIN } from "@/lib/agentic/agentic-readiness-engine";
+import { getPublicBrandSettings } from "@/services/master.functions";
 
 export const Route = createFileRoute("/_store/contact")({
   head: () => {
@@ -67,10 +68,26 @@ export const Route = createFileRoute("/_store/contact")({
       scripts: [{ type: "application/ld+json", children: JSON.stringify(jsonLd) }],
     };
   },
+  loader: async () => {
+    try {
+      const brand = await getPublicBrandSettings();
+      return { brand };
+    } catch {
+      return { brand: null };
+    }
+  },
   component: ContactTrustAnchorPage,
 });
 
 function ContactTrustAnchorPage() {
+  const { brand } = ((Route.useLoaderData?.() as any) || {}) as { brand?: any };
+  const supportEmail = brand?.support_email || "suporte@usewaesy.com";
+  const supportPhone = brand?.support_whatsapp || null;
+  const supportAddress = brand?.address
+    ? [brand.address, brand.city, brand.state].filter(Boolean).join(", ")
+    : "Atendimento digital nacional — Brasil";
+  const supportHours = brand?.support_hours || "Segunda a Sexta-feira, das 08h00 às 18h00 (Horário de Brasília — BRT).";
+
   return (
     <div className="mx-auto max-w-5xl px-2 sm:px-6 py-6 sm:py-12 space-y-8">
       <header className="space-y-3 border-b border-border pb-6">
@@ -98,7 +115,7 @@ function ContactTrustAnchorPage() {
             perfil empresarial (Cartão CNPJ):
           </p>
           <p className="text-xs font-mono font-bold text-foreground">
-            contato@waesy.com.br • suporte@usewaesy.com
+            {supportEmail}
           </p>
         </div>
 
@@ -122,12 +139,14 @@ function ContactTrustAnchorPage() {
             <h2 className="text-base font-bold text-foreground">Endereço Regional</h2>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Av. Getúlio Vargas, Centro, Chapecó — Santa Catarina (SC), CEP 89801-000, Brasil.
+            {supportAddress}
           </p>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Phone className="size-4 text-primary" />
-            <span className="font-mono">+55 (49) 3321-0000</span>
-          </div>
+          {supportPhone && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Phone className="size-4 text-primary" />
+              <span className="font-mono">{supportPhone}</span>
+            </div>
+          )}
         </div>
 
         <div className="p-6 rounded-lg border border-border bg-card space-y-3">
@@ -136,8 +155,7 @@ function ContactTrustAnchorPage() {
             <h2 className="text-base font-bold text-foreground">Horário de Operação</h2>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Atendimento humano de Segunda a Sexta-feira, das 08h00 às 18h00 (Horário de Brasília — BRT).
-            Monitoramento de infraestrutura e plantão digital 24/7.
+            {supportHours}
           </p>
           <div className="flex items-center gap-2 text-xs font-semibold text-primary">
             <ShieldCheck className="size-4" />

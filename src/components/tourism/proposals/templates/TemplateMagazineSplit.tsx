@@ -4,7 +4,7 @@
 import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import { formatCurrency, formatDate } from "@/lib/formatters";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
 import {
   ProposalAdaptiveImage,
@@ -43,11 +43,11 @@ export default function TemplateMagazineSplit({ proposal: p, agency }: TemplateP
       <div className="px-6 sm:px-10 py-8 space-y-8">
         {/* CAPA SPLIT REVISTA: TEXTO À ESQUERDA, FOTO À DIREITA */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch break-inside-avoid">
-          <div className={`${p.cover_image_url ? "md:col-span-6" : "md:col-span-12"} p-surface-brand rounded-2xl p-6 sm:p-8 flex flex-col justify-between`}>
+          <div className={`${p.cover_image_url ? "md:col-span-6" : "md:col-span-12"} p-surface-brand rounded-2xl p-6 sm:p-8 flex flex-col justify-between min-w-0`}>
             <div>
-              <div className="flex items-center justify-between gap-3 mb-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <ProposalAgencyLogo agency={vm.agency} theme={theme} variant="hero" />
-                <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest border border-current/25">
+                <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest border border-current/25 shrink-0 whitespace-nowrap">
                   #{p.number}
                 </span>
               </div>
@@ -60,14 +60,14 @@ export default function TemplateMagazineSplit({ proposal: p, agency }: TemplateP
             </div>
             {theme.isSectionVisible("summary") && (
               <div className="grid grid-cols-2 gap-3 pt-4 mt-6 border-t border-current/20 text-xs">
-                <div>
+                <div className="min-w-0">
                   <span className="block uppercase font-bold opacity-75">Cliente</span>
-                  <span className="text-sm font-bold block">{vm.client.name || "Cliente"}</span>
+                  <span className="text-sm font-bold block break-words">{vm.client.name || "Cliente"}</span>
                 </div>
                 {p.destination && (
-                  <div>
+                  <div className="min-w-0">
                     <span className="block uppercase font-bold opacity-75">{nc.destinationLabel}</span>
-                    <span className="text-sm font-bold block">{p.destination}</span>
+                    <span className="text-sm font-bold block break-words">{p.destination}</span>
                   </div>
                 )}
               </div>
@@ -99,16 +99,16 @@ export default function TemplateMagazineSplit({ proposal: p, agency }: TemplateP
             </div>
             <div className="space-y-4">
               {p.hotels.map((h: any, idx: number) => (
-                <div key={idx} className="p-surface-card rounded-2xl p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-start break-inside-avoid">
+                <div key={idx} className="p-surface-card border p-border-main rounded-2xl p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-start break-inside-avoid">
                   {Array.isArray(h.images) && h.images.length > 0 && (
-                    <div className="md:col-span-5">
+                    <div className="md:col-span-5 min-w-0">
                       <ProposalHotelMediaGallery images={h.images} title={h.name || h.hotel_name || "Hotel"} />
                     </div>
                   )}
-                  <div className={`${Array.isArray(h.images) && h.images.length > 0 ? "md:col-span-7" : "md:col-span-12"} space-y-2`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-lg font-bold p-heading-font">{h.name || h.hotel_name}</h3>
-                      <span className="px-3 py-1 rounded-full text-xs font-bold p-surface-brand">{h.board || h.board_basis || h.meal_plan || "Café da Manhã"}</span>
+                  <div className={`${Array.isArray(h.images) && h.images.length > 0 ? "md:col-span-7" : "md:col-span-12"} space-y-2 min-w-0`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <h3 className="text-lg font-bold p-heading-font break-words min-w-0">{h.name || h.hotel_name}</h3>
+                      <span className="px-3 py-1 rounded-full text-xs font-bold p-surface-brand shrink-0 whitespace-nowrap">{h.board || h.board_basis || h.meal_plan || "Café da Manhã"}</span>
                     </div>
                     {(h.location || h.destination || h.city) && <p className="text-xs p-text-muted">{h.location || h.destination || h.city}</p>}
                     <p className="text-xs p-text-muted">
@@ -181,17 +181,17 @@ export default function TemplateMagazineSplit({ proposal: p, agency }: TemplateP
         )}
 
         {theme.isSectionVisible("includes") && ((p.includes?.length || 0) > 0 || (p.excludes?.length || 0) > 0) && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 break-inside-avoid">
+          <div className={`grid gap-4 break-inside-avoid ${(p.includes?.length || 0) > 0 && (p.excludes?.length || 0) > 0 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"}`}>
             {(p.includes?.length || 0) > 0 && (
-              <div className="p-surface-card rounded-2xl p-5 space-y-2">
-                <h3 className="text-sm font-bold flex items-center gap-2"><Check className="size-4 p-text-accent" />{nc.includesTitle}</h3>
-                <ul className="space-y-1 text-xs">{p.includes.map((i: string, k: number) => <li key={k}>• {i}</li>)}</ul>
+              <div className="p-surface-card border p-border-main rounded-2xl p-5 space-y-2 min-w-0">
+                <h3 className="text-sm font-bold flex items-center gap-2"><Check className="size-4 p-text-accent shrink-0" />{nc.includesTitle}</h3>
+                <ul className="space-y-1 text-xs">{p.includes.map((i: string, k: number) => <li key={k} className="break-words">• {i}</li>)}</ul>
               </div>
             )}
             {(p.excludes?.length || 0) > 0 && (
-              <div className="p-surface-card rounded-2xl p-5 space-y-2">
-                <h3 className="text-sm font-bold flex items-center gap-2"><X className="size-4" />{nc.excludesTitle}</h3>
-                <ul className="space-y-1 text-xs p-text-muted">{p.excludes.map((i: string, k: number) => <li key={k}>• {i}</li>)}</ul>
+              <div className="p-surface-card border p-border-main rounded-2xl p-5 space-y-2 min-w-0">
+                <h3 className="text-sm font-bold flex items-center gap-2"><X className="size-4 shrink-0" />{nc.excludesTitle}</h3>
+                <ul className="space-y-1 text-xs p-text-muted">{p.excludes.map((i: string, k: number) => <li key={k} className="break-words">• {i}</li>)}</ul>
               </div>
             )}
           </div>
@@ -200,24 +200,25 @@ export default function TemplateMagazineSplit({ proposal: p, agency }: TemplateP
         <ProposalPoliciesCanvasBlock policies={raw.policies_config} />
 
         {theme.isSectionVisible("financial") && (
-          <div className="p-surface-brand rounded-2xl p-6 space-y-4 break-inside-avoid">
-            <div>
+          <section className="space-y-4 break-inside-avoid min-w-0">
+            <div className="p-surface-brand rounded-2xl p-6 min-w-0">
               <span className="text-xs uppercase font-bold opacity-80 block">{nc.financialTitle}</span>
-              <span className="text-3xl font-extrabold font-mono">{formatCurrency(vm.totals.total, p.currency)}</span>
+              <span className="text-3xl font-extrabold font-mono tabular-nums whitespace-nowrap">{formatCurrency(vm.totals.total, p.currency)}</span>
             </div>
             <ProposalPricingBreakdownBlock
               totals={vm.totals}
               theme={theme}
               formatCurrency={formatCurrency}
               currency={p.currency}
+              raw={raw}
             />
-          </div>
+          </section>
         )}
 
         {theme.isSectionVisible("footer") && (
-          <div className="flex items-center justify-between pt-4 border-t border-black/10 text-xs p-text-muted">
-            <span>{vm.agency.name}</span>
-            {vm.agency.phone && <span className="flex items-center gap-1"><PhoneCall className="size-3.5" />{vm.agency.phone}</span>}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t p-border-subtle text-xs p-text-muted">
+            <span className="min-w-0 break-words">{vm.agency.name}</span>
+            {vm.agency.phone && <span className="flex items-center gap-1 shrink-0 whitespace-nowrap"><PhoneCall className="size-3.5 shrink-0" />{vm.agency.phone}</span>}
           </div>
         )}
       </div>

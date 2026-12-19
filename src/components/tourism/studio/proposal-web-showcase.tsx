@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { slugifyHotelName } from "@/lib/data/hotels-resorts-catalog";
 import { getRelatedRealTravelOffersFn } from "@/services/travel-catalog.functions";
@@ -10,8 +10,10 @@ import {
   Calendar,
   Car,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Compass,
   CreditCard,
@@ -220,6 +222,7 @@ export function ProposalWebShowcase({
   const [heroIdx, setHeroIdx] = useState(0);
   const [lightboxMedia, setLightboxMedia] = useState<{ items: ProposalMediaItem[]; index: number; title: string } | null>(null);
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
+  const [isPoliciesExpanded, setIsPoliciesExpanded] = useState(false);
 
   const webConfig = useMemo<ProposalWebPageDTO>(() => {
     const base = buildDefaultWebPageConfig(proposal);
@@ -245,6 +248,11 @@ export function ProposalWebShowcase({
       blocks: mergedBlocks,
     };
   }, [proposal, webPageProp]);
+
+  const policiesDefaultCollapsed = webConfig.policies_config?.default_collapsed !== false;
+  useEffect(() => {
+    setIsPoliciesExpanded(!policiesDefaultCollapsed);
+  }, [policiesDefaultCollapsed]);
 
   const hotels = useMemo(() => normalizeHotelsList(proposal.hotels || []), [proposal.hotels]);
   const transfers = useMemo(() => normalizeTransfersList(proposal.transfers || []), [proposal.transfers]);
@@ -1854,32 +1862,27 @@ export function ProposalWebShowcase({
                       : "grid-cols-2 sm:grid-cols-4";
 
               return (
-                <div className={cn("grid gap-3 text-xs", gridColsClass)}>
+                <div className={cn("grid gap-x-6 gap-y-3 pt-3 border-t border-border/60 text-xs", gridColsClass)}>
                   {pricingChips.map((chip) => (
-                    <div key={chip.key} style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3")}>
+                    <div key={chip.key} className="min-w-0">
                       <p className="text-muted-foreground">{chip.label}</p>
-                      <p className="font-bold font-mono text-foreground">{chip.value}</p>
+                      <p className="font-bold font-mono text-foreground mt-1 tabular-nums">{chip.value}</p>
                     </div>
                   ))}
                 </div>
               );
             })()}
             {hasRooms && (
-              <div
-                className={cn(
-                  "grid grid-cols-1 gap-3",
-                  quoteTotals.roomsBreakdown.length > 1 && "sm:grid-cols-2",
-                )}
-              >
+              <div className="divide-y divide-border/60 border-t border-border/60">
                 {quoteTotals.roomsBreakdown.map((rm) => (
-                  <div key={rm.id} style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3 flex items-center justify-between gap-2")}>
-                    <div>
-                      <p className="text-xs font-bold text-foreground">{rm.label}</p>
+                  <div key={rm.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground break-words">{rm.label}</p>
                       <p className="text-xs text-muted-foreground">
                         {rm.adults} Adulto(s){rm.children > 0 ? ` + ${rm.children} Criança(s)` : ""}
                       </p>
                     </div>
-                    <p className="text-sm font-bold font-mono text-foreground">
+                    <p className="text-sm font-bold font-mono text-foreground shrink-0 tabular-nums whitespace-nowrap">
                       {formatMoney(Math.round(rm.totalReais * 100), currency)}
                     </p>
                   </div>
@@ -2086,57 +2089,86 @@ export function ProposalWebShowcase({
           { id: "pay", label: "Pagamento e Tarifas", text: pol?.payment_rules },
         ].filter((p) => Boolean(p.text && p.text.trim()));
 
+        const hasPenaltyTimer =
+          (Array.isArray(pol?.penalty_tiers) && pol.penalty_tiers.length > 0) ||
+          (pol?.agency_penalty_pct != null && pol.agency_penalty_pct > 0);
+        const panelId = `policies-panel-${block.id}`;
+
         return (
-          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
-            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <ShieldCheck className="size-5 text-primary" />
-              <span>{block.title || "Políticas da Agência e Regras Gerais"}</span>
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {policyItems.map((item, idx) => {
-                const isOddLast = policyItems.length % 2 === 1 && idx === policyItems.length - 1;
-                return (
-                  <div
-                    key={item.id}
-                    style={surface.subtleStyle}
-                    className={cn(
-                      surface.subtleClassName,
-                      "p-4 space-y-1",
-                      isOddLast && "sm:col-span-2",
-                    )}
-                  >
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                      {item.label}
-                    </h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line break-words">
-                      {item.text}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-            {(Array.isArray(pol?.penalty_tiers) && pol.penalty_tiers.length > 0) ||
-            (pol?.agency_penalty_pct != null && pol.agency_penalty_pct > 0) ? (
-              <PenaltyMiniTimer
-                tiers={pol?.penalty_tiers}
-                agencyPenaltyPct={pol?.agency_penalty_pct ?? 30}
-                totalPackageCents={Math.round((quoteTotals.total || 0) * 100)}
-                onSimulateCancel={() =>
-                  setActivePolicyModal({
-                    category: "general",
-                    title: "Simulador de Multas e Cancelamento",
-                    subtitle: proposal.destination_city || undefined,
-                    summaryText: pol?.cancellation_rules || null,
-                    fullText: pol?.general_policies || null,
-                    penaltyTiers: pol?.penalty_tiers || null,
-                    totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
-                    departureDate: proposal.travel_start_date || null,
-                    issuedAt: proposal.created_at || null,
-                    agencyPenaltyPct: pol?.agency_penalty_pct ?? 30,
-                  })
-                }
-              />
-            ) : null}
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "overflow-hidden")}>
+            <button
+              type="button"
+              aria-expanded={isPoliciesExpanded}
+              aria-controls={panelId}
+              onClick={() => setIsPoliciesExpanded((prev) => !prev)}
+              className="w-full px-5 py-4 min-h-11 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-muted/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="size-5 text-primary shrink-0" />
+                <h2 className="text-base sm:text-lg font-bold text-foreground truncate">
+                  {block.title || "Políticas da Agência e Regras Gerais"}
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs font-medium text-muted-foreground whitespace-nowrap hidden sm:inline">
+                  {isPoliciesExpanded ? "Ocultar" : `${policyItems.length} ${policyItems.length === 1 ? "seção" : "seções"}`}
+                </span>
+                {isPoliciesExpanded ? (
+                  <ChevronUp className="size-4 text-muted-foreground" />
+                ) : (
+                  <ChevronDown className="size-4 text-muted-foreground" />
+                )}
+              </div>
+            </button>
+
+            {isPoliciesExpanded && (
+              <div id={panelId} className="px-5 pb-5 space-y-4 border-t border-border/60">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 pt-3">
+                  {policyItems.map((item, idx) => {
+                    const isOddLast = policyItems.length % 2 === 1 && idx === policyItems.length - 1;
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          "space-y-1 min-w-0",
+                          idx > 0 && "pt-3 border-t border-border/60 sm:pt-0 sm:border-t-0",
+                          idx > 1 && "sm:pt-3 sm:border-t sm:border-border/60",
+                          isOddLast && "sm:col-span-2",
+                        )}
+                      >
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                          {item.label}
+                        </h3>
+                        <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                          {item.text}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+                {hasPenaltyTimer ? (
+                  <PenaltyMiniTimer
+                    tiers={pol?.penalty_tiers}
+                    agencyPenaltyPct={pol?.agency_penalty_pct ?? 30}
+                    totalPackageCents={Math.round((quoteTotals.total || 0) * 100)}
+                    onSimulateCancel={() =>
+                      setActivePolicyModal({
+                        category: "general",
+                        title: "Simulador de Multas e Cancelamento",
+                        subtitle: proposal.destination_city || undefined,
+                        summaryText: pol?.cancellation_rules || null,
+                        fullText: pol?.general_policies || null,
+                        penaltyTiers: pol?.penalty_tiers || null,
+                        totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
+                        departureDate: proposal.travel_start_date || null,
+                        issuedAt: proposal.created_at || null,
+                        agencyPenaltyPct: pol?.agency_penalty_pct ?? 30,
+                      })
+                    }
+                  />
+                ) : null}
+              </div>
+            )}
           </section>
         );
       }

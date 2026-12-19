@@ -99,7 +99,7 @@ export function TrustBadges({
     directCards ??
     content?.items;
 
-  const rawList = Array.isArray(explicitList) ? explicitList : DEFAULT_FALLBACK_BADGES;
+  const rawList = Array.isArray(explicitList) ? explicitList : [];
 
   const userBadges = rawList
     .map((item, idx) => {

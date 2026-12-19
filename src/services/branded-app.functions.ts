@@ -901,6 +901,9 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       };
     });
 
+    const { loadPublicCmsCollectionsInternal } = await import("@/services/cms-collections.functions");
+    const cmsCollections = await loadPublicCmsCollectionsInternal(getServerClient(), storeId);
+
     return {
       store: {
         id: storeRow.id,
@@ -978,6 +981,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       nextMagazineIssue: nextMagazineIssueRes?.data || null,
       subscriptionPlans: subscriptionPlansRes?.data || [],
       sponsors: sponsorsRes?.data || [],
+      cmsCollections,
       leadForms: (formsRes.data || []).map((f: any) => ({
         ...f,
         fields: Array.isArray(f.fields)
@@ -2838,6 +2842,9 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         ? sectionsRes.data.map(normalizeSectionRow)
         : buildDefaultSectionsForTemplate(storeId, templateId, nicheFeatures);
 
+    const { loadPublicCmsCollectionsInternal: loadCmsPreview } = await import("@/services/cms-collections.functions");
+    const cmsCollectionsPreview = await loadCmsPreview(db, storeId);
+
     const previewProducts = (productsPreviewRes.data || []).map((p: any) => {
       const media = Array.isArray(p.product_media)
         ? [...p.product_media].sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
@@ -2922,6 +2929,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         nextMagazineIssue: nextMagazineIssuePreviewRes?.data || null,
         subscriptionPlans: subscriptionPlansPreviewRes?.data || [],
         sponsors: sponsorsPreviewRes?.data || [],
+        cmsCollections: cmsCollectionsPreview,
         stories: mergeHotOffersIntoAppStories(
           storiesPreviewRes.data || [],
           hotOffersPreviewRes.data || [],
@@ -3070,6 +3078,7 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       nicheFeatures: z.record(z.any()).default({}),
       settings: z.record(z.any()).default({}),
       syncBrandKit: z.boolean().optional(),
+      expectedCacheVersion: z.number().int().nonnegative().optional(),
       sections: z.array(SaveAppSectionSchema).optional(),
     }),
   )
@@ -3087,6 +3096,17 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       db.from("stores").select("id, slug, settings").eq("id", storeId).single(),
       db.from("store_pwa_configs").select("cache_version").eq("store_id", storeId).maybeSingle(),
     ]);
+
+    // V08 (O17): Guarda de concorrência otimista quando expectedCacheVersion é informado.
+    const currentCacheVersion = Number(existingPwa?.cache_version ?? 0);
+    if (
+      typeof data.expectedCacheVersion === "number" &&
+      currentCacheVersion !== data.expectedCacheVersion
+    ) {
+      throw new Error(
+        `Conflito de revisão: o aplicativo foi atualizado por outra sessão (versão atual ${currentCacheVersion}, esperada ${data.expectedCacheVersion}). Recarregue antes de salvar.`,
+      );
+    }
 
     const resolvedStoreSlug = storeRow?.slug ? String(storeRow.slug) : null;
     const assetUrlsToValidate = [

@@ -90,7 +90,7 @@ export const ProposalEditorialAgency: React.FC<CommercialDocumentTemplateProps> 
       </div>
 
       {/* ── 2. Área Principal: 75% da Largura (Clean Editorial Paper) ── */}
-      <div className="flex-1 p-8 sm:p-12 flex flex-col justify-between bg-card">
+      <div className="flex-1 min-w-0 p-8 sm:p-12 flex flex-col justify-between bg-card">
         <div>
           {/* Título Editorial Display */}
           <div className="mb-8">
@@ -144,13 +144,13 @@ export const ProposalEditorialAgency: React.FC<CommercialDocumentTemplateProps> 
                   className="flex items-start gap-3 p-4 rounded-lg bg-slate-50 border border-slate-200/80"
                 >
                   <CheckCircle2 className="size-4 text-emerald-600 mt-1 shrink-0" />
-                  <div className="flex-1 text-xs">
+                  <div className="flex-1 min-w-0 text-xs">
                     <span className="font-bold text-slate-900 break-words">{item.title}</span>
                     {item.description && (
                       <p className="text-slate-500 mt-1 break-words">{item.description}</p>
                     )}
                   </div>
-                  <span className="font-mono font-bold text-xs text-slate-800">
+                  <span className="font-mono tabular-nums font-bold text-xs text-slate-800 shrink-0 whitespace-nowrap">
                     {formatMoney(item.totalPriceCents)}
                   </span>
                 </div>
@@ -159,16 +159,16 @@ export const ProposalEditorialAgency: React.FC<CommercialDocumentTemplateProps> 
           )}
 
           {/* Tabela de Investimento Resumido */}
-          <div className="p-6 rounded-lg bg-slate-950 text-neutral-100 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-            <div>
+          <div className="p-6 rounded-lg bg-slate-950 text-neutral-100 mb-8 flex flex-wrap flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="min-w-0">
               <span className="text-xs uppercase font-bold tracking-widest text-slate-400 block mb-1">
                 INVESTIMENTO TOTAL DO PROJETO
               </span>
-              <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-neutral-100">
+              <div className="text-3xl sm:text-4xl font-black font-mono tabular-nums tracking-tight text-neutral-100 whitespace-nowrap">
                 {formatMoney(data.totalCents)}
               </div>
               {data.paymentTerms.installmentsCount && (
-                <span className="text-xs text-slate-300 font-medium block mt-1">
+                <span className="text-xs text-slate-300 font-medium block mt-1 tabular-nums">
                   ou {data.paymentTerms.installmentsCount} parcelas de{" "}
                   {formatMoney(
                     Math.round(data.totalCents / data.paymentTerms.installmentsCount)

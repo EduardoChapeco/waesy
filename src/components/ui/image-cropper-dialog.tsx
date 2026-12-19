@@ -43,7 +43,7 @@ export interface ImageCropperDialogProps {
 
 const ASPECT_PRESETS: Array<{ label: string; value: number | undefined }> = [
   { label: "28:9 (Desktop Fino)", value: 28 / 9 },
-  { label: "21:9 (iFood/Banner)", value: 21 / 9 },
+  { label: "21:9 (Banner Panorâmico)", value: 21 / 9 },
   { label: "16:9 (Widescreen)", value: 16 / 9 },
   { label: "3:1 (Capa Loja/Perfil)", value: 3 / 1 },
   { label: "4:5 (Post Threads)", value: 4 / 5 },

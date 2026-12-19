@@ -8,7 +8,7 @@ import { useWindowSizeClass } from "@/hooks/use-mobile";
 import type { TravelPackageData } from "@/types/travel-package";
 import { WeatherWidget } from "@/components/classifieds/weather-widget";
 import { MapLibreCanvas, type MapMarkerItem } from "@/components/mobility/maplibre-canvas";
-import { downloadTripIcsFile } from "@/services/travel-calendar-export";
+import { triggerBrowserIcsDownload as downloadTripIcsFile } from "@/lib/travel-calendar-download";
 import { CANONICAL_BUS_CATEGORIES, CANONICAL_GUIDE_SERVICES, DEPARTURE_STATUS_CONFIG, type DepartureOption } from "@/lib/classifieds/canonical-airports";
 import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
 import { ExcursionAndPackageBlocks } from "@/components/tourism/studio/excursion-and-package-blocks";

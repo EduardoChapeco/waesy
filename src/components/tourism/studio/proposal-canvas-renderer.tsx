@@ -105,10 +105,17 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
       : null;
   const pixOpt = installmentOpts.find((o: any) => o.method === "pix");
 
-  let pixDiscountPercent = Number(raw.pix_discount_percent || 0);
-  if (pixDiscountPercent === 0 && subtotalReais > 0 && discountCents > 0) {
-    pixDiscountPercent = Math.round(((discountCents / 100) / subtotalReais) * 100);
-  } else if (
+  // Nunca inferir % PIX a partir de discount_cents já abatido de total (evita duplo desconto fantasma)
+  let pixDiscountPercent =
+    Number(
+      raw.pix_discount_percent ??
+        pricing.pix_discount_percent ??
+        proposal.web_page?.payment_display_config?.pix_discount_percent ??
+        0,
+    ) || 0;
+  if (pixDiscountPercent < 0) pixDiscountPercent = 0;
+  if (pixDiscountPercent > 50) pixDiscountPercent = 50;
+  if (
     pixDiscountPercent === 0 &&
     totalReais > 0 &&
     pixOpt?.installment_value_cents &&

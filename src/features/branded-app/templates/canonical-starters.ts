@@ -399,7 +399,7 @@ export const CANONICAL_STARTER_LIBRARY: Record<CanonicalStarterId, CanonicalStar
     name: "Perfil & Comunidade (Capa Integrada)",
     vertical: "services",
     summary:
-      "Capa full-bleed com logo sobreposto na emenda, CTA de destaque, navegação por abas superiores (estilo Wix), atualizações da comunidade e sessões agendáveis.",
+      "Capa full-bleed com logo sobreposto na emenda, CTA de destaque, navegação por abas superiores, atualizações da comunidade e sessões agendáveis.",
     chromeVariant: "cover_profile",
     navMode: "top",
     requiredCapabilities: ["services", "posts", "bookingResources"],

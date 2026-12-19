@@ -285,8 +285,24 @@ export function hydrateAppDocumentFromLegacy(params: {
       : "0.75rem";
 
   const bottomStyleRaw = String(settings.bottomNavStyle || "floating_pill");
-  const bottomStyle: AppBottomNavStyle =
-    bottomStyleRaw === "solid" || bottomStyleRaw === "minimal" ? bottomStyleRaw : "floating_pill";
+  const bottomStyle: AppBottomNavStyle = (
+    [
+      "floating_pill",
+      "solid",
+      "minimal",
+      "chatgpt_dock",
+      "instagram_bar",
+      "center_fab",
+      "glass_morphism",
+      "pill_indicator",
+      "split_island",
+      "underline_modern",
+      "vertical_notch",
+      "compact_icons",
+    ] as const
+  ).includes(bottomStyleRaw as AppBottomNavStyle)
+    ? (bottomStyleRaw as AppBottomNavStyle)
+    : "floating_pill";
 
   return {
     schemaVersion: APP_DOCUMENT_SCHEMA_VERSION,

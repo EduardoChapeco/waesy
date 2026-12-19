@@ -236,11 +236,11 @@ export function NewGroupTourWizard({
   const watchYoutubeUrl = watch("youtubeUrl");
   const watchPricingTiers = watch("pricingTiers");
   const watchExtraOptions = watch("extraOptions");
-  const watchMaxInstallments = watch("maxInstallments") || 12;
-  const watchFeeFreeInstallments = watch("feeFreeInstallments") || 12;
-  const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 5;
+  const watchMaxInstallments = watch("maxInstallments") || 1;
+  const watchFeeFreeInstallments = watch("feeFreeInstallments") || 0;
+  const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 0;
   const watchAcceptsBoleto = watch("acceptsBoleto") ?? false;
-  const watchBoletoInstallments = watch("boletoInstallments") || 10;
+  const watchBoletoInstallments = watch("boletoInstallments") || 1;
   const watchApplyDepositRule = watch("applyDepositRule") ?? false;
   const watchDepositPercent = watch("depositPercent") ?? 0;
   const watchFullPaymentBeforeDeparture = watch("fullPaymentBeforeDeparture") ?? true;

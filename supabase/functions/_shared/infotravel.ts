@@ -1,5 +1,4 @@
 export const SUPPORTED_ACTIONS = [
-  "authenticate",
   "search_hotels",
   "search_flights",
   "search_packages",
@@ -690,15 +689,19 @@ export function normalizeProviderPayload(action: InfotravelAction, raw: unknown)
 
 export async function decryptSecretPayload(payload: string, masterKey: string): Promise<string> {
   if (!masterKey || masterKey.length < 32) throw new ConnectorError("VAULT_NOT_CONFIGURED", "VAULT_MASTER_KEY ausente ou inválida.", 500);
-  if (!payload.includes(":")) {
-    try {
-      return atob(payload);
-    } catch {
-      throw new ConnectorError("INVALID_SECRET_PAYLOAD", "Payload de segredo inválido.", 500);
-    }
+  const parts = String(payload || "").split(":");
+  if (parts.length !== 3) {
+    throw new ConnectorError("INVALID_SECRET_PAYLOAD", "Payload AES-GCM inválido (formato esperado iv:tag:cipher).", 500);
   }
-  const [ivHex, tagHex, cipherHex] = payload.split(":");
-  if (!ivHex || !tagHex || !cipherHex) throw new ConnectorError("INVALID_SECRET_PAYLOAD", "Payload AES-GCM inválido.", 500);
+  const [ivHex, tagHex, cipherHex] = parts;
+  if (
+    !/^[0-9a-fA-F]{24}$/.test(ivHex) ||
+    !/^[0-9a-fA-F]{32}$/.test(tagHex) ||
+    !/^[0-9a-fA-F]+$/.test(cipherHex) ||
+    cipherHex.length % 2 !== 0
+  ) {
+    throw new ConnectorError("INVALID_SECRET_PAYLOAD", "Payload AES-GCM inválido.", 500);
+  }
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(masterKey));
   const key = await crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["decrypt"]);
   const iv = new Uint8Array(ivHex.match(/.{2}/g)!.map((part) => parseInt(part, 16)));

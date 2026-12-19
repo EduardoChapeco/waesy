@@ -975,7 +975,12 @@ export const getSignedMediaDownloadUrl = createServerFn({ method: "POST" })
     const identity = await (await import("@/lib/server-access")).getServerIdentity();
     if (!identity.id) throw new Error("Faça login para acessar a mídia.");
     const namespaces = [identity.store_id, identity.id].filter(Boolean) as string[];
-    if (!namespaces.some((namespace) => data.path === namespace || data.path.startsWith(`${namespace}/`))) {
+    const allowedPrefixes = namespaces.flatMap((namespace) => [
+      namespace,
+      `stores/${namespace}`,
+      `profiles/${namespace}`,
+    ]);
+    if (!allowedPrefixes.some((prefix) => data.path === prefix || data.path.startsWith(`${prefix}/`))) {
       throw new Error("Acesso negado ao objeto de mídia.");
     }
     const { data: signed, error } = await getServerClient().storage.from(data.bucket).createSignedUrl(data.path, data.expiresInSeconds);

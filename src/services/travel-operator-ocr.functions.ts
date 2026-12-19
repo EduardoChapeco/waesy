@@ -99,8 +99,13 @@ export const OperatorFlightItemSchema = z.object({
         arrival_time: ocrNullishString(),
         duration_text: ocrNullishString(),
         airline: ocrNullishString(),
+        operating_airline: ocrNullishString(),
         flight_number: ocrNullishString(),
         cabin_class: ocrNullishString(),
+        aircraft: ocrNullishString(),
+        terminal_from: ocrNullishString(),
+        terminal_to: ocrNullishString(),
+        baggage_rules: ocrNullishString(),
         layover_duration_after: ocrNullishString(),
         layover_notes: ocrNullishString(),
       }),
@@ -420,11 +425,11 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - adults_count: Quantidade de adultos
    - children_count: Quantidade de crianças
    - children_ages: Array de números com as idades das crianças (ex: [4, 8])
-7. Extraia os voos com precisão TOTAL (NUNCA omita conexões):
-   - Agrupe as pernas da IDA em 1 objeto ("leg": "ida", "type": "outbound", origin_iata = primeiro aeroporto, destination_iata = destino final, departure_date/departure_time da 1ª perna, arrival_date/arrival_time da última perna) e as pernas da VOLTA em 1 objeto ("leg": "volta", "type": "return").
-   - SEMPRE preencha "legs" com TODAS as pernas individuais (ex: XAP->GRU, GRU->LIM, LIM->PUJ), incluindo "from_iata", "from_city", "departure_date" (YYYY-MM-DD), "departure_time", "to_iata", "to_city", "arrival_date" (YYYY-MM-DD), "arrival_time", "airline", "flight_number", "cabin_class" e "layover_duration_after".
-   - Paradas / Conexões: "stops_count" e "connections_count" (= legs.length - 1), "connection_airports" (array de IATAs intermediários, ex: ["GRU", "LIM"]), "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "8h 15m" }].
-   - Bagagem inclusa (ex: "sem bagagem", "1x Mala de mão 10kg", "1x Despachada 23kg").
+7. Extraia os voos com precisão TOTAL (NUNCA omita conexões, mesmo em viagens com 2, 3, 4 ou mais paradas):
+   - Agrupe todas as pernas da IDA em 1 objeto ("leg": "ida", "type": "outbound", origin_iata = primeiro aeroporto, destination_iata = destino final, departure_date/departure_time da 1ª perna, arrival_date/arrival_time da última perna) e todas as pernas da VOLTA em 1 objeto ("leg": "volta", "type": "return").
+   - SEMPRE preencha "legs" com TODAS as pernas individuais na ordem exata (ex: XAP->GRU, GRU->LIM, LIM->PTY, PTY->MCO), incluindo "from_iata", "from_city", "departure_date" (YYYY-MM-DD), "departure_time", "to_iata", "to_city", "arrival_date" (YYYY-MM-DD), "arrival_time", "duration_text", "airline", "operating_airline", "flight_number", "cabin_class", "aircraft", "terminal_from", "terminal_to", "baggage_rules" e "layover_duration_after".
+   - Paradas / Conexões REAIS: "stops_count" e "connections_count" DEVEM ser exatamente iguais a (legs.length - 1) — se houver 3, 4 ou 5 paradas, informe 3, 4 ou 5 (nunca trunque em 2). Preencha "connection_airports" com TODOS os IATAs intermediários na ordem e "connection_details" com cidade e tempo de espera de cada conexão.
+   - Localizadores e Bagagem: extraia "locator"/"airline_locator"/"gds_locator" se constar, e bagagem inclusa real (ex: "Apenas mochila", "1x Mala de mão 10kg", "1x Despachada 23kg").
 8. Extraia TODOS os hotéis/resorts listados (mesmo que haja 2 ou 3 hospedagens na mesma viagem, cada uma com suas datas exatas de check-in/check-out, cidade, ENDEREÇO COMPLETO em "address", categoria do quarto em "room_category", regime em "meal_plan", "nights_count", "stars" e "price_cents").
 9. Extraia TODOS os traslados/serviços terrestres em "transfers" preservando 100% das observações (inclusive blocos longos de páginas seguintes):
    - "name": nome completo descritivo do traslado/serviço.
@@ -489,7 +494,40 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       "total_duration": "6h 40m",
       "connection_wait": "1h 50m",
       "connection_airports": ["GRU"],
-      "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "1h 50m" }]
+      "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "1h 50m" }],
+      "legs": [
+        {
+          "from_iata": "XAP",
+          "from_city": "Chapecó",
+          "departure_date": "2027-01-09",
+          "departure_time": "09:40",
+          "to_iata": "GRU",
+          "to_city": "São Paulo",
+          "arrival_date": "2027-01-09",
+          "arrival_time": "11:10",
+          "duration_text": "1h 30m",
+          "airline": "LATAM",
+          "flight_number": "LA3412",
+          "cabin_class": "Econômica",
+          "terminal_to": "2",
+          "layover_duration_after": "1h 50m"
+        },
+        {
+          "from_iata": "GRU",
+          "from_city": "São Paulo",
+          "departure_date": "2027-01-09",
+          "departure_time": "13:00",
+          "to_iata": "MCZ",
+          "to_city": "Maceió",
+          "arrival_date": "2027-01-09",
+          "arrival_time": "16:20",
+          "duration_text": "3h 20m",
+          "airline": "LATAM",
+          "flight_number": "LA3890",
+          "cabin_class": "Econômica",
+          "terminal_from": "2"
+        }
+      ]
     }
   ],
   "hotels": [

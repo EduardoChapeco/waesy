@@ -921,9 +921,9 @@ export async function _getPaymentSettings() {
  pix_key: store.pix_key,
  payment_instructions: store.payment_instructions,
  pix_discount_percentage: Number(paySettings.pix_discount_percentage ?? 0),
- max_installments: Number(paySettings.max_installments ?? 12),
- interest_free_installments: Number(paySettings.interest_free_installments ?? 3),
- installment_interest_rate: Number(paySettings.installment_interest_rate ?? 2.99),
+ max_installments: Number(paySettings.max_installments ?? 1),
+ interest_free_installments: Number(paySettings.interest_free_installments ?? 0),
+ installment_interest_rate: Number(paySettings.installment_interest_rate ?? 0),
  },
  };
 }

@@ -2183,11 +2183,26 @@ export const updateSubscriptionStatus = createServerFn({ method: "POST" })
     const identity = await getIdentity();
     if (!identity || !identity.id) throw new Error("Unauthorized");
 
+    const { data: existingSub, error: existingErr } = await supabase
+      .from("classified_subscriptions")
+      .select("id, seller_profile_id, subscriber_profile_id")
+      .eq("id", input.subscriptionId)
+      .or(`seller_profile_id.eq.${identity.id},subscriber_profile_id.eq.${identity.id}`)
+      .maybeSingle();
+
+    if (existingErr || !existingSub) {
+      throw new Error("Assinatura não encontrada ou acesso negado.");
+    }
+
+    const isSeller = existingSub.seller_profile_id === identity.id;
+    if (!isSeller && !["canceled", "paused"].includes(input.status)) {
+      throw new Error("Apenas o vendedor pode ativar ou marcar cobrança em atraso na assinatura.");
+    }
+
     const { data, error } = await supabase
       .from("classified_subscriptions")
       .update({ status: input.status, updated_at: new Date().toISOString() })
       .eq("id", input.subscriptionId)
-      .or(`seller_profile_id.eq.${identity.id},subscriber_profile_id.eq.${identity.id}`)
       .select()
       .single();
 
@@ -2858,6 +2873,8 @@ export const expireAbandonedPromotionCheckouts = createServerFn({ method: "POST"
       .optional(),
   )
   .handler(async ({ data }) => {
+    const { requirePlatformAdmin } = await import("@/lib/server-access");
+    await requirePlatformAdmin();
     const supabase = getServerClient();
     const maxAgeHours = data?.maxAgeHours ?? 24;
     const thresholdDate = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
@@ -4012,9 +4029,7 @@ export const linkClassifiedToStore = createServerFn({ method: "POST" })
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAdAuthor = ad.author_profile_id === identity.id;
 
     if (!isAdAuthor && !isPlatformAdmin) {
@@ -4102,9 +4117,7 @@ export const duplicateClassified = createServerFn({ method: "POST" })
       throw new Error("Anúncio original não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAuthor = original.author_profile_id === identity.id;
     let isStoreManager = false;
 
@@ -4184,9 +4197,7 @@ export const updateClassifiedVisibility = createServerFn({ method: "POST" })
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAuthor = existing.author_profile_id === identity.id;
 
     if (!isAuthor && !isPlatformAdmin) {

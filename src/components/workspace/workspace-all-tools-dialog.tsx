@@ -274,6 +274,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Promoções", path: "/workspace/marketing/promocoes", icon: Ticket },
       { title: "Fidelidade", path: "/workspace/marketing/fidelidade", icon: Award },
       { title: "Presentes", path: "/workspace/marketing/gift-cards", icon: Gift },
+      { title: "Brindes", path: "/workspace/marketing/brindes", icon: Gift },
       { title: "Sorteios", path: "/workspace/marketing/concursos", icon: Trophy },
       { title: "MatchTime", path: "/workspace/match-time", icon: Flame },
       { title: "Afiliados", path: "/workspace/marketing/afiliados", icon: Target },

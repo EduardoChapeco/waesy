@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T13:18:20.292Z",
+  "generatedAt": "2026-12-19T20:55:43.660Z",
   "summary": {
     "total": 24,
     "passed": 12,
@@ -11,7 +11,7 @@
   "templates": [
     {
       "templateId": "template_ifood_delivery_showcase",
-      "templateName": "Vitrine Comercial Estilo iFood Delivery",
+      "templateName": "Vitrine Comercial Delivery",
       "status": "pass",
       "score": 100,
       "findings": [],
@@ -266,7 +266,7 @@
       "findings": [],
       "metrics": {
         "blockCount": 4,
-        "serializedBytes": 2636,
+        "serializedBytes": 2646,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0
@@ -415,7 +415,7 @@
       ],
       "metrics": {
         "blockCount": 9,
-        "serializedBytes": 10905,
+        "serializedBytes": 10907,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0

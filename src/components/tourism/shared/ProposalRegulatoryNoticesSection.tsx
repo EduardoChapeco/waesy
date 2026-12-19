@@ -95,10 +95,11 @@ export function ProposalRegulatoryNoticesSection({
     return (
       <section
         aria-label={nonTourismIntel.sectionTitle}
-        style={surfaceCardStyle}
+        style={printMode ? undefined : surfaceCardStyle}
         className={cn(
-          surfaceCardClassName || "rounded-xl border border-border bg-card",
-          printMode ? "p-4 space-y-3" : "p-5 space-y-4",
+          printMode
+            ? "pt-5 border-t border-border space-y-3"
+            : cn(surfaceCardClassName || "rounded-xl border border-border bg-card", "p-5 space-y-4"),
         )}
       >
         <div className="space-y-1">
@@ -116,26 +117,26 @@ export function ProposalRegulatoryNoticesSection({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
           {nonTourismIntel.obligations.map((ob) => (
-            <div key={ob.id} className="rounded-xl bg-muted/30 p-4 space-y-2 flex flex-col justify-between">
-              <div className="space-y-1">
+            <div key={ob.id} className="pt-3 border-t border-border/60 space-y-2 flex flex-col justify-between min-w-0 break-inside-avoid">
+              <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-xs sm:text-sm font-bold text-foreground">{ob.title}</h3>
+                  <h3 className="text-xs sm:text-sm font-bold text-foreground break-words">{ob.title}</h3>
                   {ob.regulatoryBody && (
-                    <Badge variant="outline" className="text-2xs font-medium">
+                    <Badge variant="outline" className="text-2xs font-medium shrink-0 whitespace-nowrap">
                       {ob.regulatoryBody}
                     </Badge>
                   )}
                   {ob.courtesyByAgency && (
-                    <Badge variant="secondary" className="text-2xs font-medium">
+                    <Badge variant="secondary" className="text-2xs font-medium shrink-0 whitespace-nowrap">
                       Cortesia
                     </Badge>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">{ob.summary}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed break-words">{ob.summary}</p>
               </div>
-              <div className="pt-2 border-t border-border/40 text-xs font-semibold text-foreground">
+              <div className="pt-1 text-xs font-semibold text-foreground break-words">
                 {ob.estimateText}
               </div>
             </div>
@@ -166,7 +167,7 @@ export function ProposalRegulatoryNoticesSection({
     <div
       key={req.id}
       className={cn(
-        "rounded-xl bg-muted/30 p-4 space-y-2 flex flex-col justify-between",
+        "pt-3 border-t border-border/60 space-y-2 flex flex-col justify-between min-w-0 break-inside-avoid",
         spanFullOnOdd && "md:col-span-2",
       )}
     >
@@ -247,10 +248,11 @@ export function ProposalRegulatoryNoticesSection({
       {documentRequirements.length > 0 && (
         <section
           aria-label="Documentos e Preparação Obrigatória"
-          style={surfaceCardStyle}
+          style={printMode ? undefined : surfaceCardStyle}
           className={cn(
-            surfaceCardClassName || "rounded-xl border border-border bg-card",
-            printMode ? "p-4 space-y-3" : "p-5 space-y-4",
+            printMode
+              ? "pt-5 border-t border-border space-y-3"
+              : cn(surfaceCardClassName || "rounded-xl border border-border bg-card", "p-5 space-y-4"),
           )}
         >
           <div className="space-y-1">
@@ -270,7 +272,7 @@ export function ProposalRegulatoryNoticesSection({
 
           <div
             className={cn(
-              "grid grid-cols-1 gap-3",
+              "grid grid-cols-1 gap-x-6 gap-y-4",
               documentRequirements.length > 1 && "md:grid-cols-2",
             )}
           >
@@ -289,10 +291,11 @@ export function ProposalRegulatoryNoticesSection({
       {localFeeRequirements.length > 0 && (
         <section
           aria-label="Taxas Locais e Serviços no Destino"
-          style={surfaceCardStyle}
+          style={printMode ? undefined : surfaceCardStyle}
           className={cn(
-            surfaceCardClassName || "rounded-xl border border-border bg-card",
-            printMode ? "p-4 space-y-3" : "p-5 space-y-4",
+            printMode
+              ? "pt-5 border-t border-border space-y-3"
+              : cn(surfaceCardClassName || "rounded-xl border border-border bg-card", "p-5 space-y-4"),
           )}
         >
           <div className="space-y-1">
@@ -312,7 +315,7 @@ export function ProposalRegulatoryNoticesSection({
 
           <div
             className={cn(
-              "grid grid-cols-1 gap-3",
+              "grid grid-cols-1 gap-x-6 gap-y-4",
               localFeeRequirements.length > 1 && "md:grid-cols-2",
             )}
           >
@@ -327,7 +330,7 @@ export function ProposalRegulatoryNoticesSection({
           </div>
 
           {customNote?.trim() && (
-            <div className="rounded-xl bg-muted/30 p-3 text-xs text-foreground leading-relaxed whitespace-pre-line break-words">
+            <div className="pt-3 border-t border-border/60 text-xs text-foreground leading-relaxed whitespace-pre-line break-words">
               <strong className="font-semibold">Orientação do Consultor: </strong>
               {customNote.trim()}
             </div>
@@ -336,7 +339,7 @@ export function ProposalRegulatoryNoticesSection({
       )}
 
       {localFeeRequirements.length === 0 && customNote?.trim() && (
-        <div className="rounded-xl bg-muted/30 p-3 text-xs text-foreground leading-relaxed whitespace-pre-line break-words">
+        <div className="pt-3 border-t border-border/60 text-xs text-foreground leading-relaxed whitespace-pre-line break-words">
           <strong className="font-semibold">Orientação do Consultor: </strong>
           {customNote.trim()}
         </div>

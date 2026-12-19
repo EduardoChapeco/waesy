@@ -35,6 +35,7 @@ import { EventHorizontalCard } from "@/components/events/EventHorizontalCard";
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
 import { CvcNavigationDock } from "@/components/tourism/cvc-navigation-dock";
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
+import { TourismAiCopilotSheet } from "@/components/tourism/tourism-ai-copilot-sheet";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { AppCompanyInfoTab } from "@/components/branded-app/app-company-info-tab";
 import { NewsPaywallCard } from "@/components/news/news-paywall-card";
@@ -63,6 +64,7 @@ import {
   isBrandedAppSectionVisibleNow,
 } from "@/lib/branded-app-sections-registry";
 import { renderNativeAppSectionView } from "@/components/branded-app/native-section-views";
+import { renderExtendedNativeSection } from "@/components/branded-app/native-extended-sections";
 import { BlocksLayoutWrapper } from "@/components/branded-app/renderers/BlocksLayoutWrapper";
 import { AppServiceDock, ServiceTileView } from "@/features/branded-app/runtime/primitives/AppPrimitives";
 import { addToCart } from "@/services/cart.functions";
@@ -1401,6 +1403,8 @@ export function AppSectionsRenderer({
   onOpenDirectChat,
   onEscalateToStoreChat,
 }: AppSectionsRendererProps) {
+  const [copilotQuoteOpen, setCopilotQuoteOpen] = useState(false);
+  const [mobileQuoteFormExpanded, setMobileQuoteFormExpanded] = useState(false);
   const taxonomy = useMemo(
     () =>
       resolveBrandedAppNicheTaxonomy(
@@ -1729,24 +1733,60 @@ export function AppSectionsRenderer({
                   {section.title}
                 </h2>
               )}
-              <TourismDynamicSearchPanel
-                activeChannel={activeTourismChannel === "todos" ? "pacotes" : activeTourismChannel}
-                onChannelChange={(ch) => onTourismChannelChange?.(ch)}
-                onOpenQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
-                storeId={bundle.store.id}
+
+              {/* Toggle unificado Busca por IA | Formulário (mobile minimalista + desktop rápido) */}
+              <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => setCopilotQuoteOpen(true)}
+                    className="flex-1 md:flex-none h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Cotar com Assistente</span>
+                    <ArrowRight className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setMobileQuoteFormExpanded((v) => !v)}
+                    className="md:hidden h-11 min-h-11 px-4 rounded-xl text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {mobileQuoteFormExpanded ? "Ocultar" : "Formulário"}
+                  </Button>
+                </div>
+                <p className="text-2xs text-muted-foreground leading-snug">
+                  Escreva destino, data e pessoas em uma frase — o assistente organiza o pedido e busca opções reais do catálogo.
+                </p>
+              </div>
+
+              <div className={cn(mobileQuoteFormExpanded ? "block" : "hidden md:block")}>
+                <TourismDynamicSearchPanel
+                  activeChannel={activeTourismChannel === "todos" ? "pacotes" : activeTourismChannel}
+                  onChannelChange={(ch) => onTourismChannelChange?.(ch)}
+                  onOpenQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
+                  storeId={bundle.store.id}
+                  agencyName={bundle.store.name}
+                  agencyCatalogItems={bundle.tourismItems || []}
+                  whatsappNumber={bundle.store.whatsapp || bundle.store.phone || null}
+                  hideChannelTabs={hasTourismDockAbove}
+                  showCorporateTab={
+                    bundle.appConfig.niche_features.enableCorporateTravel !== false &&
+                    corporateAgencyApproved
+                  }
+                  onCorporateAction={() => {
+                    onTourismChannelChange?.("corporativo");
+                    const corpTab = bundle.appConfig.navigation_tabs.find((t) => t.kind === "corporate" && t.enabled);
+                    if (corpTab && onNavigateTab) onNavigateTab(corpTab.id);
+                  }}
+                />
+              </div>
+
+              <TourismAiCopilotSheet
+                open={copilotQuoteOpen}
+                onOpenChange={setCopilotQuoteOpen}
                 agencyName={bundle.store.name}
                 agencyCatalogItems={bundle.tourismItems || []}
-                whatsappNumber={bundle.store.whatsapp || bundle.store.phone || null}
-                hideChannelTabs={hasTourismDockAbove}
-                showCorporateTab={
-                  bundle.appConfig.niche_features.enableCorporateTravel !== false &&
-                  corporateAgencyApproved
-                }
-                onCorporateAction={() => {
-                  onTourismChannelChange?.("corporativo");
-                  const corpTab = bundle.appConfig.navigation_tabs.find((t) => t.kind === "corporate" && t.enabled);
-                  if (corpTab && onNavigateTab) onNavigateTab(corpTab.id);
-                }}
+                onConfirmQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
               />
 
               {/* Faixa de Atendimento Direto & Benefícios da Agência */}
@@ -2882,6 +2922,25 @@ export function AppSectionsRenderer({
               )}
             </section>
           );
+        }
+
+        // 10.95 Renderizadores estendidos das Ondas 2 e 7–14 (18 seções dedicadas, zero catch-all silencioso)
+        const extendedNode = renderExtendedNativeSection({
+          section,
+          bundle,
+          isPreview,
+          onInspectProduct,
+          onInspectClassifiedItem,
+          onInspectTourismItem,
+          onOpenBooking: onBookService,
+          onOpenQuote: onOpenQuote ? () => onOpenQuote() : undefined,
+          onQuickAddProduct: onSelectProductForModifiers,
+          onOpenAiCopilot: onOpenDirectChat
+            ? () => onOpenDirectChat()
+            : () => setCopilotQuoteOpen(true),
+        });
+        if (extendedNode !== undefined) {
+          return extendedNode;
         }
 
         // 11. Trilhos e Grades de Pacotes Turísticos, Cardápio Delivery ou Produtos por Categoria/Coleção

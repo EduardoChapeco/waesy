@@ -3,6 +3,7 @@ import { ShieldCheck, Lock, Hash, Clock, CheckCircle2, ExternalLink, QrCode, Fil
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/datetime";
 import { getSignerRoleLabel } from "@/lib/contracts/signer-roles";
+import { generateQrCodeDataUri } from "@/lib/qr-code";
 
 export interface ManifestSignerInfo {
   name: string;
@@ -56,9 +57,7 @@ export function ContractAuditManifest({
   dischargeIssuedAt,
 }: ContractAuditManifestProps) {
   const verifyUrl = `${appOrigin}/verify/document/${verificationCode}`;
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=8&data=${encodeURIComponent(
-    verifyUrl,
-  )}`;
+  const qrImageUrl = generateQrCodeDataUri(verifyUrl);
 
   return (
     <div
@@ -113,8 +112,8 @@ export function ContractAuditManifest({
               </p>
             )}
             {dischargeHash && (
-              <p className="text-muted-foreground font-mono truncate" title={dischargeHash}>
-                <strong>Hash de Quitação:</strong> {dischargeHash.substring(0, 24)}...
+              <p className="text-muted-foreground font-mono break-all" title={dischargeHash}>
+                <strong>Hash de Quitação:</strong> {dischargeHash}
               </p>
             )}
           </div>
@@ -123,15 +122,15 @@ export function ContractAuditManifest({
 
       {/* Metadados de Autenticidade & Hash SHA-256 */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs bg-muted/30 p-4 rounded-lg border border-border/60">
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           <p className="text-muted-foreground font-medium">Documento:</p>
-          <p className="font-semibold text-foreground text-sm truncate">{documentTitle}</p>
-          <p className="text-2xs text-muted-foreground">
+          <p className="font-semibold text-foreground text-sm break-words">{documentTitle}</p>
+          <p className="text-2xs text-muted-foreground break-words">
             Código Verificador: <span className="font-mono font-bold text-foreground">{verificationCode}</span>
           </p>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           <p className="text-muted-foreground font-medium flex items-center gap-2">
             <Hash className="size-3.5 text-primary" />
             Hash Criptográfico do Arquivo (SHA-256):
@@ -165,7 +164,7 @@ export function ContractAuditManifest({
               >
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-foreground text-sm truncate">{signer.name}</span>
+                    <span className="font-bold text-foreground text-sm break-words">{signer.name}</span>
                     <Badge
                       variant={isSigned ? "default" : signer.status === "viewed" ? "outline" : "secondary"}
                       className="text-2xs h-5"
@@ -249,9 +248,9 @@ export function ContractAuditManifest({
 
       {/* Bloco de Verificação Universal com QR Code */}
       <div className="p-4 sm:p-5 rounded-lg bg-muted/40 border border-border/70 flex flex-col sm:flex-row items-center justify-between gap-5">
-        <div className="space-y-2 text-left max-w-md">
+        <div className="space-y-2 text-left max-w-md min-w-0">
           <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-            <QrCode className="size-4 text-primary" />
+            <QrCode className="size-4 text-primary shrink-0" />
             Validação Pública Instantânea
           </div>
           <p className="text-2xs text-muted-foreground leading-relaxed">
@@ -261,10 +260,10 @@ export function ContractAuditManifest({
             href={verifyUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-primary hover:underline pt-1"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-primary hover:underline pt-1 break-all"
           >
             {verifyUrl}
-            <ExternalLink className="size-3" />
+            <ExternalLink className="size-3 shrink-0" />
           </a>
         </div>
 

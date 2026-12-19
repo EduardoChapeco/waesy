@@ -196,10 +196,10 @@ function resolvePageRuleCss(pageFormat: DocumentPageFormat = "a4-portrait"): {
     return { pageRule: "A4 landscape", maxWidth: "1123px" };
   }
   if (pageFormat === "presentation-169") {
-    return { pageRule: "1280px 720px", maxWidth: "1280px" };
+    return { pageRule: "1920px 1080px", maxWidth: "1920px" };
   }
   if (pageFormat === "story-916") {
-    return { pageRule: "540px 960px", maxWidth: "540px" };
+    return { pageRule: "1080px 1920px", maxWidth: "1080px" };
   }
   if (pageFormat === "letter-portrait") {
     return { pageRule: "letter portrait", maxWidth: "816px" };
@@ -238,9 +238,21 @@ function collectActiveDocumentStylesCss(): string {
 function sanitizeExportDomNode(source: HTMLElement): HTMLElement {
   const clone = source.cloneNode(true) as HTMLElement;
   const ignored = clone.querySelectorAll(
-    '[data-export-ignore="true"], button[data-ui-only="true"], .no-print',
+    '[data-export-ignore="true"], button[data-ui-only="true"], .no-print, script, iframe, object, embed, applet, base, meta',
   );
   ignored.forEach((node) => node.remove());
+  // Remove event handlers inline (on*) e URIs perigosas em nós exportados
+  const allEls = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>("*"))];
+  for (const el of allEls) {
+    for (const attr of Array.from(el.attributes || [])) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on")) {
+        el.removeAttribute(attr.name);
+      } else if ((name === "href" || name === "src") && /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i.test(attr.value)) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
   // Neutraliza escala visual/posicionamento absoluto herdado de frames de zoom (StudioFrame)
   clone.style.transform = "none";
   clone.style.transformOrigin = "top left";
@@ -407,11 +419,18 @@ export function buildWordCompatibleDocHtml(input: StandaloneDocumentBuildInput):
   const safeContact = escapeHtml(input.agencyContact || "");
   const isLandscape =
     input.pageFormat === "a4-landscape" || input.pageFormat === "presentation-169";
+  const pageSizeRule =
+    input.pageFormat === "letter-portrait"
+      ? "8.5in 11in"
+      : isLandscape
+        ? "29.7cm 21.0cm"
+        : "21.0cm 29.7cm";
 
-  const contentBody =
-    input.markdownContent && input.markdownContent.trim().length > 0
-      ? markdownToBasicHtml(input.markdownContent)
-      : input.bodyHtml || "";
+  const hasBodyHtml = Boolean(input.bodyHtml && input.bodyHtml.trim().length > 0);
+  const inlineStyles = hasBodyHtml ? collectActiveDocumentStylesCss() : "";
+  const contentBody = hasBodyHtml
+    ? input.bodyHtml!
+    : markdownToBasicHtml(input.markdownContent || "");
 
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office"
 xmlns:w="urn:schemas-microsoft-com:office:word"
@@ -420,8 +439,9 @@ xmlns="http://www.w3.org/TR/REC-html40">
   <meta charset="utf-8" />
   <title>${safeTitle}</title>
   <style>
+    ${inlineStyles}
     @page WordSection1 {
-      size: ${isLandscape ? "29.7cm 21.0cm" : "21.0cm 29.7cm"};
+      size: ${pageSizeRule};
       margin: 1.8cm 1.8cm 1.8cm 1.8cm;
     }
     div.WordSection1 { page: WordSection1; }
@@ -444,7 +464,10 @@ xmlns="http://www.w3.org/TR/REC-html40">
 </head>
 <body>
   <div class="WordSection1">
-    <table class="header-table">
+    ${
+      hasBodyHtml
+        ? ""
+        : `<table class="header-table">
       <tr>
         <td>
           <div class="agency-title">${safeAgency}</div>
@@ -456,7 +479,8 @@ xmlns="http://www.w3.org/TR/REC-html40">
           ${safeSubtitle ? `<div class="agency-meta">${safeSubtitle}</div>` : ""}
         </td>
       </tr>
-    </table>
+    </table>`
+    }
     ${contentBody}
   </div>
 </body>

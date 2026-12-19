@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { verifyMetaWebhookSignature } from "@/lib/webhook-signature";
-import { decryptJsonSecret as decryptJson } from "@/lib/crypto-vault.server";
+import { decryptJsonSecret as decryptJson, timingSafeCompare } from "@/lib/crypto-vault.server";
 import { firstNonEmptyString as firstString, noStoreJsonResponse as jsonResponse } from "@/lib/utils";
 import { getPlatformMetaSecretsServerInternal } from "@/services/master.functions";
 import { dispatchWhatsAppInboundFlows, resolveWhatsAppIdentity } from "@/services/whatsapp-automation-runtime.server";
@@ -53,6 +53,7 @@ async function resolveMessengerPageBinding(
 } | null> {
   if (!pageId) return null;
   const cleanId = pageId.trim();
+  if (!/^[0-9a-zA-Z_-]{1,128}$/.test(cleanId)) return null;
 
   const { data: inst } = await db
     .from("whatsapp_channel_instances")
@@ -115,7 +116,7 @@ export const Route = createFileRoute("/api/webhooks/messenger")({
           platformSecrets.verifyToken ||
           "";
 
-        let matched = Boolean(envToken && token === envToken);
+        let matched = Boolean(envToken && timingSafeCompare(token, envToken));
         if (!matched) {
           const db = getServerClient();
           const { data: msInstances } = await db
@@ -127,7 +128,7 @@ export const Route = createFileRoute("/api/webhooks/messenger")({
           for (const row of msInstances || []) {
             const sec = decryptJson((row as any).secret_payload_encrypted);
             const perStoreToken = firstString(sec.webhook_verify_token, sec.verify_token);
-            if (perStoreToken && perStoreToken === token) {
+            if (perStoreToken && timingSafeCompare(perStoreToken, token)) {
               matched = true;
               break;
             }
@@ -166,10 +167,10 @@ export const Route = createFileRoute("/api/webhooks/messenger")({
           const platformSecrets = await getPlatformMetaSecretsServerInternal().catch(() => ({ verifyToken: "", appSecret: "" }));
           const firstEntryId = String(entries[0]?.id || "");
           const firstBinding = firstEntryId ? await resolveMessengerPageBinding(db, firstEntryId) : null;
-          const appSecret =
-            firstBinding?.appSecret ||
+          const fallbackPlatformSecret =
             platformSecrets.appSecret ||
             (typeof process !== "undefined" ? process.env?.MESSENGER_APP_SECRET || process.env?.META_APP_SECRET : undefined);
+          const appSecret = firstBinding?.appSecret || fallbackPlatformSecret;
 
           const verification = verifyMetaWebhookSignature(rawBody, request.headers, appSecret);
           if (!verification.ok) {
@@ -186,6 +187,10 @@ export const Route = createFileRoute("/api/webhooks/messenger")({
                 ? firstBinding
                 : await resolveMessengerPageBinding(db, pageId);
             if (!binding) continue;
+            const entryExpectedSecret = binding.appSecret || fallbackPlatformSecret;
+            if (!entryExpectedSecret || !appSecret || !timingSafeCompare(entryExpectedSecret, appSecret)) {
+              continue;
+            }
 
             const messagingList = Array.isArray(entry.messaging) ? entry.messaging : [];
             for (const evt of messagingList) {
@@ -406,8 +411,21 @@ export const Route = createFileRoute("/api/webhooks/messenger")({
               for (let attIdx = 0; attIdx < rawCandidateUrls.length; attIdx++) {
                 const candidateUrl = rawCandidateUrls[attIdx];
                 let finalUrl = candidateUrl;
-                if (/^https:\/\//i.test(candidateUrl)) {
-                  const mediaBinRes = await fetch(candidateUrl, { signal: AbortSignal.timeout(12000) }).catch(() => null);
+                let isAllowedMetaMediaHost = false;
+                try {
+                  const parsedMediaUrl = new URL(candidateUrl);
+                  const host = parsedMediaUrl.hostname.toLowerCase();
+                  isAllowedMetaMediaHost =
+                    parsedMediaUrl.protocol === "https:" &&
+                    (host.endsWith(".fbcdn.net") || host.endsWith(".fbsbx.com") || host === "fbsbx.com");
+                } catch {
+                  isAllowedMetaMediaHost = false;
+                }
+                if (isAllowedMetaMediaHost) {
+                  const mediaBinRes = await fetch(candidateUrl, {
+                    redirect: "manual",
+                    signal: AbortSignal.timeout(12000),
+                  }).catch(() => null);
                   if (mediaBinRes && mediaBinRes.ok) {
                     const mime = String(mediaBinRes.headers.get("content-type") || "").split(";")[0].trim() || null;
                     const buf = new Uint8Array(await mediaBinRes.arrayBuffer());

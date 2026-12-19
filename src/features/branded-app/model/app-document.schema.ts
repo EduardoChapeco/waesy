@@ -10,6 +10,17 @@ import {
   BRANDED_APP_SOURCE_TYPE_LIST,
 } from "@/lib/branded-app-sections-registry";
 import { TOKEN_HEX } from "@/lib/design-tokens";
+import {
+  AccordionNodePropsSchema,
+  CalendarPickerNodePropsSchema,
+  CouponBoxNodePropsSchema,
+  FormEmbedNodePropsSchema,
+  KpiCardNodePropsSchema,
+  MapSplitNodePropsSchema,
+  RepeaterNodePropsSchema,
+  TabsNodePropsSchema,
+  TimelineNodePropsSchema,
+} from "./app-data-bindings.schema";
 
 export const APP_DOCUMENT_SCHEMA_VERSION = 2 as const;
 export const APP_DOCUMENT_MAX_NODES = 400;
@@ -46,6 +57,7 @@ export const APP_DATASET_LIST = [
   "hotOffers",
   "coupons",
   "giftCardProducts",
+  "cmsCollections",
 ] as const;
 export type AppDatasetKey = (typeof APP_DATASET_LIST)[number];
 
@@ -66,6 +78,9 @@ export const APP_CHROME_VARIANT_LIST = [
   "discovery_greeting",
   "editorial_typo",
   "minimal_detail",
+  // Onda 6
+  "social_cover_actions",
+  "search_vertical_tabs",
 ] as const;
 export type AppChromeVariant = (typeof APP_CHROME_VARIANT_LIST)[number];
 
@@ -284,6 +299,42 @@ export const AppActionSchema = z.discriminatedUnion("type", [
     filterKey: z.string().min(1).max(60),
     filterValue: z.string().max(120),
   }),
+  // ── Onda 1: 6 novas AppActions canônicas (13 → 19) ────────────────────────
+  z.object({
+    type: z.literal("open_form"),
+    bindingId: z.string().min(1).max(120).optional(),
+    formId: z.string().min(1).max(120).optional(),
+    entityKind: z
+      .enum(["product", "booking_service", "tourism_experience", "event", "classified", "cms_item"])
+      .optional(),
+    entityId: z.string().min(1).max(120).optional(),
+  }),
+  z.object({
+    type: z.literal("add_to_cart"),
+    productId: z.string().min(1).max(120),
+    variantId: z.string().min(1).max(120).optional(),
+    quantity: z.number().int().min(1).max(99).default(1),
+  }),
+  z.object({
+    type: z.literal("open_qr_pass"),
+    passRef: z.string().min(1).max(160),
+  }),
+  z.object({
+    type: z.literal("toggle_privacy"),
+    scope: z.enum(["financial", "commission", "all"]).default("financial"),
+  }),
+  z.object({
+    type: z.literal("open_cms_item"),
+    collectionId: z.string().min(1).max(120),
+    itemId: z.string().min(1).max(160),
+  }),
+  z.object({
+    type: z.literal("open_map_route"),
+    entityKind: z
+      .enum(["store", "product", "tourism", "event", "classified", "service"])
+      .default("store"),
+    entityId: z.string().min(1).max(120),
+  }),
 ]);
 export type AppAction = z.infer<typeof AppActionSchema>;
 
@@ -325,14 +376,33 @@ export const AppNavigationItemSchema = z.object({
   showInBottomNav: z.boolean().default(true),
   showInTopTabs: z.boolean().default(false),
   showLabel: z.boolean().default(true),
-  badgeSource: z.enum(["none", "cart", "notifications", "trips"]).default("none"),
+  badgeSource: z
+    .enum(["none", "cart", "notifications", "trips", "unread", "reservations"])
+    .default("none"),
   requiresAuth: z.boolean().default(false),
 });
 export type AppNavigationItem = z.infer<typeof AppNavigationItemSchema>;
 
 export const AppNavigationConfigSchema = z.object({
   mode: z.enum(["bottom", "top", "both", "none"]).default("bottom"),
-  bottomStyle: z.enum(["floating_pill", "solid", "minimal"]).default("floating_pill"),
+  bottomStyle: z
+    .enum([
+      "floating_pill",
+      "solid",
+      "minimal",
+      "chatgpt_dock",
+      "instagram_bar",
+      "center_fab",
+      "glass_morphism",
+      "pill_indicator",
+      "split_island",
+      "underline_modern",
+      "vertical_notch",
+      "compact_icons",
+      // Onda 6
+      "split_pill_with_fab",
+    ])
+    .default("floating_pill"),
   topStyle: z.enum(["underline", "pills"]).default("underline"),
   sticky: z.boolean().default(true),
   items: z.array(AppNavigationItemSchema).max(16).default([]),
@@ -530,6 +600,43 @@ export const VisualNodeSchema = z.discriminatedUnion("type", [
       size: z.enum(["sm", "md", "lg", "xl"]).default("md"),
     }),
   }),
+  // ── Onda 1: 9 novos VisualNodeTypes composicionais (12 → 21) ──────────────
+  BaseVisualNodeSchema.extend({
+    type: z.literal("repeater"),
+    props: RepeaterNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("tabs"),
+    props: TabsNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("accordion"),
+    props: AccordionNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("map_split"),
+    props: MapSplitNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("kpi_card"),
+    props: KpiCardNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("coupon_box"),
+    props: CouponBoxNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("timeline"),
+    props: TimelineNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("form_embed"),
+    props: FormEmbedNodePropsSchema,
+  }),
+  BaseVisualNodeSchema.extend({
+    type: z.literal("calendar_picker"),
+    props: CalendarPickerNodePropsSchema,
+  }),
 ]);
 export type VisualNode = z.infer<typeof VisualNodeSchema>;
 export type VisualNodeType = VisualNode["type"];
@@ -597,7 +704,15 @@ export interface AppDocumentValidationResult {
   maxDepthObserved: number;
 }
 
-const CONTAINER_NODE_TYPES = new Set<VisualNodeType>(["section", "stack", "grid", "rail"]);
+const CONTAINER_NODE_TYPES = new Set<VisualNodeType>([
+  "section",
+  "stack",
+  "grid",
+  "rail",
+  "repeater",
+  "tabs",
+  "accordion",
+]);
 
 export function validateAppDocumentIntegrity(rawDoc: unknown): AppDocumentValidationResult {
   const parsed = AppDocumentSchema.safeParse(rawDoc);

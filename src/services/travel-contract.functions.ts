@@ -324,6 +324,17 @@ export const updateContractClauses = createServerFn({ method: "POST" })
  throw new Error("Contrato já assinado digitalmente não pode ter suas cláusulas alteradas.");
  }
 
+ // Bloqueia edição caso a versão atual esteja selada (is_sealed)
+ const { data: currentVersion } = await supabase
+ .from("contract_versions")
+ .select("is_sealed")
+ .eq("contract_id", contractId)
+ .eq("version_number", contract.current_version)
+ .maybeSingle();
+ if (currentVersion?.is_sealed) {
+ throw new Error("Versão atual selada criptograficamente não pode ter cláusulas alteradas.");
+ }
+
  // Atualiza a versão atual
  const { error } = await supabase
  .from("contract_versions")

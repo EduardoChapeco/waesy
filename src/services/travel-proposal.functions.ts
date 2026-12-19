@@ -97,19 +97,29 @@ export interface FlightSegmentDTO {
     layover_duration?: string;
     notes?: string;
   }>;
+  locator?: string;
+  gds_locator?: string;
+  airline_locator?: string;
   legs?: Array<{
     from_iata?: string;
     from_city?: string;
     from_airport_name?: string;
+    departure_date?: string;
     departure_time?: string;
     to_iata?: string;
     to_city?: string;
     to_airport_name?: string;
+    arrival_date?: string;
     arrival_time?: string;
     duration_text?: string;
     airline?: string;
+    operating_airline?: string;
     flight_number?: string;
     cabin_class?: string;
+    aircraft?: string;
+    terminal_from?: string;
+    terminal_to?: string;
+    baggage_rules?: string;
     layover_duration_after?: string;
     layover_notes?: string;
   }>;
@@ -617,6 +627,18 @@ function rowToProposalDTO(
     installments_options: Array.isArray(rawPricing.installments_options)
       ? rawPricing.installments_options
       : [],
+    ...(rawPricing.pix_discount_percent != null
+      ? { pix_discount_percent: Number(rawPricing.pix_discount_percent) || 0 }
+      : {}),
+    ...(rawPricing.installments_max != null
+      ? { installments_max: Math.max(1, Number(rawPricing.installments_max) || 1) }
+      : {}),
+    ...(rawPricing.installment_value_cents != null
+      ? { installment_value_cents: Math.max(0, Math.round(Number(rawPricing.installment_value_cents) || 0)) }
+      : {}),
+    ...(rawPricing.pix_total_cents != null
+      ? { pix_total_cents: Math.max(0, Math.round(Number(rawPricing.pix_total_cents) || 0)) }
+      : {}),
     payment_terms: sanitizeRichTextToPlain(rawPricing.payment_terms) || undefined,
     custom_fields: customFields,
   };
@@ -854,7 +876,11 @@ function rowToProposalDTO(
         ? row.proposal_web_pages[0]
         : row.proposal_web_pages;
       let fallbackSnapshot: Record<string, any> | null = null;
-      const rawSnap = (customFields as any)?.web_page_snapshot;
+      const rawSnap =
+        (row.custom_fields as any)?.web_page_snapshot ??
+        (rawPricing.custom_fields as any)?.web_page_snapshot ??
+        (meta.custom_fields as any)?.web_page_snapshot ??
+        (customFields as any)?.web_page_snapshot;
       if (rawSnap && typeof rawSnap === "object") {
         fallbackSnapshot = rawSnap as Record<string, any>;
       } else if (typeof rawSnap === "string" && rawSnap.trim().startsWith("{")) {
@@ -937,7 +963,7 @@ function publicNumber(value: unknown): number | undefined {
     return undefined;
   }
   const number = typeof value === "number" ? value : Number(value);
-  return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+  return Number.isFinite(number) && number >= 0 ? number : undefined;
 }
 
 function publicStringList(value: unknown): string[] {
@@ -1581,6 +1607,7 @@ function sanitizeWebPoliciesConfig(raw: unknown) {
     minor_travel_policy: publicText(obj.minor_travel_policy, 1500) || null,
     booking_emission_deadline: publicText(obj.booking_emission_deadline, 120) || null,
     agency_penalty_pct: publicNumber(obj.agency_penalty_pct) ?? null,
+    default_collapsed: typeof obj.default_collapsed === "boolean" ? obj.default_collapsed : null,
     penalty_tiers: penaltyTiers && penaltyTiers.length > 0 ? penaltyTiers : null,
   };
 }
@@ -4694,17 +4721,28 @@ export const revokeTravelProposalApproval = createServerFn({ method: "POST" })
       );
     }
 
-    // Bloqueia revogação se houver contrato já assinado pelo cliente
-    const { data: signedContract } = await supabase
-      .from("travel_contracts")
-      .select("id, status")
-      .eq("store_id", storeId)
-      .eq("proposal_id", data.proposalId)
-      .eq("status", "signed")
-      .limit(1)
-      .maybeSingle();
+    // Bloqueia revogação se houver contrato já assinado pelo cliente (em travel_contracts OU contracts canônico)
+    const [{ data: signedLegacyContract }, { data: signedCanonicalContract }] = await Promise.all([
+      supabase
+        .from("travel_contracts")
+        .select("id, status")
+        .eq("store_id", storeId)
+        .eq("proposal_id", data.proposalId)
+        .eq("status", "signed")
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("contracts")
+        .select("id, status")
+        .eq("store_id", storeId)
+        .eq("entity_type", "travel_proposal")
+        .eq("entity_id", data.proposalId)
+        .in("status", ["signed", "completed", "sealed"])
+        .limit(1)
+        .maybeSingle(),
+    ]);
 
-    if (signedContract?.id) {
+    if (signedLegacyContract?.id || signedCanonicalContract?.id) {
       throw new Error(
         "Existe um contrato digital já assinado pelo cliente para esta proposta.",
       );
@@ -4790,6 +4828,18 @@ export const duplicateTravelProposal = createServerFn({ method: "POST" })
         itinerary: existing.itinerary,
         transfers: existing.transfers,
         tours: existing.tours,
+        bus_segments: (existing as any).bus_segments,
+        cruises: (existing as any).cruises,
+        tickets: (existing as any).tickets,
+        insurances: (existing as any).insurances,
+        carRentals: (existing as any).car_rentals,
+        originIata: (existing as any).origin_iata || undefined,
+        destinationIata: (existing as any).destination_iata || undefined,
+        childrenAges: Array.isArray((existing as any).children_ages) ? (existing as any).children_ages : undefined,
+        airfarePerAdultCents: (existing as any).airfare_per_adult_cents ?? undefined,
+        transferPerAdultCents: (existing as any).transfer_per_adult_cents ?? undefined,
+        mapImageUrl: (existing as any).map_image_url || undefined,
+        capturedMapUrl: (existing as any).captured_map_url || undefined,
         rooms: existing.rooms,
         options: existing.options,
         includes: existing.includes,
@@ -4801,7 +4851,9 @@ export const duplicateTravelProposal = createServerFn({ method: "POST" })
         customFields: existing.custom_fields || undefined,
         sourceListingId: existing.source_listing_id || undefined,
         sourceListingOrigin:
-          existing.source_listing_origin === "product" || existing.source_listing_origin === "classified"
+          existing.source_listing_origin === "product" ||
+          existing.source_listing_origin === "classified" ||
+          existing.source_listing_origin === "experience"
             ? existing.source_listing_origin
             : undefined,
         initialNotes: stripLegacyPinTag(existing.special_notes) || undefined,
@@ -5570,6 +5622,7 @@ export const UpsertProposalWebPageSchema = z.object({
       minor_travel_policy: z.string().trim().max(1500).optional().nullable(),
       booking_emission_deadline: z.string().trim().max(120).optional().nullable(),
       agency_penalty_pct: z.number().min(0).max(100).optional().nullable(),
+      default_collapsed: z.boolean().optional().nullable(),
       penalty_tiers: z
         .array(
           z.object({

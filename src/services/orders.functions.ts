@@ -82,7 +82,7 @@ export const listOrdersFn = createServerFn({ method: "GET" })
       throw new Error("Loja ativa não identificada para listar pedidos");
     }
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], targetStoreId);
 
     const db = getServerClient();
     const limit = data?.limit || 50;
@@ -172,7 +172,7 @@ export const getOrderDetailFn = createServerFn({ method: "GET" })
       throw new Error("Loja ativa não identificada para consultar pedido");
     }
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], targetStoreId);
 
     const db = getServerClient();
     const { data: row, error } = await db
@@ -248,7 +248,7 @@ export const updateOrderStatusFn = createServerFn({ method: "POST" })
       throw new Error("Loja ativa não identificada para atualizar status");
     }
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], targetStoreId);
 
     const db = getServerClient();
 

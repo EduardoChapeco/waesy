@@ -55,8 +55,13 @@ export interface NormalizedExtractedFlight {
     arrival_time?: string;
     duration_text?: string;
     airline?: string;
+    operating_airline?: string;
     flight_number?: string;
     cabin_class?: string;
+    aircraft?: string;
+    terminal_from?: string;
+    terminal_to?: string;
+    baggage_rules?: string;
     layover_duration_after?: string;
     layover_notes?: string;
   }>;
@@ -493,7 +498,7 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
 
   // Voos normalizados
   const rawFlights = Array.isArray(safe.flights) ? safe.flights : [];
-  const flights: NormalizedExtractedFlight[] = rawFlights
+  const normalizedRawFlights: NormalizedExtractedFlight[] = rawFlights
     .filter((f: any) => f && typeof f === "object")
     .map((f: any, idx: number) => {
       const originIata = f.origin_iata ? String(f.origin_iata).toUpperCase().trim() : undefined;
@@ -524,8 +529,13 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
           arrival_time: cleanLegText(l.arrival_time),
           duration_text: cleanLegText(l.duration_text),
           airline: cleanLegText(l.airline),
+          ...(cleanLegText(l.operating_airline) ? { operating_airline: cleanLegText(l.operating_airline) } : {}),
           flight_number: cleanLegText(l.flight_number),
           cabin_class: cleanLegText(l.cabin_class),
+          ...(cleanLegText(l.aircraft) ? { aircraft: cleanLegText(l.aircraft) } : {}),
+          ...(cleanLegText(l.terminal_from) ? { terminal_from: cleanLegText(l.terminal_from) } : {}),
+          ...(cleanLegText(l.terminal_to) ? { terminal_to: cleanLegText(l.terminal_to) } : {}),
+          ...(cleanLegText(l.baggage_rules) ? { baggage_rules: cleanLegText(l.baggage_rules) } : {}),
           ...(resolvedLayover ? { layover_duration_after: resolvedLayover } : {}),
           ...(cleanLegText(l.layover_notes) ? { layover_notes: cleanLegText(l.layover_notes) } : {}),
         };
@@ -636,6 +646,87 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
         ...(normalizedLegs && normalizedLegs.length > 0 ? { legs: normalizedLegs } : {}),
       };
     });
+
+  // Consolida pernas soltas da mesma direção (ex.: OCR retornou 4 objetos encadeados XAP->GRU, GRU->LIS, LIS->MAD, MAD->FCO para "ida")
+  const flights: NormalizedExtractedFlight[] = [];
+  for (const curr of normalizedRawFlights) {
+    const prev = flights[flights.length - 1];
+    const sameDirection =
+      prev &&
+      ((prev.leg && curr.leg && prev.leg.toLowerCase() === curr.leg.toLowerCase()) ||
+        (prev.type && curr.type && prev.type === curr.type));
+    const prevLastTo = (
+      prev?.legs?.[prev.legs.length - 1]?.to_iata ||
+      prev?.destination_iata ||
+      ""
+    ).toUpperCase();
+    const currFirstFrom = (
+      curr.legs?.[0]?.from_iata ||
+      curr.origin_iata ||
+      ""
+    ).toUpperCase();
+    const isChainedConnection =
+      Boolean(sameDirection) &&
+      prevLastTo.length === 3 &&
+      currFirstFrom.length === 3 &&
+      prevLastTo === currFirstFrom &&
+      prevLastTo !== (prev?.origin_iata || "").toUpperCase();
+
+    if (prev && isChainedConnection) {
+      const toLegEntry = (fl: NormalizedExtractedFlight) => ({
+        from_iata: fl.origin_iata,
+        from_city: fl.origin_city,
+        departure_date: fl.departure_date || fl.date,
+        departure_time: fl.departure_time,
+        to_iata: fl.destination_iata,
+        to_city: fl.destination_city,
+        arrival_date: fl.arrival_date || fl.departure_date || fl.date,
+        arrival_time: fl.arrival_time,
+        duration_text: fl.total_duration || fl.duration,
+        airline: fl.airline || fl.airline_name,
+        flight_number: fl.flight_number,
+        cabin_class: fl.cabin_class,
+        layover_duration_after: undefined as string | undefined,
+        layover_notes: undefined as string | undefined,
+      });
+      const prevLegs = prev.legs && prev.legs.length > 0 ? [...prev.legs] : [toLegEntry(prev)];
+      const currLegs = curr.legs && curr.legs.length > 0 ? [...curr.legs] : [toLegEntry(curr)];
+      const lastPrevLeg = prevLegs[prevLegs.length - 1];
+      const firstCurrLeg = currLegs[0];
+      if (lastPrevLeg && firstCurrLeg && !lastPrevLeg.layover_duration_after) {
+        const autoLayover = computeLayoverDurationText(lastPrevLeg.arrival_time, firstCurrLeg.departure_time);
+        if (autoLayover) lastPrevLeg.layover_duration_after = autoLayover;
+      }
+      const mergedLegs = [...prevLegs, ...currLegs];
+      const mergedConns = mergedLegs
+        .slice(0, -1)
+        .map((l) => String(l.to_iata || "").trim().toUpperCase())
+        .filter((c) => c.length === 3);
+      const mergedDetails = syncFlightConnectionDetails(
+        mergedConns,
+        mergedLegs.slice(0, -1).map((l) => ({
+          iata: String(l.to_iata || "").trim().toUpperCase(),
+          city: l.to_city,
+          layover_duration: l.layover_duration_after,
+          notes: l.layover_notes,
+        })),
+      );
+      const mergedStops = Math.max(0, mergedLegs.length - 1);
+      prev.destination_iata = curr.destination_iata || prev.destination_iata;
+      prev.destination_city = curr.destination_city || prev.destination_city;
+      prev.arrival_time = curr.arrival_time || prev.arrival_time;
+      prev.arrival_date = curr.arrival_date || curr.departure_date || prev.arrival_date;
+      prev.legs = mergedLegs;
+      prev.connection_airports = mergedConns;
+      prev.connection_details = mergedDetails;
+      prev.stops_count = mergedStops;
+      prev.connections_count = mergedStops;
+      prev.connection_wait = mergedDetails[0]?.layover_duration || prev.connection_wait;
+      prev.layover_duration = mergedDetails[0]?.layover_duration || prev.layover_duration;
+    } else {
+      flights.push(curr);
+    }
+  }
 
   // Transfers & tours combinados
   const rawTransfers = Array.isArray(safe.transfers) ? safe.transfers : [];

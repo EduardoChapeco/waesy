@@ -91,8 +91,8 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
          : 'net',
      );
      setOverMarkupPercent(String(initialSupplier.over_markup_percent ?? 0));
-     setMaxCardInstallments(String(initialSupplier.max_card_installments ?? 12));
-     setMaxBoletoInstallments(String(initialSupplier.max_boleto_installments ?? 12));
+     setMaxCardInstallments(String(initialSupplier.max_card_installments ?? 1));
+     setMaxBoletoInstallments(String(initialSupplier.max_boleto_installments ?? 1));
      setCardInterestFree(initialSupplier.card_interest_free ?? true);
      setBoletoRequiresDownpayment(Boolean(initialSupplier.boleto_requires_downpayment));
      setBoletoDownpaymentPct(String(initialSupplier.boleto_downpayment_pct ?? 0));
@@ -119,12 +119,12 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
      setOverEnabled(true);
      setAutoSyncFinancialsEnabled(true);
      setAutoSyncCommissionsEnabled(true);
-     setAppMarkupPercent('12');
-     setAgencyMarkupPercent('10');
-     setCorporateMarkupPercent('8');
+     setAppMarkupPercent('0');
+     setAgencyMarkupPercent('0');
+     setCorporateMarkupPercent('0');
      setFarePricingMode('net');
-     setMaxCardInstallments('12');
-     setMaxBoletoInstallments('12');
+     setMaxCardInstallments('1');
+     setMaxBoletoInstallments('1');
      setCardInterestFree(true);
      setBoletoRequiresDownpayment(false);
      setBoletoDownpaymentPct('0');
@@ -155,7 +155,7 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
 
  setSubmitting(true);
  try {
- const clampInst = (val: string) => Math.min(36, Math.max(1, Math.floor(Number(val) || 12)));
+ const clampInst = (val: string) => Math.min(36, Math.max(1, Math.floor(Number(val) || 1)));
  const payload = {
    name: name.trim(),
    legal_name: legalName.trim() || null,

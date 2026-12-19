@@ -147,7 +147,7 @@ export const ResumeDocument = React.forwardRef<HTMLDivElement, ResumeDocumentPro
                     </div>
                   )}
                   {website && (
-                    <div className="text-blue-600 truncate">{website.replace(/^https?:\/\//, "")}</div>
+                    <div className="text-blue-600 break-all">{website.replace(/^https?:\/\//, "")}</div>
                   )}
                 </div>
               </div>

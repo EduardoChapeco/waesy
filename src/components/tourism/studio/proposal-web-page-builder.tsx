@@ -2035,26 +2035,45 @@ export function ProposalWebPageBuilder({
                 <ShieldCheck className="size-4 text-primary" />
                 <span>Políticas da Agência & Regras Gerais (Página + IA + PDF)</span>
               </Label>
-              {proposal.agency_default_policies && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Exibição inicial das políticas na página web"
+                  value={config.policies_config?.default_collapsed === false ? "expanded" : "collapsed"}
+                  onChange={(e) => {
                     commitConfig({
                       ...config,
                       policies_config: {
                         ...(config.policies_config || {}),
-                        ...proposal.agency_default_policies,
+                        default_collapsed: e.target.value !== "expanded",
                       },
                     });
-                    toast.success("Políticas padrão da agência importadas!");
                   }}
-                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Puxar Políticas da Agência
-                </Button>
-              )}
+                  <option value="collapsed">Iniciar colapsado</option>
+                  <option value="expanded">Iniciar expandido</option>
+                </select>
+                {proposal.agency_default_policies && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      commitConfig({
+                        ...config,
+                        policies_config: {
+                          ...(config.policies_config || {}),
+                          ...proposal.agency_default_policies,
+                        },
+                      });
+                      toast.success("Políticas padrão da agência importadas!");
+                    }}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Puxar Políticas da Agência
+                  </Button>
+                )}
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Textarea

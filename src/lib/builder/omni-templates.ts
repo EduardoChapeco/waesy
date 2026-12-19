@@ -218,11 +218,11 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
   // 0B. VITRINE COMERCIAL ESTILO IFOOD DELIVERY (PARIDADE 100% COM MULTIVITRINE IFOOD)
   {
     id: "template_ifood_delivery_showcase",
-    name: "Vitrine Comercial Estilo iFood Delivery",
+    name: "Vitrine Comercial Delivery",
     niche: "delivery",
     description:
       "Template canônico idêntico ao iFood: cabeçalho com endereço e clube de vantagens, dock de troca entre vitrines, trilho de subcategorias com fotos recortadas, mini-banners verticais de cupons, últimas lojas, chips de filtros rápidos, feed com avaliação e sacola flutuante.",
-    badge: "Paridade iFood",
+    badge: "Delivery Nativo",
     blocks: [
       {
         type: "vitrine_coupon_strip",
@@ -2691,8 +2691,8 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     name: "Sistema de Gestão & Delivery para Restaurantes",
     niche: "food_saas",
     description:
-      "Landing page de vendas do sistema para restaurantes e delivery estilo iFood Parceiros: gestor de pedidos no balcão, cardápio digital com adicionais, logística Waesy Go com taxa fixa de R$ 0,99 vs 23% abusiva, promoções, calculadora de economia, vídeo da cozinha, planos com 1º mês grátis, depoimentos reais e credenciamento em 3 passos.",
-    badge: "Paridade iFood Parceiros",
+      "Landing page de vendas do sistema para restaurantes e delivery: gestor de pedidos no balcão, cardápio digital com adicionais, logística Waesy Go com taxa fixa de R$ 0,99 vs 23% abusiva, promoções, calculadora de economia, vídeo da cozinha, planos com 1º mês grátis, depoimentos reais e credenciamento em 3 passos.",
+    badge: "Restaurante Nativo",
     blocks: [
       {
         type: "hero_minimal_split",
@@ -3014,8 +3014,8 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     name: "Software de Força de Vendas e E-commerce B2B",
     niche: "b2b_saas",
     description:
-      "Landing page de vendas do software comercial para indústrias e distribuidoras estilo Mercos: app força de vendas 100% offline, catálogo digital com fotos, políticas comerciais e Saldo Flex, portal do cliente B2B 24/7, integração com mais de 250 ERPs (Totvs, Sankhya, Bling), calculadora de ROI, planos e trial 7 dias.",
-    badge: "Paridade Mercos B2B",
+      "Landing page de vendas do software comercial para indústrias e distribuidoras: app força de vendas 100% offline, catálogo digital com fotos, políticas comerciais e Saldo Flex, portal do cliente B2B 24/7, integração com ERPs, calculadora de ROI, planos e trial 7 dias.",
+    badge: "Comercial B2B Nativo",
     blocks: [
       {
         type: "hero_minimal_split",

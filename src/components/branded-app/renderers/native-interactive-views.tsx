@@ -155,7 +155,7 @@ export function renderNativeInteractiveView({
         ? cards
         : [
             { id: "hr-1", title: "Atendimento", subtitle: cfg.subtitle || "Consulte horários atualizados na aba Empresa" },
-            { id: "hr-2", title: "Entrega & Retirada", subtitle: "Peça direto pelo aplicativo oficial sem taxas intermediárias" },
+            { id: "hr-2", title: "Entrega & Retirada", subtitle: "Peça direto pelo aplicativo sem taxas intermediárias" },
           ];
     return (
       <section
@@ -570,7 +570,7 @@ function InlineContactForm({
           name: name.trim(),
           email: email.trim(),
           phone: phone.trim() || undefined,
-          subject: `App Oficial (${bundle.store.name}) — ${section.title || "Contato"}`,
+          subject: `App (${bundle.store.name}) — ${section.title || "Contato"}`,
           message: message.trim(),
         },
       });
@@ -730,8 +730,8 @@ function InlineNewsletterCapture({
                 data: {
                   name: "Inscrito Lista VIP",
                   email: cleanEmail,
-                  subject: `Lista VIP / Newsletter — ${section.title || "App Oficial"}`,
-                  message: "Consentimento explícito de inscrição na lista VIP via App Oficial.",
+                  subject: `Lista VIP / Newsletter — ${section.title || "Aplicativo"}`,
+                  message: "Consentimento explícito de inscrição na lista VIP via aplicativo.",
                 },
               });
               setJoined(true);

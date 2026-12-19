@@ -363,14 +363,44 @@ export async function processMultiDomainPaymentWebhook(
 
     if (receivable) {
       if (isPaid) {
-        await db
+        if (receivable.status === "paid") {
+          return {
+            status: "already_processed",
+            domain: "receivables",
+            referenceId: receivable.id,
+            message: "Recebível já liquidado anteriormente.",
+          };
+        }
+        const expectedCents = Number(receivable.total_cents || 0);
+        if (expectedCents > 0 && amountCents < expectedCents) {
+          return {
+            status: "not_handled",
+            domain: "receivables",
+            referenceId: receivable.id,
+            message: `Valor pago (${amountCents}) inferior ao total do recebível (${expectedCents}).`,
+          };
+        }
+
+        const { data: settledRow } = await db
           .from("receivables")
           .update({
             status: "paid",
             settled_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           })
-          .eq("id", receivable.id);
+          .eq("id", receivable.id)
+          .neq("status", "paid")
+          .select("id")
+          .maybeSingle();
+
+        if (!settledRow) {
+          return {
+            status: "already_processed",
+            domain: "receivables",
+            referenceId: receivable.id,
+            message: "Recebível já liquidado concorrentemente.",
+          };
+        }
 
         if (receivable.debtor_id) {
           await emitFinancialEvent({

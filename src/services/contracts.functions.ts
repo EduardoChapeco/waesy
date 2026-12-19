@@ -1650,7 +1650,7 @@ export const verifyDocumentPublic = createServerFn({ method: "GET" })
           "id, title, status, verification_code, created_at, current_version, is_settled, discharge_hash_sha256, discharge_issued_at, metadata",
         )
         .eq("category", "tourism")
-        .or(`verification_code.eq.${codeOrHash}`)
+        .eq("verification_code", codeOrHash)
         .maybeSingle();
 
       if (tourismContract) {
@@ -1786,7 +1786,10 @@ export const getContractById = createServerFn({ method: "GET" })
         deal:deal_id (*),
         versions:contract_versions (
           *,
-          envelopes:signature_envelopes (*)
+          envelopes:signature_envelopes (
+            *,
+            evidence:signature_evidence (*)
+          )
         )
       `,
       )

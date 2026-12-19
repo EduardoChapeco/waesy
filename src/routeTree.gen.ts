@@ -167,6 +167,7 @@ import { Route as StoreAgendarIndexRouteImport } from './routes/_store.agendar.i
 import { Route as StoreAgendarIdRouteImport } from './routes/_store.agendar.$id'
 import { Route as StoreAvaliarTokenRouteImport } from './routes/_store.avaliar.$token'
 import { Route as StoreBioSlugRouteImport } from './routes/_store.bio.$slug'
+import { Route as StoreBrindeClaimTokenRouteImport } from './routes/_store.brinde.$claimToken'
 import { Route as StoreCSlugRouteImport } from './routes/_store.c.$slug'
 import { Route as StoreCategoriaSlugRouteImport } from './routes/_store.categoria.$slug'
 import { Route as StoreChamadoTicketIdRouteImport } from './routes/_store.chamado.$ticketId'
@@ -369,6 +370,7 @@ import { Route as WorkspaceMarketingAnunciosRouteImport } from './routes/workspa
 import { Route as WorkspaceMarketingBannersRouteImport } from './routes/workspace.marketing.banners'
 import { Route as WorkspaceMarketingBrandKitRouteImport } from './routes/workspace.marketing.brand-kit'
 import { Route as WorkspaceMarketingBriefingRouteImport } from './routes/workspace.marketing.briefing'
+import { Route as WorkspaceMarketingBrindesRouteImport } from './routes/workspace.marketing.brindes'
 import { Route as WorkspaceMarketingCanvasBmcRouteImport } from './routes/workspace.marketing.canvas-bmc'
 import { Route as WorkspaceMarketingCanvasPecadosRouteImport } from './routes/workspace.marketing.canvas-pecados'
 import { Route as WorkspaceMarketingCarrinhosRouteImport } from './routes/workspace.marketing.carrinhos'
@@ -1300,6 +1302,11 @@ const StoreAvaliarTokenRoute = StoreAvaliarTokenRouteImport.update({
 const StoreBioSlugRoute = StoreBioSlugRouteImport.update({
   id: '/bio/$slug',
   path: '/bio/$slug',
+  getParentRoute: () => StoreRoute,
+} as any)
+const StoreBrindeClaimTokenRoute = StoreBrindeClaimTokenRouteImport.update({
+  id: '/brinde/$claimToken',
+  path: '/brinde/$claimToken',
   getParentRoute: () => StoreRoute,
 } as any)
 const StoreCSlugRoute = StoreCSlugRouteImport.update({
@@ -2370,6 +2377,12 @@ const WorkspaceMarketingBriefingRoute =
     path: '/marketing/briefing',
     getParentRoute: () => WorkspaceRoute,
   } as any)
+const WorkspaceMarketingBrindesRoute =
+  WorkspaceMarketingBrindesRouteImport.update({
+    id: '/marketing/brindes',
+    path: '/marketing/brindes',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
 const WorkspaceMarketingCanvasBmcRoute =
   WorkspaceMarketingCanvasBmcRouteImport.update({
     id: '/marketing/canvas-bmc',
@@ -3317,6 +3330,7 @@ export interface FileRoutesByFullPath {
   '/agendar/$id': typeof StoreAgendarIdRoute
   '/avaliar/$token': typeof StoreAvaliarTokenRoute
   '/bio/$slug': typeof StoreBioSlugRoute
+  '/brinde/$claimToken': typeof StoreBrindeClaimTokenRoute
   '/c/$slug': typeof StoreCSlugRoute
   '/categoria/$slug': typeof StoreCategoriaSlugRoute
   '/chamado/$ticketId': typeof StoreChamadoTicketIdRoute
@@ -3488,6 +3502,7 @@ export interface FileRoutesByFullPath {
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
   '/workspace/marketing/brand-kit': typeof WorkspaceMarketingBrandKitRoute
   '/workspace/marketing/briefing': typeof WorkspaceMarketingBriefingRoute
+  '/workspace/marketing/brindes': typeof WorkspaceMarketingBrindesRoute
   '/workspace/marketing/canvas-bmc': typeof WorkspaceMarketingCanvasBmcRoute
   '/workspace/marketing/canvas-pecados': typeof WorkspaceMarketingCanvasPecadosRoute
   '/workspace/marketing/carrinhos': typeof WorkspaceMarketingCarrinhosRoute
@@ -3809,6 +3824,7 @@ export interface FileRoutesByTo {
   '/agendar/$id': typeof StoreAgendarIdRoute
   '/avaliar/$token': typeof StoreAvaliarTokenRoute
   '/bio/$slug': typeof StoreBioSlugRoute
+  '/brinde/$claimToken': typeof StoreBrindeClaimTokenRoute
   '/c/$slug': typeof StoreCSlugRoute
   '/categoria/$slug': typeof StoreCategoriaSlugRoute
   '/chamado/$ticketId': typeof StoreChamadoTicketIdRoute
@@ -3979,6 +3995,7 @@ export interface FileRoutesByTo {
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
   '/workspace/marketing/brand-kit': typeof WorkspaceMarketingBrandKitRoute
   '/workspace/marketing/briefing': typeof WorkspaceMarketingBriefingRoute
+  '/workspace/marketing/brindes': typeof WorkspaceMarketingBrindesRoute
   '/workspace/marketing/canvas-bmc': typeof WorkspaceMarketingCanvasBmcRoute
   '/workspace/marketing/canvas-pecados': typeof WorkspaceMarketingCanvasPecadosRoute
   '/workspace/marketing/carrinhos': typeof WorkspaceMarketingCarrinhosRoute
@@ -4310,6 +4327,7 @@ export interface FileRoutesById {
   '/_store/agendar/$id': typeof StoreAgendarIdRoute
   '/_store/avaliar/$token': typeof StoreAvaliarTokenRoute
   '/_store/bio/$slug': typeof StoreBioSlugRoute
+  '/_store/brinde/$claimToken': typeof StoreBrindeClaimTokenRoute
   '/_store/c/$slug': typeof StoreCSlugRoute
   '/_store/categoria/$slug': typeof StoreCategoriaSlugRoute
   '/_store/chamado/$ticketId': typeof StoreChamadoTicketIdRoute
@@ -4481,6 +4499,7 @@ export interface FileRoutesById {
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
   '/workspace/marketing/brand-kit': typeof WorkspaceMarketingBrandKitRoute
   '/workspace/marketing/briefing': typeof WorkspaceMarketingBriefingRoute
+  '/workspace/marketing/brindes': typeof WorkspaceMarketingBrindesRoute
   '/workspace/marketing/canvas-bmc': typeof WorkspaceMarketingCanvasBmcRoute
   '/workspace/marketing/canvas-pecados': typeof WorkspaceMarketingCanvasPecadosRoute
   '/workspace/marketing/carrinhos': typeof WorkspaceMarketingCarrinhosRoute
@@ -4812,6 +4831,7 @@ export interface FileRouteTypes {
     | '/agendar/$id'
     | '/avaliar/$token'
     | '/bio/$slug'
+    | '/brinde/$claimToken'
     | '/c/$slug'
     | '/categoria/$slug'
     | '/chamado/$ticketId'
@@ -4983,6 +5003,7 @@ export interface FileRouteTypes {
     | '/workspace/marketing/banners'
     | '/workspace/marketing/brand-kit'
     | '/workspace/marketing/briefing'
+    | '/workspace/marketing/brindes'
     | '/workspace/marketing/canvas-bmc'
     | '/workspace/marketing/canvas-pecados'
     | '/workspace/marketing/carrinhos'
@@ -5304,6 +5325,7 @@ export interface FileRouteTypes {
     | '/agendar/$id'
     | '/avaliar/$token'
     | '/bio/$slug'
+    | '/brinde/$claimToken'
     | '/c/$slug'
     | '/categoria/$slug'
     | '/chamado/$ticketId'
@@ -5474,6 +5496,7 @@ export interface FileRouteTypes {
     | '/workspace/marketing/banners'
     | '/workspace/marketing/brand-kit'
     | '/workspace/marketing/briefing'
+    | '/workspace/marketing/brindes'
     | '/workspace/marketing/canvas-bmc'
     | '/workspace/marketing/canvas-pecados'
     | '/workspace/marketing/carrinhos'
@@ -5804,6 +5827,7 @@ export interface FileRouteTypes {
     | '/_store/agendar/$id'
     | '/_store/avaliar/$token'
     | '/_store/bio/$slug'
+    | '/_store/brinde/$claimToken'
     | '/_store/c/$slug'
     | '/_store/categoria/$slug'
     | '/_store/chamado/$ticketId'
@@ -5975,6 +5999,7 @@ export interface FileRouteTypes {
     | '/workspace/marketing/banners'
     | '/workspace/marketing/brand-kit'
     | '/workspace/marketing/briefing'
+    | '/workspace/marketing/brindes'
     | '/workspace/marketing/canvas-bmc'
     | '/workspace/marketing/canvas-pecados'
     | '/workspace/marketing/carrinhos'
@@ -7333,6 +7358,13 @@ declare module '@tanstack/react-router' {
       path: '/bio/$slug'
       fullPath: '/bio/$slug'
       preLoaderRoute: typeof StoreBioSlugRouteImport
+      parentRoute: typeof StoreRoute
+    }
+    '/_store/brinde/$claimToken': {
+      id: '/_store/brinde/$claimToken'
+      path: '/brinde/$claimToken'
+      fullPath: '/brinde/$claimToken'
+      preLoaderRoute: typeof StoreBrindeClaimTokenRouteImport
       parentRoute: typeof StoreRoute
     }
     '/_store/c/$slug': {
@@ -8749,6 +8781,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceMarketingBriefingRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/marketing/brindes': {
+      id: '/workspace/marketing/brindes'
+      path: '/marketing/brindes'
+      fullPath: '/workspace/marketing/brindes'
+      preLoaderRoute: typeof WorkspaceMarketingBrindesRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/marketing/canvas-bmc': {
       id: '/workspace/marketing/canvas-bmc'
       path: '/marketing/canvas-bmc'
@@ -10001,6 +10040,7 @@ interface StoreRouteChildren {
   StoreAeroportoIataRoute: typeof StoreAeroportoIataRoute
   StoreAvaliarTokenRoute: typeof StoreAvaliarTokenRoute
   StoreBioSlugRoute: typeof StoreBioSlugRoute
+  StoreBrindeClaimTokenRoute: typeof StoreBrindeClaimTokenRoute
   StoreCSlugRoute: typeof StoreCSlugRoute
   StoreCategoriaSlugRoute: typeof StoreCategoriaSlugRoute
   StoreChamadoTicketIdRoute: typeof StoreChamadoTicketIdRoute
@@ -10117,6 +10157,7 @@ const StoreRouteChildren: StoreRouteChildren = {
   StoreAeroportoIataRoute: StoreAeroportoIataRoute,
   StoreAvaliarTokenRoute: StoreAvaliarTokenRoute,
   StoreBioSlugRoute: StoreBioSlugRoute,
+  StoreBrindeClaimTokenRoute: StoreBrindeClaimTokenRoute,
   StoreCSlugRoute: StoreCSlugRoute,
   StoreCategoriaSlugRoute: StoreCategoriaSlugRoute,
   StoreChamadoTicketIdRoute: StoreChamadoTicketIdRoute,
@@ -10470,6 +10511,7 @@ interface WorkspaceRouteChildren {
   WorkspaceMarketingBannersRoute: typeof WorkspaceMarketingBannersRoute
   WorkspaceMarketingBrandKitRoute: typeof WorkspaceMarketingBrandKitRoute
   WorkspaceMarketingBriefingRoute: typeof WorkspaceMarketingBriefingRoute
+  WorkspaceMarketingBrindesRoute: typeof WorkspaceMarketingBrindesRoute
   WorkspaceMarketingCanvasBmcRoute: typeof WorkspaceMarketingCanvasBmcRoute
   WorkspaceMarketingCanvasPecadosRoute: typeof WorkspaceMarketingCanvasPecadosRoute
   WorkspaceMarketingCarrinhosRoute: typeof WorkspaceMarketingCarrinhosRoute
@@ -10676,6 +10718,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceMarketingBannersRoute: WorkspaceMarketingBannersRoute,
   WorkspaceMarketingBrandKitRoute: WorkspaceMarketingBrandKitRoute,
   WorkspaceMarketingBriefingRoute: WorkspaceMarketingBriefingRoute,
+  WorkspaceMarketingBrindesRoute: WorkspaceMarketingBrindesRoute,
   WorkspaceMarketingCanvasBmcRoute: WorkspaceMarketingCanvasBmcRoute,
   WorkspaceMarketingCanvasPecadosRoute: WorkspaceMarketingCanvasPecadosRoute,
   WorkspaceMarketingCarrinhosRoute: WorkspaceMarketingCarrinhosRoute,

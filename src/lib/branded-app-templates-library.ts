@@ -111,8 +111,8 @@ function buildTemplateFromCanonicalStarter(
     badge,
     niche: meta.vertical,
     baseTemplateId,
-    headerStyle: doc.chrome.variant,
-    bottomNavStyle: doc.navigation.bottomStyle,
+    headerStyle: doc.chrome.variant as BrandedAppTemplateDefinition["headerStyle"],
+    bottomNavStyle: doc.navigation.bottomStyle as BrandedAppTemplateDefinition["bottomNavStyle"],
     tags,
     theme: {
       primaryColor: doc.theme.primaryColor,
@@ -131,7 +131,7 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
   buildTemplateFromCanonicalStarter(
     "tourism_discovery_cvc",
     "tourism_cvc",
-    "Discovery P0",
+    "Descoberta",
     ["Turismo", "Dock Custom", "Explore", "OTA", "Minhas Viagens"],
   ),
   buildTemplateFromCanonicalStarter(
@@ -143,7 +143,7 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
   buildTemplateFromCanonicalStarter(
     "service_flow_uber",
     "services_agenda",
-    "Service Flow",
+    "Fluxo de Serviços",
     ["Serviços", "Mobilidade", "Mapa", "Tabela"],
   ),
   buildTemplateFromCanonicalStarter(
@@ -179,7 +179,7 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
       makeBlueprint("tourism_quote_hero", {
         title: "Sua Próxima Viagem Começa Aqui",
         config: {
-          badge: "Agência Oficial",
+          badge: "Atendimento Direto",
           subtitle:
             "Pacotes nacionais e internacionais, cruzeiros, vistos e atendimento consultivo direto no app.",
           ctaLabel: "Solicitar Cotação",
@@ -211,7 +211,7 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
   {
     id: "tpl_delivery_ifood_pro",
     slug: "delivery-gastronomia-pro",
-    title: "Delivery & Gastronomia (Estilo iFood)",
+    title: "Delivery & Gastronomia",
     description:
       "Vitrine rápida para restaurantes, hamburguerias e pizzarias com aviso no topo, atalhos 4x2, sugestão do chef, cupons e cardápio.",
     source: "vertical_preset",
@@ -220,7 +220,7 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     baseTemplateId: "delivery_ifood",
     headerStyle: "superapp",
     bottomNavStyle: "solid",
-    tags: ["ifood", "delivery", "restaurante", "cardapio", "cupons", "gastronomia"],
+    tags: ["delivery", "restaurante", "cardapio", "cupons", "gastronomia"],
     theme: {
       primaryColor: TOKEN_HEX.red600,
       backgroundColor: TOKEN_HEX.white,
@@ -600,10 +600,19 @@ function mapMarketplaceLayoutVariant(rawVariant?: string | null): AppSectionLayo
 
 function mapMarketplaceDataSource(rawSource?: string | null): AppSectionSourceType {
   const clean = String(rawSource || "").trim().toLowerCase();
-  if (clean === "flash_deals" || clean === "discount") return "offers";
+  if (clean === "flash_deals" || clean === "discount" || clean === "offers") return "offers";
   if (clean === "top_sellers" || clean === "featured") return "featured";
   if (clean === "category") return "category";
   if (clean === "collection") return "collection";
+  if (clean === "cms_collection") return "cms_collection";
+  if (clean === "services") return "services";
+  if (clean === "events") return "events";
+  if (clean === "tourism") return "tourism";
+  if (clean === "classifieds") return "classifieds";
+  if (clean === "jobs") return "jobs";
+  if (clean === "news") return "news";
+  if (clean === "magazine") return "magazine";
+  if (clean === "reviews") return "reviews";
   return "all";
 }
 
@@ -693,29 +702,31 @@ export function resolveBaseTemplateIdForTemplate(
 export function resolveRecommendedTemplateForNiche(
   nicheOrTemplate?: string | null,
 ): BrandedAppReusableVitrineTemplateDTO {
+  const byId = (id: string) =>
+    BRANDED_APP_NATIVE_TEMPLATES.find((t) => t.id === id) || BRANDED_APP_NATIVE_TEMPLATES[0];
   const clean = String(nicheOrTemplate || "").toLowerCase();
   if (/turis|viag|travel|agenc|hotel|ota/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[0];
+    return byId("tpl_tourism_ota_pro");
   }
   if (/food|restaur|delivery|gastro|burger|pizza|cafe/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[1];
+    return byId("tpl_delivery_ifood_pro");
   }
   if (/moda|fashion|roupa|calcad|boutique/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[3];
+    return byId("tpl_fashion_editorial");
   }
-  if (/clinic|saude|estetic|salao|belez|servic|agenda|odont|barbear/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[4];
+  if (/academ|fitness|treino|pilates|crossfit|yoga|clinic|saude|estetic|salao|belez|servic|agenda|odont|barbear/.test(clean)) {
+    return byId("tpl_beauty_clinic_pro");
   }
   if (/imob|imove|auto|veic|classif|corret/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[5];
+    return byId("tpl_classifieds_real_estate");
   }
   if (/notic|jornal|revista|editorial|midia/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[6];
+    return byId("tpl_editorial_magazine_pro");
   }
   if (/creator|social|influenc|biolink/.test(clean)) {
-    return BRANDED_APP_NATIVE_TEMPLATES[7];
+    return byId("tpl_creator_biolink_pro");
   }
-  return BRANDED_APP_NATIVE_TEMPLATES[2];
+  return byId("tpl_waesy_super_vitrine");
 }
 
 export function materializeTemplateSectionsForApp(
@@ -724,11 +735,17 @@ export function materializeTemplateSectionsForApp(
     storeId: string;
     tabId: string;
     startingOrder?: number;
+    /** Mapa explícito de source_id de origem -> destino dentro do mesmo tenant (V05/O19) */
+    sourceIdMap?: Record<string, string>;
   },
 ): BrandedAppSectionDTO[] {
   const baseOrder = ctx.startingOrder ?? 0;
-  return (template.sections || []).map((bp, idx) =>
-    createNativeAppSection(bp.section_type, {
+  return (template.sections || []).map((bp, idx) => {
+    const mappedSourceId =
+      bp.source_id && ctx.sourceIdMap?.[bp.source_id]
+        ? ctx.sourceIdMap[bp.source_id]
+        : null;
+    const section = createNativeAppSection(bp.section_type, {
       storeId: ctx.storeId,
       tabId: ctx.tabId,
       sectionOrder: baseOrder + idx,
@@ -739,6 +756,14 @@ export function materializeTemplateSectionsForApp(
         ...(bp.config || {}),
         preset_key: bp.config?.preset_key || template.id,
       },
-    }),
-  );
+    });
+    return {
+      ...section,
+      source_id: mappedSourceId,
+      items_limit:
+        typeof bp.items_limit === "number" && Number.isFinite(bp.items_limit)
+          ? Math.min(36, Math.max(1, Math.floor(bp.items_limit)))
+          : section.items_limit,
+    };
+  });
 }

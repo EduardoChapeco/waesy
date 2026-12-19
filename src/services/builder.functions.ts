@@ -606,6 +606,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
   banners: Array<Record<string, any>>;
   hotpages: Array<Record<string, any>>;
   reviews: Array<Record<string, any>>;
+  cmsCollections: Array<Record<string, any>>;
 }> {
   const safeQuery = async (promise: PromiseLike<{ data?: any }>): Promise<Array<Record<string, any>>> => {
     try {
@@ -736,7 +737,12 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
     };
   });
 
-  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages, reviews };
+  const { loadPublicCmsCollectionsInternal } = await import("@/services/cms-collections.functions");
+  const cmsCollections = storeId
+    ? ((await loadPublicCmsCollectionsInternal(db, storeId)) as Array<Record<string, any>>)
+    : [];
+
+  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages, reviews, cmsCollections };
 }
 
 export const getExperienceDocument = createServerFn({ method: "GET" })

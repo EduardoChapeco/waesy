@@ -42,7 +42,7 @@ export interface BrandedAppAiPanelProps {
 type ToneId = "minimal" | "luxury" | "vibrant" | "corporate";
 
 const TONE_OPTIONS: Array<{ id: ToneId; label: string }> = [
-  { id: "minimal", label: "Apple Minimal" },
+  { id: "minimal", label: "Minimalista" },
   { id: "luxury", label: "Editorial Luxo" },
   { id: "vibrant", label: "Comercial Forte" },
   { id: "corporate", label: "Corporativo" },
@@ -96,7 +96,7 @@ export function BrandedAppAiPanel({
           storeId,
           prompt:
             prompt.trim() ||
-            `Monte um aplicativo oficial moderno e completo para ${storeName}`,
+            `Monte um aplicativo moderno e completo para ${storeName}`,
           tone,
         },
       }),

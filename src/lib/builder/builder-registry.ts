@@ -2496,7 +2496,7 @@ export const builderRegistry: Record<string, BlockManifest> = {
  type: "travel_product_detail",
  version: "2.0.0",
  name: "Página Detalhada de Viagem (70/30 com Sticky Sidebar)",
- description: "Layout de alta conversão estilo Decolar com resumo superior, galeria masonry, comodidades e sidebar fixa",
+ description: "Layout de alta conversão com resumo superior, galeria masonry, comodidades e sidebar fixa",
  category: "commerce",
  icon: "Hotel",
  allowedBuilderProfiles: "all",

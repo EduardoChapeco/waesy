@@ -338,7 +338,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                 onChange={(e) => onUpdateConfig("desktopAspectRatio", e.target.value)}
                 className={SELECT_CLASS}
               >
-                <option value="slim">Slim Widescreen 28:9 (Noor)</option>
+                <option value="slim">Slim Widescreen 28:9</option>
                 <option value="ultrawide">Ultrawide 32:9 (Super Vitrine)</option>
                 <option value="ifood">Panorâmico 21:9 (Hero)</option>
                 <option value="duo">Duo Split (2 Banners 16:9 Lado a Lado)</option>
@@ -544,7 +544,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
               onChange={(e) => onUpdateConfig("desktopLayout", e.target.value)}
               className={SELECT_CLASS}
             >
-              <option value="noor_dock">Dock Contínuo (Estilo Noor)</option>
+              <option value="noor_dock">Dock Contínuo</option>
               <option value="ifood_grid">Grade Uniforme de Categorias</option>
               <option value="squircle_pills">Barra de Chips / Pílulas</option>
               <option value="dual_filter_pills">Pílulas Duplas de Destaque</option>
@@ -2010,7 +2010,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                 className="h-11 min-h-11 px-3 rounded-lg text-2xs font-bold gap-1"
                 title="Carregar preset completo CVC Turismo (9 botões)"
               >
-                <span>Modelo CVC</span>
+                <span>Modelo Turismo</span>
               </Button>
               <Button
                 type="button"

@@ -282,7 +282,7 @@ export function buildSocialPostPayload(title: string, userPrompt: string): {
     copyFeed: generatedCaption,
     copyStory: `ATENÇÃO • ${spec.badge}: ${spec.headline}\n${spec.subheadline}\n${spec.ctaText}`,
     hashtags: spec.hashtags,
-    visualPrompt: "Design moderno, tipografia limpa estilo Apple, foco na proposta de valor, paleta editorial sem poluição visual.",
+    visualPrompt: "Design moderno, tipografia limpa minimalista, foco na proposta de valor, paleta editorial sem poluição visual.",
     callToAction: spec.ctaText,
     theme,
   };
@@ -571,7 +571,7 @@ export async function createBuilderArtifactFromCopilot(params: {
     }
     case "presentation": {
       payload = buildPresentationPayload(title, params.userPrompt);
-      summaryMessage = `Preparei os slides da apresentação "${title}" no padrão Apple Minimal. A prévia está disponível no painel ao lado.`;
+      summaryMessage = `Preparei os slides da apresentação "${title}" no padrão Minimalista. A prévia está disponível no painel ao lado.`;
       break;
     }
     case "website": {

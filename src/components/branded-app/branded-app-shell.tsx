@@ -171,6 +171,7 @@ export function BrandedAppShell({
   );
   const { globalCarts, setCartData, setIsCartOpen } = useCartContext();
   const [directChatOpen, setDirectChatOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const urlAccessParams = useMemo(() => {
     if (isPreview || typeof window === "undefined") {
@@ -254,8 +255,19 @@ export function BrandedAppShell({
   }, [appConfig.navigation_tabs, isFieldRep, taxonomy]);
 
   const bottomTabs = useMemo(
-    () => activeTabs.filter((t) => t.show_in_bottom_nav !== false).slice(0, 5),
-    [activeTabs],
+    () =>
+      activeTabs
+        .filter((t) => {
+          if (t.show_in_bottom_nav === false) return false;
+          // "Minha Área" só aparece na barra inferior quando o cliente estiver autenticado
+          // (ou durante edição no Construtor para permitir configurar a aba).
+          if (t.kind === "client_portal" && !isAuthenticatedClient && !builderMode) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 5),
+    [activeTabs, isAuthenticatedClient, builderMode],
   );
 
   const [activeTabId, setActiveTabId] = useState<string>(() => {
@@ -610,7 +622,7 @@ export function BrandedAppShell({
       try {
         await navigator.share({
           title: appConfig.app_name,
-          text: `Acesse o App Oficial de ${store.name}`,
+          text: `Acesse o aplicativo de ${store.name}`,
           url: shareUrl,
         });
         return;
@@ -914,6 +926,15 @@ export function BrandedAppShell({
               >
                 <ChatCircleDots className="size-4 text-primary" weight="bold" />
                 <span className="hidden sm:inline text-xs font-bold">Chat</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setAccountMenuOpen(true)}
+                aria-label={isAuthenticatedClient ? "Abrir menu da conta" : "Entrar ou abrir menu"}
+                className="size-11 min-h-11 min-w-11 p-0 rounded-lg shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <UserCircle className="size-5 text-foreground" weight={isAuthenticatedClient ? "fill" : "regular"} />
               </Button>
             </div>
           </div>
@@ -1837,11 +1858,112 @@ export function BrandedAppShell({
         themeColor={themeColor}
         navStyle={bottomNavStyle}
         showLabels={appConfig.settings?.chromeOverrides?.showBottomNavLabels !== false}
+        centerActionKind={appConfig.settings?.chromeOverrides?.bottomNavCenterAction || "tab"}
         builderMode={builderMode}
         selectedTarget={selectedTarget}
         onTabClick={handleTabClick}
+        onSpecialAction={(actionKind) => {
+          if (actionKind === "ai_assistant") {
+            setQuoteDestination("");
+            setQuotePrefill(null);
+            setQuoteModalOpen(true);
+            return;
+          }
+          if (actionKind === "search") {
+            const catTab = activeTabs.find((t) => t.kind === "catalog");
+            if (catTab) handleTabClick(catTab);
+            return;
+          }
+          if (actionKind === "whatsapp") {
+            const digits = (store.whatsapp || store.phone || "").replace(/\D/g, "");
+            if (digits) {
+              window.open(`https://wa.me/${digits}`, "_blank", "noopener,noreferrer");
+            } else {
+              setDirectChatOpen(true);
+            }
+            return;
+          }
+          if (actionKind === "cart") {
+            setIsCartOpen(true);
+            return;
+          }
+          if (actionKind === "account") {
+            setAccountMenuOpen(true);
+          }
+        }}
         renderTabIcon={renderTabIcon}
       />
+
+      {/* Drawer / Menu Discreto de Conta & Configurações */}
+      {!isPreview && (
+        <Dialog open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+          <DialogContent className="max-w-sm rounded-2xl p-5 gap-4">
+            <DialogHeader className="text-left space-y-1">
+              <DialogTitle className="text-base font-extrabold text-foreground">
+                {isAuthenticatedClient
+                  ? portalClient?.userName || "Minha Conta"
+                  : store.name}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                {isAuthenticatedClient
+                  ? "Acesse seus pedidos, viagens e atendimento."
+                  : "Entre para acompanhar pedidos, viagens e dados."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  const portalTab = activeTabs.find((t) => t.kind === "client_portal");
+                  if (portalTab) handleTabClick(portalTab);
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <UserCircle className="size-4 shrink-0" weight="bold" />
+                <span>{isAuthenticatedClient ? "Acessar Minha Área" : "Entrar na Minha Conta"}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setDirectChatOpen(true);
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChatCircleDots className="size-4 text-primary shrink-0" weight="bold" />
+                <span>Atendimento Direto</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  const aboutTab = activeTabs.find((t) => t.kind === "about");
+                  if (aboutTab) handleTabClick(aboutTab);
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Info className="size-4 text-primary shrink-0" weight="bold" />
+                <span>Sobre a Empresa</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  void handleShareApp();
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ShareNetwork className="size-4 text-primary shrink-0" weight="bold" />
+                <span>Compartilhar App</span>
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* 4. Overlays Integrados */}
       {!isPreview && (

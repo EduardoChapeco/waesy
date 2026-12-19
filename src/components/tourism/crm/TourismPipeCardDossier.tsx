@@ -668,9 +668,12 @@ export function TourismPipeCardDossier({
     } else if (cleanConditionTerms) {
       formattedNotes = cleanConditionTerms;
     } else if (detectedMethod === "pix_cash") {
-      const pixDiscount = Number(pricing.pix_discount_percent ?? 5);
+      const pixDiscount = Math.min(50, Math.max(0, Number(pricing.pix_discount_percent ?? 0) || 0));
       const pixTotal = Math.round(totalCents * (1 - pixDiscount / 100));
-      formattedNotes = `Pagamento à vista via PIX com ${pixDiscount}% de desconto (${formatMoney(pixTotal)})`;
+      formattedNotes =
+        pixDiscount > 0
+          ? `Pagamento à vista via PIX com ${pixDiscount}% de desconto (${formatMoney(pixTotal)})`
+          : `Pagamento à vista via PIX (${formatMoney(totalCents)})`;
     } else if (detectedMethod === "split_deposit" || detectedMethod === "entry_plus_installments") {
       const balance = Math.max(0, totalCents - downPaymentCents);
       const perInst = safeInstallments > 0 ? Math.round(balance / safeInstallments) : balance;

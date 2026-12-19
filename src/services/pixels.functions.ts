@@ -190,10 +190,9 @@ export const getStorePixelConfig = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<StorePixelConfigDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Identificador da loja não fornecido.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     let { data: config, error } = await (supabase.from("store_pixel_configs") as any)
       .select("id, store_id, meta_pixel_id, meta_capi_token, meta_test_event_code, google_ads_id, google_ads_conversion_label, google_ads_conversion_action_id, google_login_customer_id, ga4_measurement_id, gtm_id, tiktok_pixel_id, google_site_verification, meta_domain_verification, track_page_views, track_whatsapp_leads, track_catalog_views, track_quotes, track_purchases, updated_at")

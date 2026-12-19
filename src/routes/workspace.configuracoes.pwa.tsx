@@ -33,7 +33,7 @@ export const Route = createFileRoute("/workspace/configuracoes/pwa")({
   validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
     tab: typeof search?.tab === "string" ? search.tab : undefined,
   }),
-  head: () => ({ meta: [{ title: "App Oficial & PWA | Workspace Waesy" }] }),
+  head: () => ({ meta: [{ title: "Estúdio do App | Workspace Waesy" }] }),
   component: PwaOmniBuilderPage,
 });
 

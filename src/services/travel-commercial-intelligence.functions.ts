@@ -437,7 +437,7 @@ export async function internalEvaluateOfferMatches(
   const resolvedDestCity = attrs.destination || dyn.destination || classified.city_name || classified.title;
   const resolvedDepartureDate = attrs.departure_date || dyn.departure_date || "";
   const resolvedReturnDate = attrs.return_date || dyn.return_date || "";
-  const resolvedInstallments = Number(attrs.installments_count || dyn.max_installments || 10);
+  const resolvedInstallments = Math.max(1, Number(attrs.installments_count || dyn.max_installments || 1));
   const resolvedInstallmentCents =
     Number(attrs.installment_cents || dyn.installment_cents || 0) ||
     Math.round((classified.price_cents || 0) / Math.max(1, resolvedInstallments));

@@ -239,9 +239,9 @@ export function mapDatabaseRowToUnifiedListing(
       accepts_pix: row.accepts_pix ?? rawAttrs.accepts_pix ?? true,
       pix_discount_percent: Number(row.pix_discount_percent ?? rawAttrs.pix_discount_percent ?? 0),
       accepts_card: row.accepts_card ?? rawAttrs.accepts_card ?? true,
-      max_installments: Number(row.max_installments ?? rawAttrs.max_installments ?? 12),
+      max_installments: Number(row.max_installments ?? rawAttrs.max_installments ?? 1),
       fee_free_installments: Number(
-        row.fee_free_installments ?? rawAttrs.fee_free_installments ?? 6,
+        row.fee_free_installments ?? rawAttrs.fee_free_installments ?? 0,
       ),
       accepts_cash: row.accepts_cash ?? rawAttrs.accepts_cash ?? false,
       accepts_trade: row.accepts_trade ?? rawAttrs.accepts_trade ?? false,

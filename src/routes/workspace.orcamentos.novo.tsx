@@ -45,6 +45,7 @@ import {
 } from "@/lib/tourism/proposal-normalization";
 import {
   formatFlightStopsSummary,
+  getFlightStopsOptions,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
 } from "@/lib/tourism/flight-connections";
@@ -1210,7 +1211,7 @@ function NovoOrcamentoTravelosPage({
  <div className="space-y-1">
  <Label className="text-xs text-muted-foreground/75 font-bold">Paradas / Conexões</Label>
  <Select
-   value={String(Math.min(2, resolveFlightStopsCount(flight)))}
+   value={String(resolveFlightStopsCount(flight))}
    onValueChange={(val) => {
      const nextStops = Math.max(0, Number(val) || 0);
      setFlights((prev) =>
@@ -1221,7 +1222,7 @@ function NovoOrcamentoTravelosPage({
                stops_count: nextStops,
                stops: nextStops,
                ...(nextStops === 0
-                 ? { connection_airports: [], connection_details: [], connection_wait: "", layover_duration: "" }
+                 ? { connection_airports: [], connection_details: [], connection_wait: "", layover_duration: "", legs: undefined }
                  : {}),
              }
            : f,
@@ -1233,9 +1234,11 @@ function NovoOrcamentoTravelosPage({
      <SelectValue />
    </SelectTrigger>
    <SelectContent>
-     <SelectItem value="0">Voo Direto</SelectItem>
-     <SelectItem value="1">1 Parada / Conexão</SelectItem>
-     <SelectItem value="2">2+ Paradas</SelectItem>
+     {getFlightStopsOptions(resolveFlightStopsCount(flight)).map((opt) => (
+       <SelectItem key={opt.value} value={String(opt.value)}>
+         {opt.label}
+       </SelectItem>
+     ))}
    </SelectContent>
  </Select>
  </div>

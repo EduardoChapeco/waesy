@@ -22,7 +22,8 @@ function verifyMercadoPagoSignature(rawBody: string, headers: Headers, secret?: 
   }
   const dataId = String(body.data?.id || body.id || "").toLowerCase();
   if (!ts || !v1 || !dataId) return false;
-  if (Math.abs(Math.floor(Date.now() / 1000) - Number(ts)) > 300) return false;
+  const tsNum = Number(ts);
+  if (!Number.isInteger(tsNum) || Math.abs(Math.floor(Date.now() / 1000) - tsNum) > 300) return false;
   const manifest = `id:${dataId};request-id:${requestId};ts:${ts};`;
   const expected = crypto.createHmac("sha256", secret).update(manifest).digest("hex");
   return expected.length === v1.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));

@@ -53,8 +53,8 @@ export function StudioSupplierInstallmentsCard({
             <option value="">Selecionar fornecedor para sincronizar...</option>
             {suppliers.map((sup) => (
               <option key={sup.id} value={sup.id}>
-                {sup.name} ({sup.max_card_installments ?? 12}x Cartão /{" "}
-                {sup.max_boleto_installments ?? 12}x Boleto)
+                {sup.name} ({sup.max_card_installments ?? 1}x Cartão /{" "}
+                {sup.max_boleto_installments ?? 1}x Boleto)
               </option>
             ))}
           </select>

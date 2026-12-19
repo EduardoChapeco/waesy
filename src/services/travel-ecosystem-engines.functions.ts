@@ -421,8 +421,8 @@ export function calculateMultiRoomQuoteBreakdown(
   rooms: QuoteRoomConfigInput[],
   campaign: OperatorPaymentCampaignRule
 ): MultiRoomQuoteCalculationResult {
-  const maxBoleto = Math.max(1, campaign.maxBoletoInstallments || 15);
-  const maxCard = Math.max(1, campaign.maxCardInstallments || 10);
+  const maxBoleto = Math.max(1, campaign.maxBoletoInstallments || 1);
+  const maxCard = Math.max(1, campaign.maxCardInstallments || 1);
   const hasDownpayment =
     campaign.hasDownpayment !== undefined
       ? campaign.hasDownpayment
@@ -430,14 +430,14 @@ export function calculateMultiRoomQuoteBreakdown(
   const downpaymentPct = hasDownpayment
     ? Math.max(0, Math.min(90, campaign.boletoMinDownpaymentPct ?? 0))
     : 0;
-  const pixDiscountPct = Math.max(0, Math.min(30, campaign.pixCashDiscountPct ?? 5));
+  const pixDiscountPct = Math.max(0, Math.min(50, campaign.pixCashDiscountPct ?? 0));
 
   const calculatedRooms: CalculatedRoomBreakdown[] = rooms.map((room, index) => {
     const adults = Math.max(1, room.adultsCount);
     const children = Math.max(0, room.childrenCount);
     const singleSupplementMultiplier =
-      adults === 1 && (room.singleSupplementPct ?? 30) > 0
-        ? 1 + (room.singleSupplementPct ?? 30) / 100
+      adults === 1 && (room.singleSupplementPct ?? 0) > 0
+        ? 1 + (room.singleSupplementPct ?? 0) / 100
         : 1;
 
     const adultsCost = Math.round(adults * room.baseAdultPriceCents * singleSupplementMultiplier);

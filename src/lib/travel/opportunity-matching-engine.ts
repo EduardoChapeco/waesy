@@ -2040,7 +2040,7 @@ function evaluateBudgetGate(
   let comparedCents = effectiveTotalCents;
 
   if (!maxTotalBudgetCents && maxInstallmentCents) {
-    const installments = Math.max(1, demand.preferredInstallments || offer.installmentCount || 10);
+    const installments = Math.max(1, demand.preferredInstallments || offer.installmentCount || 1);
     capCents = maxInstallmentCents * installments;
     if (offer.installmentValueCents && offer.installmentValueCents > 0 && !simulation.applied) {
       comparedCents = offer.installmentValueCents * (offer.installmentCount || installments);

@@ -95,10 +95,10 @@ function mapHotOfferRowToDTO(row: Record<string, any>): HotOfferDTO {
       row.historical_savings_pct != null ? Number(row.historical_savings_pct) : null,
     historical_median_cents:
       row.historical_median_cents != null ? Number(row.historical_median_cents) : null,
-    installments_max: Math.max(1, Number(row.installments_max || 10)),
+    installments_max: Math.max(1, Number(row.installments_max || 1)),
     installment_value_cents:
       row.installment_value_cents != null ? Number(row.installment_value_cents) : null,
-    pix_discount_pct: Number(row.pix_discount_pct ?? 5),
+    pix_discount_pct: Number(row.pix_discount_pct ?? 0),
     seats_left: row.seats_left != null ? Number(row.seats_left) : null,
     flights: Array.isArray(row.flights) ? row.flights : [],
     hotels: Array.isArray(row.hotels) ? row.hotels : [],
@@ -769,8 +769,8 @@ export const promoteProposalOrPackageToHotOfferFn = createServerFn({ method: "PO
             total_cents: typeof data.priceCents === "number" ? data.priceCents : Number(sourceProposal.pricing?.total_cents || 0),
             installments_options: sourceProposal.pricing?.installments_options || [
               {
-                installments_count: data.installmentsMax || 10,
-                installment_value_cents: Math.round((data.priceCents || 0) / Math.max(1, data.installmentsMax || 10)),
+                installments_count: Math.max(1, data.installmentsMax || 1),
+                installment_value_cents: Math.round((data.priceCents || 0) / Math.max(1, data.installmentsMax || 1)),
                 method: "credit_card",
               },
             ],
@@ -814,9 +814,9 @@ export const promoteProposalOrPackageToHotOfferFn = createServerFn({ method: "PO
             total_cents: data.priceCents || 0,
             installments_options: [
               {
-                installments_count: data.installmentsMax || 10,
+                installments_count: Math.max(1, data.installmentsMax || 1),
                 installment_value_cents: Math.round(
-                  (data.priceCents || 0) / Math.max(1, data.installmentsMax || 10)
+                  (data.priceCents || 0) / Math.max(1, data.installmentsMax || 1)
                 ),
                 method: "credit_card",
               },

@@ -3,6 +3,8 @@ import { ShieldCheck, Lock, FileText, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { WAESY_CANONICAL_ORIGIN } from "@/lib/agentic/agentic-readiness-engine";
+import { getLegalDocumentBySlug } from "@/services/legal.functions";
+import { LegalDocumentViewer } from "@/components/legal/legal-document-viewer";
 
 export const Route = createFileRoute("/_store/privacy")({
   head: () => {
@@ -25,10 +27,22 @@ export const Route = createFileRoute("/_store/privacy")({
       links: [{ rel: "canonical", href: canonicalUrl }],
     };
   },
+  loader: async () => {
+    try {
+      const doc = await getLegalDocumentBySlug({ data: { slug: "privacidade" } }).catch(() => null);
+      return { doc };
+    } catch {
+      return { doc: null };
+    }
+  },
   component: PrivacyTrustAnchorPage,
 });
 
 function PrivacyTrustAnchorPage() {
+  const { doc } = ((Route.useLoaderData?.() as any) || {}) as { doc?: any };
+  if (doc?.content_markdown) {
+    return <LegalDocumentViewer document={doc} />;
+  }
   return (
     <div className="mx-auto max-w-5xl px-2 sm:px-6 py-6 sm:py-12 space-y-8">
       <header className="space-y-3 border-b border-border pb-6">

@@ -1396,9 +1396,9 @@ export const listPackageRecurrences = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid().optional(), packageId: z.string().uuid().optional() }).optional())
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
     const storeId = data?.storeId || identity.store_id || (await resolveTenantStoreId());
     if (!storeId) throw new Error("Loja não selecionada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], storeId);
 
     const supabase = getServerClient();
     let q = supabase

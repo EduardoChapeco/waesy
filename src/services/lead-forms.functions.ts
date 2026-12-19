@@ -777,8 +777,8 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
     let formId = data.id;
 
     if (formId) {
-      // Atualização
-      const { error: updateError } = await supabase
+      // Atualização (valida ownership via RETURNING antes de tocar lead_form_fields)
+      const { data: updatedRow, error: updateError } = await supabase
         .from("lead_forms")
         .update({
           title: data.title.trim(),
@@ -803,11 +803,16 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
           updated_at: new Date().toISOString(),
         })
         .eq("id", formId)
-        .eq("store_id", storeId);
+        .eq("store_id", storeId)
+        .select("id")
+        .maybeSingle();
 
       if (updateError) {
         console.error("[lead-forms] Erro ao atualizar lead_form:", updateError);
         throw new Error("Erro ao atualizar formulário");
+      }
+      if (!updatedRow) {
+        throw new Error("Acesso negado: formulário não pertence à loja autorizada.");
       }
     } else {
       // Criação

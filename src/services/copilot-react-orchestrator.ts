@@ -376,7 +376,7 @@ function deriveHeuristicFallbackAction(
       artifactType: "creative_post",
       title: userPrompt.slice(0, 72),
       brief: userPrompt,
-      label: "Gerando Arte no Estúdio Canva",
+      label: "Gerando Arte no Estúdio Criativo",
     };
   }
 

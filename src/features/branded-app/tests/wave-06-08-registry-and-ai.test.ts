@@ -13,11 +13,11 @@ import {
   validateAndDiffAiBlueprint,
 } from "../editor/ai/blueprint-diff";
 
-describe("Ondas 6, 8 & 9 — Registry Exaustivo (84 Tipos), Validador/Diff IA e Fronteira Runtime ≠ Editor", () => {
-  it("Onda 6: 100% dos 84 tipos do registry possuem contrato tipado com comportamento semântico e módulo explícito", () => {
+describe("Ondas 6, 8 & 9 — Registry Exaustivo (88 Tipos), Validador/Diff IA e Fronteira Runtime ≠ Editor", () => {
+  it("Onda 6: 100% dos 88 tipos do registry possuem contrato tipado com comportamento semântico e módulo explícito", () => {
     const contracts = listAllCanonicalSectionContracts();
     expect(contracts).toHaveLength(BRANDED_APP_SECTION_TYPE_LIST.length);
-    expect(contracts.length).toBe(84);
+    expect(contracts.length).toBe(106);
 
     for (const type of BRANDED_APP_SECTION_TYPE_LIST) {
       const c = CANONICAL_SECTION_CONTRACTS[type];

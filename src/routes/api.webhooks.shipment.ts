@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+ import crypto from "node:crypto";
+ import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { verifyWebhookSignature } from "@/lib/webhook-signature";
 
@@ -35,8 +36,13 @@ export const Route = createFileRoute("/api/webhooks/shipment")({
 
  const supabase = getServerClient();
 
- // Generate a predictable idempotency key for this event
- const idempotencyKey = body.idempotency_key || body.id || `${order_id || tracking_code}-${status}-${new Date().getTime()}`;
+ // Generate a deterministic idempotency key for this event (never use local Date.now())
+ const deterministicDigest = crypto
+   .createHash("sha256")
+   .update(`${provider}:${order_id || ""}:${tracking_code || ""}:${status || "update"}:${rawBody}`)
+   .digest("hex")
+   .slice(0, 32);
+ const idempotencyKey = body.idempotency_key || body.id || `ship-${deterministicDigest}`;
 
  // Utilize the ACID stored procedure for Transactional Inbox and robust idempotency
  const { data, error } = await supabase.rpc("process_shipment_webhook_atomic", {

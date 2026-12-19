@@ -522,6 +522,7 @@ function VoucherStudioPage() {
           ) : (
             <StudioFrame
               format={canvasFormat}
+              canvasId="voucher-studio-frame"
               zoomScale={zoomScale}
               onAutoFitScaleCalculated={setAutoFitScale}
             >

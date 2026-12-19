@@ -53,7 +53,7 @@ function toSafeHref(url: string | null | undefined): string | null {
 import { createTourismIncident } from "@/services/tourism-incidents.functions";
 import { updateChangeCaseWorkflow } from "@/services/travel-reaccommodation.functions";
 import type { PaxAnamnesisDTO } from "@/lib/travel/pax-anamnesis-and-accessibility";
-import { downloadTripIcsFile } from "@/services/travel-calendar-export";
+import { triggerBrowserIcsDownload as downloadTripIcsFile } from "@/lib/travel-calendar-download";
 import {
   TripPoliciesAndPenaltyModal,
   TripPoliciesWorkspaceTab,

@@ -52,7 +52,7 @@ export const BRANDED_APP_VERTICAL_PRESETS: readonly BrandedAppVerticalPreset[] =
     baseTemplateId: "tourism_cvc",
     studioTemplateId: "template_tourism",
     label: "Turismo & Viagens",
-    tag: "CVC / OTA",
+    tag: "Turismo / OTA",
     accentHex: TOKEN_HEX.blue600,
     surfaceHex: TOKEN_HEX.white,
     textHex: TOKEN_HEX.neutral900,

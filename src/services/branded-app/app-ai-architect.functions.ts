@@ -22,6 +22,8 @@ import {
   resolveRecommendedTemplateForNiche,
 } from "@/lib/branded-app-templates-library";
 import { TOKEN_HEX } from "@/lib/design-tokens";
+import { DESIGN_PACKS, DESIGN_PACK_ID_LIST, type DesignPackId } from "@/features/branded-app/theme/design-packs";
+import type { AppSurfaceStyle } from "@/features/branded-app/model/app-document.schema";
 import type {
   AppBottomNavStyle,
   AppHeaderStyle,
@@ -54,6 +56,7 @@ export interface GeneratedBrandedAppBlueprintDTO {
   generationMode: "ai" | "deterministic_niche";
   summary: string;
   baseTemplateId: BrandedAppTemplateId;
+  designPackId?: DesignPackId;
   headerStyle: AppHeaderStyle;
   bottomNavStyle: AppBottomNavStyle;
   theme: {
@@ -63,14 +66,45 @@ export interface GeneratedBrandedAppBlueprintDTO {
     headingFont: string;
     bodyFont: string;
     borderRadius: string;
-    surfaceStyle: "clean" | "flat" | "elevated";
+    surfaceStyle: AppSurfaceStyle;
   };
   sections: AiAppBlueprintSection[];
 }
 
-const VALID_HEADER_STYLES: AppHeaderStyle[] = ["immersive", "superapp", "editorial", "classic"];
-const VALID_NAV_STYLES: AppBottomNavStyle[] = ["floating_pill", "solid", "minimal"];
-const VALID_SURFACES = ["clean", "flat", "elevated"] as const;
+const VALID_HEADER_STYLES: AppHeaderStyle[] = [
+  "discovery_greeting",
+  "cover_profile",
+  "immersive_bleed",
+  "editorial_typo",
+  "compact",
+  "minimal_detail",
+  "immersive",
+  "superapp",
+  "editorial",
+  "classic",
+];
+const VALID_NAV_STYLES: AppBottomNavStyle[] = [
+  "floating_pill",
+  "solid",
+  "minimal",
+  "chatgpt_dock",
+  "instagram_bar",
+  "center_fab",
+  "glass_morphism",
+  "pill_indicator",
+  "split_island",
+  "underline_modern",
+  "vertical_notch",
+  "compact_icons",
+];
+const VALID_SURFACES: readonly AppSurfaceStyle[] = [
+  "clean",
+  "flat",
+  "elevated",
+  "editorial",
+  "outlined",
+  "dark_luxury",
+];
 
 function sanitizeHex(raw: unknown, fallback: string): string {
   const clean = String(raw || "").trim();
@@ -123,43 +157,102 @@ function buildDeterministicBlueprint(params: {
 
   const textColor = isLuxury ? TOKEN_HEX.neutral50 : TOKEN_HEX.neutral950;
 
+  const hay = `${params.niche} ${params.prompt}`.toLowerCase();
+  const matchedPack =
+    (isLuxury
+      ? DESIGN_PACKS.find((p) => p.id === "dark_luxury")
+      : isVibrant
+        ? DESIGN_PACKS.find((p) => p.id === "quick_commerce")
+        : isCorporate
+          ? DESIGN_PACKS.find((p) => p.id === "corporate_saas")
+          : /academ|fitness|treino|pilates|crossfit|yoga/.test(hay)
+            ? DESIGN_PACKS.find((p) => p.id === "organic_wellness")
+            : DESIGN_PACKS.find((p) => p.id === "minimal_editorial")) || DESIGN_PACKS[0];
+
+  const nicheExtendedSections: AiAppBlueprintSection[] = [];
+  if (/academ|fitness|treino|pilates|crossfit|yoga|aluno/.test(hay)) {
+    nicheExtendedSections.push(
+      { section_type: "programs_challenges_grid", title: "Programas e Treinos" },
+      { section_type: "schedule_capacity_list", title: "Agenda de Aulas" },
+      { section_type: "membership_pricing_cards", title: "Planos e Assinaturas" },
+      { section_type: "on_demand_video_library", title: "Aulas Sob Demanda" },
+    );
+  } else if (/food|restaur|delivery|mercado|supermerc|hortifruti/.test(hay)) {
+    nicheExtendedSections.push(
+      { section_type: "quick_shopping_list", title: "Lista Rápida" },
+      { section_type: "offer_ribbon_countdown", title: "Ofertas Relâmpago" },
+      { section_type: "coupon_hero_copy", title: "Cupom do Dia" },
+    );
+  } else if (/turis|viag|hotel|ota|excurs/.test(hay)) {
+    nicheExtendedSections.push(
+      { section_type: "map_split_results", title: "Mapa de Destinos" },
+      { section_type: "offer_ribbon_countdown", title: "Ofertas de Temporada" },
+      { section_type: "qr_pin_pass_card", title: "Carteirinha do Viajante" },
+    );
+  } else if (/classif|imove|veic|auto|achad/.test(hay)) {
+    nicheExtendedSections.push(
+      { section_type: "tinted_channel_rail", title: "Seleção em Destaque" },
+      { section_type: "price_benchmark_meter", title: "Referência de Preço" },
+    );
+  } else if (/creator|biolink|influenc|comunidad/.test(hay)) {
+    nicheExtendedSections.push(
+      { section_type: "two_line_color_buttons", title: "Atalhos Oficiais" },
+      { section_type: "invite_code_qr_row", title: "Convite e QR Code" },
+      { section_type: "ai_prompt_bar_footer", title: "Assistente do App" },
+    );
+  }
+
   return {
     generationMode: "deterministic_niche",
-    summary: `Arquitetura ${recommended.title} personalizada para ${params.storeName} no estilo ${params.tone}.`,
+    summary: `Arquitetura ${recommended.title} personalizada para ${params.storeName} no estilo ${matchedPack.label}.`,
     baseTemplateId,
+    designPackId: matchedPack.id,
     headerStyle: isLuxury
-      ? "editorial"
+      ? "editorial_typo"
       : isVibrant
-        ? "superapp"
-        : recommended.headerStyle || "immersive",
-    bottomNavStyle: isLuxury ? "minimal" : recommended.bottomNavStyle || "floating_pill",
+        ? "discovery_greeting"
+        : isCorporate
+          ? "compact"
+          : recommended.headerStyle || "discovery_greeting",
+    bottomNavStyle: isLuxury
+      ? "minimal"
+      : isVibrant
+        ? "center_fab"
+        : isCorporate
+          ? "solid"
+          : recommended.bottomNavStyle || "floating_pill",
     theme: {
       primaryColor,
       backgroundColor,
       textColor,
       headingFont: isLuxury
         ? "Playfair Display, serif"
-        : recommended.theme?.headingFont || "Plus Jakarta Sans, sans-serif",
-      bodyFont: recommended.theme?.bodyFont || "Inter, sans-serif",
-      borderRadius: isLuxury ? "0.5rem" : "1rem",
-      surfaceStyle: isLuxury ? "elevated" : "clean",
+        : recommended.theme?.headingFont || matchedPack.headingFont,
+      bodyFont: recommended.theme?.bodyFont || matchedPack.bodyFont,
+      borderRadius: isLuxury ? "0.5rem" : matchedPack.borderRadius,
+      surfaceStyle: isLuxury ? "dark_luxury" : matchedPack.surfaceStyle,
     },
-    sections: recommended.sections.map((bp, idx) => ({
-      section_type: bp.section_type,
-      title: idx === 0 ? `${params.storeName} — ${bp.title || "Destaque"}` : bp.title || "Seção",
-      subtitle: typeof bp.config?.subtitle === "string" ? bp.config.subtitle : undefined,
-      badge: typeof bp.config?.badge === "string" ? bp.config.badge : undefined,
-      ctaLabel: typeof bp.config?.ctaLabel === "string" ? bp.config.ctaLabel : undefined,
-      cards: Array.isArray(bp.config?.cards)
-        ? bp.config.cards.slice(0, 6).map((c) => ({
-            id: c.id,
-            title: c.title,
-            subtitle: c.subtitle ?? undefined,
-            tag: c.tag ?? undefined,
-            priceLabel: c.priceLabel ?? undefined,
-          }))
-        : undefined,
-    })),
+    sections: [
+      ...recommended.sections.map((bp, idx) => ({
+        section_type: bp.section_type,
+        title: idx === 0 ? `${params.storeName} — ${bp.title || "Destaque"}` : bp.title || "Seção",
+        subtitle: typeof bp.config?.subtitle === "string" ? bp.config.subtitle : undefined,
+        badge: typeof bp.config?.badge === "string" ? bp.config.badge : undefined,
+        ctaLabel: typeof bp.config?.ctaLabel === "string" ? bp.config.ctaLabel : undefined,
+        cards: Array.isArray(bp.config?.cards)
+          ? bp.config.cards.slice(0, 6).map((c) => ({
+              id: c.id,
+              title: c.title,
+              subtitle: c.subtitle ?? undefined,
+              tag: c.tag ?? undefined,
+              priceLabel: c.priceLabel ?? undefined,
+            }))
+          : undefined,
+      })),
+      ...nicheExtendedSections.filter(
+        (ext) => !recommended.sections.some((bp) => bp.section_type === ext.section_type),
+      ),
+    ].slice(0, 9),
   };
 }
 
@@ -221,12 +314,13 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
 
     const allowedSectionTypes = BRANDED_APP_SECTION_TYPE_LIST.join(", ");
     const systemPrompt = [
-      "Você é um Arquiteto Sênior de Aplicativos Mobile (padrão Apple HIG, Airbnb, iFood, Stripe).",
+      "Você é um Arquiteto Sênior de Aplicativos Mobile (foco em clareza, hierarquia visual e conversão mobile).",
       "Retorne APENAS um JSON válido sem markdown extra.",
       "Schema obrigatório:",
-      `{"summary":"string curta","headerStyle":"immersive|superapp|editorial|classic","bottomNavStyle":"floating_pill|solid|minimal","theme":{"primaryColor":"#RRGGBB","backgroundColor":"#RRGGBB","textColor":"#RRGGBB","headingFont":"Plus Jakarta Sans, sans-serif","bodyFont":"Inter, sans-serif","borderRadius":"0.75rem","surfaceStyle":"clean|flat|elevated"},"sections":[{"section_type":"um dos tipos permitidos","title":"string curta <= 6 palavras","subtitle":"string objetiva","badge":"string curta opcional","ctaLabel":"CTA curto","cards":[{"id":"c1","title":"string","subtitle":"string","tag":"string","priceLabel":"opcional"}]}]}`,
+      `{"summary":"string curta","designPackId":"${DESIGN_PACK_ID_LIST.join("|")}","headerStyle":"${VALID_HEADER_STYLES.slice(0, 6).join("|")}","bottomNavStyle":"${VALID_NAV_STYLES.join("|")}","theme":{"primaryColor":"#RRGGBB","backgroundColor":"#RRGGBB","textColor":"#RRGGBB","headingFont":"Plus Jakarta Sans, sans-serif","bodyFont":"Inter, sans-serif","borderRadius":"0.75rem","surfaceStyle":"clean|flat|elevated|editorial|outlined|dark_luxury"},"sections":[{"section_type":"um dos tipos permitidos","title":"string curta <= 6 palavras","subtitle":"string objetiva","badge":"string curta opcional","ctaLabel":"CTA curto","cards":[{"id":"c1","title":"string","subtitle":"string","tag":"string"}]}]}`,
       `Tipos de seção permitidos: ${allowedSectionTypes}`,
-      "Regras estritas: gere entre 5 e 8 seções distintas e complementares; nunca use emojis; nunca invente preços falsos nem URLs de imagem; escreva copy comercial real em PT-BR para a empresa informada.",
+      "Dica de composição avançada por nicho: combine navegação rápida, prova social, catálogos reais e módulos verticais ricos — Academia/Fitness (programs_challenges_grid, schedule_capacity_list, calendar_dots_view, membership_pricing_cards, on_demand_video_library); Delivery/Mercado (quick_shopping_list, offer_ribbon_countdown, coupon_hero_copy, installment_radio_list); Turismo (map_split_results, qr_pin_pass_card, offer_ribbon_countdown); Classificados (tinted_channel_rail, price_benchmark_meter); Creator/BioLink (two_line_color_buttons, invite_code_qr_row, web_to_app_sms_qr, ai_prompt_bar_footer); CMS Dinâmico (cms_collection_view); Editorial (editorial_slider, mixed_media_spotlight, media_gallery_carousel, video_story_reel).",
+      "Regras estritas: gere entre 5 e 8 seções distintas e complementares; nunca use emojis; nunca use termos técnicos internos como 'App Oficial', 'Workspace', 'PWA' ou 'Standalone'; nunca invente preços falsos nem URLs de imagem; escreva copy comercial real e humana em PT-BR para a empresa informada.",
     ].join("\n");
 
     const userPrompt = JSON.stringify({
@@ -265,18 +359,27 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
       const rawNav = String(parsed.bottomNavStyle || "").trim() as AppBottomNavStyle;
       const rawSurface = String(parsed.theme?.surfaceStyle || "").trim();
 
+      const allowedSet = new Set<string>(BRANDED_APP_SECTION_TYPE_LIST);
       const sections: AiAppBlueprintSection[] = parsed.sections
         .slice(0, 9)
-        .map((item: any, idx: number) => {
-          const secType = resolveNativeSectionType(String(item?.section_type || ""));
+        .map((item: any, idx: number): AiAppBlueprintSection | null => {
+          const rawType = String(item?.section_type || "").trim();
+          // V07 (O27): Rejeitar tipos desconhecidos em vez de converter silenciosamente.
+          if (!allowedSet.has(rawType)) {
+            return null;
+          }
+          const secType = resolveNativeSectionType(rawType);
+          // V07 (O27): Proibido IA inventar priceLabel comercial sem entityRef/quoteRef real.
           const rawCards = Array.isArray(item?.cards)
-            ? item.cards.slice(0, 6).map((c: any, cIdx: number) => ({
-                id: `ai-c-${idx}-${cIdx}`,
-                title: String(c?.title || "").trim().slice(0, 80),
-                subtitle: c?.subtitle ? String(c.subtitle).trim().slice(0, 180) : undefined,
-                tag: c?.tag ? String(c.tag).trim().slice(0, 32) : undefined,
-                priceLabel: c?.priceLabel ? String(c.priceLabel).trim().slice(0, 32) : undefined,
-              })).filter((c: any) => c.title.length > 0)
+            ? item.cards
+                .slice(0, 6)
+                .map((c: any, cIdx: number) => ({
+                  id: `ai-c-${idx}-${cIdx}`,
+                  title: String(c?.title || "").trim().slice(0, 80),
+                  subtitle: c?.subtitle ? String(c.subtitle).trim().slice(0, 180) : undefined,
+                  tag: c?.tag ? String(c.tag).trim().slice(0, 32) : undefined,
+                }))
+                .filter((c: any) => c.title.length > 0)
             : undefined;
 
           return {
@@ -288,16 +391,24 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
             cards: rawCards && rawCards.length > 0 ? rawCards : undefined,
           };
         })
-        .filter((s: AiAppBlueprintSection) => s.title.length > 0);
+        .filter((s: AiAppBlueprintSection | null): s is AiAppBlueprintSection =>
+          Boolean(s && s.title.length > 0),
+        );
 
       if (sections.length === 0) {
         return fallback;
       }
 
+      const rawPackId = String(parsed.designPackId || "").trim() as DesignPackId;
+      const validPackId = (DESIGN_PACK_ID_LIST as readonly string[]).includes(rawPackId)
+        ? rawPackId
+        : fallback.designPackId;
+
       return {
         generationMode: "ai",
         summary: String(parsed.summary || fallback.summary).trim().slice(0, 240),
         baseTemplateId: fallback.baseTemplateId,
+        designPackId: validPackId,
         headerStyle: VALID_HEADER_STYLES.includes(rawHeader) ? rawHeader : fallback.headerStyle,
         bottomNavStyle: VALID_NAV_STYLES.includes(rawNav) ? rawNav : fallback.bottomNavStyle,
         theme: {
@@ -308,7 +419,7 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
           bodyFont: String(parsed.theme?.bodyFont || fallback.theme.bodyFont).trim(),
           borderRadius: String(parsed.theme?.borderRadius || fallback.theme.borderRadius).trim(),
           surfaceStyle: (VALID_SURFACES as readonly string[]).includes(rawSurface)
-            ? (rawSurface as "clean" | "flat" | "elevated")
+            ? (rawSurface as AppSurfaceStyle)
             : fallback.theme.surfaceStyle,
         },
         sections,

@@ -412,9 +412,9 @@ export const resolveSkillIntent = createServerFn({ method: "POST" })
 export const executeSkill = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      skillSlug: z.string(),
-      userPrompt: z.string().min(1),
-      inputs: z.record(z.any()).optional(),
+      skillSlug: z.string().min(1).max(120),
+      userPrompt: z.string().min(1).max(12000),
+      inputs: z.record(z.unknown()).optional(),
     })
   )
   .handler(async ({ data: input }) => {
@@ -423,6 +423,8 @@ export const executeSkill = createServerFn({ method: "POST" })
     if (!identity?.id) {
       throw new Error("Autenticação obrigatória para executar skills de IA.");
     }
+    const { enforceRateLimit } = await import("@/lib/rate-limiter");
+    enforceRateLimit(identity.id, "ai_generation");
     if (identity.store_id) {
       assertStoreAccess(identity);
     }

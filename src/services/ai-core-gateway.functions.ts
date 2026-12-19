@@ -1523,19 +1523,19 @@ export const callAiCoreGateway = createServerFn({ method: "POST" })
   .validator(
     z.object({
       task: aiTaskTypeEnum,
-      prompt: z.string().min(1, "A mensagem ou solicitação é obrigatória"),
-      systemPrompt: z.string().optional(),
+      prompt: z.string().min(1, "A mensagem ou solicitação é obrigatória").max(16000, "Prompt excede o limite de 16000 caracteres"),
+      systemPrompt: z.string().max(8000).optional(),
       mode: z.enum(["sync", "stream", "async_queue"]).optional().default("sync"),
       constraints: z
         .object({
-          maxTokens: z.number().optional(),
-          temperature: z.number().optional(),
+          maxTokens: z.number().int().min(1).max(4096).optional(),
+          temperature: z.number().min(0).max(2).optional(),
           responseFormat: z.enum(["json_object", "text"]).optional(),
-          timeoutMs: z.number().optional(),
+          timeoutMs: z.number().int().min(500).max(60000).optional(),
         })
         .optional(),
-      module: z.string().optional(),
-      promptVersion: z.string().optional(),
+      module: z.string().max(120).optional(),
+      promptVersion: z.string().max(64).optional(),
       bypassCache: z.boolean().optional(),
     })
   )
@@ -1544,6 +1544,8 @@ export const callAiCoreGateway = createServerFn({ method: "POST" })
     if (!identity?.id) {
       throw new Error("Autenticação necessária para acessar o gateway de IA.");
     }
+    const { enforceRateLimit } = await import("@/lib/rate-limiter");
+    enforceRateLimit(identity.id, "ai_generation");
 
     return executeAiCoreGateway({
       task: input.task,

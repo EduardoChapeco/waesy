@@ -216,7 +216,7 @@ export function CarouselWizardModal({
  </div>
  <div className="font-bold text-sm text-foreground">Motor Escamas Pro</div>
  <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
- Artes multi-camadas editáveis individualmente (títulos, badges, texturas e botões em camadas tipo Canva Pro).
+ Artes multi-camadas editáveis individualmente (títulos, badges, texturas e botões em camadas).
  </p>
  </button>
 

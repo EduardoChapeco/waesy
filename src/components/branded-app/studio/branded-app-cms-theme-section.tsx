@@ -24,6 +24,7 @@ import {
   type AppThemeConfig,
 } from "@/features/branded-app/model/app-document.schema";
 import { resolveAppThemeTokens } from "@/features/branded-app/theme/theme-engine";
+import { DESIGN_PACKS } from "@/features/branded-app/theme/design-packs";
 import { GlobalButtonsThemeEditor } from "@/features/branded-app/editor/inspector/ServiceTileAndButtonInspector";
 
 const HEADING_FONT_OPTIONS = [
@@ -273,6 +274,44 @@ export function BrandedAppCmsThemeSection({
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="space-y-2">
+        <Label className="text-xs font-semibold">Pacotes de Estilo (10 Design Packs WCAG AA)</Label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {DESIGN_PACKS.map((pack) => (
+            <button
+              key={pack.id}
+              type="button"
+              onClick={() => {
+                onSurfaceStyleChange(pack.surfaceStyle);
+                onHeadingFontChange(pack.headingFont);
+                onBodyFontChange(pack.bodyFont);
+                onBorderRadiusChange(pack.borderRadius);
+                onImportFromCmsTheme({
+                  primaryColor: pack.primaryColor,
+                  backgroundColor: pack.backgroundColor,
+                  textColor: pack.textColor,
+                  headingFont: pack.headingFont,
+                  bodyFont: pack.bodyFont,
+                  borderRadius: pack.borderRadius,
+                  faviconUrl,
+                });
+                toast.success(`Estilo "${pack.label}" aplicado.`);
+              }}
+              className={cn(
+                "min-h-11 px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                surfaceStyle === pack.surfaceStyle &&
+                  primaryColor.toLowerCase() === pack.primaryColor.toLowerCase()
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border bg-background text-foreground hover:border-primary/50",
+              )}
+            >
+              <span className="text-xs font-bold block truncate">{pack.label}</span>
+              <span className="text-2xs text-muted-foreground block truncate">{pack.mode === "dark" ? "Escuro" : "Claro"} • {pack.density}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="space-y-2">

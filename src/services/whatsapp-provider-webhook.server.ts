@@ -2063,12 +2063,7 @@ export async function handleUnofficialWhatsAppWebhook(request: Request, provider
   const masterApiKey = getEnvVar("EVOLUTION_API_KEY")?.trim() || null;
   const allowUnsigned = Boolean((instance.public_config as Record<string, unknown> | null)?.allow_unsigned_webhook);
 
-  const reqUrl = new URL(request.url, "https://waesy.com.br");
-  const queryApiKey = firstString(reqUrl.searchParams.get("apikey"), reqUrl.searchParams.get("token"));
   const effectiveHeaders = new Headers(request.headers);
-  if (queryApiKey && !effectiveHeaders.has("apikey")) {
-    effectiveHeaders.set("apikey", queryApiKey);
-  }
 
   const isVerified = verifyUnofficialWebhookAuth({
     provider,

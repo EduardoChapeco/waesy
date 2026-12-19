@@ -276,7 +276,7 @@ export function BrandedAppChromeInspector({
             </section>
 
             {onChromeOverridesChange && (
-              <section className="space-y-2 pt-3 border-t border-border/60">
+              <section className="space-y-3 pt-3 border-t border-border/60">
                 <div className="rounded-xl border border-border bg-background px-3 py-3 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-foreground">
                     Exibir rótulos de texto nas abas
@@ -288,6 +288,42 @@ export function BrandedAppChromeInspector({
                     }
                   />
                 </div>
+                {(bottomNavStyle === "center_fab" || bottomNavStyle === "split_island") && (
+                  <div className="space-y-2">
+                    <Label className="text-xs font-semibold">Ação do Botão em Destaque</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { id: "tab", label: "Aba Padrão" },
+                          { id: "ai_assistant", label: "Assistente" },
+                          { id: "search", label: "Buscar" },
+                          { id: "whatsapp", label: "WhatsApp" },
+                          { id: "cart", label: "Carrinho" },
+                          { id: "account", label: "Minha Conta" },
+                        ] as const
+                      ).map((opt) => {
+                        const selected = (chromeOverrides?.bottomNavCenterAction || "tab") === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              onChromeOverridesChange({ bottomNavCenterAction: opt.id })
+                            }
+                            className={cn(
+                              "h-11 min-h-11 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </section>
             )}
 

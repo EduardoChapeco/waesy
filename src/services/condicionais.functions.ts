@@ -51,10 +51,9 @@ export const listStoreCondicionais = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<StoreCondicionalDTO[]> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "seller", "manager"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) return [];
+    assertStoreAccess(identity, ["owner", "admin", "seller", "manager"], targetStoreId);
 
     let query = supabase
       .from("store_condicionais")

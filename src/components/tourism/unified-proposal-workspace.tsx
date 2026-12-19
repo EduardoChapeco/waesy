@@ -104,6 +104,9 @@ import {
 } from "@/lib/tourism/proposal-normalization";
 import { buildDeterministicProposalItinerary } from "@/lib/tourism/quote-ocr-normalizer";
 import {
+  buildFlightLegsScaffold,
+  deriveFlightPatchFromLegs,
+  getFlightStopsOptions,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
 } from "@/lib/tourism/flight-connections";
@@ -1646,7 +1649,7 @@ export function UnifiedProposalWorkspace({
           inclusions: selectedInclusions,
           highlights: [],
           price_cents: effectiveGrandTotalCents || rooms[0]?.baseAdultPriceCents || 0,
-          max_installments: activeCampaign.maxCardInstallments || 12,
+          max_installments: Math.max(1, activeCampaign.maxCardInstallments || 1),
           pricing_mode: "per_person",
           visibility: "public",
           confidence_score: 0.95,
@@ -2923,7 +2926,9 @@ export function UnifiedProposalWorkspace({
                 ? [
                     {
                       installments_count: activeCampaign.maxCardInstallments,
-                      installment_value_cents: calculation.campaignSummary.cardMonthlyInstallmentCents,
+                      installment_value_cents: Math.round(
+                        effectiveClientTotalCents / Math.max(1, activeCampaign.maxCardInstallments),
+                      ),
                       method: "credit_card",
                       has_interest: false,
                     },
@@ -2933,7 +2938,9 @@ export function UnifiedProposalWorkspace({
                 ? [
                     {
                       installments_count: activeCampaign.maxBoletoInstallments,
-                      installment_value_cents: calculation.campaignSummary.boletoMonthlyInstallmentCents,
+                      installment_value_cents: Math.round(
+                        effectiveClientTotalCents / Math.max(1, activeCampaign.maxBoletoInstallments),
+                      ),
                       method: "boleto",
                       has_interest: false,
                     },
@@ -4141,28 +4148,38 @@ export function UnifiedProposalWorkspace({
                           <Label className="text-2xs text-muted-foreground">Paradas / Conexões</Label>
                           <select
                             aria-label="Paradas e conexões do voo"
-                            value={Math.min(2, resolveFlightStopsCount(flight))}
+                            value={resolveFlightStopsCount(flight)}
                             onChange={(e) => {
                               const nextStops = Math.max(0, Number(e.target.value) || 0);
-                              handleUpdateFlight(fIdx, {
-                                stops_count: nextStops,
-                                stops: nextStops,
-                                ...(nextStops === 0
-                                  ? {
-                                      connection_airports: [],
-                                      connection_details: [],
-                                      connection_wait: "",
-                                      layover_duration: "",
-                                      legs: undefined,
-                                    }
-                                  : {}),
-                              });
+                              if (nextStops === 0) {
+                                handleUpdateFlight(fIdx, {
+                                  stops_count: 0,
+                                  stops: 0,
+                                  connection_airports: [],
+                                  connection_details: [],
+                                  connection_wait: "",
+                                  layover_duration: "",
+                                  legs: undefined,
+                                });
+                              } else {
+                                const hasLegs = Array.isArray(flight.legs) && flight.legs.length > 0;
+                                const nextLegs = hasLegs
+                                  ? buildFlightLegsScaffold(flight, nextStops)
+                                  : undefined;
+                                handleUpdateFlight(fIdx, {
+                                  stops_count: nextStops,
+                                  stops: nextStops,
+                                  ...(nextLegs ? deriveFlightPatchFromLegs(nextLegs, flight.connection_details) : {}),
+                                });
+                              }
                             }}
                             className="w-full h-9 mt-1 rounded-lg bg-background border border-border text-xs px-2"
                           >
-                            <option value={0}>Voo Direto</option>
-                            <option value={1}>1 Parada / Conexão</option>
-                            <option value={2}>2+ Paradas</option>
+                            {getFlightStopsOptions(resolveFlightStopsCount(flight)).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
                           </select>
                         </div>
 
@@ -4229,24 +4246,51 @@ export function UnifiedProposalWorkspace({
                       </div>
 
                       {/* Pernas individuais / Conexões detalhadas (legs[]) */}
+                      {resolveFlightStopsCount(flight) > 0 && (!Array.isArray(flight.legs) || flight.legs.length === 0) && (
+                        <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2">
+                          <span className="text-2xs text-muted-foreground">
+                            {resolveFlightStopsCount(flight)} {resolveFlightStopsCount(flight) === 1 ? "parada" : "paradas"} — detalhe cada voo individual se desejar.
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              const scaffold = buildFlightLegsScaffold(flight, resolveFlightStopsCount(flight));
+                              handleUpdateFlight(fIdx, deriveFlightPatchFromLegs(scaffold, flight.connection_details));
+                            }}
+                            className="h-11 sm:h-8 px-3 text-2xs font-semibold gap-1"
+                          >
+                            <Plus className="size-3" /> Detalhar {resolveFlightStopsCount(flight) + 1} voos
+                          </Button>
+                        </div>
+                      )}
                       {Array.isArray(flight.legs) && flight.legs.length > 0 && (
                         <div className="pt-2 border-t border-border/40 space-y-2">
                           <div className="flex items-center justify-between">
                             <span className="text-2xs font-bold uppercase tracking-wide text-muted-foreground">
-                              Pernas do Trecho ({flight.legs.length})
+                              Pernas do Trecho ({flight.legs.length} voos · {Math.max(0, flight.legs.length - 1)} {flight.legs.length - 1 === 1 ? "parada" : "paradas"})
                             </span>
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
-                              onClick={() =>
-                                handleUpdateFlight(fIdx, {
-                                  legs: [
-                                    ...(flight.legs || []),
-                                    { from_iata: "", to_iata: "", departure_time: "", arrival_time: "", airline: flight.airline || "", flight_number: "" },
-                                  ],
-                                })
-                              }
+                              onClick={() => {
+                                const lastLeg = flight.legs?.[flight.legs.length - 1];
+                                const nextLegs = [
+                                  ...(flight.legs || []),
+                                  {
+                                    from_iata: lastLeg?.to_iata || "",
+                                    to_iata: "",
+                                    departure_date: lastLeg?.arrival_date || lastLeg?.departure_date || "",
+                                    departure_time: "",
+                                    arrival_time: "",
+                                    airline: flight.airline || "",
+                                    flight_number: "",
+                                  },
+                                ];
+                                handleUpdateFlight(fIdx, deriveFlightPatchFromLegs(nextLegs, flight.connection_details));
+                              }}
                               className="h-11 min-h-11 px-3 text-2xs font-semibold gap-1"
                             >
                               <Plus className="size-3" /> Perna

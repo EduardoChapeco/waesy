@@ -432,16 +432,20 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
     price_cents: Math.round(r.totalReais * 100),
     price_per_person_cents: Math.round(r.perPersonReais * 100),
   }));
-  const roomRates = rooms.map((r) => ({
-    id: r.id,
-    room_number: r.roomNumber,
-    label: `Quarto ${r.roomNumber} — ${r.roomType}`,
-    room_type: r.roomType,
-    adults: r.adults,
-    children: r.children,
-    price_cents: r.price_cents,
-    price_per_person_cents: r.price_per_person_cents,
-  }));
+  const rawRoomRates =
+    (customFields.room_rates && !Array.isArray(customFields.room_rates) && typeof customFields.room_rates === "object"
+      ? customFields.room_rates
+      : undefined) ||
+    ((proposal.pricing as any)?.room_rates &&
+    !Array.isArray((proposal.pricing as any).room_rates) &&
+    typeof (proposal.pricing as any).room_rates === "object"
+      ? (proposal.pricing as any).room_rates
+      : undefined);
+  const rawPixDiscount =
+    proposal.pricing?.pix_discount_percent ??
+    proposal.web_page?.payment_display_config?.pix_discount_percent ??
+    (quoteTotals.descontoPixPercentual > 0 ? quoteTotals.descontoPixPercentual : 0);
+  const pixDiscountPercent = Math.min(50, Math.max(0, Number(rawPixDiscount) || 0));
 
   const sanitizedCustomFields = sanitizeProposalCustomFields(customFields, {
     allowDocumentForStaffStorage: false,
@@ -524,7 +528,7 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
       price_per_person_cents: perPersonCents > 0 ? perPersonCents : undefined,
       price_per_adult_cents: perAdultCents > 0 ? perAdultCents : undefined,
       rooms,
-      room_rates: roomRates,
+      ...(rawRoomRates ? { room_rates: rawRoomRates } : {}),
       transport_type: transportType,
       flight_details: flightDetails,
       lodgings,
@@ -542,6 +546,7 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
       max_installments: maxInstallments,
       card_interest_free: cardInterestFree,
       installments_interest_free: cardInterestFree,
+      pix_discount_percent: pixDiscountPercent,
       accepts_pix: true,
       accepts_card: maxInstallments > 1 || Boolean(cleanPaymentTerms),
       accepts_cash: true,

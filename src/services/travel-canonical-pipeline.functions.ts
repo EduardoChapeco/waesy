@@ -404,7 +404,19 @@ export const convertAcceptedTravelProposal = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
+    if (!identity?.store_id) {
+      throw new Error("Acesso negado: loja não vinculada à sessão.");
+    }
     const supabase = getServerClient();
+    const { data: proposalRow, error: proposalErr } = await supabase
+      .from("travel_proposals")
+      .select("id, store_id")
+      .eq("id", data.proposalId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (proposalErr || !proposalRow) {
+      throw new Error("Proposta não encontrada para a loja autenticada.");
+    }
     const { data: result, error } = await supabase.rpc("convert_accepted_travel_proposal", {
       p_proposal_id: data.proposalId,
       p_idempotency_key: `${identity.store_id}:${data.idempotencyKey}`,

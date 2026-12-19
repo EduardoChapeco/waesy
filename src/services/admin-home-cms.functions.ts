@@ -144,7 +144,7 @@ export const CANONICAL_DEFAULT_HOME_SECTIONS: HomePageSectionDTO[] = [
   {
     id: "canonical-quick-categories",
     section_key: "quick_categories_ifood",
-    title: "Categorias Principais (Grade 5x2 iFood)",
+    title: "Categorias Principais (Grade 5x2)",
     subtitle: "Navegação rápida por nichos e serviços urbanos",
     show_title: false,
     show_subtitle: false,
@@ -309,7 +309,7 @@ export const CANONICAL_DEFAULT_HOME_SECTIONS: HomePageSectionDTO[] = [
   {
     id: "canonical-hero-banners",
     section_key: "hero_banners",
-    title: "Destaques Principais (Banner Carrossel iFood)",
+    title: "Destaques Principais (Banner Carrossel)",
     subtitle: "Ofertas e novidades da sua cidade com indicadores em traço",
     show_title: false,
     show_subtitle: false,
