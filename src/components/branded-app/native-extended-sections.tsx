@@ -184,7 +184,7 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
         </Badge>
       </div>
       {viewMode === "carousel" ? (
-        <HorizontalRail>{publicItems.map(renderCard)}</HorizontalRail>
+        <HorizontalRail title={section.title || selected.name}>{publicItems.map(renderCard)}</HorizontalRail>
       ) : (
         <div
           className={cn(
@@ -216,7 +216,7 @@ function TintedChannelRailSection({ section, bundle, onInspectClassifiedItem }: 
           {items.length} ativos
         </Badge>
       </div>
-      <HorizontalRail>
+      <HorizontalRail title={section.title || "Seleção em Destaque"}>
         {items.map((item: any) => {
           const img = Array.isArray(item.images) ? item.images[0] : item.image_url || null;
           return (
@@ -261,13 +261,15 @@ function PriceBenchmarkMeterSection({ section, bundle, isPreview }: ExtendedNati
   const benchmark = useMemo(() => {
     if (!targetPriceCents) return null;
     return computePriceBenchmark({
-      itemPriceCents: targetPriceCents,
+      subjectPriceCents: targetPriceCents,
       comparablePricesCents: comparablePrices,
       currency: "BRL",
+      criteria: section.title || "categoria",
+      asOfIso: new Date().toISOString(),
     });
-  }, [targetPriceCents, comparablePrices]);
+  }, [targetPriceCents, comparablePrices, section.title]);
 
-  if (!benchmark || !benchmark.available) {
+  if (!benchmark) {
     if (!isPreview) return null;
     return (
       <section aria-label={section.title || "Comparativo de Preço"} className="space-y-2">
@@ -292,21 +294,23 @@ function PriceBenchmarkMeterSection({ section, bundle, isPreview }: ExtendedNati
           {section.title || "Referência de Preço da Categoria"}
         </h2>
         <Badge variant="outline" className="text-2xs">
-          Amostra: {benchmark.sampleSize}
+          Amostra: {benchmark.sampleCount}
         </Badge>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
         <div className="rounded-lg bg-muted/50 p-2">
-          <span className="text-2xs text-muted-foreground block">Mínimo</span>
-          <span className="text-xs font-bold text-foreground">{formatMoney(benchmark.minCents)}</span>
+          <span className="text-2xs text-muted-foreground block">Item</span>
+          <span className="text-xs font-bold text-foreground">{formatMoney(benchmark.subjectPriceCents)}</span>
         </div>
         <div className="rounded-lg bg-primary/10 p-2">
           <span className="text-2xs text-primary block">Média</span>
-          <span className="text-xs font-extrabold text-primary">{formatMoney(benchmark.avgCents)}</span>
+          <span className="text-xs font-extrabold text-primary">{formatMoney(benchmark.referenceAverageCents)}</span>
         </div>
         <div className="rounded-lg bg-muted/50 p-2">
-          <span className="text-2xs text-muted-foreground block">Máximo</span>
-          <span className="text-xs font-bold text-foreground">{formatMoney(benchmark.maxCents)}</span>
+          <span className="text-2xs text-muted-foreground block">Variação</span>
+          <span className="text-xs font-bold text-foreground">
+            {benchmark.deltaPercent > 0 ? `+${benchmark.deltaPercent.toFixed(1)}%` : `${benchmark.deltaPercent.toFixed(1)}%`}
+          </span>
         </div>
       </div>
     </section>
@@ -415,7 +419,7 @@ function CalendarDotsViewSection({ section, bundle, onOpenBooking }: ExtendedNat
           {section.title || "Próximas Datas"}
         </h2>
       </div>
-      <HorizontalRail>
+      <HorizontalRail title={section.title || "Próximas Datas"}>
         {events.map((ev: any) => {
           const dt = ev.event_date ? new Date(ev.event_date) : null;
           const dayLabel = dt && Number.isFinite(dt.getTime())
@@ -775,7 +779,7 @@ function TwoLineColorButtonsSection({ section }: ExtendedNativeSectionContext) {
   return (
     <section aria-label={section.title || "Atalhos"} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       {items.map((item: any, idx: number) => {
-        const href = sanitizeBrandedAppHref(item.href || item.linkUrl || "#");
+        const href = sanitizeBrandedAppHref(item.href || item.linkUrl || "#") || "#";
         return (
           <a
             key={item.id || idx}

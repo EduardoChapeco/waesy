@@ -111,8 +111,8 @@ function buildTemplateFromCanonicalStarter(
     badge,
     niche: meta.vertical,
     baseTemplateId,
-    headerStyle: doc.chrome.variant as BrandedAppTemplateDefinition["headerStyle"],
-    bottomNavStyle: doc.navigation.bottomStyle as BrandedAppTemplateDefinition["bottomNavStyle"],
+    headerStyle: doc.chrome.variant as BrandedAppReusableVitrineTemplateDTO["headerStyle"],
+    bottomNavStyle: doc.navigation.bottomStyle as BrandedAppReusableVitrineTemplateDTO["bottomNavStyle"],
     tags,
     theme: {
       primaryColor: doc.theme.primaryColor,

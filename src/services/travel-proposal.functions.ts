@@ -4832,7 +4832,7 @@ export const duplicateTravelProposal = createServerFn({ method: "POST" })
         cruises: (existing as any).cruises,
         tickets: (existing as any).tickets,
         insurances: (existing as any).insurances,
-        carRentals: (existing as any).car_rentals,
+        car_rentals: (existing as any).car_rentals,
         originIata: (existing as any).origin_iata || undefined,
         destinationIata: (existing as any).destination_iata || undefined,
         childrenAges: Array.isArray((existing as any).children_ages) ? (existing as any).children_ages : undefined,
