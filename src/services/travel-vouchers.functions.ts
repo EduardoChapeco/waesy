@@ -1271,3 +1271,241 @@ export const createAndLinkTripForVoucher = createServerFn({ method: 'POST' })
     };
   });
 
+export const CreateExtraTourVoucherSchema = z.object({
+  tripId: z.string().uuid(),
+  storeId: z.string().uuid().optional(),
+  title: z.string().min(2).max(200),
+  tours: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        date: z.string().optional().nullable(),
+        start_time: z.string().optional().nullable(),
+        pickup_time: z.string().optional().nullable(),
+        end_time: z.string().optional().nullable(),
+        duration: z.string().optional().nullable(),
+        location: z.string().optional().nullable(),
+        address: z.string().optional().nullable(),
+        city: z.string().optional().nullable(),
+        meeting_point: z.string().optional().nullable(),
+        supplier: z.string().optional().nullable(),
+        contact_name: z.string().optional().nullable(),
+        contact_phone: z.string().optional().nullable(),
+        confirmation_code: z.string().optional().nullable(),
+        description: z.string().optional().nullable(),
+        full_itinerary: z.string().optional().nullable(),
+        included: z.array(z.string()).optional().nullable(),
+        inclusions: z.array(z.string()).optional().nullable(),
+        what_to_bring: z.array(z.string()).optional().nullable(),
+        recommendations: z.array(z.string()).optional().nullable(),
+        assigned_room_numbers: z.array(z.string()).optional().nullable(),
+        assigned_passenger_names: z.array(z.string()).optional().nullable(),
+        observations: z.string().optional().nullable(),
+      }),
+    )
+    .min(1),
+  itinerary: z.array(z.record(z.string(), z.any())).optional().default([]),
+  passengers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  emergencyContacts: z
+    .array(
+      z.object({
+        name: z.string(),
+        category: z.string().optional().nullable(),
+        phone: z.string().optional().nullable(),
+        whatsapp: z.boolean().optional(),
+        is24h: z.boolean().optional(),
+      }),
+    )
+    .optional()
+    .default([]),
+  observations: z.string().optional().nullable(),
+  attachedDocument: z
+    .object({
+      title: z.string().min(1),
+      fileUrl: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+});
+
+/**
+ * Emite um Voucher Extra de Passeio / Experiência vinculado a uma viagem existente,
+ * preservando integralmente voos, hotéis e o voucher principal, enquanto adiciona o
+ * passeio e seus contatos ao dossiê e ao Portal do Viajante.
+ */
+export const createExtraTourVoucherForTrip = createServerFn({ method: 'POST' })
+  .validator(CreateExtraTourVoucherSchema)
+  .handler(async ({ data }): Promise<{
+    success: boolean;
+    voucherId: string;
+    voucherCode: string;
+    publicToken: string;
+    voucherUrl: string;
+  }> => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const { data: trip, error: tripErr } = await db
+      .from('tourism_trips')
+      .select('id, store_id, client_name, client_document, destination_city, tours, portal_content')
+      .eq('id', data.tripId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error('Viagem não encontrada ou acesso negado.');
+    }
+
+    const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+    const voucherCode = `VCH-PAS-${randomSuffix}-${Date.now().toString().slice(-4)}`;
+    const publicToken = `vch_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const qrHash = createHash('sha256')
+      .update(`${storeId}_${voucherCode}_${Date.now()}`)
+      .digest('hex');
+
+    const normalizedTours = data.tours.map((t) => ({
+      ...t,
+      inclusions: t.inclusions?.length ? t.inclusions : t.included || [],
+      included: t.included?.length ? t.included : t.inclusions || [],
+      recommendations: t.recommendations?.length ? t.recommendations : t.what_to_bring || [],
+      what_to_bring: t.what_to_bring?.length ? t.what_to_bring : t.recommendations || [],
+    }));
+
+    const leadPaxName =
+      (data.passengers?.[0]?.name as string | undefined)?.trim() ||
+      trip.client_name ||
+      'Viajante';
+
+    const travelVoucherPayload = {
+      store_id: storeId,
+      trip_id: trip.id,
+      voucher_number: voucherCode,
+      voucher_type: 'tour',
+      title: data.title.trim(),
+      passenger_name: leadPaxName,
+      passenger_document: trip.client_document || null,
+      qr_code_hash: qrHash,
+      tours_data: normalizedTours,
+      itinerary_data: data.itinerary || [],
+      passengers_data: data.passengers || [],
+      observations: data.observations || null,
+      status: 'issued',
+    };
+
+    await writeWithMissingColumnFallback(travelVoucherPayload, (payload) =>
+      db.from('travel_vouchers').insert(payload).select('id').single(),
+    );
+
+    const tourismVoucherPayload = {
+      store_id: storeId,
+      trip_id: trip.id,
+      public_token: publicToken,
+      voucher_code: voucherCode,
+      voucher_type: 'tour',
+      template: 'a4-boarding',
+      destination: data.title.trim() || trip.destination_city || 'Experiência & Passeio',
+      passengers: data.passengers || [],
+      flights: [],
+      hotels: [],
+      transfers: [],
+      tours: normalizedTours,
+      itinerary: data.itinerary || [],
+      emergency_contacts: data.emergencyContacts || [],
+      notes: data.observations || null,
+      status: 'issued',
+      insurance: {
+        studio_config: {
+          ...DEFAULT_STUDIO_CONFIG,
+          voucher_title: data.title.trim(),
+        },
+      },
+    };
+
+    const { result: tvRes } = await writeWithMissingColumnFallback(tourismVoucherPayload, (payload) =>
+      db.from('tourism_vouchers').insert(payload).select('id, public_token').single(),
+    );
+
+    if (tvRes.error || !tvRes.data) {
+      throw new Error('Erro ao emitir voucher extra de passeio: ' + (tvRes.error?.message || 'falha desconhecida'));
+    }
+
+    // Mescla não-destrutiva em tourism_trips.tours e portal_content.local_contacts
+    const existingTours = Array.isArray(trip.tours) ? trip.tours : [];
+    const seenKeys = new Set(
+      existingTours.map((t: any) => `${String(t?.title || t?.name || '').trim().toLowerCase()}::${String(t?.date || '')}`),
+    );
+    const mergedTours = [...existingTours];
+    for (const nt of normalizedTours) {
+      const k = `${nt.title.trim().toLowerCase()}::${String(nt.date || '')}`;
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        mergedTours.push({
+          ...nt,
+          voucher_code: voucherCode,
+          voucher_token: publicToken,
+        });
+      }
+    }
+
+    const portalContent =
+      trip.portal_content && typeof trip.portal_content === 'object' ? { ...(trip.portal_content as Record<string, any>) } : {};
+    const existingContacts = Array.isArray(portalContent.local_contacts) ? portalContent.local_contacts : [];
+    const nextContacts = [...existingContacts];
+    for (const nt of normalizedTours) {
+      if (nt.contact_phone) {
+        nextContacts.push({
+          name: nt.contact_name || nt.supplier || nt.title,
+          role: 'Receptivo / Passeio',
+          phone: nt.contact_phone,
+          whatsapp: true,
+        });
+      }
+    }
+    for (const ec of data.emergencyContacts || []) {
+      if (ec.phone) {
+        nextContacts.push({
+          name: ec.name,
+          role: ec.category || 'Apoio do Passeio',
+          phone: ec.phone,
+          whatsapp: Boolean(ec.whatsapp),
+        });
+      }
+    }
+
+    await db
+      .from('tourism_trips')
+      .update({
+        tours: mergedTours,
+        portal_content: {
+          ...portalContent,
+          local_contacts: nextContacts,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', trip.id)
+      .eq('store_id', storeId);
+
+    if (data.attachedDocument?.fileUrl) {
+      await db.from('travel_trip_official_documents').insert({
+        store_id: storeId,
+        trip_id: trip.id,
+        doc_category: 'operator_confirmation',
+        reservation_code: voucherCode,
+        title: data.attachedDocument.title,
+        original_pdf_url: data.attachedDocument.fileUrl,
+        is_visible_to_client: true,
+      });
+    }
+
+    return {
+      success: true,
+      voucherId: tvRes.data.id,
+      voucherCode,
+      publicToken: tvRes.data.public_token || publicToken,
+      voucherUrl: `/voucher/${tvRes.data.public_token || publicToken}`,
+    };
+  });
+

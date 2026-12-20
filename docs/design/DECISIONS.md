@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-677: Vouchers Extras de Passeios & Experiências Pós-Venda (OCR, Criação Manual, Experiência Visual & Portal)
+- **Data (ISO):** 2026-12-20
+- **ID da Decisão:** DEC-677
+- **Contexto:** Viagens com passeios adquiridos após a criação da viagem principal ou com vouchers extras de passeios possuíam limitações: (1) `VoucherTourData` e o prompt OCR não cobriam horários (`start_time`, `pickup_time`, `end_time`), endereço completo, contato/WhatsApp do guia/receptivo, localizador do passeio, inclusões, o que levar e roteiro completo; (2) `OperatorVoucherImportSheet` só executava `applyParsedVoucherToTrip` (modo viagem principal); (3) a aba `Vouchers` em `workspace.turismo.viagens.$id.tsx` exibia apenas `mainVoucher` sem seletor de vouchers extras nem emissão pós-venda; (4) `VoucherWebShowcase` ocultava roteiro, horários, ponto de encontro detalhado e botões de contato/mapa.
+- **Decisão Adotada:**
+  1. **Schema & OCR (`src/types/travel-vouchers.ts`, `src/services/travel-lifecycle.functions.ts`):** Estendido `VoucherTourData` e `OperatorParsedVoucherDTO["tours"]` + prompt de `parseOperatorVoucherAI` com `start_time`, `pickup_time`, `end_time`, `address`, `supplier`, `contact_name`, `contact_phone`, `confirmation_code`, `full_itinerary`, `inclusions`/`included`, `recommendations`/`what_to_bring`, `assigned_room_numbers` e `assigned_passenger_names`.
+  2. **BFF Pós-Venda (`src/services/travel-vouchers.functions.ts`):** Criado `createExtraTourVoucherForTrip`, que emite um `travel_vouchers` + `tourism_vouchers` (`voucher_type: "tour"`) dedicado à viagem, faz merge não-destrutivo em `tourism_trips.tours` e `portal_content.local_contacts`, e anexa eventual arquivo em `travel_trip_official_documents` sem alterar voos, hotéis ou o voucher principal.
+  3. **Importação OCR, Gestão de Viagem & Experiência Visual (`operator-voucher-import-sheet.tsx`, `workspace.turismo.viagens.$id.tsx`, `VoucherWebShowcase.tsx`, `TravelerVouchersTab.tsx`):** Adicionado modo `"Adicionar como Voucher Extra de Passeio"` no importador OCR, seletor de vouchers da viagem + modal `"Criar Voucher Extra"` em `/workspace/turismo/viagens/$id`, vitrine visual completa do passeio em `/voucher/$token` (horários, local/mapa, WhatsApp do receptivo, roteiro, inclusões e recomendações) e destaque de `"Passeio / Experiência"` no Portal do Viajante.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31, B.33), `docs/design/DESIGN.md`.
+- **Consequências:** Vouchers extras de passeios podem ser importados via OCR ou criados manualmente a qualquer momento pós-venda, com zero duplicação de tabelas/componentes e aprovação integral nos gates de CI.
+
 ## DEC-676: Classificador de Jornadas Aéreas por Grafo e Linha do Tempo (Ida / Conexão / Volta)
 - **Data (ISO):** 2026-12-20
 - **ID da Decisão:** DEC-676

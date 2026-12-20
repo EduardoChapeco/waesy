@@ -24,7 +24,7 @@ import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions"
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
-import { releaseTripVouchersToTraveler } from "@/services/travel-vouchers.functions";
+import { releaseTripVouchersToTraveler, createExtraTourVoucherForTrip } from "@/services/travel-vouchers.functions";
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
 import { TripContractorsPanel } from "@/components/tourism/trips/trip-contractors-panel";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
@@ -129,6 +129,27 @@ function WorkspaceTripDetailPage() {
   const [isCopied, setIsCopied] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isImportVoucherOpen, setIsImportVoucherOpen] = useState(false);
+  const [importVoucherMode, setImportVoucherMode] = useState<"main" | "extra_tour">("main");
+  const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
+  const [isExtraTourSheetOpen, setIsExtraTourSheetOpen] = useState(false);
+  const [extraTourForm, setExtraTourForm] = useState({
+    title: "",
+    date: "",
+    startTime: "",
+    pickupTime: "",
+    duration: "",
+    meetingPoint: "",
+    address: "",
+    supplier: "",
+    contactName: "",
+    contactPhone: "",
+    confirmationCode: "",
+    fullItinerary: "",
+    inclusionsText: "",
+    recommendationsText: "",
+    assignedRoomNumbers: [] as string[],
+    assignedPassengerNames: [] as string[],
+  });
   const [isInfotravelBusy, setIsInfotravelBusy] = useState(false);
   const [isInfotravelDialogOpen, setIsInfotravelDialogOpen] = useState(false);
   const [infotravelBookingInput, setInfotravelBookingInput] = useState("");
@@ -417,6 +438,77 @@ function WorkspaceTripDetailPage() {
     },
   });
 
+  const saveExtraTourVoucherMut = useMutation({
+    mutationFn: () =>
+      createExtraTourVoucherForTrip({
+        data: {
+          tripId: aggregate?.trip?.id || "",
+          storeId: aggregate?.trip?.store_id,
+          title: extraTourForm.title.trim(),
+          tours: [
+            {
+              title: extraTourForm.title.trim(),
+              date: extraTourForm.date || null,
+              start_time: extraTourForm.startTime || null,
+              pickup_time: extraTourForm.pickupTime || null,
+              duration: extraTourForm.duration || null,
+              meeting_point: extraTourForm.meetingPoint || null,
+              address: extraTourForm.address || null,
+              supplier: extraTourForm.supplier || null,
+              contact_name: extraTourForm.contactName || null,
+              contact_phone: extraTourForm.contactPhone || null,
+              confirmation_code: extraTourForm.confirmationCode || null,
+              full_itinerary: extraTourForm.fullItinerary || null,
+              description: extraTourForm.fullItinerary || null,
+              inclusions: extraTourForm.inclusionsText
+                .split("\n")
+                .map((s) => s.trim())
+                .filter(Boolean),
+              recommendations: extraTourForm.recommendationsText
+                .split("\n")
+                .map((s) => s.trim())
+                .filter(Boolean),
+              assigned_room_numbers: extraTourForm.assignedRoomNumbers,
+              assigned_passenger_names: extraTourForm.assignedPassengerNames,
+            },
+          ],
+          passengers: aggregate?.passengers
+            ?.filter((p: any) => {
+              if (
+                extraTourForm.assignedRoomNumbers.length === 0 &&
+                extraTourForm.assignedPassengerNames.length === 0
+              ) {
+                return true;
+              }
+              const pRoom = (p.room_number || p.documents_metadata?.room_number || "").trim();
+              return (
+                extraTourForm.assignedPassengerNames.includes(p.full_name) ||
+                (pRoom && extraTourForm.assignedRoomNumbers.includes(pRoom))
+              );
+            })
+            .map((p: any) => ({
+              name: p.full_name,
+              document: p.document,
+              document_type: p.document_type,
+              room_number: p.room_number || p.documents_metadata?.room_number,
+              family_group: p.family_group || p.documents_metadata?.family_group,
+              traveler_role: p.traveler_role || p.documents_metadata?.traveler_role,
+              guardian_name: p.guardian_name || p.documents_metadata?.guardian_name,
+            })) || [],
+        },
+      }),
+    onSuccess: async (res) => {
+      toast.success("Voucher extra de passeio criado!");
+      setIsExtraTourSheetOpen(false);
+      setSelectedVoucherId(res.voucherId);
+      const updated = await getTripAggregate({ data: { tripId: aggregate?.trip?.id || "" } }).catch(() => null);
+      if (updated) setAggregate(updated);
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao criar voucher extra.");
+    },
+  });
+
   const handleImportInfotravel = () => {
     if (!aggregate?.trip) return;
     setInfotravelBookingInput("");
@@ -484,6 +576,8 @@ function WorkspaceTripDetailPage() {
   const trip = aggregate.trip;
   const store = aggregate.store;
   const mainVoucher = aggregate.vouchers[0];
+  const activeVoucher =
+    aggregate.vouchers.find((v) => v.id === selectedVoucherId) || mainVoucher;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://usewaesy.com";
   const voucherPublicUrl = mainVoucher ? `${origin}/voucher/${mainVoucher.public_token}` : "";
@@ -1431,14 +1525,14 @@ function WorkspaceTripDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {mainVoucher?.id && (
+              {activeVoucher?.id && (
                 <Button
                   asChild
                   className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
                 >
                   <Link
                     to="/workspace/turismo/vouchers/$id"
-                    params={{ id: String(mainVoucher.id) }}
+                    params={{ id: String(activeVoucher.id) }}
                   >
                     <FileText className="size-4 sm:size-3.5" />
                     <span>Editar no Voucher Studio</span>
@@ -1449,11 +1543,57 @@ function WorkspaceTripDetailPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsImportVoucherOpen(true)} /* focus-visible:ring-2 */
+                onClick={() => {
+                  setImportVoucherMode("main");
+                  setIsImportVoucherOpen(true);
+                }} /* focus-visible:ring-2 */
                 className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/20 cursor-pointer"
               >
                 <FileText className="size-4 sm:size-3.5" />
                 <span>Importar Voucher (OCR)</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setImportVoucherMode("extra_tour");
+                  setIsImportVoucherOpen(true);
+                }}
+                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
+              >
+                <Compass className="size-4 sm:size-3.5" />
+                <span>Importar Passeio (OCR)</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setExtraTourForm({
+                    title: "",
+                    date: trip.travel_start_date || "",
+                    startTime: "",
+                    pickupTime: "",
+                    duration: "",
+                    meetingPoint: "",
+                    address: "",
+                    supplier: "",
+                    contactName: "",
+                    contactPhone: "",
+                    confirmationCode: "",
+                    fullItinerary: "",
+                    inclusionsText: "",
+                    recommendationsText: "",
+                    assignedRoomNumbers: [],
+                    assignedPassengerNames: [],
+                  });
+                  setIsExtraTourSheetOpen(true);
+                }}
+                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
+              >
+                <Plus className="size-4 sm:size-3.5" />
+                <span>Criar Voucher Extra</span>
               </Button>
 
               <Button
@@ -1478,19 +1618,57 @@ function WorkspaceTripDetailPage() {
             </div>
           </div>
 
+          {aggregate.vouchers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-muted/25 border border-border/60">
+              <span className="text-xs font-bold text-muted-foreground mr-1">
+                Vouchers da Viagem ({aggregate.vouchers.length}):
+              </span>
+              {aggregate.vouchers.map((v: any, vIdx: number) => {
+                const isSelected = activeVoucher?.id === v.id;
+                const isExtraTour = v.voucher_type === "tour" || v.voucher_type === "activity";
+                return (
+                  <button
+                    key={v.id || vIdx}
+                    type="button"
+                    onClick={() => setSelectedVoucherId(v.id)}
+                    className={`px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      isSelected
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-background text-foreground border-border hover:bg-muted"
+                    }`}
+                  >
+                    {isExtraTour
+                      ? `Passeio: ${v.destination || v.voucher_code || "Extra"}`
+                      : `Principal (${v.voucher_code || vIdx + 1})`}
+                  </button>
+                );
+              })}
+              {activeVoucher?.public_token && (
+                <a
+                  href={`/voucher/${activeVoucher.public_token}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-auto inline-flex items-center gap-1 px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold text-primary hover:underline"
+                >
+                  <ExternalLink className="size-3.5" /> Abrir Experiência Web
+                </a>
+              )}
+            </div>
+          )}
+
           {/* Cartão de Embarque A4 Renderizado na largura canônica do formato */}
           <div id="voucher-printable-area" className="w-full overflow-auto flex justify-center">
             <CanvasArtboard
               format={
-                mainVoucher?.template === "story" || (mainVoucher?.template as string) === "story-916"
+                activeVoucher?.template === "story" || (activeVoucher?.template as string) === "story-916"
                   ? "story-916"
-                  : (mainVoucher as any)?.studio_config?.canvas_format || "a4-portrait"
+                  : (activeVoucher as any)?.studio_config?.canvas_format || "a4-portrait"
               }
               className="rounded-2xl overflow-hidden border border-border/80 bg-card"
             >
               <VoucherCanvasRenderer
                 trip={trip}
-                voucher={mainVoucher}
+                voucher={activeVoucher}
                 store={{
                   name: store?.name,
                   logo_url: store?.logo_url || null,
@@ -3309,11 +3487,236 @@ function WorkspaceTripDetailPage() {
         onOpenChange={setIsImportVoucherOpen}
         tripId={trip.id}
         storeId={trip.store_id}
+        defaultImportMode={importVoucherMode}
         onSuccess={async () => {
           const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
           if (updated) setAggregate(updated);
         }}
       />
+
+      {/* ── SHEET DE CRIAÇÃO MANUAL DE VOUCHER EXTRA DE PASSEIO ── */}
+      <Sheet open={isExtraTourSheetOpen} onOpenChange={setIsExtraTourSheetOpen}>
+        <SheetContent className="w-full sm:max-w-xl overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>Novo Voucher Extra de Passeio</SheetTitle>
+            <SheetDescription>
+              Adicione um passeio ou experiência pós-venda com horários, contatos e roteiro completo.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="space-y-4 py-4 text-xs">
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold">Título do Passeio / Experiência *</Label>
+              <Input
+                value={extraTourForm.title}
+                onChange={(e) => setExtraTourForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Ex: Passeio de Escuna Ilha dos Frades"
+                className="h-11 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Data</Label>
+                <Input
+                  type="date"
+                  value={extraTourForm.date}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, date: e.target.value }))}
+                  className="h-11 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Busca / Pick-up</Label>
+                <Input
+                  value={extraTourForm.pickupTime}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, pickupTime: e.target.value }))}
+                  placeholder="07:45"
+                  className="h-11 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Início</Label>
+                <Input
+                  value={extraTourForm.startTime}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, startTime: e.target.value }))}
+                  placeholder="08:30"
+                  className="h-11 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Duração</Label>
+                <Input
+                  value={extraTourForm.duration}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, duration: e.target.value }))}
+                  placeholder="8 horas"
+                  className="h-11 text-xs"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Ponto de Encontro</Label>
+                <Input
+                  value={extraTourForm.meetingPoint}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, meetingPoint: e.target.value }))}
+                  placeholder="Recepção do Hotel"
+                  className="h-11 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Endereço / Local</Label>
+                <Input
+                  value={extraTourForm.address}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, address: e.target.value }))}
+                  placeholder="Terminal Náutico, Av. da França"
+                  className="h-11 text-xs"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Receptivo / Guia</Label>
+                <Input
+                  value={extraTourForm.contactName}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, contactName: e.target.value }))}
+                  placeholder="Nome ou operadora"
+                  className="h-11 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">WhatsApp / Telefone</Label>
+                <Input
+                  value={extraTourForm.contactPhone}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, contactPhone: e.target.value }))}
+                  placeholder="(71) 99999-0000"
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Localizador / Ingresso</Label>
+                <Input
+                  value={extraTourForm.confirmationCode}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, confirmationCode: e.target.value }))}
+                  placeholder="PAS-9841"
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Roteiro Completo & Orientações</Label>
+              <Textarea
+                rows={4}
+                value={extraTourForm.fullItinerary}
+                onChange={(e) => setExtraTourForm((f) => ({ ...f, fullItinerary: e.target.value }))}
+                placeholder="Descreva horários, paradas, embarque e observações..."
+                className="text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">O que está incluso (1 por linha)</Label>
+                <Textarea
+                  rows={3}
+                  value={extraTourForm.inclusionsText}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, inclusionsText: e.target.value }))}
+                  placeholder={"Transporte ida e volta\nIngresso"}
+                  className="text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">O que levar (1 por linha)</Label>
+                <Textarea
+                  rows={3}
+                  value={extraTourForm.recommendationsText}
+                  onChange={(e) => setExtraTourForm((f) => ({ ...f, recommendationsText: e.target.value }))}
+                  placeholder={"Documento com foto\nProtetor solar"}
+                  className="text-xs"
+                />
+              </div>
+            </div>
+            {aggregate.passengers.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <Label className="text-xs font-semibold block">
+                  Vincular a Quartos / Viajantes (vazio = todos da viagem)
+                </Label>
+                <div className="flex flex-wrap gap-2">
+                  {Array.from(
+                    new Set(
+                      aggregate.passengers
+                        .map((p: any) => (p.room_number || p.documents_metadata?.room_number || "").trim())
+                        .filter(Boolean),
+                    ),
+                  ).map((room) => {
+                    const selected = extraTourForm.assignedRoomNumbers.includes(room);
+                    return (
+                      <button
+                        key={`extra-room-${room}`}
+                        type="button"
+                        onClick={() =>
+                          setExtraTourForm((f) => ({
+                            ...f,
+                            assignedRoomNumbers: selected
+                              ? f.assignedRoomNumbers.filter((r) => r !== room)
+                              : [...f.assignedRoomNumbers, room],
+                          }))
+                        }
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          selected
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {room}
+                      </button>
+                    );
+                  })}
+                  {aggregate.passengers.map((p) => {
+                    const selected = extraTourForm.assignedPassengerNames.includes(p.full_name);
+                    return (
+                      <button
+                        key={`extra-pax-${p.id}`}
+                        type="button"
+                        onClick={() =>
+                          setExtraTourForm((f) => ({
+                            ...f,
+                            assignedPassengerNames: selected
+                              ? f.assignedPassengerNames.filter((n) => n !== p.full_name)
+                              : [...f.assignedPassengerNames, p.full_name],
+                          }))
+                        }
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          selected
+                            ? "bg-secondary text-secondary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {p.full_name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+          <SheetFooter className="gap-2 pt-4 border-t border-border/60">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsExtraTourSheetOpen(false)}
+              className="h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={saveExtraTourVoucherMut.isPending || extraTourForm.title.trim().length < 2}
+              onClick={() => saveExtraTourVoucherMut.mutate()}
+              className="h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+            >
+              {saveExtraTourVoucherMut.isPending && <Loader2 className="size-4 animate-spin" />}
+              <span>Emitir Voucher Extra</span>
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       {/* ── SIMULADOR & CALCULADORA DE MULTAS CONTRATUAIS ANAC ── */}
       <CancellationPenaltyCalculatorDialog

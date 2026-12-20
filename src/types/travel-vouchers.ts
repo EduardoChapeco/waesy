@@ -68,9 +68,25 @@ export interface VoucherTransferData {
 export interface VoucherTourData {
  title: string;
  date?: string;
+ start_time?: string;
+ pickup_time?: string;
+ end_time?: string;
  duration?: string;
  location?: string;
+ address?: string;
+ city?: string;
  meeting_point?: string;
+ supplier?: string;
+ contact_name?: string;
+ contact_phone?: string;
+ confirmation_code?: string;
+ description?: string;
+ full_itinerary?: string;
+ inclusions?: string[];
+ exclusions?: string[];
+ recommendations?: string[];
+ assigned_room_numbers?: string[];
+ assigned_passenger_names?: string[];
  notes?: string;
  photo_url?: string | null;
 }

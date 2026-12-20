@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { parseOperatorVoucherAI, applyParsedVoucherToTrip, type OperatorParsedVoucherDTO } from "@/services/travel-lifecycle.functions";
+import { createExtraTourVoucherForTrip } from "@/services/travel-vouchers.functions";
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
@@ -48,6 +49,7 @@ interface OperatorVoucherImportSheetProps {
   onOpenChange: (open: boolean) => void;
   tripId?: string;
   storeId?: string;
+  defaultImportMode?: "main" | "extra_tour";
   onSuccess?: (res: { tripId: string; voucherToken: string; voucherUrl: string }) => void;
 }
 
@@ -56,8 +58,10 @@ export function OperatorVoucherImportSheet({
   onOpenChange,
   tripId,
   storeId,
+  defaultImportMode = "main",
   onSuccess,
 }: OperatorVoucherImportSheetProps) {
+  const [importMode, setImportMode] = useState<"main" | "extra_tour">(defaultImportMode);
   const [activeInputTab, setActiveInputTab] = useState<"files" | "text">("files");
   const [documents, setDocuments] = useState<UploadedDocumentItem[]>([]);
   const [rawText, setRawText] = useState("");
@@ -78,6 +82,7 @@ export function OperatorVoucherImportSheet({
 
   useEffect(() => {
     if (!open) return;
+    setImportMode(defaultImportMode);
     listStoreFinancialAccountsFn()
       .then((list) => setFinancialAccounts(Array.isArray(list) ? list : []))
       .catch(() => setFinancialAccounts([]));
@@ -297,6 +302,52 @@ export function OperatorVoucherImportSheet({
         }),
       );
 
+      if (importMode === "extra_tour" && tripId) {
+        const toursPayload =
+          Array.isArray(parsedData.tours) && parsedData.tours.length > 0
+            ? parsedData.tours.map((t) => ({
+                ...t,
+                title: t.title || parsedData.destination || "Passeio / Experiência",
+              }))
+            : [
+                {
+                  title: parsedData.destination || "Passeio / Experiência Extra",
+                  date: parsedData.travel_start_date || null,
+                  description: parsedData.observations || null,
+                },
+              ];
+
+        const extraRes = await createExtraTourVoucherForTrip({
+          data: {
+            tripId,
+            storeId: storeId || undefined,
+            title: toursPayload[0]?.title || "Passeio / Experiência Extra",
+            tours: toursPayload as any,
+            itinerary: (parsedData.itinerary_days || []) as any,
+            passengers: (parsedData.passengers || []) as any,
+            emergencyContacts: (parsedData.emergency_contacts || []) as any,
+            observations: parsedData.observations || null,
+            attachedDocument: uploadedDocs[0]
+              ? { title: uploadedDocs[0].title, fileUrl: uploadedDocs[0].fileUrl }
+              : null,
+          },
+        });
+
+        if (extraRes.success) {
+          setCreatedVoucherUrl(extraRes.voucherUrl);
+          setStep("done");
+          toast.success("Voucher extra de passeio criado e vinculado à viagem!");
+          if (onSuccess) {
+            onSuccess({
+              tripId,
+              voucherToken: extraRes.publicToken,
+              voucherUrl: extraRes.voucherUrl,
+            });
+          }
+        }
+        return;
+      }
+
       const res = await applyParsedVoucherToTrip({
         data: {
           tripId: tripId || undefined,
@@ -509,6 +560,36 @@ export function OperatorVoucherImportSheet({
           {/* PASSO 2: REVISÃO COMPLETA PELO AGENTE (STUDIO) */}
           {step === "review" && parsedData && (
             <div className="space-y-5">
+              {tripId && (
+                <div className="p-3 rounded-xl border border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-foreground">Destino da Importação:</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode("main")}
+                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        importMode === "main"
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background text-muted-foreground border-border"
+                      }`}
+                    >
+                      Atualizar Viagem / Voucher Principal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportMode("extra_tour")}
+                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        importMode === "extra_tour"
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background text-muted-foreground border-border"
+                      }`}
+                    >
+                      Adicionar como Voucher Extra de Passeio
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Painel de Completude Pós-OCR */}
               <div className="p-3 rounded-xl border border-border bg-muted/20 flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-bold text-foreground mr-1">Completude OCR:</span>
@@ -1630,6 +1711,53 @@ export function OperatorVoucherImportSheet({
                                   setParsedData({ ...parsedData, tours: updated });
                                 }}
                                 className="text-xs h-8"
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Horário (Início / Busca):
+                              </label>
+                              <Input
+                                value={tour.start_time || tour.pickup_time || ""}
+                                placeholder="Ex: 08:30"
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].start_time = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-11 sm:h-8"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Ponto de Encontro / Local:
+                              </label>
+                              <Input
+                                value={tour.meeting_point || tour.location || ""}
+                                placeholder="Ex: Recepção do Hotel"
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].meeting_point = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-11 sm:h-8"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Contato / WhatsApp Passeio:
+                              </label>
+                              <Input
+                                value={tour.contact_phone || ""}
+                                placeholder="Ex: (71) 99999-0000"
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].contact_phone = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-11 sm:h-8 font-mono"
                               />
                             </div>
                           </div>

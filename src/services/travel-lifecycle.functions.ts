@@ -1834,15 +1834,27 @@ export interface OperatorParsedVoucherDTO {
   tours: Array<{
     title: string;
     date?: string | null;
+    start_time?: string | null;
+    pickup_time?: string | null;
+    end_time?: string | null;
     duration?: string | null;
     location?: string | null;
+    address?: string | null;
+    city?: string | null;
     meeting_point?: string | null;
+    supplier?: string | null;
+    contact_name?: string | null;
+    contact_phone?: string | null;
+    confirmation_code?: string | null;
     description?: string | null;
+    full_itinerary?: string | null;
     availability?: string | null;
     included?: string[] | null;
     not_included?: string[] | null;
     what_to_bring?: string[] | null;
     options?: string[] | null;
+    assigned_room_numbers?: string[] | null;
+    assigned_passenger_names?: string[] | null;
     observations?: string | null;
   }>;
   itinerary_days?: Array<{
@@ -2166,9 +2178,21 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
     {
       "title": "Nome do Passeio",
       "date": "YYYY-MM-DD",
-      "duration": "4 horas",
-      "location": "Local",
-      "meeting_point": "Recepção do Hotel"
+      "start_time": "08:30",
+      "pickup_time": "08:00",
+      "end_time": "17:00",
+      "duration": "8 horas",
+      "location": "Local / Atração",
+      "address": "Endereço completo ou referência",
+      "meeting_point": "Recepção do Hotel ou Ponto de Encontro",
+      "supplier": "Operadora / Receptivo",
+      "contact_name": "Nome do guia ou plantão",
+      "contact_phone": "+55...",
+      "confirmation_code": "Código/Localizador do passeio",
+      "description": "Resumo da experiência",
+      "full_itinerary": "Roteiro completo com horários e paradas",
+      "included": ["Ingresso", "Transporte"],
+      "what_to_bring": ["Protetor solar", "Documento original"]
     }
   ],
   "itinerary_days": [

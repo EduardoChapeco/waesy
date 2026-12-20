@@ -116,6 +116,8 @@ export function TravelerVouchersTab({
               const code = v.voucher_code || v.voucher_number || reservationCode;
               const qrUri = code ? generateQrCodeDataUri(String(code)) : "";
               const vHref = v.public_token ? `/voucher/${v.public_token}` : null;
+              const isExtraTour = v.voucher_type === "tour" || v.voucher_type === "activity";
+              const firstTour = Array.isArray(v.tours) && v.tours.length > 0 ? v.tours[0] : null;
               return (
                 <div
                   key={v.id || vIdx}
@@ -134,12 +136,32 @@ export function TravelerVouchersTab({
                   <div className="flex-1 min-w-0 space-y-3 w-full">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-bold text-foreground break-words">
-                        {v.title || `Voucher #${code}`}
+                        {v.title || v.destination || `Voucher #${code}`}
                       </span>
-                      <Badge variant="secondary" className="text-2xs shrink-0">
-                        {v.status === "issued" ? "Emitido" : v.status || "Emitido"}
-                      </Badge>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isExtraTour && (
+                          <Badge variant="outline" className="text-2xs">
+                            Passeio / Experiência
+                          </Badge>
+                        )}
+                        <Badge variant="secondary" className="text-2xs">
+                          {v.status === "issued" ? "Emitido" : v.status || "Emitido"}
+                        </Badge>
+                      </div>
                     </div>
+
+                    {firstTour && (
+                      <p className="text-xs text-muted-foreground break-words">
+                        {[
+                          firstTour.date,
+                          firstTour.pickup_time ? `Busca ${firstTour.pickup_time}` : firstTour.start_time,
+                          firstTour.meeting_point || firstTour.location,
+                          firstTour.contact_phone,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    )}
 
                     <p className="text-xs text-muted-foreground font-mono">
                       Código: <strong className="text-foreground">{code}</strong>
@@ -154,7 +176,7 @@ export function TravelerVouchersTab({
                         >
                           <a href={vHref} target="_blank" rel="noopener noreferrer">
                             <ExternalLink className="size-3.5" />
-                            <span>Abrir Voucher Completo</span>
+                            <span>{isExtraTour ? "Abrir Experiência" : "Abrir Voucher Completo"}</span>
                           </a>
                         </Button>
                       )}

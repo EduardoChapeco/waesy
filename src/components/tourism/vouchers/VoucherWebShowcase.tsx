@@ -1175,23 +1175,121 @@ export function VoucherWebShowcase({
                   <h2 className="text-sm font-bold uppercase tracking-wider">Passeios & Ingressos</h2>
                 </div>
                 <div className="space-y-3">
-                  {tours.map((tour: any, idx: number) => (
-                    <div key={idx} className="p-4 rounded-xl flex gap-3 items-start" style={{ backgroundColor: theme.cardAltBg }}>
-                      {tour.photo_url && (
-                        <img
-                          src={tour.photo_url}
-                          alt={tour.title || "Passeio"}
-                          className="size-16 rounded-lg object-cover shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-bold break-words">{tour.title || "Passeio Turístico"}</p>
-                        <p className="text-xs" style={{ color: theme.textMuted }}>
-                          {[formatDateBr(tour.date), tour.duration, tour.location || tour.meeting_point].filter(Boolean).join(" · ")}
-                        </p>
+                  {tours.map((tour: any, idx: number) => {
+                    const tourInclusions: string[] = Array.isArray(tour.inclusions)
+                      ? tour.inclusions
+                      : Array.isArray(tour.included)
+                        ? tour.included
+                        : [];
+                    const tourTips: string[] = Array.isArray(tour.recommendations)
+                      ? tour.recommendations
+                      : Array.isArray(tour.what_to_bring)
+                        ? tour.what_to_bring
+                        : [];
+                    const tourContactDigits = String(tour.contact_phone || "").replace(/\D/g, "");
+                    const tourMapsQuery = tour.address || tour.meeting_point || tour.location;
+
+                    return (
+                      <div key={idx} className="p-4 rounded-xl space-y-3" style={{ backgroundColor: theme.cardAltBg }}>
+                        <div className="flex gap-3 items-start">
+                          {tour.photo_url && (
+                            <img
+                              src={tour.photo_url}
+                              alt={tour.title || "Passeio"}
+                              className="size-16 rounded-lg object-cover shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-bold break-words">{tour.title || "Passeio Turístico"}</p>
+                              {tour.confirmation_code && (
+                                <span
+                                  className="text-xs font-mono font-bold px-2 py-1 rounded-md border"
+                                  style={{ borderColor: theme.cardBorder }}
+                                >
+                                  #{tour.confirmation_code}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs" style={{ color: theme.textMuted }}>
+                              {[
+                                formatDateBr(tour.date),
+                                tour.pickup_time ? `Busca ${tour.pickup_time}` : null,
+                                tour.start_time ? `Início ${tour.start_time}` : null,
+                                tour.end_time ? `Término ${tour.end_time}` : null,
+                                tour.duration,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                            {(tour.meeting_point || tour.address || tour.location) && (
+                              <p className="text-xs break-words" style={{ color: theme.textMuted }}>
+                                Local / Encontro: <strong>{[tour.meeting_point, tour.address || tour.location].filter(Boolean).join(" — ")}</strong>
+                              </p>
+                            )}
+                            {(tour.supplier || tour.contact_name || tour.contact_phone) && (
+                              <p className="text-xs break-words" style={{ color: theme.textMuted }}>
+                                Apoio: {[tour.supplier, tour.contact_name, tour.contact_phone].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {(tour.description || tour.full_itinerary) && (
+                          <p className="text-xs whitespace-pre-line leading-relaxed pt-2 border-t" style={{ borderColor: theme.cardBorder, color: theme.textMuted }}>
+                            {tour.full_itinerary || tour.description}
+                          </p>
+                        )}
+
+                        {tourInclusions.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {tourInclusions.map((inc, iIdx) => (
+                              <span
+                                key={iIdx}
+                                className="text-xs px-2 py-1 rounded-full border"
+                                style={{ borderColor: theme.cardBorder }}
+                              >
+                                Incluso: {inc}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {tourTips.length > 0 && (
+                          <p className="text-xs" style={{ color: theme.textMuted }}>
+                            O que levar: {tourTips.join(" · ")}
+                          </p>
+                        )}
+
+                        {(tourContactDigits.length >= 10 || tourMapsQuery) && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {tourContactDigits.length >= 10 && (
+                              <a
+                                href={`https://wa.me/${tourContactDigits.startsWith("55") ? tourContactDigits : `55${tourContactDigits}`}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold border"
+                                style={{ borderColor: theme.cardBorder }}
+                              >
+                                <Phone className="size-3.5" /> Falar com Receptivo
+                              </a>
+                            )}
+                            {tourMapsQuery && (
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(tourMapsQuery))}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold border"
+                                style={{ borderColor: theme.cardBorder }}
+                              >
+                                <MapPin className="size-3.5" /> Abrir Ponto no Mapa
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}
