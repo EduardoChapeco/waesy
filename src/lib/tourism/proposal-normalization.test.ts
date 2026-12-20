@@ -142,4 +142,15 @@ describe("proposal-normalization (D1–D5 Root Causes)", () => {
     expect(resolveFlightSegmentDirection(segs[0], 0, segs)).toBe("ida");
     expect(resolveFlightSegmentDirection(segs[1], 1, segs)).toBe("volta");
   });
+
+  it("não confunde conexão da ida (XAP->GRU->SSA no mesmo dia) com volta mesmo se OCR marcar volta", () => {
+    const segs = [
+      { origin_iata: "XAP", destination_iata: "GRU", departure_date: "2027-06-07", departure_time: "13:05", arrival_time: "14:45", direction: "ida" },
+      { origin_iata: "GRU", destination_iata: "SSA", departure_date: "2027-06-07", departure_time: "16:30", arrival_time: "18:50", direction: "volta" },
+      { origin_iata: "SSA", destination_iata: "GRU", departure_date: "2027-06-14", departure_time: "10:00", arrival_time: "12:20" },
+    ];
+    expect(resolveFlightSegmentDirection(segs[0], 0, segs)).toBe("ida");
+    expect(resolveFlightSegmentDirection(segs[1], 1, segs)).toBe("ida");
+    expect(resolveFlightSegmentDirection(segs[2], 2, segs)).toBe("volta");
+  });
 });

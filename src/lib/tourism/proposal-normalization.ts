@@ -629,28 +629,46 @@ export function sanitizeRichTextToPlain(raw?: string | null): string {
   return cleaned;
 }
 
-/**
- * Resolve direção canônica de um trecho aéreo (`ida` | `volta` | `trecho`),
- * evitando falso positivo de `.includes("id")` em palavras como "saída"/"partida"
- * e detectando retorno quando o 2º+ trecho inverte origem/destino do 1º trecho.
- */
-export function resolveFlightSegmentDirection(
+function extractIata3ForDirection(val: unknown): string {
+  const s = String(val || "").trim().toUpperCase();
+  if (!s) return "";
+  const paren = s.match(/\(([A-Z]{3})\)/);
+  if (paren?.[1]) return paren[1];
+  if (/^[A-Z]{3}$/.test(s)) return s;
+  const word = s.match(/\b([A-Z]{3})\b/);
+  return word?.[1] || s.slice(0, 3);
+}
+
+function parseIsoDateOnlyForDirection(val: unknown): string | null {
+  const s = String(val || "").trim();
+  if (!s) return null;
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  return null;
+}
+
+function parseTimeMinutesForDirection(val: unknown): number | null {
+  const s = String(val || "").trim();
+  const m = s.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function resolveExplicitSegmentDirection(
   seg: Record<string, any> | null | undefined,
-  idx: number,
-  allSegments: Array<Record<string, any>> = [],
-): "ida" | "volta" | "trecho" {
+): "ida" | "volta" | "trecho" | null {
   const rawType = String(seg?.type || "").trim().toLowerCase();
   const rawDir = String(seg?.direction || "").trim().toLowerCase();
   const legLower = String(seg?.leg || "").trim().toLowerCase();
 
-  if (
-    rawDir === "trecho" ||
-    legLower === "trecho" ||
-    legLower === "interno"
-  ) {
+  if (rawDir === "trecho" || legLower === "trecho" || legLower === "interno") {
     return "trecho";
   }
-
   if (
     rawType === "return" ||
     rawDir === "volta" ||
@@ -659,32 +677,183 @@ export function resolveFlightSegmentDirection(
   ) {
     return "volta";
   }
-
-  if (idx > 0 && allSegments.length >= 2) {
-    const first = allSegments[0];
-    const firstOrigin = String(first?.origin_iata || first?.origin || "").trim().toUpperCase().slice(0, 3);
-    const firstDest = String(first?.destination_iata || first?.destination || "").trim().toUpperCase().slice(0, 3);
-    const curOrigin = String(seg?.origin_iata || seg?.origin || "").trim().toUpperCase().slice(0, 3);
-    const curDest = String(seg?.destination_iata || seg?.destination || "").trim().toUpperCase().slice(0, 3);
-
-    if (
-      (firstOrigin && curDest && curDest === firstOrigin) ||
-      (firstDest && curOrigin && curOrigin === firstDest && curDest !== firstDest)
-    ) {
-      return "volta";
-    }
-  }
-
   if (
     rawType === "outbound" ||
     rawDir === "ida" ||
     rawDir === "outbound" ||
-    /\b(?:ida|outbound)\b/.test(legLower) ||
-    idx === 0
+    /\b(?:ida|outbound)\b/.test(legLower)
   ) {
     return "ida";
   }
+  return null;
+}
 
+export interface FlightJourneyClassification {
+  direction: "ida" | "volta" | "trecho";
+  journeyIndex: number;
+  legInJourney: number;
+  journeySize: number;
+}
+
+/**
+ * Classifica todos os trechos aéreos em jornadas contínuas (Ida + conexões,
+ * trechos intermediários e Volta + conexões), impedindo que conexões no mesmo
+ * dia/jornada (ex: XAP → GRU → SSA) sejam confundidas com Voo de Volta.
+ */
+export function classifyFlightJourneyDirections(
+  allSegments: Array<Record<string, any>> = [],
+): FlightJourneyClassification[] {
+  if (!Array.isArray(allSegments) || allSegments.length === 0) return [];
+
+  const parsed = allSegments.map((seg) => {
+    const origin = extractIata3ForDirection(
+      seg?.origin_iata || seg?.origin || seg?.departure_airport,
+    );
+    const dest = extractIata3ForDirection(
+      seg?.destination_iata || seg?.destination || seg?.arrival_airport,
+    );
+    const depDate = parseIsoDateOnlyForDirection(
+      seg?.departure_date || seg?.departureDate || seg?.date,
+    );
+    const arrDate =
+      parseIsoDateOnlyForDirection(seg?.arrival_date || seg?.arrivalDate) || depDate;
+    const depMin = parseTimeMinutesForDirection(
+      seg?.departure_time || seg?.departureTime,
+    );
+    const arrMin = parseTimeMinutesForDirection(
+      seg?.arrival_time || seg?.arrivalTime,
+    );
+
+    const depMs = depDate
+      ? Date.parse(`${depDate}T00:00:00Z`) + (depMin ?? 0) * 60_000
+      : null;
+    let arrMs = arrDate
+      ? Date.parse(`${arrDate}T00:00:00Z`) + (arrMin ?? depMin ?? 0) * 60_000
+      : null;
+    if (depMs !== null && arrMs !== null && arrMs < depMs) {
+      arrMs += 24 * 3600 * 1000;
+    }
+
+    return {
+      origin,
+      dest,
+      depDate,
+      depMs,
+      arrMs,
+      explicitDir: resolveExplicitSegmentDirection(seg),
+    };
+  });
+
+  if (parsed.length === 1) {
+    return [
+      {
+        direction: parsed[0].explicitDir || "ida",
+        journeyIndex: 0,
+        legInJourney: 0,
+        journeySize: 1,
+      },
+    ];
+  }
+
+  const homeOrigin = parsed[0].origin;
+  const journeys: number[][] = [[0]];
+  let visitedInJourney = new Set<string>(
+    [parsed[0].origin, parsed[0].dest].filter(Boolean),
+  );
+
+  for (let i = 1; i < parsed.length; i++) {
+    const prev = parsed[i - 1];
+    const cur = parsed[i];
+
+    const chains = Boolean(prev.dest && cur.origin && prev.dest === cur.origin);
+    const notReturnedHome = !(homeOrigin && prev.dest === homeOrigin);
+    const noBacktrackCycle = !(cur.dest && visitedInJourney.has(cur.dest));
+
+    let timeGapIsLayover = false;
+    if (prev.arrMs !== null && cur.depMs !== null) {
+      const gapMs = cur.depMs - prev.arrMs;
+      timeGapIsLayover = gapMs >= -2 * 3600 * 1000 && gapMs <= 24 * 3600 * 1000;
+    } else if (prev.depDate && cur.depDate) {
+      timeGapIsLayover = prev.depDate === cur.depDate;
+    } else {
+      timeGapIsLayover = cur.explicitDir !== "volta";
+    }
+
+    const canChainAsConnection =
+      chains &&
+      notReturnedHome &&
+      noBacktrackCycle &&
+      timeGapIsLayover &&
+      cur.explicitDir !== "trecho";
+
+    if (canChainAsConnection) {
+      journeys[journeys.length - 1].push(i);
+      if (cur.dest) visitedInJourney.add(cur.dest);
+    } else {
+      journeys.push([i]);
+      visitedInJourney = new Set<string>(
+        [cur.origin, cur.dest].filter(Boolean),
+      );
+    }
+  }
+
+  const result: FlightJourneyClassification[] = new Array(parsed.length);
+  const totalJourneys = journeys.length;
+
+  journeys.forEach((indices, jIdx) => {
+    const lastSeg = parsed[indices[indices.length - 1]];
+    const firstSeg = parsed[indices[0]];
+    const hasExplicitVolta = indices.some((idx) => parsed[idx].explicitDir === "volta");
+    const hasExplicitIda = indices.some((idx) => parsed[idx].explicitDir === "ida");
+    const returnsHome = Boolean(homeOrigin && lastSeg.dest === homeOrigin);
+
+    let journeyDir: "ida" | "volta" | "trecho";
+    if (totalJourneys === 1) {
+      journeyDir = hasExplicitVolta && !hasExplicitIda ? "volta" : "ida";
+    } else if (jIdx === 0) {
+      journeyDir = firstSeg.explicitDir === "trecho" ? "trecho" : "ida";
+    } else if (jIdx === totalJourneys - 1) {
+      journeyDir =
+        returnsHome || totalJourneys === 2 || hasExplicitVolta ? "volta" : "trecho";
+    } else {
+      journeyDir = hasExplicitVolta ? "volta" : hasExplicitIda ? "ida" : "trecho";
+    }
+
+    indices.forEach((segIdx, legIdx) => {
+      const explicit = parsed[segIdx].explicitDir;
+      const finalDir = explicit === "trecho" ? "trecho" : journeyDir;
+      result[segIdx] = {
+        direction: finalDir,
+        journeyIndex: jIdx,
+        legInJourney: legIdx,
+        journeySize: indices.length,
+      };
+    });
+  });
+
+  return result;
+}
+
+/**
+ * Resolve direção canônica de um trecho aéreo (`ida` | `volta` | `trecho`),
+ * evitando falso positivo de `.includes("id")` em palavras como "saída"/"partida"
+ * e agrupando conexões da mesma jornada corretamente.
+ */
+export function resolveFlightSegmentDirection(
+  seg: Record<string, any> | null | undefined,
+  idx: number,
+  allSegments: Array<Record<string, any>> = [],
+): "ida" | "volta" | "trecho" {
+  const explicit = resolveExplicitSegmentDirection(seg);
+  if (explicit === "trecho") return "trecho";
+
+  if (Array.isArray(allSegments) && allSegments.length > 0 && idx >= 0 && idx < allSegments.length) {
+    const classified = classifyFlightJourneyDirections(allSegments);
+    if (classified[idx]) return classified[idx].direction;
+  }
+
+  if (explicit) return explicit;
+  if (idx === 0) return "ida";
   if (idx === 1 && allSegments.length === 2) return "volta";
   return allSegments.length === 2 ? "volta" : "trecho";
 }

@@ -28,6 +28,26 @@ describe("classifyVoucherFlights", () => {
     expect(res.items[0].direction).toBe("ida");
     expect(res.items[1].direction).toBe("volta");
   });
+
+  it("classifica conexões na mesma jornada como Ida/Volta · Conexão (nunca Voo de Volta no 2º trecho da ida)", () => {
+    const res = classifyVoucherFlights([
+      { origin: "XAP", destination: "GRU", date: "2027-06-07", departure_time: "13:05", arrival_time: "14:45", airline: "Latam", flight_number: "3719" },
+      { origin: "GRU", destination: "SSA", date: "2027-06-07", departure_time: "16:30", arrival_time: "18:50", airline: "Latam", flight_number: "3346" },
+      { origin: "SSA", destination: "GRU", date: "2027-06-14", departure_time: "10:00", arrival_time: "12:20", airline: "Latam", flight_number: "3355" },
+      { origin: "GRU", destination: "XAP", date: "2027-06-14", departure_time: "14:00", arrival_time: "15:30", airline: "Latam", flight_number: "3720" },
+    ]);
+
+    expect(res.items.map((i) => i.direction)).toEqual(["ida", "ida", "volta", "volta"]);
+    expect(res.items.map((i) => i.directionLabel)).toEqual([
+      "Voo de Ida",
+      "Voo de Ida · Conexão",
+      "Voo de Volta",
+      "Voo de Volta · Conexão",
+    ]);
+    expect(res.outbound).toHaveLength(2);
+    expect(res.inbound).toHaveLength(2);
+    expect(res.other).toHaveLength(0);
+  });
 });
 
 describe("buildUnifiedEmergencyGroups", () => {

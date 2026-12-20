@@ -8,6 +8,7 @@
  */
 
 import {
+  classifyFlightJourneyDirections,
   normalizeTransferItem,
   resolveTransferKind,
 } from "./proposal-normalization";
@@ -501,6 +502,7 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
 
   // Voos normalizados
   const rawFlights = Array.isArray(safe.flights) ? safe.flights : [];
+  const rawJourneyClassification = classifyFlightJourneyDirections(rawFlights);
   const normalizedRawFlights: NormalizedExtractedFlight[] = rawFlights
     .filter((f: any) => f && typeof f === "object")
     .map((f: any, idx: number) => {
@@ -602,16 +604,15 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
           ? normalizeDateToken((normalizedLegs[0] as any)?.departure_date)
           : undefined);
 
+      const journeyDir = rawJourneyClassification[idx]?.direction;
       const resolvedType =
-        f.type === "return" || f.leg === "volta"
+        journeyDir === "volta"
           ? "return"
-          : f.type === "outbound" || f.leg === "ida"
+          : journeyDir === "ida"
             ? "outbound"
-            : idx === 0
-              ? "outbound"
-              : rawFlights.length === 2
-                ? "return"
-                : "outbound";
+            : f.type === "return" || f.leg === "volta"
+              ? "return"
+              : "outbound";
 
       const resolvedOriginCity =
         (f.origin_city ? String(f.origin_city).trim() : undefined) ||

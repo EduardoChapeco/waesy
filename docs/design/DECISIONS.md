@@ -1,5 +1,15 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-676: Classificador de Jornadas Aéreas por Grafo e Linha do Tempo (Ida / Conexão / Volta)
+- **Data (ISO):** 2026-12-20
+- **ID da Decisão:** DEC-676
+- **Contexto:** Na extração OCR e na exibição de vouchers/portal (`XAP → GRU` e `GRU → SSA` no mesmo dia `07/06/2027`, seguidos de `SSA → GRU` na volta), `resolveFlightSegmentDirection` (`proposal-normalization.ts`) possuía a condição `curOrigin === firstDest && curDest !== firstDest`, classificando qualquer conexão da ida como `"volta"` (`VOO DE VOLTA`), e `quote-ocr-normalizer.ts` usava fallback ingênuo por `rawFlights.length === 2`.
+- **Decisão Adotada:**
+  1. **Classificador de Jornadas (`src/lib/tourism/proposal-normalization.ts`):** Criado `classifyFlightJourneyDirections`, que agrupa trechos encadeados (`prev.dest === cur.origin`) em jornadas contínuas sem ciclos (`!visitedInJourney.has(cur.dest)`) e com intervalo de conexão `<= 24h` (ou mesma data), classificando a jornada inicial como `"ida"`, a jornada final de retorno como `"volta"` e trechos intermediários multi-cidade como `"trecho"`, mesmo se o OCR marcar incorretamente `"volta"` em uma conexão de ida.
+  2. **Rótulos & Normalização (`voucher-emergency-defaults.ts`, `quote-ocr-normalizer.ts`, `travel-lifecycle.functions.ts`):** `classifyVoucherFlights` agora distingue `"Voo de Ida"`, `"Voo de Ida · Conexão"`, `"Voo de Volta"` e `"Voo de Volta · Conexão"`; `quote-ocr-normalizer.ts` consome `classifyFlightJourneyDirections`; prompt de `parseOperatorVoucherAI` instruído explicitamente sobre conexões na mesma jornada.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.31, B.33), `docs/design/DESIGN.md`.
+- **Consequências:** Zero falsos positivos de `"Voo de Volta"` em voos com escala/conexão em todo o ecossistema (OCR, Propostas, Vouchers e Portal do Viajante), com `43/43` testes aprovados em 6 suítes Vitest e `0` violações no `design-lint --ratchet`.
+
 ## DEC-675: Fechamento de Auditoria Zero-Trust P0 Money, Escopo Familiar/Quarto em Voucher/Viagem e Migração Apple HIG (`PasswordField` / `NumericField`)
 - **Data (ISO):** 2026-12-20
 - **ID da Decisão:** DEC-675
