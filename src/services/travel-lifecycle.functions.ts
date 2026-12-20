@@ -6302,7 +6302,9 @@ export const updateTripOperationalStructure = createServerFn({ method: "POST" })
         .from("tourism_vouchers")
         .update(voucherPatch)
         .eq("trip_id", trip.id)
-        .eq("store_id", trip.store_id);
+        .eq("store_id", trip.store_id)
+        .neq("voucher_type", "tour")
+        .neq("voucher_type", "activity");
       if (vErr) {
         throw new Error(`Viagem salva, mas falha ao sincronizar vouchers: ${vErr.message}`);
       }

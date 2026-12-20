@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-678: Editabilidade Total Pós-Venda, Substituição/Reacomodação Seletiva via OCR e Exclusão Segura de Vouchers
+- **Data (ISO):** 2026-12-20
+- **ID da Decisão:** DEC-678
+- **Contexto:** Em cenários de reacomodação aérea/hoteleira ou ajustes operacionais pós-venda: (1) `TripOperationalStructureEditor` não expunha edição de `direction` (`ida`/`volta`/`trecho`), `airline_locator`, `gds_locator`, `baggage`, `terminal` em voos, nem `room_type`/`address`/`phone` em hotéis ou horários/contatos/roteiro em passeios; (2) `updateTripOperationalStructure` sobrescrevia inclusive vouchers extras de passeios (`voucher_type: "tour"`); (3) não havia fluxo dedicado de upload OCR para substituir seletivamente voos/hotéis/transfers/voucher-alvo em reacomodações nem exclusão de vouchers obsoletos.
+- **Decisão Adotada:**
+  1. **Reacomodação & Exclusão BFF (`src/services/travel-vouchers.functions.ts`, `src/services/travel-lifecycle.functions.ts`):** Criados `applyReaccommodationToTrip` (substituição seletiva em `tourism_trips`, `tourism_vouchers`, `trip_confirmation_items` e anexo em `travel_trip_official_documents` preservando passageiros, financeiro e vouchers extras) e `deleteTripVoucherById`; protegido `updateTripOperationalStructure` contra sobrescrita de vouchers `tour`/`activity`.
+  2. **Importador OCR & Trip Detail (`operator-voucher-import-sheet.tsx`, `workspace.turismo.viagens.$id.tsx`):** Adicionado modo `"Substituir / Reacomodação"` com seleção granular (`Voos`, `Hotéis`, `Transfers`, `Passeios`) e motivo; adicionados botões `"Substituir / Reacomodar (OCR)"` e `"Excluir"` (via `confirmActionToast`) na aba `Vouchers`.
+  3. **Editabilidade Completa (`trip-post-sale-editors.tsx`, `VoucherSidebarEditor.tsx`):** Expostos todos os campos de voos (incluindo seletor `Direção: Automática / Ida / Volta / Trecho`, `Loc. Cia`, `Loc. GDS`, `Bagagem`, `Terminal`), hotéis (`Tipo de Quarto`, `Endereço`, `Telefone`) e passeios (`Horário/Busca`, `Ponto de Encontro`, `Contato/WhatsApp`, `Roteiro Completo`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31), `docs/design/DESIGN.md`.
+- **Consequências:** Zero perda de dados em reacomodações, editabilidade integral de todos os serviços no pós-venda e no Studio, com aprovação plena nos 5 gates de CI e `29/29` testes Vitest.
+
 ## DEC-677: Vouchers Extras de Passeios & Experiências Pós-Venda (OCR, Criação Manual, Experiência Visual & Portal)
 - **Data (ISO):** 2026-12-20
 - **ID da Decisão:** DEC-677

@@ -1509,3 +1509,213 @@ export const createExtraTourVoucherForTrip = createServerFn({ method: 'POST' })
     };
   });
 
+export const ReplaceTripReaccommodationSchema = z.object({
+  tripId: z.string().uuid(),
+  storeId: z.string().uuid().optional(),
+  replaceFlights: z.boolean().default(true),
+  replaceHotels: z.boolean().default(false),
+  replaceTransfers: z.boolean().default(false),
+  replaceTours: z.boolean().default(false),
+  targetVoucherId: z.string().uuid().optional().nullable(),
+  flights: z.array(z.record(z.string(), z.any())).optional().default([]),
+  hotels: z.array(z.record(z.string(), z.any())).optional().default([]),
+  transfers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  tours: z.array(z.record(z.string(), z.any())).optional().default([]),
+  passengers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  reasonNote: z.string().optional().nullable(),
+  attachedDocument: z
+    .object({
+      title: z.string().min(1),
+      fileUrl: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+});
+
+/**
+ * Aplica reacomodação ou substituição seletiva (voos, hotéis, transfers ou voucher alvo)
+ * preservando passageiros, financeiro, contratos e vouchers extras de passeios.
+ */
+export const applyReaccommodationToTrip = createServerFn({ method: 'POST' })
+  .validator(ReplaceTripReaccommodationSchema)
+  .handler(async ({ data }): Promise<{
+    success: boolean;
+    tripId: string;
+    voucherToken: string;
+    voucherUrl: string;
+  }> => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const { data: trip, error: tripErr } = await db
+      .from('tourism_trips')
+      .select('id, store_id, notes, flights, hotels, transfers, tours')
+      .eq('id', data.tripId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error('Viagem não encontrada ou acesso negado.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const tripPatch: Record<string, any> = { updated_at: nowIso };
+    const voucherPatch: Record<string, any> = { updated_at: nowIso };
+
+    if (data.replaceFlights) {
+      tripPatch.flights = data.flights;
+      voucherPatch.flights = data.flights;
+    }
+    if (data.replaceHotels) {
+      tripPatch.hotels = data.hotels;
+      voucherPatch.hotels = data.hotels;
+    }
+    if (data.replaceTransfers) {
+      tripPatch.transfers = data.transfers;
+      voucherPatch.transfers = data.transfers;
+    }
+    if (data.replaceTours) {
+      tripPatch.tours = data.tours;
+      voucherPatch.tours = data.tours;
+    }
+    if (data.reasonNote?.trim()) {
+      const existingNotes = trip.notes ? `${trip.notes}\n\n` : '';
+      tripPatch.notes = `${existingNotes}[Reacomodação ${nowIso.slice(0, 10)}] ${data.reasonNote.trim()}`;
+    }
+
+    const { error: updTripErr } = await db
+      .from('tourism_trips')
+      .update(tripPatch)
+      .eq('id', trip.id)
+      .eq('store_id', storeId);
+
+    if (updTripErr) {
+      throw new Error('Erro ao substituir dados na viagem: ' + updTripErr.message);
+    }
+
+    let voucherToken = '';
+    if (data.targetVoucherId) {
+      const targetPatch = { ...voucherPatch };
+      if (data.passengers.length > 0) targetPatch.passengers = data.passengers;
+      const { data: updatedVoucher } = await db
+        .from('tourism_vouchers')
+        .update(targetPatch)
+        .eq('id', data.targetVoucherId)
+        .eq('trip_id', trip.id)
+        .eq('store_id', storeId)
+        .select('public_token')
+        .maybeSingle();
+      voucherToken = updatedVoucher?.public_token || '';
+    } else {
+      const { data: mainVouchers } = await db
+        .from('tourism_vouchers')
+        .update(voucherPatch)
+        .eq('trip_id', trip.id)
+        .eq('store_id', storeId)
+        .neq('voucher_type', 'tour')
+        .neq('voucher_type', 'activity')
+        .select('public_token');
+      voucherToken = mainVouchers?.[0]?.public_token || '';
+    }
+
+    // Sincronizar localizadores aéreos atualizados em travel_trip_confirmation_items
+    if (data.replaceFlights && data.flights.length > 0) {
+      const seenLocators = new Set<string>();
+      const flightLocators: Array<{ providerName: string; locatorCode: string }> = [];
+      for (const fl of data.flights) {
+        for (const cand of [fl?.airline_locator, fl?.gds_locator, fl?.locator]) {
+          const code = typeof cand === 'string' ? cand.trim().toUpperCase() : '';
+          if (code.length >= 5 && !seenLocators.has(code)) {
+            seenLocators.add(code);
+            flightLocators.push({
+              providerName: String(fl?.airline || fl?.airline_name || 'Cia Aérea'),
+              locatorCode: code,
+            });
+          }
+        }
+      }
+      if (flightLocators.length > 0) {
+        await db
+          .from('trip_confirmation_items')
+          .delete()
+          .eq('trip_id', trip.id)
+          .eq('store_id', storeId)
+          .eq('item_type', 'flight');
+
+        await db.from('trip_confirmation_items').insert(
+          flightLocators.map((loc) => ({
+            store_id: storeId,
+            trip_id: trip.id,
+            item_type: 'flight',
+            provider_name: loc.providerName,
+            locator_code: loc.locatorCode,
+            status: 'confirmed',
+          })),
+        );
+      }
+    }
+
+    if (data.attachedDocument?.fileUrl) {
+      await db.from('travel_trip_official_documents').insert({
+        store_id: storeId,
+        trip_id: trip.id,
+        doc_category: 'operator_confirmation',
+        title: data.attachedDocument.title,
+        original_pdf_url: data.attachedDocument.fileUrl,
+        is_visible_to_client: true,
+      });
+    }
+
+    return {
+      success: true,
+      tripId: trip.id,
+      voucherToken,
+      voucherUrl: voucherToken ? `/voucher/${voucherToken}` : '',
+    };
+  });
+
+/**
+ * Exclui um voucher obsoleto ou substituído da viagem (tourism_vouchers + travel_vouchers).
+ */
+export const deleteTripVoucherById = createServerFn({ method: 'POST' })
+  .validator(z.object({ tripId: z.string().uuid(), voucherId: z.string().uuid(), storeId: z.string().uuid().optional() }))
+  .handler(async ({ data }): Promise<{ success: boolean }> => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const { data: tv } = await db
+      .from('tourism_vouchers')
+      .select('id, voucher_code')
+      .eq('id', data.voucherId)
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (!tv) throw new Error('Voucher não encontrado.');
+
+    const { error: delErr } = await db
+      .from('tourism_vouchers')
+      .delete()
+      .eq('id', tv.id)
+      .eq('store_id', storeId);
+
+    if (delErr) throw new Error('Erro ao excluir voucher: ' + delErr.message);
+
+    if (tv.voucher_code) {
+      await db
+        .from('travel_vouchers')
+        .delete()
+        .eq('trip_id', data.tripId)
+        .eq('store_id', storeId)
+        .eq('voucher_number', tv.voucher_code);
+    }
+
+    return { success: true };
+  });
+

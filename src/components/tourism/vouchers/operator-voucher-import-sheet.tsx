@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { parseOperatorVoucherAI, applyParsedVoucherToTrip, type OperatorParsedVoucherDTO } from "@/services/travel-lifecycle.functions";
-import { createExtraTourVoucherForTrip } from "@/services/travel-vouchers.functions";
+import { createExtraTourVoucherForTrip, applyReaccommodationToTrip } from "@/services/travel-vouchers.functions";
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
@@ -49,7 +49,8 @@ interface OperatorVoucherImportSheetProps {
   onOpenChange: (open: boolean) => void;
   tripId?: string;
   storeId?: string;
-  defaultImportMode?: "main" | "extra_tour";
+  defaultImportMode?: "main" | "extra_tour" | "replace_reaccommodation";
+  targetVoucherId?: string | null;
   onSuccess?: (res: { tripId: string; voucherToken: string; voucherUrl: string }) => void;
 }
 
@@ -59,9 +60,15 @@ export function OperatorVoucherImportSheet({
   tripId,
   storeId,
   defaultImportMode = "main",
+  targetVoucherId = null,
   onSuccess,
 }: OperatorVoucherImportSheetProps) {
-  const [importMode, setImportMode] = useState<"main" | "extra_tour">(defaultImportMode);
+  const [importMode, setImportMode] = useState<"main" | "extra_tour" | "replace_reaccommodation">(defaultImportMode);
+  const [replaceFlights, setReplaceFlights] = useState(true);
+  const [replaceHotels, setReplaceHotels] = useState(false);
+  const [replaceTransfers, setReplaceTransfers] = useState(false);
+  const [replaceTours, setReplaceTours] = useState(false);
+  const [reaccommodationReason, setReaccommodationReason] = useState("");
   const [activeInputTab, setActiveInputTab] = useState<"files" | "text">("files");
   const [documents, setDocuments] = useState<UploadedDocumentItem[]>([]);
   const [rawText, setRawText] = useState("");
@@ -301,6 +308,43 @@ export function OperatorVoucherImportSheet({
           };
         }),
       );
+
+      if (importMode === "replace_reaccommodation" && tripId) {
+        const repRes = await applyReaccommodationToTrip({
+          data: {
+            tripId,
+            storeId: storeId || undefined,
+            replaceFlights,
+            replaceHotels,
+            replaceTransfers,
+            replaceTours,
+            targetVoucherId: targetVoucherId || null,
+            flights: (parsedData.flights || []) as any,
+            hotels: (parsedData.hotels || []) as any,
+            transfers: (parsedData.transfers || []) as any,
+            tours: (parsedData.tours || []) as any,
+            passengers: (parsedData.passengers || []) as any,
+            reasonNote: reaccommodationReason || "Reacomodação / substituição via OCR",
+            attachedDocument: uploadedDocs[0]
+              ? { title: uploadedDocs[0].title, fileUrl: uploadedDocs[0].fileUrl }
+              : null,
+          },
+        });
+
+        if (repRes.success) {
+          setCreatedVoucherUrl(repRes.voucherUrl);
+          setStep("done");
+          toast.success("Reacomodação aplicada e voucher atualizado com sucesso!");
+          if (onSuccess) {
+            onSuccess({
+              tripId,
+              voucherToken: repRes.voucherToken,
+              voucherUrl: repRes.voucherUrl,
+            });
+          }
+        }
+        return;
+      }
 
       if (importMode === "extra_tour" && tripId) {
         const toursPayload =
@@ -561,32 +605,72 @@ export function OperatorVoucherImportSheet({
           {step === "review" && parsedData && (
             <div className="space-y-5">
               {tripId && (
-                <div className="p-3 rounded-xl border border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-foreground">Destino da Importação:</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setImportMode("main")}
-                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        importMode === "main"
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-background text-muted-foreground border-border"
-                      }`}
-                    >
-                      Atualizar Viagem / Voucher Principal
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImportMode("extra_tour")}
-                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        importMode === "extra_tour"
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-background text-muted-foreground border-border"
-                      }`}
-                    >
-                      Adicionar como Voucher Extra de Passeio
-                    </button>
+                <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">Destino da Importação:</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setImportMode("main")}
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          importMode === "main"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        Atualizar Viagem / Principal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportMode("replace_reaccommodation")}
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          importMode === "replace_reaccommodation"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        Substituir / Reacomodação
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportMode("extra_tour")}
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          importMode === "extra_tour"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        Voucher Extra de Passeio
+                      </button>
+                    </div>
                   </div>
+                  {importMode === "replace_reaccommodation" && (
+                    <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-3">
+                      <span className="font-semibold text-muted-foreground">Substituir na viagem:</span>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceFlights} onChange={(e) => setReplaceFlights(e.target.checked)} className="size-4" />
+                        <span>Voos ({parsedData.flights?.length || 0})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceHotels} onChange={(e) => setReplaceHotels(e.target.checked)} className="size-4" />
+                        <span>Hotéis ({parsedData.hotels?.length || 0})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceTransfers} onChange={(e) => setReplaceTransfers(e.target.checked)} className="size-4" />
+                        <span>Transfers ({parsedData.transfers?.length || 0})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceTours} onChange={(e) => setReplaceTours(e.target.checked)} className="size-4" />
+                        <span>Passeios ({parsedData.tours?.length || 0})</span>
+                      </label>
+                      <Input
+                        value={reaccommodationReason}
+                        onChange={(e) => setReaccommodationReason(e.target.value)}
+                        placeholder="Motivo (ex: Reacomodação LATAM voo 3719)"
+                        className="h-11 sm:h-8 text-xs flex-1 min-w-52"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

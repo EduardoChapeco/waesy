@@ -240,66 +240,119 @@ export function TripOperationalStructureEditor({
           </Button>
         </div>
         {flights.map((fl, idx) => (
-          <div key={idx} className="p-3 rounded-lg border border-border/70 bg-muted/20 grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <Input
-              placeholder="Cia Aérea"
-              value={fl.airline_name || fl.airline || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, airline_name: e.target.value, airline: e.target.value } : it)))}
-              className="h-11 text-xs"
-            />
-            <Input
-              placeholder="Nº Voo"
-              value={fl.flight_number || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, flight_number: e.target.value } : it)))}
-              className="h-11 text-xs font-mono"
-            />
-            <Input
-              placeholder="Origem (IATA)"
-              value={fl.origin_iata || fl.origin || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, origin_iata: e.target.value, origin: e.target.value } : it)))}
-              className="h-11 text-xs font-mono"
-            />
-            <Input
-              placeholder="Destino (IATA)"
-              value={fl.destination_iata || fl.destination || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, destination_iata: e.target.value, destination: e.target.value } : it)))}
-              className="h-11 text-xs font-mono"
-            />
-            <Input
-              type="date"
-              value={fl.date || fl.departure_date || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, date: e.target.value, departure_date: e.target.value } : it)))}
-              className="h-11 text-xs"
-            />
-            <Input
-              placeholder="Horário saída"
-              value={fl.departure_time || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, departure_time: e.target.value } : it)))}
-              className="h-11 text-xs font-mono"
-            />
-            <Input
-              placeholder="Horário chegada"
-              value={fl.arrival_time || ""}
-              onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, arrival_time: e.target.value } : it)))}
-              className="h-11 text-xs font-mono"
-            />
-            <div className="flex gap-2">
-              <Input
-                placeholder="PNR / Localizador"
-                value={fl.locator || fl.locator_code || ""}
-                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, locator: e.target.value, locator_code: e.target.value } : it)))}
-                className="h-11 text-xs font-mono flex-1"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setFlights((prev) => prev.filter((_, i) => i !== idx))}
-                aria-label="Remover voo"
-                className="h-11 w-11 min-h-11 text-destructive cursor-pointer shrink-0"
+          <div key={idx} className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <select
+                aria-label="Direção do voo"
+                value={fl.direction || fl.leg || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFlights((prev) =>
+                    prev.map((it, i) =>
+                      i === idx
+                        ? {
+                            ...it,
+                            direction: val || undefined,
+                            leg: val || undefined,
+                            type: val === "volta" ? "return" : val === "ida" ? "outbound" : undefined,
+                          }
+                        : it,
+                    ),
+                  );
+                }}
+                className="h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Trash2 className="size-4" />
-              </Button>
+                <option value="">Direção: Automática</option>
+                <option value="ida">Voo de Ida</option>
+                <option value="volta">Voo de Volta</option>
+                <option value="trecho">Trecho Interno</option>
+              </select>
+              <Input
+                placeholder="Cia Aérea"
+                value={fl.airline_name || fl.airline || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, airline_name: e.target.value, airline: e.target.value } : it)))}
+                className="h-11 text-xs"
+              />
+              <Input
+                placeholder="Nº Voo"
+                value={fl.flight_number || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, flight_number: e.target.value } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <div className="flex gap-2">
+                <Input
+                  placeholder="PNR / Localizador"
+                  value={fl.locator || fl.locator_code || ""}
+                  onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, locator: e.target.value, locator_code: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono flex-1"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setFlights((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label="Remover voo"
+                  className="h-11 w-11 min-h-11 text-destructive cursor-pointer shrink-0"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+              <Input
+                placeholder="Origem (IATA)"
+                value={fl.origin_iata || fl.origin || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, origin_iata: e.target.value, origin: e.target.value } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <Input
+                placeholder="Destino (IATA)"
+                value={fl.destination_iata || fl.destination || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, destination_iata: e.target.value, destination: e.target.value } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <Input
+                type="date"
+                value={fl.date || fl.departure_date || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, date: e.target.value, departure_date: e.target.value } : it)))}
+                className="h-11 text-xs"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  placeholder="Saída"
+                  value={fl.departure_time || ""}
+                  onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, departure_time: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono"
+                />
+                <Input
+                  placeholder="Chegada"
+                  value={fl.arrival_time || ""}
+                  onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, arrival_time: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <Input
+                placeholder="Loc. Cia Aérea"
+                value={fl.airline_locator || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, airline_locator: e.target.value.toUpperCase() } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <Input
+                placeholder="Loc. GDS"
+                value={fl.gds_locator || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, gds_locator: e.target.value.toUpperCase() } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <Input
+                placeholder="Bagagem (ex: 1x 23kg)"
+                value={fl.baggage || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, baggage: e.target.value } : it)))}
+                className="h-11 text-xs"
+              />
+              <Input
+                placeholder="Terminal / Portão / Classe"
+                value={[fl.terminal, fl.gate, fl.cabin_class || fl.class].filter(Boolean).join(" · ")}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, terminal: e.target.value } : it)))}
+                className="h-11 text-xs"
+              />
             </div>
           </div>
         ))}
@@ -355,6 +408,24 @@ export function TripOperationalStructureEditor({
               value={ht.meal_plan || ht.board_basis || ""}
               onChange={(e) => setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, meal_plan: e.target.value, board_basis: e.target.value } : it)))}
               className="h-11 text-xs"
+            />
+            <Input
+              placeholder="Tipo de Quarto"
+              value={ht.room_type || ""}
+              onChange={(e) => setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, room_type: e.target.value } : it)))}
+              className="h-11 text-xs"
+            />
+            <Input
+              placeholder="Endereço do Hotel"
+              value={ht.address || ""}
+              onChange={(e) => setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, address: e.target.value } : it)))}
+              className="h-11 text-xs"
+            />
+            <Input
+              placeholder="Telefone do Hotel"
+              value={ht.phone || ""}
+              onChange={(e) => setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, phone: e.target.value } : it)))}
+              className="h-11 text-xs font-mono"
             />
             <Input
               type="date"
@@ -534,7 +605,7 @@ export function TripOperationalStructureEditor({
             </Button>
           </div>
           {tours.map((to, idx) => (
-            <div key={idx} className="p-2 rounded-lg border border-border/70 bg-muted/20 space-y-2">
+            <div key={idx} className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2">
               <div className="flex items-center gap-2">
                 <Input
                   placeholder="Nome do Passeio"
@@ -559,6 +630,33 @@ export function TripOperationalStructureEditor({
                   <Trash2 className="size-4" />
                 </Button>
               </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <Input
+                  placeholder="Horário / Busca"
+                  value={to.start_time || to.pickup_time || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, start_time: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Ponto de Encontro"
+                  value={to.meeting_point || to.location || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, meeting_point: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Contato / WhatsApp"
+                  value={to.contact_phone || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, contact_phone: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <Textarea
+                rows={2}
+                placeholder="Roteiro completo / observações do passeio..."
+                value={to.full_itinerary || to.description || ""}
+                onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, full_itinerary: e.target.value, description: e.target.value } : it)))}
+                className="text-xs"
+              />
               {aggregate.passengers.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-xs text-muted-foreground font-semibold">Escopo (vazio = todos):</span>

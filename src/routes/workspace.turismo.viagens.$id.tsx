@@ -24,7 +24,7 @@ import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions"
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
-import { releaseTripVouchersToTraveler, createExtraTourVoucherForTrip } from "@/services/travel-vouchers.functions";
+import { releaseTripVouchersToTraveler, createExtraTourVoucherForTrip, deleteTripVoucherById } from "@/services/travel-vouchers.functions";
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
 import { TripContractorsPanel } from "@/components/tourism/trips/trip-contractors-panel";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
@@ -129,7 +129,7 @@ function WorkspaceTripDetailPage() {
   const [isCopied, setIsCopied] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isImportVoucherOpen, setIsImportVoucherOpen] = useState(false);
-  const [importVoucherMode, setImportVoucherMode] = useState<"main" | "extra_tour">("main");
+  const [importVoucherMode, setImportVoucherMode] = useState<"main" | "extra_tour" | "replace_reaccommodation">("main");
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
   const [isExtraTourSheetOpen, setIsExtraTourSheetOpen] = useState(false);
   const [extraTourForm, setExtraTourForm] = useState({
@@ -1570,6 +1570,19 @@ function WorkspaceTripDetailPage() {
                 type="button"
                 variant="outline"
                 onClick={() => {
+                  setImportVoucherMode("replace_reaccommodation");
+                  setIsImportVoucherOpen(true);
+                }}
+                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
+              >
+                <RefreshCw className="size-4 sm:size-3.5" />
+                <span>Substituir / Reacomodar (OCR)</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
                   setExtraTourForm({
                     title: "",
                     date: trip.travel_start_date || "",
@@ -1652,6 +1665,30 @@ function WorkspaceTripDetailPage() {
                 >
                   <ExternalLink className="size-3.5" /> Abrir Experiência Web
                 </a>
+              )}
+              {activeVoucher?.id && aggregate.vouchers.length > 1 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    confirmActionToast(
+                      `Excluir o voucher ${activeVoucher.voucher_code || activeVoucher.destination || ""}?`,
+                      async () => {
+                        await deleteTripVoucherById({
+                          data: { tripId: trip.id, voucherId: activeVoucher.id, storeId: trip.store_id },
+                        });
+                        setSelectedVoucherId(null);
+                        const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                        if (updated) setAggregate(updated);
+                        toast.success("Voucher removido da viagem.");
+                      },
+                    );
+                  }}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs text-destructive hover:text-destructive cursor-pointer"
+                >
+                  <Trash2 className="size-3.5 mr-1" /> Excluir
+                </Button>
               )}
             </div>
           )}
@@ -3488,6 +3525,7 @@ function WorkspaceTripDetailPage() {
         tripId={trip.id}
         storeId={trip.store_id}
         defaultImportMode={importVoucherMode}
+        targetVoucherId={importVoucherMode === "replace_reaccommodation" ? activeVoucher?.id || null : null}
         onSuccess={async () => {
           const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
           if (updated) setAggregate(updated);

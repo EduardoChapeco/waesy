@@ -978,16 +978,49 @@ export function VoucherSidebarEditor({
                       className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
-                      value={tour.location || ""}
+                      value={tour.start_time || tour.pickup_time || ""}
                       onChange={(e) => {
                         const next = [...voucher.tours];
-                        next[idx] = { ...next[idx], location: e.target.value };
+                        next[idx] = { ...next[idx], start_time: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Horário (ex: 08:30)"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={tour.meeting_point || tour.location || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], meeting_point: e.target.value, location: e.target.value };
                         onChange({ ...voucher, tours: next });
                       }}
                       placeholder="Ponto de encontro"
                       className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
+                    <Input
+                      value={tour.contact_phone || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], contact_phone: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Contato / WhatsApp"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10 font-mono"
+                    />
                   </div>
+                  <Textarea
+                    rows={2}
+                    value={tour.full_itinerary || tour.description || ""}
+                    onChange={(e) => {
+                      const next = [...voucher.tours];
+                      next[idx] = { ...next[idx], full_itinerary: e.target.value, description: e.target.value };
+                      onChange({ ...voucher, tours: next });
+                    }}
+                    placeholder="Roteiro completo e orientações..."
+                    className="text-xs"
+                  />
                   <ImageUpload
                     value={tour.photo_url || ""}
                     onChange={(url) => {
